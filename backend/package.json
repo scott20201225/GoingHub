@@ -1,0 +1,14 @@
+{
+  "name": "workbuddy2api-hub-ui",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Build-time Tailwind assets for the WorkBuddy dashboard",
+  "scripts": {
+    "build:css": "python scripts/build-tailwind.py",
+    "check:css": "python scripts/build-tailwind.py --check"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
+  }
+}

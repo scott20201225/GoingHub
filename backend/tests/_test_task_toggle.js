@@ -36,8 +36,9 @@ const toggle = factory(postJSON, loadAccounts, toast);
 
   assert.ok(html.includes("a.tasksEnabled ? 'ok' : 'off'"),
     '账号行应显示任务开关状态');
-  assert.ok(html.includes('已停用 · 任务中'),
-    '停用但参与任务的账号应有明确状态');
+  assert.ok(html.includes('title="不接 API 流量，但仍参与签到 / 任务"')
+    && !html.includes('>已停用 · 任务中<'),
+    '停用但参与任务的账号应仅显示「已停用」并保留任务提示');
   for (const needle of [
     "a.realm === 'intl' && taskActive(a)",
     "a.realm === 'cn' && taskActive(a)",

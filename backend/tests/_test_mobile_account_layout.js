@@ -58,17 +58,17 @@ assert.ok(/#accountsBody \.toolbar \.tb-pool \.cs-trigger\{height:36px/.test(htm
 assert.ok(/#accountsBody \.toolbar \.tb-pool button\.sec\{[^}]*white-space:nowrap/.test(html),
   '号池按钮必须 white-space:nowrap，窄屏下不能被压成竖排文字');
 
-/* ---- 2. 账号卡两行：昵称行 / chip 行 -------------------------------- */
+/* ---- 2. 账号卡与标签列：昵称行 / chip 行 -------------------------------- */
 
 assert.ok(html.includes('<div class="acct-chip-row">'),
-  '账号卡缺少 .acct-chip-row 容器，任务开关与备注分组无法同排');
+  '账号卡缺少 .acct-chip-row 容器，号池与备注分组无法同排');
 assert.ok(/<span class="acct-mobile-badges">/.test(html),
-  '账号卡缺少移动端徽章组（版本 / 状态 / 类型）');
-// 桌面：chip 行是一整行 flex，任务开关 / 备注 / 分组同排。
-assert.ok(/\.acct-chip-row\{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px\}/
+  '账号卡缺少移动端徽章组（版本 / 档位）');
+// chip 行是一整行可换行的 flex（状态胶囊/号池/分组/备注同排）。
+assert.ok(/\.acct-chip-row\{display:flex;align-items:center;gap:4px 6px;flex-wrap:wrap;margin-top:0\}/
     .test(html),
-  '桌面 chip 行应是一行可换行的 flex（任务开关 / 备注 / 分组同排）');
-// 窄屏：徽章组与昵称同一行，chip 行整行独占。
+  'chip 行应是一行可换行的 flex（号池 / 分组 / 备注同排）');
+// 窄屏：徽章组与昵称同一行，标签列独占下一块。
 assert.ok(/table\.account-cards td:nth-child\(3\) \.acct-name-row\{flex-wrap:wrap\}/.test(html),
   '窄屏账号名那行要允许换行，徽章组才能落到下面');
 // 只允许换行还不够：这一格的直接子项默认 min-width:auto（= 内容宽），长昵称
@@ -77,49 +77,35 @@ assert.ok(/table\.account-cards td:nth-child\(3\) \.acct-name-row\{flex-wrap:wra
 assert.ok(/table\.account-cards td:nth-child\(3\) > \*\{min-width:0;max-width:100%\}/.test(html),
   '账号名那格的直接子项要钉 min-width:0 + max-width:100%，否则长昵称会撑出卡片');
 
-// 号池标签两处各渲染一份，按断点只显示其中一份：桌面在昵称前，窄屏在 chip 行。
+// 号池标签由 poolChip() 生成，在标签列只渲染一份。
 assert.ok(/function poolChip\(cls, a, uidAttr\)\{/.test(html),
   '号池标签应由 poolChip() 统一生成，避免两处文案漂移');
-assert.ok(/poolChip\('acct-pool-inline', a, uidAttr\)/.test(html),
-  '桌面那份号池标签缺失');
-assert.ok(/poolChip\('acct-pool-mobile', a, uidAttr\)/.test(html),
-  '窄屏那份号池标签缺失');
-assert.ok(/\.acct-pool-mobile\{display:none\}/.test(html),
-  '桌面必须隐藏窄屏那份号池标签，否则同一行出现两个');
-assert.ok(/\.acct-pool-inline\{display:none\}/.test(html),
-  '窄屏必须隐藏桌面那份号池标签，否则卡片里出现两个号池标签');
-assert.ok(/\.acct-pool-mobile\{display:inline-block\}/.test(html),
-  '窄屏要显式放回窄屏那份号池标签');
+assert.ok(/poolChip\('acct-pool-chip', a, uidAttr\)/.test(html),
+  '标签列中的号池标签缺失');
 
-// 任务开关：桌面在 chip 行，窄屏挪到「今日活动」行；两处共用 taskChip。
+// 任务开关：统一与「今日活动」同格（桌面纵向堆叠，窄屏行内横排）。
 assert.ok(/const taskChip = \(a\.apiKey \? ''/.test(html),
-  '任务开关应由 taskChip 统一生成，桌面与窄屏共用一份');
-assert.ok(/class="acct-task-inline"/.test(html) && /class="acct-task-mobile"/.test(html),
-  '任务开关需要桌面 / 窄屏两个挂载点');
-assert.ok(/\.acct-task-mobile\{display:none\}/.test(html),
-  '桌面必须隐藏窄屏那份任务开关');
-assert.ok(/\.acct-task-inline\{display:none\}/.test(html),
-  '窄屏必须隐藏桌面那份任务开关');
+  '任务开关应由 taskChip 统一生成');
 assert.ok(/class="acct-task-mobile"/.test(html)
       && html.indexOf('class="acct-task-mobile"') > html.indexOf('activityStatusChip(a)'),
-  '窄屏任务开关要挂在「今日活动」那一格');
+  '任务开关要挂在「今日活动」那一格');
 
-// 昵称右侧只留版本 + 账户类型，可用挪到 chip 行。
+// 昵称右侧只留版本 + 账户类型，可用状态窄屏挪到标签行。
 assert.ok(/\.acct-state-mobile\{display:none\}/.test(html)
       && /\.acct-state-mobile\{display:inline-flex\}/.test(html),
   '状态徽章需要「桌面隐藏 / 窄屏显示」两条规则');
 assert.ok(/class="acct-state-mobile"/.test(html),
   '状态徽章缺少窄屏挂载点');
 
-// 到期：桌面在「版本」格第三行，窄屏回到次要信息行。
+// 到期：桌面在「档位」格第二行，窄屏回到次要信息行。
 assert.ok(/class="acct-exp acct-exp-inline"/.test(html),
-  '桌面「版本」格缺少到期行');
+  '桌面「档位」格缺少到期行');
 assert.ok(/\.acct-exp-meta\{display:none\}/.test(html)
       && /\.acct-exp-meta\{display:inline\}/.test(html),
   '到期在窄屏要有独立副本（桌面隐藏 / 窄屏显示）');
 
 // 勾选格与账号格同一行：两格都 span 整行、都在 grid 第 1 行，账号格靠
-// 30px 左内边距给勾选框让位（勾选框只占第一行最左边一小块）。
+// 40px 左内边距给勾选框让位（勾选框只占第一行最左边一小块）。
 assert.ok(/table\.account-cards td:nth-child\(1\)\{order:0;grid-column:1\/-1;grid-row:1;/.test(html),
   '窄屏勾选格应与账号格同处第 1 行、贴左占位');
 assert.ok(/table\.account-cards td:nth-child\(3\)\{order:0;grid-column:1\/-1;grid-row:1;/.test(html),
@@ -127,10 +113,10 @@ assert.ok(/table\.account-cards td:nth-child\(3\)\{order:0;grid-column:1\/-1;gri
 assert.ok(/table\.account-cards td:nth-child\(3\)::before\{content:none\}/.test(html),
   '窄屏卡片里不该再出现「账号」这个列标签');
 
-// 总 token 与缓存并排两列。
-assert.ok(/table\.account-cards td:nth-child\(10\),\s*table\.account-cards td:nth-child\(11\)\{order:6;grid-column:span 3;/
+// 积分与用量并排两列。
+assert.ok(/table\.account-cards td:nth-child\(9\),\s*table\.account-cards td:nth-child\(10\)\{order:6;grid-column:span 3;/
     .test(html),
-  '窄屏下总 token 与缓存应各占半行并排');
+  '窄屏下积分与用量应各占半行并排');
 
 // 顺序契约：昵称行先渲染，chip 行在它之后。
 const nameRowAt = html.indexOf('class="acct-name-row"');

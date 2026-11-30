@@ -131,7 +131,9 @@ class OutboundBoundaryTests(unittest.TestCase):
         P.POOL = self.pool
         self.addCleanup(setattr, P, "POOL", self.old_pool)
         patches = [
+            mock.patch.object(P, "ACCOUNTS_DIR", self.tmp.name),
             mock.patch.object(P, "apply_daily_guards", return_value=0),
+            mock.patch.object(P, "apply_reserve_credits", return_value=0),
             mock.patch.object(P, "remaining_priority_enabled", return_value=False),
             mock.patch.object(P, "upstream_timeouts", return_value=(2, 2)),
         ]

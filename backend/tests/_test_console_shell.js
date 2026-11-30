@@ -3,8 +3,8 @@
  * 这一轮把界面从「顶部页签」改成「左侧分组菜单」，动的是导航的呈现层，
  * 所以这里钉住三件事：
  *
- *   1. 骨架：左侧菜单里那七个按钮仍然是原来那七个（id、顺序、onclick 都不变），
- *      书签与首屏选页的那份清单也仍然认它们；新加的「模型管理 / 请求记录」
+ *   1. 骨架：左侧菜单里的既有按钮保持原顺序，并包含一级「接入」入口；
+ *      书签与首屏选页的那份清单也必须同步；「模型管理 / 请求记录」
  *      是内容入口，不是新页面，所以不进入页面清单，也改不了 ?tab=。
  *   2. 筛选：账号、模型、最近请求三处筛选只改显示，不改批量操作的原始范围；
  *      模型被筛掉时勾选状态不能丢——全选/反选必须仍按整份目录算。
@@ -27,14 +27,14 @@ function check(ok, label, extra) {
   checks += 1;
 }
 
-/* ---- 1. 结构：导航被搬进左侧菜单，但七个按钮本身没变 ------------------- */
+/* ---- 1. 结构：导航被搬进左侧菜单，既有入口保持顺序并新增「接入」 -------- */
 
 check(/class="console-sidebar" id="consoleSidebar"/.test(html),
   '缺少左侧控制台菜单容器 #consoleSidebar');
 check(/class="console-shell"/.test(html), '缺少控制台外层 .console-shell');
 check(/class="console-contextbar"/.test(html), '缺少内容区上下文条 .console-contextbar');
 
-// 七个主菜单按钮：id 不变、指向的页面不变、顺序不变。
+// 主菜单按钮：既有 id 与页面指向保持不变，接入作为独立入口加入。
 const NAV = [
   ['btnNavGateway', 'gateway', 'switchMainTab(\'gateway\')'],
   ['btnNavAccounts', 'accounts', 'switchMainTab(\'accounts\')'],
@@ -42,13 +42,13 @@ const NAV = [
   ['btnNavTasks', 'tasks', null],
 ];
 const navButtons = [...html.matchAll(/<button class="main-nav-btn[^"]*" id="(btnNav\w+)"[^>]*>/g)].map(m => m[1]);
-const EXPECTED = ['btnNavGateway', 'btnNavAccounts', 'btnNavTasks', 'btnNavMedia', 'btnNavAnalytics',
+const EXPECTED = ['btnNavGateway', 'btnNavAccounts', 'btnNavApi', 'btnNavTasks', 'btnNavMedia', 'btnNavAnalytics',
                   'btnNavLogs', 'btnNavAgents', 'btnNavSettings'];
 check(JSON.stringify(navButtons) === JSON.stringify(EXPECTED),
-  '左侧菜单里的主导航按钮应当就是原来那七个且顺序不变，实得 ' + navButtons.join(','));
+  '左侧菜单主导航顺序或入口不符合预期，实得 ' + navButtons.join(','));
 
 // 每个按钮仍指向原来的页面。
-['gateway', 'accounts', 'tasks', 'media', 'analytics', 'agents', 'settings', 'logs'].forEach(key => {
+  ['gateway', 'accounts', 'tasks', 'media', 'analytics', 'agents', 'api', 'settings', 'logs'].forEach(key => {
   const id = 'btnNav' + key.charAt(0).toUpperCase() + key.slice(1);
   check(new RegExp('id="' + id + '"[^>]*onclick="switchMainTab\\(\'' + key + '\'\\)"').test(html),
     id + ' 应当仍然切到 ' + key + ' 页');
@@ -93,8 +93,13 @@ const mainTabs = html.match(/const MAIN_TABS = \[([^\]]*)\];/);
 const names = s => s.split(',').map(x => x.trim().replace(/['"]/g, '')).filter(Boolean);
 check(headTabs && mainTabs && JSON.stringify(names(headTabs[1])) === JSON.stringify(names(mainTabs[1])),
   'head 的 TABS 与主脚本的 MAIN_TABS 必须一致');
-check(names(mainTabs[1]).length === 9 && names(mainTabs[1]).includes('overview') && names(mainTabs[1]).includes('media') && !names(mainTabs[1]).includes('models'),
-  '主页面清单包含新导航总览和媒体页且不含内容入口');
+check(names(mainTabs[1]).length === 10 && names(mainTabs[1]).includes('overview') &&
+      names(mainTabs[1]).includes('media') && names(mainTabs[1]).includes('api') &&
+      !names(mainTabs[1]).includes('models'),
+  '主页面清单包含总览、媒体页、接入且不含内容入口');
+check(JSON.stringify(names(mainTabs[1])) === JSON.stringify([
+  'overview', 'accounts', 'api', 'gateway', 'analytics', 'tasks', 'agents', 'media', 'settings', 'logs'
+]), '主页面清单顺序应与工作台菜单一致');
 
 // 侧栏折叠与手机抽屉的入口都在。
 check(/function toggleConsoleCollapse\(\)/.test(script), '缺少侧栏折叠');
@@ -199,11 +204,11 @@ check(/acctScopeUids\(\)[\s\S]{0,200}filteredAccountsForBulk\(\)/.test(script),
 check(!/if\(!POOL_SEPARATION_EFFECTIVE\) return \[\];/.test(script),
   'acctSelUids 不应再受号池隔离开关限制');
 
-// 号池筛选与「移入」按钮始终上屏：poolScope 是账号归属，隔离关着时只是不
-// 限制派发，不代表这个字段不可见 / 不可改。筛选状态也不再跟开关走——否则
-// 会出现「控件藏了、POOL_FILTER 还在过滤」的 #850 同类问题。
-check(!/id="poolToolsGroup"[^>]*\bhidden\b/.test(html),
-  '号池工具组不应默认隐藏');
+// 关闭隔离时隐藏号池工具并清除号池筛选，避免隐藏的筛选条件继续生效。
+check(/id="poolToolsGroup"[^>]*\bhidden\b/.test(html),
+  '号池工具组应默认隐藏');
+check(/group\.hidden = !enabled/.test(script) && /!enabled && POOL_FILTER !== 'all'\) poolFilter\('all'\)/.test(script),
+  '号池工具组应跟随隔离状态，关闭时恢复全部号池');
 check(!/POOL_SEPARATION_EFFECTIVE/.test(script),
   '号池筛选与批量作用范围不应再依赖隔离开关');
 check(/<select id="poolFilterSelect"[^>]*onchange="poolFilter\(this\.value\)"/.test(html),
@@ -231,6 +236,28 @@ check(/id="acctSelAll"[^>]*onchange="toggleAcctSelAll\(this\)"/.test(html),
   '表头缺少全选勾选框');
 check(!/id="btnSelectFiltered"/.test(html),
   '「全选筛选结果」独立按钮应已移除（全选只在表头复选框）');
+const accountToolbar = html.slice(html.indexOf('id="accountToolbar"'), html.indexOf('<div id="accounts">'));
+const advancedToolsAt = accountToolbar.indexOf('id="acctAdvancedTools"');
+check(advancedToolsAt > 0 && ['scanDesktop(this)', 'openActivityHistory()', 'openImport()',
+  'exportAccounts(this)', 'testAccounts(this)'].every(handler => {
+    const at = accountToolbar.indexOf('onclick="' + handler + '"');
+    return at >= 0 && at < advancedToolsAt;
+  }), '扫描、签到记录、导入导出和测试应直接显示在账号工具栏');
+check(!/nextbAccountBulkBar|nextb-row-more|next-disabled-empty/.test(html),
+  '账号页应保留原工具栏、行内操作及完整的当前禁用区');
+check(/id="btnAcctMore"[^>]*aria-controls="acctAdvancedTools"/.test(html),
+  '收起后的账号操作应仍有可访问的展开入口');
+
+const settingsPage = html.slice(html.indexOf('<div id="pageSettings"'), html.indexOf('<div id="pageApi"'));
+check(settingsPage.includes('id="settingsSearch"'), '设置页缺少跨组搜索入口');
+for(const [group, stateId] of [['model', 'setModelAliasesEnabledState'], ['api', 'setWebGatewayState']]){
+  const section = [...settingsPage.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/g)]
+    .map(match => match[0]).find(text => text.includes('id="' + stateId + '"'));
+  check(section && section.split('>')[0].includes('data-settings-group="' + group + '"'),
+    '设置项 ' + stateId + ' 应通过明确的属性归到 ' + group);
+}
+check(settingsPage.indexOf('id="keyList"') < 0 && settingsPage.indexOf('id="apiKeyExamples"') < 0,
+  '模型调用 Key 不应继续留在设置页');
 
 // ---- 3. 概览：用已有数据，不发新请求，也不冒充时间序列 ---------------
 

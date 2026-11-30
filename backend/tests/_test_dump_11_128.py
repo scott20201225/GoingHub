@@ -203,6 +203,9 @@ class OpenUpstreamAttachTests(unittest.TestCase):
             return None
 
     def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old_accounts_dir = P.ACCOUNTS_DIR
+        P.ACCOUNTS_DIR = self._tmp.name
         self._old_pool = P.POOL
         self._old_urlopen = wb_accounts.urlopen
         self._old_env = os.environ.get("WB_DUMP_11_128")
@@ -210,6 +213,8 @@ class OpenUpstreamAttachTests(unittest.TestCase):
 
     def tearDown(self):
         P.POOL = self._old_pool
+        P.ACCOUNTS_DIR = self._old_accounts_dir
+        self._tmp.cleanup()
         wb_accounts.urlopen = self._old_urlopen
         if self._old_env is None:
             os.environ.pop("WB_DUMP_11_128", None)

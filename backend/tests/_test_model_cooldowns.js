@@ -170,7 +170,7 @@ const thead = dom.makeElement('thead', {querySelectorAll: {th: ths}});
 const headRow = dom.makeElement('tr');
 // 与 dashboard.html 里 account-cards 的表头逐列对齐：列数与文字决定 colKind()
 // 走登记表还是按内容推断，错一列就测不到真实列。
-['', '版本', '账号', '状态', '今日活动', '出口', '权重', '积分', '请求', '总 token', '缓存', '操作']
+['', '档位', '账号', '标签', '状态', '活动', '出口', '权重', '积分', '用量', '操作']
   .forEach(label => {
     const th = dom.makeElement('th');
     th.textContent = label;
@@ -226,7 +226,7 @@ assert.equal(tbody.children.length, 8, '5 个账号行 + 3 个胶囊行');
 
 /* 每个可排序列、两个方向都点一次：胶囊里的模型名必须还属于它上面那个账号，
    这才是「胶囊跟没跟错账号」的直接判据。 */
-for(const col of [0, 1, 2, 3, 5, 7, 8, 9]){
+for(const col of [1, 2, 3, 4, 5, 8, 9]){
   for(const dir of ['desc', 'asc']){
     fill();
     SORT_STATE.accounts = {col: col, dir: dir};

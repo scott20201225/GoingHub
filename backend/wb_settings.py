@@ -10,7 +10,9 @@ Only the Python standard library is required.
 import fnmatch
 import hashlib
 import hmac
+import ipaddress
 import json
+import math
 import os
 import random
 import re
@@ -18,6 +20,8 @@ import secrets
 import threading
 import time
 
+import wb_client_aliases
+import wb_model_fallback
 import wb_time
 
 DEFAULT_PANEL_PASSWORD = "admin"
@@ -132,11 +136,6 @@ REMAINING_PRIORITY_ENABLED_KEY = "remaining_priority_enabled"
 # 派发路径上的失败归账与退避尺度，老安装保持原样（传输错误仍喂账号熔断）。
 EGRESS_BACKOFF_ENABLED_KEY = "egress_backoff_enabled"
 
-# 来源 IP 归属地（面板只读）：把请求记录里的客户端地址解析成「江苏 苏州」。
-# 缺失键读作开 —— 这是纯展示信息，查不到就空着，不影响任何派发决定；默认开
-# 是因为「谁在用」这件事本身就是面板要回答的问题。关掉只停查询，已有缓存仍
-# 能显示（关开关不该让面板突然空白）。
-CLIENT_GEO_ENABLED_KEY = "client_geo_enabled"
 # 文本 / 媒体号池隔离：默认关闭，所有账号都可同时服务文本与媒体请求。
 # 只有显式打开后才按账号的 poolScope 过滤；独立入口 WB_POOL_SCOPE 仍强制
 # 隔离（见 wb_pool_scope），因为那种部署本来就各带一套账号目录。
@@ -160,16 +159,6 @@ REALM_FALLBACK_ENABLED_KEY = "realm_fallback_enabled"
 ACCOUNT_MAX_CONCURRENT_KEY = "account_max_concurrent"
 #: 上限值域：0 = 不限；1..10 是「每账号同时几个」。10 只是防手滑的上界。
 ACCOUNT_MAX_CONCURRENT_MAX = 10
-
-# 池子里「暂时」没有可用账号时排队等多久（秒）。默认 0 = 不排队，老安装行为不变。
-#
-# 为什么需要它：两种「暂时没有」在高并发下很常见——每账号的在飞名额全被占满（几秒
-# 就释放），或整池刚被上游 429 停放（几十秒到几分钟）。此时立刻回 503 会让客户端
-# 看到「所有请求同时失败」，而失败重试又会去抢刚恢复的名额，把池子再抢空一次；
-# 排队等一等，客户端看到的只是这一批请求慢了，而不是全挂。
-ACCOUNT_QUEUE_SECONDS_KEY = "account_queue_seconds"
-#: 值域 0..120 秒：再长客户端自己就先超时了，排队也就失去意义。
-ACCOUNT_QUEUE_SECONDS_MAX = 120
 
 
 DESKTOP_CHAT_COMPAT_KEY = "desktop_chat_compat"
@@ -217,84 +206,6 @@ def set_account_max_concurrent(accounts_dir, value):
     with _lock:
         data = load(accounts_dir)
         data[ACCOUNT_MAX_CONCURRENT_KEY] = value
-        save(accounts_dir, data)
-    return value
-
-
-def account_queue_seconds(accounts_dir):
-    """How long a request may wait for an account when the pool has none ready.
-
-    0 (the default) means no waiting: the request fails with the usual 503 the
-    moment every account is cooling down or every per-account seat is taken.
-    Unreadable values fall back to 0 so a hand-edited settings.json can never
-    turn a fast failure into a hidden stall.
-    """
-    value = load(accounts_dir).get(ACCOUNT_QUEUE_SECONDS_KEY)
-    if isinstance(value, bool) or not isinstance(value, int):
-        return 0
-    if value < 0 or value > ACCOUNT_QUEUE_SECONDS_MAX:
-        return 0
-    return value
-
-
-def set_account_queue_seconds(accounts_dir, value):
-    """Persist the pool-wait budget. Returns the stored whole number."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("account_queue_seconds must be a whole number")
-    if value < 0:
-        raise ValueError("account_queue_seconds cannot be less than 0")
-    if value > ACCOUNT_QUEUE_SECONDS_MAX:
-        raise ValueError("account_queue_seconds cannot be more than %d"
-                         % ACCOUNT_QUEUE_SECONDS_MAX)
-    with _lock:
-        data = load(accounts_dir)
-        data[ACCOUNT_QUEUE_SECONDS_KEY] = value
-        save(accounts_dir, data)
-    return value
-
-
-# 池子里超过这个比例的账号被**本地熔断**关着时，后台自动跑一次一键测试。
-# 0 = 关闭（默认 50，即「超过一半账号熔断」）。
-#
-# 为什么需要它：熔断/降权/软限流都是本地记账（连续硬失败 3 次起熔断 30 分钟），
-# 而解除它们的唯一证据是「一条真实成功的请求」。池子被打成半瘫之后，剩下的账号
-# 又是同一条线路、同一批上游窗口，很容易一起趴下，接着每个请求都立刻 503，客户端
-# 的重试又把刚恢复的名额抢空——2026-11 生产日志里 248 次 "no usable account" 就是
-# 这么来的。自动探活只解决「本地记账把能用的账号关在门外」这一种情况：风控暂停
-# 期间不探（那是要继续停手），被 403 限制的账号也不探（探了等于换号再打上游）。
-AUTO_PROBE_PERCENT_KEY = "auto_probe_percent"
-#: 值域 0..100（百分比）。0 = 关闭自动探活。
-AUTO_PROBE_PERCENT_DEFAULT = 50
-AUTO_PROBE_PERCENT_MAX = 100
-
-
-def auto_probe_percent(accounts_dir):
-    """超过这个百分比的账号被本地熔断关着时，自动探活一轮。0 = 关闭。
-
-    Unreadable values fall back to the default rather than to 0: this switch is
-    a safety net, and silently turning it off is worse than using the shipped
-    threshold. An explicit 0 in settings.json still disables it.
-    """
-    value = load(accounts_dir).get(AUTO_PROBE_PERCENT_KEY)
-    if isinstance(value, bool) or not isinstance(value, int):
-        return AUTO_PROBE_PERCENT_DEFAULT
-    if value < 0 or value > AUTO_PROBE_PERCENT_MAX:
-        return AUTO_PROBE_PERCENT_DEFAULT
-    return value
-
-
-def set_auto_probe_percent(accounts_dir, value):
-    """Persist the auto-probe threshold. Returns the stored whole percentage."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("auto_probe_percent must be a whole number")
-    if value < 0:
-        raise ValueError("auto_probe_percent cannot be less than 0")
-    if value > AUTO_PROBE_PERCENT_MAX:
-        raise ValueError("auto_probe_percent cannot be more than %d"
-                         % AUTO_PROBE_PERCENT_MAX)
-    with _lock:
-        data = load(accounts_dir)
-        data[AUTO_PROBE_PERCENT_KEY] = value
         save(accounts_dir, data)
     return value
 
@@ -691,6 +602,19 @@ def _clean_daily_token_limit(value):
         return 0
 
 
+def clean_credit_limit(value):
+    """每 Key 累计积分额度归一：正数 = 上限（积分，保留两位小数），0/脏值 = 不限。
+
+    与 daily_token_limit 不同，这里单位是**积分**（上游按模型倍率实际扣的分数，
+    见 usage.jsonl 的 credit 字段），所以允许小数——单次对话常常只扣 0.x 分。
+    """
+    try:
+        number = float(value or 0)
+        return max(0.0, round(number, 2)) if math.isfinite(number) else 0.0
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
 def _clean_key_entry(entry):
     """Normalize one stored key entry; returns None when unusable.
 
@@ -722,6 +646,7 @@ def _clean_key_entry(entry):
         "accounts": _clean_account_refs(entry.get("accounts")),
         "concurrency_limit": concurrency,
         "daily_token_limit": _clean_daily_token_limit(entry.get("daily_token_limit")),
+        "credit_limit": clean_credit_limit(entry.get("credit_limit")),
         "enabled": False if deleted_at else entry.get("enabled", True) is not False,
         "created_at": entry.get("created_at") or wb_time.strftime("%Y/%m/%d %H:%M"),
         "deleted_at": deleted_at,
@@ -1285,7 +1210,7 @@ def set_keep_backups(accounts_dir, value):
     return keep
 
 
-#: 后台排程时段（CST 24 小时制）。默认值与旧版硬编码完全一致，老安装行为不变。
+#: Default hourly schedule, in the scheduler's existing local time.
 DEFAULT_SCHEDULE_HOURS = {
     "checkin": [9, 21],
     "travel": [9, 21],
@@ -1356,12 +1281,9 @@ def set_schedule_hours(accounts_dir, value):
                 if hours is None:
                     raise ValueError("schedule.%s must contain hours 0-23" % key)
                 merged[key] = hours
-            else:
-                hours = _normalize_hours(current.get(key))
-                merged[key] = hours if hours is not None else list(DEFAULT_SCHEDULE_HOURS[key])
         data["schedule"] = merged
         save(accounts_dir, data)
-    return merged
+        return dict(merged, **schedule_hours(accounts_dir))
 
 
 #: 网页活跃（国际版每日活跃）的独立时段，HH:MM。空表示跟随 checkin 整点，
@@ -1587,6 +1509,220 @@ def set_model_aliases(accounts_dir, raw):
         data[MODEL_ALIASES_KEY] = cleaned
         save(accounts_dir, data)
     return cleaned
+# ---------------------------------------------------------------------------
+# 出口感知的统一模型（unified models）
+#
+# 与 operator alias 的区别：alias 是「一个别名 → 一个固定目标名」，不区分出口；
+# unified model 是「一个对外名 → 按出口解析成不同的真实 model id」：把 WB CN 的
+# deepseek-v4.1-flash 与 CodeArts 的 deepseek-v4.1-flash-1017 对外统一成一个
+# 名字，同时让各出口的关闭状态（disabledModels / key 限制）互不串扰。
+# 默认关：老安装的 settings.json 没有这些键，行为与从前逐字节一致。
+# ---------------------------------------------------------------------------
+UNIFIED_MODELS_KEY = "unified_models"
+UNIFIED_MODELS_ENABLED_KEY = "unified_models_enabled"
+MAX_UNIFIED_MODELS = 200
+MAX_UNIFIED_MODEL_LEN = 200
+#: 允许出现在 unified_models.<name> 下的出口键；未知出口会被清理掉。
+_UNIFIED_REALMS = frozenset(("cn", "intl", "codearts"))
+
+
+def _clean_unified_models(raw):
+    """归一化为 ``{lowercase 对外名: {realm: 真实 model id}}``。
+
+    接受对象形状；坏条目一律忽略，绝不让一份手改的设置文件把网关打挂。
+    每个名字下至少要有一个合法 (realm, target) 对才会保留。
+    """
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for name, realms in raw.items():
+        key = str(name or "").strip().lower()
+        if not key or len(key) > MAX_UNIFIED_MODEL_LEN or not isinstance(realms, dict):
+            continue
+        mapping = {}
+        for realm, target in realms.items():
+            r = str(realm or "").strip().lower()
+            t = str(target or "").strip()
+            if r in _UNIFIED_REALMS and t and len(t) <= MAX_UNIFIED_MODEL_LEN:
+                mapping[r] = t
+        if mapping:
+            out[key] = mapping
+    return out
+
+
+def unified_models(accounts_dir):
+    """读取原始统一模型表（不看开关；面板在关着时也要能编辑）。"""
+    raw = load(accounts_dir).get(UNIFIED_MODELS_KEY)
+    return _clean_unified_models(raw)
+
+
+def unified_models_enabled(accounts_dir):
+    """统一模型层是否启用；缺键按关。"""
+    return load(accounts_dir).get(UNIFIED_MODELS_ENABLED_KEY) is True
+
+
+def set_unified_models_enabled(accounts_dir, enabled):
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data[UNIFIED_MODELS_ENABLED_KEY] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+def effective_unified_models(accounts_dir):
+    """开关关着时返回空表；所有消费者都走这里。"""
+    if not unified_models_enabled(accounts_dir):
+        return {}
+    return unified_models(accounts_dir)
+
+
+def set_unified_models(accounts_dir, raw):
+    """落盘并回读归一化后的表；超上限或名字过长直接拒绝。"""
+    cleaned = _clean_unified_models(raw)
+    if len(cleaned) > MAX_UNIFIED_MODELS:
+        raise ValueError("unified model table holds at most %d entries"
+                         % MAX_UNIFIED_MODELS)
+    with _lock:
+        data = load(accounts_dir)
+        data[UNIFIED_MODELS_KEY] = cleaned
+        save(accounts_dir, data)
+    return cleaned
+
+
+
+
+# ---------------------------------------------------------------------------
+# Claude 前缀别名 / 推理强度归一化（issue #853 后续：客户端直连）
+#
+# 两张表都是「客户端发什么 → 上游该收到什么」的映射，和上面的精确别名表互不
+# 影响：
+#   claude_aliases  - 前缀匹配，claude-sonnet-5 / claude-opus-4-1 ... 都归到
+#                     各自的真实模型 id；精确别名表仍然优先（先查精确表）。
+#   effort_aliases  - 推理档位，xhigh / ultra -> max。
+# 缺省（键不存在）时用代码内置的默认表 + 环境变量，见 wb_client_aliases。
+# 显式关：claude_aliases_enabled / effort_aliases_enabled 存 False，或
+# WB_CLAUDE_ALIASES / WB_EFFORT_ALIASES 设成 off。
+# ---------------------------------------------------------------------------
+CLAUDE_ALIASES_KEY = "claude_aliases"
+CLAUDE_ALIASES_ENABLED_KEY = "claude_aliases_enabled"
+EFFORT_ALIASES_KEY = "effort_aliases"
+EFFORT_ALIASES_ENABLED_KEY = "effort_aliases_enabled"
+MAX_EFFORT_ALIASES = 32
+MAX_EFFORT_ALIAS_LEN = 32
+
+
+def _client_alias_enabled(accounts_dir, settings_key, env_key):
+    configured = load(accounts_dir).get(settings_key)
+    if isinstance(configured, bool):
+        return configured
+    return os.environ.get(env_key, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def claude_aliases(accounts_dir):
+    """The stored ``claude-*`` prefix table (empty when the operator stored none)."""
+    raw = load(accounts_dir).get(CLAUDE_ALIASES_KEY)
+    return wb_client_aliases.parse_pairs(raw)
+
+
+def claude_aliases_enabled(accounts_dir):
+    """Whether the operator opted into Claude prefix aliases."""
+    return _client_alias_enabled(
+        accounts_dir, CLAUDE_ALIASES_ENABLED_KEY, "WB_CLAUDE_ALIASES_ENABLED")
+
+
+def set_claude_aliases(accounts_dir, raw):
+    cleaned = wb_client_aliases.parse_pairs(raw)
+    for prefix, target in cleaned.items():
+        if len(prefix) > MAX_MODEL_ALIAS_LEN or len(target) > MAX_MODEL_ALIAS_LEN:
+            raise ValueError("claude alias names must be at most %d characters"
+                             % MAX_MODEL_ALIAS_LEN)
+    with _lock:
+        data = load(accounts_dir)
+        data[CLAUDE_ALIASES_KEY] = cleaned
+        save(accounts_dir, data)
+    return cleaned
+
+
+def resolve_unified_model(name, realm, directory):
+    """按出口把对外统一名解析成真实 model id。
+
+    - 非统一名 / 表为空 / 开关关闭：原样返回（逐字节不变）。
+    - 该出口没有映射：原样返回，让上游按原 id 处理。
+    调用方应在 realm 已经确定之后调用本函数。
+    """
+    if not isinstance(name, str) or not name.strip():
+        return name
+    r = str(realm or "").strip().lower()
+    if not r:
+        return name
+    table = effective_unified_models(directory)
+    if not table:
+        return name
+    mapping = table.get(name.strip().lower())
+    if not mapping:
+        return name
+    return mapping.get(r, name)
+
+
+def set_claude_aliases_enabled(accounts_dir, enabled):
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data[CLAUDE_ALIASES_ENABLED_KEY] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+def effective_claude_aliases(accounts_dir):
+    """The prefix table to apply: nothing when the switch is off."""
+    if not claude_aliases_enabled(accounts_dir):
+        return {}
+    return wb_client_aliases.claude_table(claude_aliases(accounts_dir))
+
+
+def effort_aliases(accounts_dir):
+    """The stored effort table (empty when the operator stored none)."""
+    raw = load(accounts_dir).get(EFFORT_ALIASES_KEY)
+    return wb_client_aliases.parse_pairs(raw)
+
+
+def effort_aliases_enabled(accounts_dir):
+    """Whether the operator opted into effort-level normalization."""
+    return _client_alias_enabled(
+        accounts_dir, EFFORT_ALIASES_ENABLED_KEY, "WB_EFFORT_ALIASES_ENABLED")
+
+
+def set_effort_aliases(accounts_dir, raw):
+    cleaned = wb_client_aliases.parse_pairs(raw)
+    if len(cleaned) > MAX_EFFORT_ALIASES:
+        raise ValueError("effort alias table holds at most %d entries"
+                         % MAX_EFFORT_ALIASES)
+    for source, target in cleaned.items():
+        if len(source) > MAX_EFFORT_ALIAS_LEN or len(target) > MAX_EFFORT_ALIAS_LEN:
+            raise ValueError("effort alias names must be at most %d characters"
+                             % MAX_EFFORT_ALIAS_LEN)
+    with _lock:
+        data = load(accounts_dir)
+        data[EFFORT_ALIASES_KEY] = cleaned
+        save(accounts_dir, data)
+    return cleaned
+
+
+def set_effort_aliases_enabled(accounts_dir, enabled):
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data[EFFORT_ALIASES_ENABLED_KEY] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+def effective_effort_aliases(accounts_dir):
+    """The effort table to apply: nothing when the switch is off."""
+    if not effort_aliases_enabled(accounts_dir):
+        return {}
+    return wb_client_aliases.effort_table(effort_aliases(accounts_dir))
 # 清单写进客户端配置后会被逐条展开；200 条已远超任何出口的模型数，上限只挡
 # 手编 settings.json 把客户端配置撑爆。
 MAX_AGENT_MODELS = 200
@@ -1780,8 +1916,8 @@ def set_ui_language(accounts_dir, value):
 
 
 UPSTREAM_DEFAULTS = {
-    "header_timeout_seconds": 45,
-    "idle_timeout_seconds": 90,
+    "header_timeout_seconds": 120,
+    "idle_timeout_seconds": 300,
     "device_token": "",
     "device_token_file": "",
 }
@@ -2003,6 +2139,196 @@ def set_media_config(accounts_dir, patch):
         save(accounts_dir, data)
     return merged
 
+# ---------------------------------------------------------------- 去水印（本地后处理）
+#
+# 纯本地像素运算，**不碰上游、不消耗积分**，所以它比生图安全得多。仍然默认关，
+# 理由只有一条：它是一条新的写接口，升级不该凭空多出一个能读任意 URL 的入口。
+#
+# `min_blank_px` 与 `white_lum` 是「多白才算留白」的判定阈值。做成配置而不是写死，
+# 是因为不同渠道产物的压缩噪声不一样：太严会把可裁的图判成不可裁（422），太松
+# 会把画面内容裁掉一截。默认 90px / 248 是实测能过的那组。
+
+WATERMARK_DEFAULTS = {
+    "enabled": False,
+    "min_blank_px": 90,
+    "white_lum": 248.0,
+    # 像素预算。纯 Python 逐行扫，比 Go 慢两个数量级，所以默认压到 2000 万像素
+    # （约 5000x4000），超过直接 413 而不是让一个请求占满 CPU 半分钟。
+    "max_pixels": 20000000,
+}
+
+WATERMARK_MINIMUMS = {
+    "min_blank_px": 1,
+    "white_lum": 200.0,
+    "max_pixels": 1000000,
+}
+
+WATERMARK_LIMITS = {
+    "min_blank_px": 4096,
+    "white_lum": 255.0,
+    "max_pixels": 100000000,
+}
+
+#: 允许小数的项。其余项必须是整数。
+WATERMARK_FLOAT_KEYS = ("white_lum",)
+
+
+def validate_watermark_patch(raw):
+    """严格校验面板提交的去水印设置补丁。未知键报错，理由同 media。"""
+    out = {}
+    for key, value in (raw or {}).items():
+        if key not in WATERMARK_DEFAULTS:
+            raise ValueError("unknown watermark setting %r" % key)
+        if key == "enabled":
+            if not isinstance(value, bool):
+                raise ValueError("enabled must be true or false")
+            out[key] = value
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("%s must be a number" % key)
+        if key in WATERMARK_FLOAT_KEYS:
+            value = float(value)
+        else:
+            if value != int(value):
+                raise ValueError("%s must be a whole number" % key)
+            value = int(value)
+        if value < WATERMARK_MINIMUMS[key]:
+            raise ValueError("%s cannot be less than %s"
+                             % (key, WATERMARK_MINIMUMS[key]))
+        if value > WATERMARK_LIMITS[key]:
+            raise ValueError("%s cannot be more than %s"
+                             % (key, WATERMARK_LIMITS[key]))
+        out[key] = value
+    return out
+
+
+def watermark_config(accounts_dir, environ=None):
+    """去水印设置（坏值回落默认）。`WB_WATERMARK_ENABLED=1` 可临时强开总闸。"""
+    stored = load(accounts_dir).get("watermark")
+    stored = stored if isinstance(stored, dict) else {}
+    out = {}
+    for key, default in WATERMARK_DEFAULTS.items():
+        value = stored.get(key, default)
+        if key == "enabled":
+            out[key] = value if isinstance(value, bool) else default
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            out[key] = default
+            continue
+        if value < WATERMARK_MINIMUMS[key] or value > WATERMARK_LIMITS[key]:
+            out[key] = default
+            continue
+        out[key] = float(value) if key in WATERMARK_FLOAT_KEYS else int(value)
+    environ = os.environ if environ is None else environ
+    if str(environ.get("WB_WATERMARK_ENABLED") or "").strip() == "1":
+        out["enabled"] = True
+    return out
+
+
+def set_watermark_config(accounts_dir, patch):
+    """持久化一份校验过的去水印设置补丁。"""
+    clean = validate_watermark_patch(patch)
+    with _lock:
+        data = load(accounts_dir)
+        data["watermark"] = deep_merge(data.get("watermark"), clean)
+        save(accounts_dir, data)
+    return clean
+
+# ---------------------------------------------------------------- 文本嵌入
+#
+# 嵌入按 token 计费，比生图便宜得多，但它是**批量**接口：一次 256 条输入就是
+# 256 份 token。所以除了总闸，还有一个 `max_inputs` 上限，避免一次调用把整池
+# 额度吃掉。
+#
+# `model` 留空表示用 `bge-m3`（上游唯一实测可用的嵌入模型）。做成可配置是为了
+# 上游将来上架新模型时不用改代码——但默认值不变。
+
+EMBEDDINGS_DEFAULTS = {
+    "enabled": False,
+    "model": "bge-m3",
+    "max_inputs": 256,
+}
+
+EMBEDDINGS_MINIMUMS = {"max_inputs": 1}
+EMBEDDINGS_LIMITS = {"max_inputs": 2048}
+
+#: 模型名的长度上限。够长到装下任何真实模型 id，又挡住把整个文档塞进这个字段。
+EMBEDDINGS_MODEL_MAX = 128
+
+
+def validate_embeddings_patch(raw):
+    """严格校验面板提交的嵌入设置补丁。"""
+    out = {}
+    for key, value in (raw or {}).items():
+        if key not in EMBEDDINGS_DEFAULTS:
+            raise ValueError("unknown embeddings setting %r" % key)
+        if key == "enabled":
+            if not isinstance(value, bool):
+                raise ValueError("enabled must be true or false")
+            out[key] = value
+            continue
+        if key == "model":
+            if not isinstance(value, str):
+                raise ValueError("model must be a string")
+            model = value.strip()
+            if not model:
+                raise ValueError("model cannot be empty")
+            if len(model) > EMBEDDINGS_MODEL_MAX:
+                raise ValueError("model cannot be longer than %d characters"
+                                 % EMBEDDINGS_MODEL_MAX)
+            out[key] = model
+            continue
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("%s must be a whole number" % key)
+        if value < EMBEDDINGS_MINIMUMS[key]:
+            raise ValueError("%s cannot be less than %d"
+                             % (key, EMBEDDINGS_MINIMUMS[key]))
+        if value > EMBEDDINGS_LIMITS[key]:
+            raise ValueError("%s cannot be more than %d"
+                             % (key, EMBEDDINGS_LIMITS[key]))
+        out[key] = value
+    return out
+
+
+def embeddings_config(accounts_dir, environ=None):
+    """嵌入设置（坏值回落默认）。`WB_EMBEDDINGS_ENABLED=1` 可临时强开总闸。"""
+    stored = load(accounts_dir).get("embeddings")
+    stored = stored if isinstance(stored, dict) else {}
+    out = {}
+    for key, default in EMBEDDINGS_DEFAULTS.items():
+        value = stored.get(key, default)
+        if key == "enabled":
+            out[key] = value if isinstance(value, bool) else default
+            continue
+        if key == "model":
+            if not isinstance(value, str) or not value.strip():
+                out[key] = default
+            elif len(value.strip()) > EMBEDDINGS_MODEL_MAX:
+                out[key] = default
+            else:
+                out[key] = value.strip()
+            continue
+        if (isinstance(value, bool) or not isinstance(value, int)
+                or value < EMBEDDINGS_MINIMUMS[key]
+                or value > EMBEDDINGS_LIMITS[key]):
+            out[key] = default
+        else:
+            out[key] = value
+    environ = os.environ if environ is None else environ
+    if str(environ.get("WB_EMBEDDINGS_ENABLED") or "").strip() == "1":
+        out["enabled"] = True
+    return out
+
+
+def set_embeddings_config(accounts_dir, patch):
+    """持久化一份校验过的嵌入设置补丁。"""
+    clean = validate_embeddings_patch(patch)
+    with _lock:
+        data = load(accounts_dir)
+        data["embeddings"] = deep_merge(data.get("embeddings"), clean)
+        save(accounts_dir, data)
+    return clean
+
 PROMPT_DEFAULTS = {
     "mode": "passthrough",
     "file": "",
@@ -2083,6 +2409,28 @@ def set_enable_anthropic_messages(accounts_dir, enabled):
     with _lock:
         data = load(accounts_dir)
         data["enable_anthropic_messages"] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+def audio_enabled(accounts_dir, kind):
+    """Whether the TTS or ASR endpoint is exposed by this gateway.
+
+    Both endpoints are opt-in: they spend the same account credits as chat,
+    and an installation that only wants text should not accidentally expose
+    them to every client holding an API key.
+    """
+    key = "tts_enabled" if kind == "tts" else "asr_enabled"
+    return load(accounts_dir).get(key) is True
+
+
+def set_audio_enabled(accounts_dir, kind, enabled):
+    """Persist one audio capability switch and return its boolean value."""
+    key = "tts_enabled" if kind == "tts" else "asr_enabled"
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data[key] = enabled
         save(accounts_dir, data)
     return enabled
 
@@ -2338,28 +2686,6 @@ def set_egress_backoff_enabled(accounts_dir, enabled):
     with _lock:
         data = load(accounts_dir)
         data[EGRESS_BACKOFF_ENABLED_KEY] = enabled
-        save(accounts_dir, data)
-    return enabled
-
-
-def client_geo_enabled(accounts_dir):
-    """Whether the panel resolves the region of a client address.
-
-    On unless the operator turns it off: the answer is decoration only (a
-    provider that is unreachable leaves the column empty, never a failed
-    request), and the lookups run off the request path in a rate-limited
-    background thread (see wb_client_geo). Turning it off stops new lookups;
-    entries already cached stay visible.
-    """
-    return load(accounts_dir).get(CLIENT_GEO_ENABLED_KEY) is not False
-
-
-def set_client_geo_enabled(accounts_dir, enabled):
-    """Persist the client-region switch. Returns the stored boolean."""
-    enabled = bool(enabled)
-    with _lock:
-        data = load(accounts_dir)
-        data[CLIENT_GEO_ENABLED_KEY] = enabled
         save(accounts_dir, data)
     return enabled
 
@@ -2873,6 +3199,80 @@ DAILY_CHAT_STARTUP_CATCHUP_KEY = "daily_chat_startup_catchup"
 DAILY_CHAT_WEB_FALLBACK_ACTIVITY_KEY = "daily_chat_web_fallback_activity"
 DAILY_CHAT_PREFER_FLASH_KEY = "daily_chat_prefer_flash"
 
+#: 国内版签到 + 猫猫旅行的每日随机时段窗口（CST，左闭右开）。默认 08:00–09:59。
+CN_REWARDS_WINDOW = (8, 10)
+CN_REWARDS_RANDOM_KEY = "cn_rewards_random"
+
+
+def _draw_cn_rewards_time():
+    """在 CN_REWARDS_WINDOW 里抽一个分钟级时刻，返回 "HH:MM"。"""
+    start = CN_REWARDS_WINDOW[0] * 60
+    end = CN_REWARDS_WINDOW[1] * 60
+    if end <= start:
+        start, end = 8 * 60, 10 * 60
+    minute = random.randint(start, end - 1)
+    return "%02d:%02d" % (minute // 60, minute % 60)
+
+
+def cn_rewards_random_enabled(accounts_dir):
+    return load(accounts_dir).get("cn_rewards_random_enabled") is True
+
+
+def set_cn_rewards_random_enabled(accounts_dir, enabled):
+    if not isinstance(enabled, bool):
+        raise ValueError("cn_rewards_random_enabled must be true or false")
+    with _lock:
+        data = load(accounts_dir)
+        data["cn_rewards_random_enabled"] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+def cn_rewards_day_start(now):
+    """Beijing midnight as epoch seconds, independent of the statistics timezone."""
+    offset = wb_time.BEIJING_OFFSET
+    return ((int(now) + offset) // 86400) * 86400 - offset
+
+
+def cn_rewards_date(now):
+    return time.strftime("%Y-%m-%d", time.gmtime(now + wb_time.BEIJING_OFFSET))
+
+
+def cn_rewards_schedule(accounts_dir, now):
+    """Return the tasks with no hourly override and today's persisted slot."""
+    with _lock:
+        data = load(accounts_dir)
+        if data.get("cn_rewards_random_enabled") is not True:
+            return (), {}
+        schedule = data.get("schedule")
+        if not isinstance(schedule, dict):
+            schedule = {}
+        tasks = tuple(key for key in ("checkin", "travel")
+                      if _normalize_hours(schedule.get(key)) is None)
+        if not tasks:
+            return (), {}
+        today = cn_rewards_date(now)
+        state = data.get(CN_REWARDS_RANDOM_KEY)
+        if (not isinstance(state, dict) or state.get("date") != today
+                or not isinstance(state.get("time"), str)
+                or not _normalize_times([state["time"]])):
+            state = {"date": today, "time": _draw_cn_rewards_time()}
+            data[CN_REWARDS_RANDOM_KEY] = state
+            save(accounts_dir, data)
+        return tasks, state
+
+
+def complete_cn_rewards(accounts_dir, date, tasks, pending):
+    with _lock:
+        data = load(accounts_dir)
+        state = data.get(CN_REWARDS_RANDOM_KEY)
+        if not isinstance(state, dict) or state.get("date") != date:
+            return
+        done = set(state.get("done") or ()) | set(tasks)
+        data[CN_REWARDS_RANDOM_KEY] = dict(state, done=sorted(done),
+                                           pending=sorted(pending))
+        save(accounts_dir, data)
+
 
 def _clean_models(value):
     """Normalize a candidate list: strings only, de-duplicated, order kept."""
@@ -3107,6 +3507,37 @@ def set_local_web_tools(accounts_dir, enabled):
         data["local_web_tools"] = enabled
         save(accounts_dir, data)
     return enabled
+
+
+WEB_GATEWAY_KEY = "web_gateway"
+
+
+def web_gateway(accounts_dir):
+    """Stored web-gateway config, normalized; defaults when absent.
+
+    形状与校验交给 ``wb_webgateway.settings``，这里只负责存取，避免两份
+    默认值各自漂移。导入失败时回默认值，让网关在缺包时仍能启动。
+    """
+    try:
+        import wb_webgateway.settings as gateway_settings
+    except Exception:
+        return {}
+    return gateway_settings.normalize(load(accounts_dir).get(WEB_GATEWAY_KEY))
+
+
+def set_web_gateway(accounts_dir, config):
+    """Persist the web-gateway config. Raises ValueError on invalid input."""
+    import wb_webgateway.settings as gateway_settings
+
+    errors = gateway_settings.validate(config)
+    if errors:
+        raise ValueError("; ".join(errors))
+    normalized = gateway_settings.normalize(config)
+    with _lock:
+        data = load(accounts_dir)
+        data[WEB_GATEWAY_KEY] = normalized
+        save(accounts_dir, data)
+    return normalized
 
 
 def accounts_collapsed(accounts_dir):
@@ -3599,6 +4030,120 @@ def find_proxy_slot(accounts_dir, slot_id):
         if entry["id"] == slot_id:
             return entry
     return None
+
+
+# ------------------------------------------------------------------
+# 模型 6004 逐级降级链与限流映射（默认关闭：显式开启后才在 6004 撞线时换模型）
+# ------------------------------------------------------------------
+MODEL_FALLBACK_KEY = "model_fallback"
+
+
+def model_fallback_config(accounts_dir):
+    """Return normalized `{enabled, auto_chain, chains}` for 6004 model fallback."""
+    raw = load(accounts_dir).get(MODEL_FALLBACK_KEY)
+    if not isinstance(raw, dict):
+        return {"enabled": False, "auto_chain": False, "chains": {}}
+    return {
+        "enabled": raw.get("enabled") is True,
+        "auto_chain": raw.get("auto_chain") is True,
+        "chains": wb_model_fallback.normalize_chains(raw.get("chains")),
+    }
+
+
+def validate_model_fallback_patch(raw):
+    """Validate an incoming `model_fallback` patch dict for `/settings/save`."""
+    return wb_model_fallback.validate_config_patch(raw)
+
+
+def set_model_fallback_config(accounts_dir, patch):
+    """Persist validated `model_fallback` fields and return the normalized config."""
+    clean = validate_model_fallback_patch(patch)
+    with _lock:
+        data = load(accounts_dir)
+        cur = model_fallback_config(accounts_dir)
+        if "enabled" in clean:
+            cur["enabled"] = clean["enabled"]
+        if "auto_chain" in clean:
+            cur["auto_chain"] = clean["auto_chain"]
+        if "chains" in clean:
+            cur["chains"] = clean["chains"]
+        data[MODEL_FALLBACK_KEY] = cur
+        save(accounts_dir, data)
+    return cur
+
+
+# ------------------------------------------------------------------
+# 入站 IP 黑名单（IPv4 / IPv6 / CIDR）
+# ------------------------------------------------------------------
+IP_BLACKLIST_KEY = "ip_blacklist"
+MAX_IP_BLACKLIST_ENTRIES = 512
+
+
+def parse_ip_blacklist(entries):
+    """Validate and canonicalize a list of IPv4/IPv6/CIDR strings."""
+    if not isinstance(entries, list):
+        raise ValueError("ip_blacklist must be a list of IP or CIDR strings")
+    if len(entries) > MAX_IP_BLACKLIST_ENTRIES:
+        raise ValueError(
+            "ip_blacklist cannot exceed %d entries" % MAX_IP_BLACKLIST_ENTRIES
+        )
+    out = []
+    seen = set()
+    for idx, item in enumerate(entries, 1):
+        if not isinstance(item, str):
+            raise ValueError("第 %d 项必须是字符串" % idx)
+        text = item.strip()
+        if not text:
+            continue
+        try:
+            if "/" in text:
+                canonical = str(ipaddress.ip_network(text, strict=False))
+            else:
+                canonical = str(ipaddress.ip_address(text))
+        except ValueError:
+            raise ValueError("第 %d 项不是合法的 IP 或 CIDR：%r" % (idx, text))
+        if canonical not in seen:
+            seen.add(canonical)
+            out.append(canonical)
+    return out
+
+
+def ip_blacklist(accounts_dir):
+    """Return canonical persisted inbound IP/CIDR blacklist (fail-safe [] on corrupt data)."""
+    raw = load(accounts_dir).get(IP_BLACKLIST_KEY)
+    if not isinstance(raw, list):
+        return []
+    out = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()
+        if not text:
+            continue
+        try:
+            if "/" in text:
+                canonical = str(ipaddress.ip_network(text, strict=False))
+            else:
+                canonical = str(ipaddress.ip_address(text))
+        except ValueError:
+            continue
+        if canonical not in seen:
+            seen.add(canonical)
+            out.append(canonical)
+        if len(out) >= MAX_IP_BLACKLIST_ENTRIES:
+            break
+    return out
+
+
+def set_ip_blacklist(accounts_dir, entries):
+    """Validate and persist the inbound IP/CIDR blacklist."""
+    cleaned = parse_ip_blacklist(entries)
+    with _lock:
+        data = load(accounts_dir)
+        data[IP_BLACKLIST_KEY] = cleaned
+        save(accounts_dir, data)
+    return cleaned
 
 
 class PanelSessions(object):

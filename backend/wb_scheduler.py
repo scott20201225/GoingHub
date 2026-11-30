@@ -15,6 +15,7 @@ import random
 import wb_tasks
 import wb_quota_scan
 import wb_settings
+import wb_time
 from wb_tasks import do_cat_travel
 
 #: 网页活跃时段到期后还能补多久（分钟）。两个时段相隔 12 小时，所以 12 小时既覆盖
@@ -26,6 +27,21 @@ DAILY_CHAT_BATCH_SLACK = 60
 #: 都有 20~30 秒超时），留上限是为了「上游一直滴数据 / DNS 卡住」这种病态情况：
 #: 到了上限就不再开新的工作线程，宁可这一轮跳过账号，也不让线程无限堆。
 DAILY_CHAT_ABANDONED_MAX = 8
+#: 国内版签到 / 猫猫旅行的随机时段最多晚多久还能补跑（分钟）。时段落在
+#: 08:00–10:00，180 分钟足以覆盖「巡检被占住 / 进程在窗口内重启」，又不会把上午
+#: 的时段挪到下午才跑。
+CN_REWARDS_GRACE_MINUTES = 180
+
+
+def _slot_offset_minutes(value):
+    """把 "HH:MM" 折成当天第几分钟；非法值返回 None。"""
+    try:
+        hour, minute = [int(part) for part in str(value or "").split(":")]
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return hour * 60 + minute
 
 
 def _proxy_module():
@@ -70,13 +86,17 @@ def keepalive_lead_seconds():
     return hours * 3600
 
 
-def keepalive_due(expires_at, now=None, lead=None):
+def keepalive_due(expires_at, now=None, lead=None, confirmed_401=False):
     """Token 是否该续期。
 
+    confirmed_401 为 True 表示上游已明确回 401，即便 JWT 的 exp 尚未到
+    期也必须立刻刷新（不再误判为 AT 仍有效）。
     expires_at <= 0 表示拿不到到期时间（opaque token，或上游回执里没有
     expiresAt），此时无法判断剩余寿命，按「该续」处理 —— 这正是保活的意义。
     旧代码写成 `if exp and ...`，这类账号因此永远不会被续期。
     """
+    if confirmed_401:
+        return True
     if lead is None:
         lead = keepalive_lead_seconds()
     if now is None:
@@ -95,8 +115,11 @@ class Scheduler:
         self.pool = pool
         # 默认排程对齐 Sliverkiss/workbuddy2api (CST 24小时制)；实际值从
         # settings.json 的 schedule 段读取，缺省 / 非法回落这些默认值。
-        self.checkin_hours = [9, 21]     # 每日 09:00、21:00 签到
-        self.travel_hours = [9, 21]      # 每日 09:00 派出、21:00 领奖闭环
+        self.checkin_hours = [9, 21]
+        self.travel_hours = [9, 21]
+        self.codearts_checkin_hours = self.checkin_hours
+        self.cn_rewards_tasks = ()
+        self.cn_rewards_state = {}
         self.keepalive_hours = [22]      # 每日 22:00 集中 Token 保活检查
         self.cat_hours = [1]             # 每日 01:00 夜猫子专属任务
         # 网页活跃（国际版每日活跃）的独立时段，HH:MM；空 = 当天随机抽两个。
@@ -217,6 +240,10 @@ class Scheduler:
                     except Exception as exc:
                         self.log(f"排程执行异常: {exc}")
                     time.sleep(65) # 避开当前这一分钟重复触发
+                try:
+                    self._execute_cn_rewards(time.time())
+                except Exception as exc:
+                    self.log(f"国内版任务随机时段执行异常: {exc}")
             # 模型额度窗口探针：不受 enabled 影响。窗口是按首次请求起算的，
             # 到点没人请求就不会开始新一轮，这件事跟签到/保活开关无关。
             self._run_window_probes()
@@ -328,6 +355,7 @@ class Scheduler:
             return False
         try:
             hours = wb_settings.schedule_hours(directory)
+            random_tasks, random_state = wb_settings.cn_rewards_schedule(directory, time.time())
         except Exception:
             return False
         try:
@@ -342,17 +370,24 @@ class Scheduler:
                 wb_settings.daily_chat_times(directory))
         except Exception:
             pass
-        changed = (hours["checkin"] != self.checkin_hours
-                   or hours["travel"] != self.travel_hours
+        checkin = [] if "checkin" in random_tasks else hours["checkin"]
+        travel = [] if "travel" in random_tasks else hours["travel"]
+        changed = (checkin != self.checkin_hours or travel != self.travel_hours
+                   or hours["checkin"] != self.codearts_checkin_hours
                    or hours["keepalive"] != self.keepalive_hours
                    or hours["cat"] != self.cat_hours
-                   or times != self.daily_chat_times)
-        self.checkin_hours = hours["checkin"]
-        self.travel_hours = hours["travel"]
+                   or times != self.daily_chat_times
+                   or random_tasks != self.cn_rewards_tasks
+                   or random_state != self.cn_rewards_state)
+        self.checkin_hours = checkin
+        self.travel_hours = travel
+        self.codearts_checkin_hours = hours["checkin"]
         self.keepalive_hours = hours["keepalive"]
         self.cat_hours = hours["cat"]
         self.daily_chat_times = times
-        self.all_hours = sorted(set(self.checkin_hours + self.travel_hours
+        self.cn_rewards_tasks = random_tasks
+        self.cn_rewards_state = random_state
+        self.all_hours = sorted(set(checkin + travel + self.codearts_checkin_hours
                                     + self.keepalive_hours + self.cat_hours))
         if changed:
             self._calc_next_fire()
@@ -370,12 +405,51 @@ class Scheduler:
             # 今天
             t_struct = time.struct_time((now.tm_year, now.tm_mon, now.tm_mday, next_h, 0, 0, 0, 0, -1))
         else:
-            # 明天第一个小时
-            t_tomorrow = time.time() + 86400
-            now_tom = time.localtime(t_tomorrow)
-            first_h = self.all_hours[0]
-            t_struct = time.struct_time((now_tom.tm_year, now_tom.tm_mon, now_tom.tm_mday, first_h, 0, 0, 0, 0, -1))
-        self.next_run_time = time.strftime("%Y-%m-%d %H:%M:%S", t_struct)
+            t_struct = time.struct_time((now.tm_year, now.tm_mon, now.tm_mday + 1,
+                                         self.all_hours[0], 0, 0, 0, 0, -1))
+        current = time.time()
+        candidates = self._cn_rewards_slots(current)
+        if candidates:
+            slot = min(candidates.values())
+            if slot < time.mktime(t_struct):
+                beijing = time.gmtime(slot + wb_time.BEIJING_OFFSET)
+                self.next_run_time = time.strftime("%Y-%m-%d %H:%M:%S", beijing) + " (UTC+8)"
+                return
+        self.next_run_time = time.strftime("%Y-%m-%d %H:%M:%S",
+                                           time.localtime(time.mktime(t_struct)))
+
+    def _cn_rewards_slots(self, now):
+        """Unfinished slots for the current Beijing day, including catch-up."""
+        state = self.cn_rewards_state
+        target = _slot_offset_minutes(state.get("time"))
+        if target is None or state.get("date") != wb_settings.cn_rewards_date(now):
+            return {}
+        start = wb_settings.cn_rewards_day_start(now)
+        slots = {task: start + target * 60 for task in self.cn_rewards_tasks}
+        if "travel" in slots and state.get("pending"):
+            slots["claim"] = start + 21 * 3600
+        done = state.get("done") or ()
+        return {task: slot for task, slot in slots.items()
+                if task not in done
+                and now - slot <= CN_REWARDS_GRACE_MINUTES * 60}
+
+    def _execute_cn_rewards(self, now):
+        due = tuple(task for task, slot in self._cn_rewards_slots(now).items()
+                    if slot <= now)
+        if not due or not self._run_lock.acquire(blocking=False):
+            return False
+        try:
+            state = self.cn_rewards_state
+            pending = set(state.get("pending") or ())
+            if not self._run_cycle("国内版福利排程", cn_rewards=due, pending=pending):
+                return False
+            directory = self.pool.dir
+            wb_settings.complete_cn_rewards(directory, state["date"], due, pending)
+            self.cn_rewards_state = dict(state, done=sorted(set(state.get("done") or ()) | set(due)),
+                                         pending=sorted(pending))
+            return True
+        finally:
+            self._run_lock.release()
 
     def trigger_now(self):
         """手动立即触发一次调度检查。"""
@@ -396,7 +470,7 @@ class Scheduler:
             self._run_lock.release()
 
     def _run_cycle(self, trigger_reason="周期巡检", force=False,
-                   daily_chat_only=False):
+                   daily_chat_only=False, *, cn_rewards=(), pending=None):
         self.last_run_time = time.strftime("%Y-%m-%d %H:%M:%S")
         self.log(f"开始执行任务 ({trigger_reason})...")
 
@@ -407,21 +481,28 @@ class Scheduler:
         daily_chat_count = 0
         daily_chat_targets = []
         cycle_hour = time.localtime().tm_hour
-        run_checkin = (not daily_chat_only
-                       and (force or cycle_hour in self.checkin_hours))
-        run_travel = (not daily_chat_only
-                      and (force or cycle_hour in self.travel_hours))
-        run_keepalive = (not daily_chat_only
-                         and (force or cycle_hour in self.keepalive_hours))
-        run_cat = (not daily_chat_only
-                   and (force or cycle_hour in self.cat_hours))
+        regular = not daily_chat_only and not cn_rewards
+        run_checkin = ("checkin" in cn_rewards
+                       or (regular and (force or cycle_hour in self.checkin_hours)))
+        run_travel = ("travel" in cn_rewards
+                      or (regular and (force or cycle_hour in self.travel_hours)))
+        run_claim = "claim" in cn_rewards
+        codearts_checkin = regular and (force or cycle_hour in self.codearts_checkin_hours)
+        run_keepalive = regular and (force or cycle_hour in self.keepalive_hours)
+        run_cat = regular and (force or cycle_hour in self.cat_hours)
         if not self.pool:
             self.log("账号池不可用，跳过本次巡检")
             return
         accounts = list(self.pool.accounts)
+        if cn_rewards:
+            accounts = [acc for acc in accounts if acc.realm == "cn"]
+            if run_claim:
+                accounts = [acc for acc in accounts if acc.uid in pending]
+                if not accounts:
+                    return True
 
         if not accounts and not (
-                self._codearts_checkin_pending(run_checkin)
+                self._codearts_checkin_pending(codearts_checkin)
                 or self._codearts_keepalive_pending(run_keepalive)):
             self.log("暂无可用的活跃账号，跳过本次巡检")
             return
@@ -430,16 +511,16 @@ class Scheduler:
         # 总开关（settings.daily_activity，缺省开）：显式关掉时排程不再跑国际版
         # 每日活跃——时段命中、「立即巡检保活」(force) 与启动补跑都跳过；启动补跑
         # 留到开关重新打开后再消费。面板上的单账号 / 批量手动打卡是显式操作，不受影响。
-        activity_on = self._daily_activity_on()
+        activity_on = not cn_rewards and self._daily_activity_on()
         catchup = self._consume_startup_catchup() if activity_on else False
         run_daily_chat = activity_on and (
             force or daily_chat_only or catchup
-            or (not self.daily_chat_times and run_checkin))
-        if not activity_on:
+            or (not self.daily_chat_times and codearts_checkin))
+        if not activity_on and not cn_rewards:
             if not self._daily_activity_notice:
                 self._daily_activity_notice = True
                 self.log("国际版每日活跃已在设置中关闭（daily_activity=false），本轮跳过")
-        else:
+        elif activity_on:
             self._daily_activity_notice = False
 
         for idx, acc in enumerate(accounts):
@@ -467,21 +548,31 @@ class Scheduler:
             # account - it only keeps the credential fresh.
             task_active = acc.task_active()
             rewards_ran = False
-            # 1. 检查 Token 剩余寿命（低于提前量就刷新保活）
-            if run_keepalive:
-                exp = acc.expires_at or 0
-                if keepalive_due(exp):
-                    if exp:
-                        left = int(exp - time.time())
-                        detail = f"剩余 {left}s" if left > 0 else f"已过期 {-left}s"
-                    else:
-                        detail = "到期时间未知"
-                    self.log(f"账号 [{uid8}] Token {detail}，执行主动保活刷新...")
-                    if acc.refresh():
-                        refreshed_count += 1
-                        self.log(f"✓ 账号 [{uid8}] Token 自动保活刷新成功")
-                    else:
-                        self.log(f"! 账号 [{uid8}] Token 保活刷新失败: {acc.last_error}")
+            # 1. 检查 Token 剩余寿命（低于提前量或已确认 401 时刷新保活；不可续期跳过并提示）
+            if run_keepalive and not getattr(acc, "is_api_key", False):
+                no_rt = hasattr(acc, "refresh_token") and not getattr(acc, "refresh_token", "")
+                if getattr(acc, "refresh_revoked", False) or no_rt:
+                    why_nr = ("refresh token 已吊销"
+                              if getattr(acc, "refresh_revoked", False)
+                              else "缺少 refresh token")
+                    self.log(f"跳过账号 [{uid8}] 保活：不可续期（{why_nr}），请重新登录")
+                else:
+                    exp = acc.expires_at or 0
+                    confirmed_401 = bool(getattr(acc, "auth_failed_401", False))
+                    if keepalive_due(exp, confirmed_401=confirmed_401):
+                        if confirmed_401:
+                            detail = "已确认 401"
+                        elif exp:
+                            left = int(exp - time.time())
+                            detail = f"剩余 {left}s" if left > 0 else f"已过期 {-left}s"
+                        else:
+                            detail = "到期时间未知"
+                        self.log(f"账号 [{uid8}] Token {detail}，执行主动保活刷新...")
+                        if acc.refresh():
+                            refreshed_count += 1
+                            self.log(f"✓ 账号 [{uid8}] Token 自动保活刷新成功")
+                        else:
+                            self.log(f"! 账号 [{uid8}] Token 保活刷新失败: {acc.last_error}")
 
             # 2. 如果是国内版账号，检查每日签到与猫猫旅行
             if acc.realm == "cn" and task_active:
@@ -506,9 +597,22 @@ class Scheduler:
                             self.log(f"! 账号 [{uid8}] 对话活跃上报失败: {res.get('error') or res.get('msg')}")
                         time.sleep(1.0)
 
+                if run_claim:
+                    result = do_cat_travel(acc, claim_only=True)
+                    action = result.get("action")
+                    if action in ("claim", "idle", "skip"):
+                        pending.discard(acc.uid)
+                    if action == "claim":
+                        travel_count += 1
+                        self.log(f"账号 [{uid8}] {result.get('msg')}")
+                    elif not result.get("ok"):
+                        self.log(f"账号 [{uid8}] 猫猫旅行领奖未成功: {result.get('msg')}")
+
                 if run_travel:
                     # 检查猫猫旅行与 Buddy 盲盒
                     tr = do_cat_travel(acc)
+                    if "travel" in cn_rewards and tr.get("action") in ("depart", "traveling"):
+                        pending.add(acc.uid)
                     if tr.get("action") == "claim":
                         travel_count += 1
                         self.log(f"🐱 账号 [{uid8}] 猫猫日常处理: {tr.get('msg')}")
@@ -518,6 +622,8 @@ class Scheduler:
                             self.log(f"🎁 账号 [{uid8}] {bo.get('msg')}")
                             time.sleep(1.0)
                         tr2 = do_cat_travel(acc)
+                        if "travel" in cn_rewards and tr2.get("action") in ("depart", "traveling"):
+                            pending.add(acc.uid)
                         if tr2.get("action") == "depart":
                             self.log(f"🐱 账号 [{uid8}] 猫猫日常处理: {tr2.get('msg')}")
                     elif tr.get("action") == "depart":
@@ -553,9 +659,10 @@ class Scheduler:
         if daily_chat_targets:
             daily_chat_count = self._run_daily_chat_batch(daily_chat_targets)
 
-        codearts_checkin_count = self._run_codearts_checkin(run_checkin)
+        codearts_checkin_count = self._run_codearts_checkin(codearts_checkin)
         codearts_keepalive_count = self._run_codearts_keepalive(run_keepalive)
         self.log(f"巡检完成：Token保活 {refreshed_count} 个，国内签到 {checkin_count} 个，CodeArts 签到 {codearts_checkin_count} 个，CodeArts 保活 {codearts_keepalive_count} 个，活跃上报 {report_count} 个，猫猫日常 {travel_count} 个，国际活跃 {daily_chat_count} 个")
+        return True
 
     def _codearts_keepalive_pending(self, run_keepalive):
         """Whether any enabled CodeArts account needs a token refresh now."""
@@ -895,9 +1002,14 @@ class Scheduler:
         travel = _hhmm(self.travel_hours)
         keepalive = _hhmm(self.keepalive_hours)
         cat = _hhmm(self.cat_hours)
-        mode_cn = ("整点排程 (签到 %s · 猫猫旅行 %s · 每日活跃上报 · "
+        slot = self.cn_rewards_state.get("time", "")
+        checkin_time = f"{slot} (UTC+8)" if "checkin" in self.cn_rewards_tasks else checkin
+        travel_time = (f"{slot} (UTC+8) / 21:00 (UTC+8) 补领"
+                       if "travel" in self.cn_rewards_tasks else travel)
+        mode = "每日随机时段" if self.cn_rewards_tasks else "整点排程"
+        mode_cn = ("%s (签到 %s · 猫猫旅行 %s · 每日活跃上报 · "
                    "Token保活 %s · 夜猫 %s) + 模型额度窗口探针"
-                   % (checkin, travel, keepalive, cat))
+                   % (mode, checkin_time, travel_time, keepalive, cat))
         mode_intl = ("账号 Token 自动保活与凭证常驻 (每日 %s 集中巡检) "
                      "+ 模型额度窗口探针" % keepalive)
         return {
@@ -907,6 +1019,8 @@ class Scheduler:
             "mode_intl": mode_intl,
             "last_run_time": self.last_run_time or "尚未运行",
             "next_run_time": self.next_run_time or "待调度",
+            # 今天的国内版随机时段；整点排程模式下为空串。
+            "cn_rewards_slot": slot,
             "windows": windows,
             "quota_scans": scans,
             # 国际版每日活跃的排程与现场：面板「任务与福利」页的状态块读这几项。

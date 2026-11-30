@@ -51,17 +51,17 @@ const paid = row({tier: {paid: true, package: 'Pro', checked_at: NOW, source: 'b
 check('付费号显示包名', paid.includes('>Pro<'), paid);
 check('付费号胶囊带 ok 高亮', paid.includes('class="badge mini ok"'), paid);
 
-/* ---- 2. 胶囊的位置：版本格里、区域徽章下方 ------------------------------- */
+/* ---- 2. 胶囊的位置：档位格里、凭证到期上方 ------------------------------- */
 
-const realmTdIdx = freeIntl.indexOf('data-label="版本"');
+const realmTdIdx = freeIntl.indexOf('data-label="档位"');
 const acctTdIdx = freeIntl.indexOf('data-label="账号"');
 const tierIdx = freeIntl.indexOf('>Free<');
-check('胶囊落在版本格', tierIdx > realmTdIdx && tierIdx < acctTdIdx, freeIntl);
-check('胶囊排在区域徽章后面', tierIdx > freeIntl.indexOf('国际版'), freeIntl);
-check('胶囊在「禁用模型」那行之前（不挤在账号格底部）',
+check('胶囊落在档位格', tierIdx > realmTdIdx && tierIdx < acctTdIdx, freeIntl);
+check('胶囊排在凭证到期前面', tierIdx < freeIntl.indexOf('到期：'), freeIntl);
+check('胶囊在「禁用模型」那行之前（不挤在标签格底部）',
   tierIdx < freeIntl.indexOf('+ 禁用模型'), freeIntl);
 
-const creditCell = freeIntl.slice(freeIntl.indexOf('data-label="积分"'), freeIntl.indexOf('data-label="请求"'));
+const creditCell = freeIntl.slice(freeIntl.indexOf('data-label="积分"'), freeIntl.indexOf('data-label="用量"'));
 check('积分格里不再出现档位胶囊', !creditCell.includes('Free'), creditCell);
 
 const mobileGroup = (freeIntl.match(/<span class="acct-mobile-badges">[\s\S]*?<\/span><\/div>/) || [''])[0];

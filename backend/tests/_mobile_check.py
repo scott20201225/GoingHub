@@ -231,13 +231,20 @@ def login(page):
 
 
 def goto_tab(page, tab):
-    btn = {
-        "gateway": "#btnNavGateway",
-        "analytics": "#btnNavAnalytics",
-        "logs": "#btnNavLogs",
-        "settings": "#btnNavSettings",
-    }[tab]
-    page.click(btn)
+    # The next console keeps only the four primary destinations in the phone
+    # bottom bar; settings and logs live in the More sheet. Use its public
+    # navigation entry point instead of clicking legacy desktop buttons that
+    # are intentionally hidden at this viewport.
+    if page.evaluate("document.documentElement.getAttribute('data-ui') === 'next'"):
+        page.evaluate("(tab) => nextGo(tab)", tab)
+    else:
+        btn = {
+            "gateway": "#btnNavGateway",
+            "analytics": "#btnNavAnalytics",
+            "logs": "#btnNavLogs",
+            "settings": "#btnNavSettings",
+        }[tab]
+        page.click(btn)
     page.wait_for_timeout(900)
 
 

@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import wb_accounts
 import wb_proxy as P
+import wb_rescue
 
 
 RESTRICT_BODY = json.dumps({
@@ -339,8 +340,10 @@ class ChannelGuardAttributionTests(unittest.TestCase):
         self._old_pool = P.POOL
         self._old_rotate = P.RESTRICTED_403_ROTATE_MAX
         P.RESTRICTED_403_ROTATE_MAX = 0
+        P.CONTENT_RESCUE.reset()
 
     def tearDown(self):
+        P.CONTENT_RESCUE.reset()
         P.POOL = self._old_pool
         P.RESTRICTED_403_ROTATE_MAX = self._old_rotate
 
@@ -366,17 +369,27 @@ class ChannelGuardAttributionTests(unittest.TestCase):
             "code": "11-128",
             "msg": "Illegal API invocation from an unapproved channel",
         }).encode("utf-8")
-        raised, upstream = self._run([http_error(400, body)])
+        expected_calls = 1 + wb_rescue.MAX_RESCUE_STAGE
+        raised, upstream = self._run([http_error(400, body) for _ in range(expected_calls)])
         self.assertIsInstance(raised, urllib.error.HTTPError)
-        self.assertEqual(len(upstream.calls), 1)
+        self.assertEqual(len(upstream.calls), expected_calls)
         self.assertEqual(getattr(raised, "account_uid", None), "400-user-1")
         self.assertEqual(getattr(raised, "proxy_slot", None), "slot-8")
         self.assertEqual(getattr(raised, "proxy_exit", None), "127.0.0.1:17913")
 
+        # 非 11-128 的普通 400 不进内容抢救，单次直出同样保留归因。
+        plain_400 = b'{"code":"bad_param","msg":"invalid parameter"}'
+        raised_plain, upstream_plain = self._run([http_error(400, plain_400)])
+        self.assertEqual(len(upstream_plain.calls), 1)
+        self.assertEqual(getattr(raised_plain, "account_uid", None), "400-user-1")
+        self.assertEqual(getattr(raised_plain, "proxy_slot", None), "slot-8")
+        self.assertEqual(getattr(raised_plain, "proxy_exit", None), "127.0.0.1:17913")
+
     def test_hundreds_of_400s_keep_the_attribution(self):
         body = b'{"code":11-128,"msg":"Illegal API invocation"}'
+        expected_calls = 1 + wb_rescue.MAX_RESCUE_STAGE
         for _ in range(22):
-            raised, _upstream = self._run([http_error(400, body)])
+            raised, _upstream = self._run([http_error(400, body) for _ in range(expected_calls)])
             self.assertEqual(getattr(raised, "account_uid", None), "400-user-1")
             self.assertEqual(getattr(raised, "proxy_slot", None), "slot-8")
             self.assertEqual(getattr(raised, "proxy_exit", None),

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * GoingHub Upstream Kernel Synchronizer
- * Upstream target: https://github.com/M-strange/workbuddy2api-hub
+ * Upstream target: https://github.com/niyouqianma/workbuddy2api-hub
  */
 
 const fs = require('fs');
@@ -9,7 +9,7 @@ const path = require('path');
 const https = require('https');
 const { execSync } = require('child_process');
 
-const REPO_OWNER = 'M-strange';
+const REPO_OWNER = 'niyouqianma';
 const REPO_NAME = 'workbuddy2api-hub';
 const REPO_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}.git`;
 

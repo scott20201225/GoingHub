@@ -259,6 +259,17 @@ class ManifestTests(unittest.TestCase):
         listed = set(tools.read_manifest())
         self.assertEqual([n for n in on_disk if n not in listed], [])
 
+    def test_every_webgateway_module_is_listed(self):
+        # wb_proxy imports wb_webgateway directly, so the portable ZIP must
+        # carry the whole package and every nested provider/protocol module.
+        on_disk = sorted(
+            os.path.relpath(path, ROOT).replace("\\", "/")
+            for path in glob.glob(os.path.join(ROOT, "wb_webgateway", "**", "*.py"),
+                                  recursive=True))
+        self.assertTrue(on_disk, "仓库里没有 wb_webgateway/*.py？")
+        listed = set(tools.read_manifest())
+        self.assertEqual([n for n in on_disk if n not in listed], [])
+
     def test_launchers_and_dashboard_are_listed(self):
         listed = tools.read_manifest()
         for name in ("dashboard.html", "console_tail.py", "wb_proxy.py", "README.md", "LICENSE",
@@ -366,13 +377,23 @@ class RuntimeTrimTests(unittest.TestCase):
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                     imported.add(node.module.split(".")[0])
         local = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "wb_*.py"))}
+        # 子包也算本地模块：wb_webgateway 是 wb_proxy 直接 import 的同仓代码，
+        # 不是需要进运行时常量的第三方依赖。
+        local.update(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "wb_*"))
+                     if os.path.isdir(p))
         # sys / time and friends are compiled into python312.dll, so the trim
         # cannot remove them and they have no Lib/ file to check.
         # Windows built-in C modules (msvcrt / nt / winreg) are compiled into
         # python312.dll on Windows and have no Lib/ file; exclude them when running on POSIX.
-        windows_builtins = ("msvcrt", "nt", "winreg", "math")
+        # The pinned Windows runtime links zlib into python312.dll as well.
+        # Python on Linux can load it as an extension, so it is not always in
+        # the CI host's sys.builtin_module_names.
+        # fcntl is the POSIX lock backend and is never imported on Windows.
+        # binascii is built into python312.dll in the pinned Windows runtime,
+        # but Linux exposes it as an extension module without Lib/binascii.py.
+        platform_modules = ("msvcrt", "nt", "winreg", "math", "fcntl", "zlib", "binascii")
         needed = sorted(m for m in imported
-                        if m not in local and m not in sys.builtin_module_names and m not in windows_builtins)
+                        if m not in local and m not in sys.builtin_module_names and m not in platform_modules)
         self.assertTrue(needed)
         covered = set(portable_runtime.REQUIRED_FILES)
         # wb_subbridge imports yaml lazily and reports a clear error when the
@@ -498,6 +519,9 @@ class PortableZipTests(unittest.TestCase):
             # launchers and the bundled pricing snapshot are portable-only.
             app = manifest["profiles"]["app"]
             self.assertIn("wb_proxy.py", app)
+            self.assertIn("wb_webgateway/__init__.py", app)
+            self.assertIn("wb_webgateway/protocols/anthropic.py", app)
+            self.assertIn("wb_webgateway/providers/workbuddy.py", app)
             self.assertIn("dashboard.html", app)
             self.assertNotIn("pricing/pricing.json", app)
             self.assertNotIn("start-wb-proxy.bat", app)

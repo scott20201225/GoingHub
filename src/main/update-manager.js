@@ -9,7 +9,7 @@ class UpdateManager {
     this.backendManager = options.backendManager;
     this.trayManager = options.trayManager;
     this.windowManager = options.windowManager;
-    this.repo = options.repo || 'M-strange/workbuddy2api-hub';
+    this.repo = options.repo || 'niyouqianma/workbuddy2api-hub';
     this.isChecking = false;
     this.isUpdating = false;
   }

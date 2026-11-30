@@ -1,0 +1,951 @@
+/* Keep Tailwind as a build-time styling layer only. The dashboard already has
+   a carefully tuned global reset and theme, so loading Preflight here would
+   silently change every page. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono",
+    monospace;
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel2);
+  --color-line: var(--line);
+  --color-line-hover: var(--line-hover);
+  --color-ink: var(--fg);
+  --color-ink-2: var(--fg2);
+  --color-muted: var(--dim);
+  --color-muted-light: var(--dim-light);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--bad);
+  --color-danger-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-terminal: var(--terminal-bg);
+  --color-terminal-ink: var(--terminal-fg);
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
+  --radius-pill: var(--radius-pill);
+  --shadow-panel: var(--shadow);
+  --shadow-control: var(--shadow-sm);
+}
+
+/* The panel uses a semantic recipe layer over Tailwind utilities. Every rule is
+   scoped to a main page so generated utilities cannot leak into unrelated
+   legacy surfaces. #pageApi remains the reference implementation. */
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-page-head {
+  @apply mb-4 flex items-start justify-between gap-3;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-page-title {
+  @apply m-0 text-[17px] font-semibold leading-7 text-ink;
+  font-family: var(--serif);
+  letter-spacing: .02em;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-page-desc {
+  @apply mt-1 text-[12px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-section-head {
+  @apply mb-3.5 flex flex-wrap items-center justify-between gap-2.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-section-head.tw-block {
+  @apply block;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-section-title {
+  @apply m-0;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-subtitle {
+  @apply m-0 text-[14px] font-bold text-ink;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-help {
+  @apply mt-1 text-[12px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-help-tight {
+  @apply text-[12px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-warn-help {
+  @apply mt-1 text-[12px] leading-5 text-warn;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-label {
+  @apply mb-1 text-[12px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field {
+  @apply flex min-w-[150px] flex-1 flex-col;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-sm {
+  @apply min-w-[130px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-md {
+  @apply min-w-[160px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-lg {
+  @apply min-w-[200px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-xl {
+  @apply min-w-[220px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-form-row {
+  @apply flex flex-wrap items-end gap-2.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-form-actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-control {
+  @apply min-h-8 w-full rounded-control border border-line bg-panel px-3 py-2
+    text-[12px] text-ink outline-none transition-colors focus:border-accent
+    focus:ring-2 focus:ring-accent/15;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-control-compact {
+  @apply min-h-8 w-full rounded-control border border-line bg-panel-2 px-2.5
+    py-1.5 text-[12px] text-ink outline-none transition-colors
+    focus:border-accent focus:ring-2 focus:ring-accent/15;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-control:not(textarea):not(select) {
+  @apply block;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-check-row {
+  @apply flex min-h-8 items-center gap-2 text-[12px] leading-5 text-ink;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-check {
+  @apply size-4 shrink-0;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-check-tall {
+  @apply min-h-[58px];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-audio-check {
+  @apply min-w-[150px] text-ink;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-min {
+  @apply min-w-[130px];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-field-wide {
+  @apply min-w-[150px];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-button-offset {
+  @apply mt-5 h-[38px];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-block {
+  display: block;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-inline-actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-actions-tight {
+  @apply flex shrink-0 flex-nowrap items-center justify-end gap-1.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-section-lead {
+  @apply min-w-[120px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-separator {
+  @apply border-t border-line pt-4;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-muted-block {
+  @apply rounded-control bg-panel-2 px-3 py-2.5 text-[12px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-detail-block {
+  @apply rounded-control bg-panel-2 px-3.5 py-3 text-[12px] leading-7 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-muted-text {
+  @apply text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-inline-note {
+  @apply text-[12px] not-italic text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-task-cards {
+  @apply mb-3;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-log-box {
+  @apply mt-3.5 max-h-[220px] overflow-y-auto rounded-control border border-line
+    bg-panel-2 px-3.5 py-3 font-mono text-[12px] leading-6 text-ink-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-grid-auto {
+  @apply grid gap-3;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-toolbar {
+  @apply flex flex-wrap items-center gap-2 rounded-control border border-line
+    bg-panel-2 px-3 py-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-pagination {
+  @apply mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t
+    border-line pt-3 text-[12px] text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mb-2 {
+  @apply mb-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mb-4 {
+  @apply mb-4;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-2 {
+  @apply mt-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-4 {
+  @apply mt-4;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-1\.5 {
+  @apply mt-1.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mb-1\.5 {
+  @apply mb-1.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mb-3 {
+  @apply mb-3;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-auto {
+  @apply mt-auto;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-hidden {
+  display: none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-cursor-default {
+  cursor: default;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-meta {
+  @apply text-[11px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-strong {
+  @apply font-semibold text-ink;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-card-metrics {
+  @apply flex flex-wrap items-end justify-between gap-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-card-metrics .credit-summary {
+  @apply flex min-w-0 flex-wrap items-baseline gap-1;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-credit-value {
+  @apply text-[22px] font-bold leading-none tracking-[-.03em];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-credit-positive {
+  color: var(--accent2);
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-credit-accent {
+  color: var(--accent);
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-card-kicker-row {
+  @apply mb-1 flex items-center justify-between gap-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-kicker {
+  @apply text-[11px] font-bold uppercase tracking-[.05em] text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-card-realm {
+  @apply my-0.5 mb-2 flex items-center gap-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-active-realm {
+  @apply text-[20px] font-bold leading-tight tracking-[-.02em];
+  color: var(--accent);
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-insight-note {
+  @apply mt-2.5 border-t border-line pt-2.5 text-[11px] leading-5 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-realm-tag {
+  @apply font-medium text-muted;
+  font-style: normal;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-status-warn {
+  @apply text-[11px] font-medium text-warn;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-hint-block {
+  @apply mb-2.5 mt-0 text-[12px] leading-6 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-segment {
+  @apply inline-flex gap-0.5 rounded-control border border-line bg-panel-2 p-0.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-page-buttons {
+  @apply inline-flex items-center gap-0.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-scroll {
+  @apply overflow-x-auto;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-table-shell {
+  @apply overflow-auto rounded-control border border-line;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-pre {
+  @apply m-0 overflow-auto whitespace-pre rounded-control border border-line
+    bg-panel-2 p-3 font-mono text-[11px] leading-5 text-ink-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-check-row-compact {
+  @apply min-h-0 gap-1 text-[12px] leading-5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-stack {
+  @apply flex flex-col gap-2.5 text-[13px];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-stack-tight {
+  @apply gap-1.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-grid {
+  @apply grid gap-3;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-text {
+  @apply text-[13px] leading-5 text-ink;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-textarea {
+  @apply min-h-[92px] resize-y;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-input-90 {
+  @apply w-[90px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-input-70 {
+  @apply w-[70px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-picker {
+  @apply mt-1.5 rounded-control border border-line bg-panel-2 p-2;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-picker-list {
+  @apply grid max-h-[220px] gap-x-2 gap-y-0.5 overflow-auto;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-list {
+  @apply max-h-[46vh] overflow-auto rounded-control border border-line px-2.5 py-1;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-summary {
+  @apply text-[12px] leading-7 text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-account-list {
+  @apply flex max-h-[180px] flex-col gap-1.5 overflow-auto rounded-control
+    border border-line p-2 text-[12px] text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-h3 {
+  @apply mb-0 mt-3.5 text-[14px];
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-table {
+  @apply w-full min-w-[640px] border-collapse;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-table-head {
+  border-bottom: 1px solid var(--border-strong, var(--border));
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-th {
+  @apply px-2 py-1.5 text-left text-[12px] text-muted;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-add {
+  @apply px-2.5 py-1;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-input-150 {
+  @apply w-[150px] flex-none;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-text-center {
+  text-align: center;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-0\.5 {
+  @apply mt-0.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-my-1\.5 {
+  @apply my-1.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-alert {
+  @apply mt-2 rounded-control border border-warn bg-panel px-3.5 py-2.5
+    text-[13px] text-warn;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-settings-model-list {
+  @apply flex max-h-[220px] flex-wrap gap-x-3.5 gap-y-1.5 overflow-auto
+    rounded-control border border-line bg-panel-2 px-3 py-2.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-2\.5 {
+  @apply mt-2.5;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mt-3 {
+  @apply mt-3;
+}
+
+:is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+    #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-mb-2\.5 {
+  @apply mb-2.5;
+}
+
+@media (max-width: 760px) {
+  :is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+      #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-page-head,
+  :is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+      #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-section-head {
+    align-items: stretch;
+  }
+
+  :is(#pageOverview, #pageGateway, #pageAccounts, #pageTasks, #pageMedia,
+      #pageAnalytics, #pageSettings, #pageAgents, #pageLogs) .tw-section-head > .tw-section-lead {
+    @apply min-w-0 max-w-full flex-1 basis-full;
+  }
+}
+
+#pageApi .tw-api-surface {
+  @apply rounded-card border border-line bg-panel;
+}
+
+#pageApi .tw-api-section {
+  @apply m-0 min-w-0 px-5 py-[18px];
+}
+
+#pageApi .tw-api-heading {
+  @apply flex flex-wrap items-start justify-between gap-3;
+}
+
+#pageApi .tw-api-title {
+  @apply m-0 text-[15px] font-bold leading-6 text-ink;
+}
+
+#pageApi .tw-api-copy {
+  @apply mt-1 text-[12px] leading-5 text-muted;
+}
+
+#pageApi .tw-api-kicker {
+  @apply mb-1 text-[10px] font-bold uppercase tracking-[.12em] text-muted;
+}
+
+#pageApi .tw-api-meta {
+  @apply text-[11px] leading-5 text-muted;
+}
+
+#pageApi .tw-api-mt-2 {
+  @apply mt-2;
+}
+
+#pageApi .tw-api-my-1-5 {
+  @apply my-1.5;
+}
+
+#pageApi .tw-api-break-all {
+  @apply break-all;
+}
+
+#pageApi .tw-api-ink {
+  @apply text-ink;
+}
+
+#pageApi .tw-api-muted-light {
+  @apply text-muted-light;
+}
+
+#pageApi .tw-api-mt-2-flex {
+  @apply mt-2 flex flex-wrap gap-2;
+}
+
+#pageApi .tw-api-endpoint-list {
+  @apply mt-2.5 grid gap-1 leading-7;
+}
+
+#pageApi .tw-api-note {
+  @apply mt-2 text-[11px] text-muted;
+}
+
+#pageApi .tw-api-code {
+  @apply rounded-control border border-line bg-panel-2 px-1.5 py-0.5 font-mono
+    text-[11px] text-ink-2;
+}
+
+#pageApi .tw-api-key-card {
+  @apply mb-3 rounded-card border border-line bg-panel px-4 py-3.5
+    shadow-panel transition-colors;
+}
+
+#pageApi .tw-api-key-card:hover {
+  @apply border-line-hover;
+}
+
+#pageApi .tw-api-key-card.disabled {
+  @apply bg-panel-2 opacity-75;
+}
+
+#pageApi .tw-api-key-card.is-editing {
+  @apply border-accent bg-panel;
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-md);
+}
+
+#pageApi .tw-api-button {
+  @apply inline-flex min-h-8 items-center justify-center gap-1.5
+    rounded-control border border-accent bg-accent px-3.5 py-1.5
+    text-[12px] font-semibold leading-5 text-white shadow-control
+    transition-colors hover:border-accent-hover hover:bg-accent-hover
+    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent
+    focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45;
+}
+
+#pageApi .tw-api-button-secondary {
+  @apply border-line bg-panel text-ink hover:border-line-hover hover:bg-panel-2;
+}
+
+#pageApi .tw-api-button-small {
+  @apply min-h-7 px-2.5 py-1 text-[11px];
+}
+
+#pageApi .tw-api-button-danger {
+  @apply border-danger bg-panel text-danger hover:border-danger hover:bg-danger
+    hover:text-white;
+}
+
+#pageApi .tw-api-input {
+  @apply min-h-8 rounded-control border border-line bg-panel px-2.5 py-1.5
+    text-[12px] text-ink outline-none transition-colors focus:border-accent
+    focus:ring-2 focus:ring-accent/15;
+}
+
+#pageApi .tw-api-input-fill {
+  @apply w-full;
+}
+
+#pageApi .tw-api-input-flex {
+  @apply min-w-0 flex-1;
+}
+
+#pageApi .tw-api-search {
+  @apply min-w-[160px] flex-1;
+}
+
+#pageApi .tw-api-nowrap {
+  @apply whitespace-nowrap;
+}
+
+#pageApi .tw-api-table {
+  @apply w-full border-collapse text-[12px];
+}
+
+#pageApi .tw-api-table thead th {
+  @apply border-b border-line bg-panel-2 px-3 py-2 text-left
+    text-[10px] font-bold tracking-[.04em] text-muted;
+}
+
+#pageApi .tw-api-table tbody td {
+  @apply border-b border-line px-3 py-2.5 align-middle;
+}
+
+#pageApi .tw-api-table tbody tr:last-child td {
+  @apply border-b-0;
+}
+
+#pageApi .tw-api-table tbody tr:hover td {
+  @apply bg-panel-2;
+}
+
+#pageApi .tw-api-scroll {
+  @apply overflow-x-auto rounded-control border border-line;
+}
+
+#pageApi .tw-api-table-actions {
+  @apply text-right whitespace-nowrap;
+}
+
+#pageApi .tw-api-toolbar {
+  @apply flex flex-wrap items-end gap-2.5 rounded-control border border-dashed
+    border-line bg-panel-2 p-2.5;
+}
+
+#pageApi .tw-api-field {
+  @apply flex min-w-[180px] flex-1 flex-col gap-1 text-[11px] text-muted;
+}
+
+#pageApi .tw-api-field-label {
+  @apply mb-1 text-[12px] font-medium text-muted;
+}
+
+#pageApi .tw-api-label-row {
+  @apply mb-1 flex items-center justify-between gap-2;
+}
+
+#pageApi .tw-api-check-label {
+  @apply mt-1.5 flex cursor-pointer items-start gap-1.5 text-[11.5px]
+    leading-5 text-muted;
+}
+
+#pageApi .tw-api-block-muted {
+  @apply block text-muted-light;
+}
+
+#pageApi .tw-api-span-full {
+  @apply col-span-full;
+}
+
+#pageApi .tw-api-details {
+  @apply mt-3.5 rounded-control border border-line bg-panel-2 px-3 py-2.5;
+}
+
+#pageApi .tw-api-details > summary {
+  @apply cursor-pointer text-[12px] font-semibold text-ink;
+}
+
+#pageApi .tw-api-deleted-row {
+  @apply flex flex-wrap gap-3.5 border-t border-line py-1.5 text-[12px]
+    text-muted;
+}
+
+#pageApi .tw-api-deleted-details {
+  @apply mt-3.5;
+}
+
+#pageApi .tw-api-deleted-summary {
+  @apply cursor-pointer text-[12px] font-semibold text-muted;
+}
+
+#pageApi .tw-api-deleted-body {
+  @apply mt-1;
+}
+
+#pageApi .tw-api-deleted-note {
+  @apply mt-2 text-[11px] text-muted;
+}
+
+#pageApi .tw-api-edit-header {
+  @apply mb-3 flex items-center justify-between gap-3;
+}
+
+#pageApi .tw-api-edit-title {
+  @apply text-[14px] font-bold text-ink;
+}
+
+#pageApi .tw-api-edit-grid {
+  @apply mb-3.5 grid gap-3;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+#pageApi .tw-api-picker {
+  @apply mt-1 rounded-control border border-line p-2;
+}
+
+#pageApi .tw-api-hidden {
+  display: none;
+}
+
+#pageApi .tw-api-picker-toolbar {
+  @apply mb-1.5 flex flex-wrap gap-1.5;
+}
+
+#pageApi .tw-api-picker-list {
+  @apply grid max-h-[220px] overflow-auto gap-x-2 gap-y-0.5;
+}
+
+#pageApi .tw-api-model-list {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+#pageApi .tw-api-account-list {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+#pageApi .tw-api-warning-note {
+  @apply mt-1 text-[11px] text-warn;
+}
+
+#pageApi .tw-api-form-actions {
+  @apply flex justify-end gap-2;
+}
+
+#pageApi .tw-api-key-badges {
+  @apply mb-1.5 flex flex-wrap items-center gap-2;
+}
+
+#pageApi .tw-api-key-title {
+  @apply text-[15px] font-bold text-ink;
+}
+
+#pageApi .tw-api-key-meta-row {
+  @apply flex flex-wrap items-center gap-4 text-[12px] text-muted;
+}
+
+#pageApi .tw-api-key-value {
+  @apply font-medium text-ink;
+}
+
+#pageApi .tw-api-key-actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+#pageApi .tw-api-pagination {
+  @apply mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t
+    border-line pt-3 text-[12px] text-muted;
+}
+
+#pageApi .tw-api-pagination-controls {
+  @apply inline-flex items-center gap-1.5;
+}
+
+#pageApi .tw-api-page-buttons {
+  @apply inline-flex items-center gap-1;
+}
+
+#pageApi .tw-api-page-ellipsis {
+  @apply px-1 text-muted;
+}
+
+#pageApi .tw-api-page-number {
+  @apply min-w-[26px] px-1.5 py-1 text-[11px];
+}
+
+#pageApi .tw-api-doc-layout {
+  @apply grid min-w-0 items-start gap-4;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+#pageApi .tw-api-doc-rail {
+  @apply sticky top-[var(--page-nav-top,84px)] grid min-w-0 gap-1 rounded-card
+    border border-line bg-panel p-2;
+}
+
+#pageApi .tw-api-doc-rail-title {
+  @apply px-2 pb-1 pt-1.5 text-[9px] font-bold uppercase tracking-[.1em]
+    text-muted;
+}
+
+#pageApi .tw-api-doc-link {
+  @apply grid min-h-8 w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-1.5
+    rounded-control border border-transparent bg-transparent px-2 py-1.5
+    text-left font-sans text-[11px] text-ink transition-colors
+    hover:bg-panel-2 focus-visible:outline-none focus-visible:ring-2
+    focus-visible:ring-accent;
+}
+
+#pageApi .tw-api-doc-link.active {
+  @apply border-accent bg-accent-soft;
+}
+
+#pageApi .tw-api-method {
+  @apply inline-flex min-w-9 items-center justify-center rounded border
+    border-line bg-panel-2 px-1 py-0.5 font-mono text-[9px] font-bold
+    text-accent;
+}
+
+#pageApi .tw-api-doc-path {
+  @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-mono
+    text-[10px] text-muted;
+}
+
+#pageApi .tw-api-doc-link.active .tw-api-doc-path {
+  @apply text-ink;
+}
+
+#pageApi .tw-api-doc-body {
+  @apply min-w-0 rounded-card border border-line bg-panel p-3.5;
+}
+
+#pageApi .tw-api-doc-section {
+  @apply mt-2.5 border-t border-line pt-2.5;
+}
+
+#pageApi .tw-api-doc-section:first-child {
+  @apply mt-0 border-t-0 pt-0;
+}
+
+#pageApi .tw-api-doc-section > h3 {
+  @apply m-0 mb-1.5 text-[12px] font-bold text-ink;
+}
+
+#pageApi .tw-api-contract {
+  @apply rounded-control border-l-[3px] border-accent bg-panel-2 px-3 py-2.5
+    text-[11px] leading-6 text-muted;
+}
+
+#pageApi .tw-api-pre {
+  @apply m-0 max-h-[300px] overflow-auto whitespace-pre rounded-control
+    border border-line bg-panel-2 p-3 font-mono text-[10.5px] leading-6
+    text-ink-2;
+  tab-size: 2;
+}
+
+#pageApi .tw-api-example-head {
+  @apply mb-1.5 flex flex-wrap items-center justify-between gap-2;
+}
+
+@media (max-width: 760px) {
+  #pageApi .tw-api-doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #pageApi .tw-api-doc-rail {
+    position: static;
+  }
+}

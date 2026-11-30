@@ -637,6 +637,96 @@ try:
                              "busy_wait_seconds": C.BUSY_WAIT_SECONDS})
     acct.models = models_before
 
+    print("== cooldown parameters are configurable ==")
+    defaults = C.load_config(ACCOUNTS)
+    check("defaults keep the legacy effective values",
+          defaults["soft_cooldown_seconds"] == 60.0
+          and defaults["err_cooldown_seconds"] == 600.0
+          and defaults["err_threshold"] == 3
+          and defaults["credit_cooldown_seconds"] == 600.0
+          and defaults["auth_cooldown_seconds"] == 60.0
+          and defaults["auth_cooldown_max_seconds"] == 1800.0,
+          {k: defaults[k] for k in (
+              "soft_cooldown_seconds", "err_cooldown_seconds", "err_threshold",
+              "credit_cooldown_seconds", "auth_cooldown_seconds",
+              "auth_cooldown_max_seconds")})
+
+    C.save_config(ACCOUNTS, {
+        "soft_cooldown_seconds": 0,
+        "err_cooldown_seconds": 0,
+        "err_threshold": 2,
+        "credit_cooldown_seconds": 0,
+        "auth_cooldown_seconds": 0,
+        "auth_cooldown_max_seconds": 0,
+    })
+    tuned = C.load_config(ACCOUNTS)
+    check("zero survives the config roundtrip",
+          tuned["soft_cooldown_seconds"] == 0
+          and tuned["err_cooldown_seconds"] == 0
+          and tuned["credit_cooldown_seconds"] == 0
+          and tuned["auth_cooldown_seconds"] == 0
+          and tuned["auth_cooldown_max_seconds"] == 0, tuned)
+    check("err_threshold is configurable", tuned["err_threshold"] == 2, tuned)
+
+    C.pool_for(ACCOUNTS)          # 让池子重新读一份配置
+    acct.cool_until = 0
+    acct.err_count = 0
+    acct.auth_err_count = 0
+    pool.note_error(acct, "boom", soft=True)
+    check("soft cooldown 0 means no cooldown", acct.cool_until == 0, acct.cool_until)
+    pool.note_error(acct, "boom", soft=True, cooldown=5.0)
+    check("explicit cooldown still wins over the config",
+          acct.cool_until > time.time() + 3, acct.cool_until)
+    acct.cool_until = 0
+    acct.err_count = 0
+    pool.note_error(acct, "boom")
+    check("err_threshold 2: first error does not cool",
+          acct.cool_until == 0 and acct.err_count == 1, acct.err_count)
+    pool.note_error(acct, "boom")
+    check("err_threshold 2: second error resets the counter",
+          acct.err_count == 0, acct.err_count)
+    check("err cooldown 0 means no cooldown", acct.cool_until == 0, acct.cool_until)
+    acct.cool_until = 0
+    acct.auth_err_count = 0
+    pool.note_auth_failure(acct, "401")
+    check("auth cooldown 0 means no cooldown", acct.cool_until == 0, acct.cool_until)
+
+    C.save_config(ACCOUNTS, {
+        "soft_cooldown_seconds": 60,
+        "err_cooldown_seconds": 600,
+        "err_threshold": 3,
+        "credit_cooldown_seconds": 600,
+        "auth_cooldown_seconds": 60,
+        "auth_cooldown_max_seconds": 1800,
+    })
+    C.pool_for(ACCOUNTS)
+    acct.cool_until = 0
+    acct.err_count = 0
+    acct.auth_err_count = 0
+    print("== connection-layer error does not cool the account ==")
+    # 连接层错误（Connection reset / TLS BAD_RECORD_MAC / Remote end closed）
+    # 说明链路此刻不通，不是账号坏了。旧实现 note_error(soft=True) 会把它
+    # 记成 60 秒账号冷却；现在只留痕并换下一个号。
+    acct.models = models_before
+    with mock.patch.object(
+            C, "_client_chat",
+            side_effect=C.CodeArtsUnavailable("Connection reset by peer")):
+        try:
+            C.open_chat(C.load_config(ACCOUNTS), {"model": "GLM-5.2"},
+                        "sess-net-down")
+            net_error = None
+        except Exception as exc:  # noqa: BLE001
+            net_error = exc
+    check("connection error surfaces as CodeArtsUnavailable",
+          isinstance(net_error, C.CodeArtsUnavailable),
+          type(net_error).__name__)
+    check("connection error does not set a cooldown",
+          acct.cool_until == 0, acct.cool_until)
+    check("connection error does not bump err_count",
+          acct.err_count == 0, acct.err_count)
+    check("connection error is recorded on the account",
+          "Connection reset" in str(acct.last_error or ""), acct.last_error)
+
     print("== credit exhausted cooldown ==")
     credit_message = (
         "您的积分已耗尽，请关注活动积分领取活动或者[升级套餐]"
@@ -786,6 +876,68 @@ try:
     check("overview accounts", len(ov["accounts"]) >= 1, ov)
     check("overview models", len(ov["models"]) >= 1, ov)
     check("health enabled", C.health(C.load_config(ACCOUNTS))["ok"] is True)
+    print("== account x model availability ==")
+    # 一条「无权调用该模型」只该标记 (账号, 模型)，绝不冷却整个账号。
+    acct.cool_until = 0
+    acct.err_count = 0
+    acct.model_unusable.clear()
+    state.embedded_error = {"error_msg": "您当前无权调用该模型，请联系企业管理员开通。",
+                            "error_code": "TM.000010051"}
+    body = C.build_chat_body({"model": "GLM-5.2",
+                              "messages": [{"role": "user", "content": "hi"}],
+                              "stream": False}, "sess-no-model")
+    try:
+        C.open_chat(C.load_config(ACCOUNTS), body, "sess-no-model")
+        no_model_error = None
+    except Exception as exc:  # noqa: BLE001
+        no_model_error = exc
+    check("model permission error is reported",
+          no_model_error is not None
+          and "无法调用模型" in str(no_model_error), no_model_error)
+    check("model permission error does not cool the account",
+          acct.cool_until == 0, acct.cool_until)
+    check("model permission error does not bump err_count",
+          acct.err_count == 0, acct.err_count)
+    check("model permission error marks the (account, model) pair",
+          not acct.model_usable("GLM-5.2")
+          and acct.model_unusable_reason("GLM-5.2") == "当前账号无权调用该模型",
+          acct.model_unusable)
+    check("a different model on the same account stays usable",
+          acct.model_usable("kimi-k3"), acct.model_unusable)
+    check("model_entries hides the model when no account can serve it",
+          all(item["id"] != "GLM-5.2"
+              for item in C.model_entries(C.load_config(ACCOUNTS))),
+          [item["id"] for item in C.model_entries(C.load_config(ACCOUNTS))])
+
+    # 真实请求成功应清掉历史结论。先清空标记，让请求能真正发出去；
+    # 成功返回后 mark_model_usable 会保证结论表是干净的（幂等）。
+    state.embedded_error = None
+    acct.model_unusable.clear()
+    stream, _acct, _model = C.open_chat(C.load_config(ACCOUNTS), body,
+                                        "sess-no-model-ok")
+    b"".join(stream)
+    stream.close()
+    check("a successful call clears the stale conclusion",
+          acct.model_usable("GLM-5.2"), acct.model_unusable)
+
+    # TTL 过期后结论自动失效
+    acct.model_unusable.clear()
+    acct.mark_model_unusable("GLM-5.2", "当前账号无权调用该模型")
+    past = time.time() - C.DEFAULTS["model_unusable_ttl_seconds"] - 1
+    acct.model_unusable["glm-5.2"] = ("当前账号无权调用该模型", past)
+    check("an expired conclusion is ignored", acct.model_usable("GLM-5.2"))
+
+    # 结论要能落盘并在重启后恢复
+    acct.mark_model_unusable("kimi-k3", "模型未在当前账号注册")
+    C.pool_for(ACCOUNTS).save_state()
+    C.invalidate_pool(ACCOUNTS)
+    fresh = C.pool_for(ACCOUNTS).get(acct.uid)
+    check("conclusions survive a pool reload",
+          fresh is not None and not fresh.model_usable("kimi-k3"),
+          fresh.model_unusable if fresh else None)
+    fresh.model_unusable.clear()
+    C.pool_for(ACCOUNTS).save_state()
+
 finally:
     stop_server(srv)
 

@@ -129,10 +129,10 @@ const stubCreate = document.createElement.bind(document);
 document.getElementById = id => id === 'accounts' ? box : stubGet(id);
 document.createElement = tag => tag === 'div' ? new El('div') : stubCreate(tag);
 
-const REQ_COL = 8;   // 「请求」列：fmt(usage.requests)，纯数字
+const USAGE_COL = 9;   // 「用量」列：data-sort="total_tokens"，纯数字
 const N = 120;
-// 请求数与服务端顺序打乱（i*37 mod 120 是 0..119 的一个排列），默认排序（同权重
-// 保持服务端顺序）与按请求数排序完全不同。
+// 用量与服务端顺序打乱（i*37 mod 120 是 0..119 的一个排列），默认排序（同权重
+// 保持服务端顺序）与按用量排序完全不同。
 const reqOf = i => (i * 37) % N;
 const accounts = [];
 const usage = {};
@@ -141,26 +141,26 @@ for(let i = 0; i < N; i++){
   accounts.push({uid: uid, nickname: 'n' + i, realm: 'intl', enabled: true,
                  source: 'oauth', product: 'workbuddy', weight: 1,
                  credits: {remain: 1, updated_at: 1}});
-  usage[uid] = {account: uid, requests: reqOf(i), total_tokens: 0, cached_tokens: 0};
+  usage[uid] = {account: uid, requests: reqOf(i), total_tokens: reqOf(i), cached_tokens: 0};
 }
 window.VIEW_REALM = 'intl';
 window.ACCOUNTS = accounts;
 api.setUsage(usage);
 
 const pageRows = () => Array.from(box.querySelector('tbody').children);
-const pageReqs = () => pageRows().map(r => Number(r.children[REQ_COL].textContent.replace(/,/g, '')));
-const reqTh = () => box.querySelectorAll('th')[REQ_COL];
+const pageReqs = () => pageRows().map(r => Number(r.children[USAGE_COL].getAttribute('data-sort')));
+const reqTh = () => box.querySelectorAll('th')[USAGE_COL];
 const desc = Array.from({length: N}, (_, i) => N - 1 - i);   // 119..0
 
 /* ---- 1. 点表头：全量降序后切页 ------------------------------------------- */
 api.renderAccounts();
 assert.ok(!api.sortState().accounts, '起始没有表头排序');
 assert.strictEqual(api.fixedKinds(), null, '没有表头排序时不固定列类型');
-api.toggleTableSort('accounts', REQ_COL);
-assert.deepStrictEqual(api.sortState().accounts, {col: REQ_COL, dir: 'desc'});
+api.toggleTableSort('accounts', USAGE_COL);
+assert.deepStrictEqual(api.sortState().accounts, {col: USAGE_COL, dir: 'desc'});
 assert.deepStrictEqual(pageReqs(), desc.slice(0, 50), '第 1 页必须是全量降序的前 50 个');
 assert.strictEqual(reqTh().getAttribute('aria-sort'), 'descending');
-assert.ok(Array.isArray(api.fixedKinds()) && api.fixedKinds()[REQ_COL] === 'num',
+assert.ok(Array.isArray(api.fixedKinds()) && api.fixedKinds()[USAGE_COL] === 'num',
   '分页 + 表头排序时要记下全量推断的列类型');
 
 api.gotoAcctPage(2);
@@ -169,17 +169,20 @@ api.gotoAcctPage(3);
 assert.deepStrictEqual(pageReqs(), desc.slice(100), '第 3 页是剩下的 20 个');
 
 /* ---- 2. 再点一次：升序，回到第 1 页 --------------------------------------- */
-api.toggleTableSort('accounts', REQ_COL);
-assert.deepStrictEqual(api.sortState().accounts, {col: REQ_COL, dir: 'asc'});
+api.toggleTableSort('accounts', USAGE_COL);
+assert.deepStrictEqual(api.sortState().accounts, {col: USAGE_COL, dir: 'asc'});
 assert.deepStrictEqual(pageReqs(), desc.slice().reverse().slice(0, 50), '升序第 1 页是最小的 50 个');
 assert.strictEqual(reqTh().getAttribute('aria-sort'), 'ascending');
-api.toggleTableSort('accounts', REQ_COL);   // 回到降序，下面接着用
+api.toggleTableSort('accounts', USAGE_COL);   // 回到降序，下面接着用
 
 /* ---- 3. 页内 applyTableSort（含每 5 秒那轮）不重排、不按页内数据改列类型 --- */
 api.gotoAcctPage(2);
 const before = pageRows();
 // 模拟「这一页这一列全是 —」：只看页内推断会判成不可排、摘掉箭头。
-before.forEach(r => { r.children[REQ_COL].textContent = '—'; });
+before.forEach(r => {
+  if(r.children[USAGE_COL].attrs) delete r.children[USAGE_COL].attrs['data-sort'];
+  r.children[USAGE_COL].textContent = '—';
+});
 // 再把行顺序打乱：页内那一遍如果还在排序，就会把它们挪回去（或挪成别的顺序）。
 const shuffled = before.slice().reverse();
 const tbody = box.querySelector('tbody');
