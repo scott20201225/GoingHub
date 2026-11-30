@@ -120,6 +120,9 @@ jobs:
             }
           "
 
+      - name: Sync upstream kernel for release
+        run: node scripts/sync-upstream.js --tag ${{ needs.resolve.outputs.release_tag }} --force
+
       - name: Build target
         run: npm run ${{ matrix.script }}
 

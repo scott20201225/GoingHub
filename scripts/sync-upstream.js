@@ -115,20 +115,48 @@ function copyDirRecursive(src, dest) {
 }
 
 async function main() {
-  let latestTag;
-  try {
-    console.log('[Sync] 正在检测社区上游最新 release 标签...');
-    latestTag = await getLatestReleaseTag();
-    console.log(`[Sync] 社区上游最新 release 标签为: ${latestTag}`);
-  } catch (err) {
-    console.warn(`[Sync] ⚠️ 检测失败: ${err.message}`);
-    // Check if local backend exists
+  let requestedTag = null;
+  const tagArgIdx = process.argv.indexOf('--tag');
+  if (tagArgIdx !== -1 && process.argv[tagArgIdx + 1]) {
+    requestedTag = process.argv[tagArgIdx + 1];
+  } else if (process.argv.includes('--match-package')) {
+    const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+    requestedTag = `v${pkg.version.replace(/^v/, '')}`;
+  } else if (process.env.RELEASE_TAG) {
+    requestedTag = process.env.RELEASE_TAG;
+  }
+
+  if (requestedTag) {
     const versionFile = path.join(targetBackendDir, 'version.json');
     if (fs.existsSync(versionFile)) {
-      console.log('[Sync] 本地已有内置后端内核，构建继续。');
-      return;
+      try {
+        const curVer = JSON.parse(fs.readFileSync(versionFile, 'utf8')).version;
+        if (curVer === requestedTag && !process.argv.includes('--force')) {
+          console.log(`[Sync] 本地内核已经是指定版本 [${requestedTag}]，无需重复同步。`);
+          return;
+        }
+      } catch (e) {}
     }
-    process.exit(1);
+  }
+
+  let latestTag;
+  if (requestedTag) {
+    latestTag = requestedTag;
+    console.log(`[Sync] 使用指定的目标内核版本: ${latestTag}`);
+  } else {
+    try {
+      console.log('[Sync] 正在检测社区上游最新 release 标签...');
+      latestTag = await getLatestReleaseTag();
+      console.log(`[Sync] 社区上游最新 release 标签为: ${latestTag}`);
+    } catch (err) {
+      console.warn(`[Sync] ⚠️ 检测失败: ${err.message}`);
+      const versionFile = path.join(targetBackendDir, 'version.json');
+      if (fs.existsSync(versionFile)) {
+        console.log('[Sync] 本地已有内置后端内核，构建继续。');
+        return;
+      }
+      process.exit(1);
+    }
   }
 
   // Support lightweight check mode for auto-sync cron workflows
