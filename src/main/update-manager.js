@@ -79,7 +79,144 @@ class UpdateManager {
   }
 
   /**
-   * Download a binary buffer following redirects.
+   * Determine exact installer filename matching current platform & architecture.
+   */
+  getInstallerAsset(tag) {
+    const cleanVer = tag.replace(/^v/, '');
+    const platform = process.platform;
+    const arch = process.arch;
+
+    if (platform === 'darwin') {
+      const macArch = (arch === 'arm64') ? 'arm64' : 'x64';
+      return `${this.appName}-${cleanVer}-mac-${macArch}.dmg`;
+    } else if (platform === 'win32') {
+      const winArch = (arch === 'arm64') ? 'arm64' : 'x64';
+      return `${this.appName}-${cleanVer}-win-${winArch}-setup.exe`;
+    } else if (platform === 'linux') {
+      const linuxArch = (arch === 'arm64') ? 'arm64' : 'x86_64';
+      return `${this.appName}-${cleanVer}-linux-${linuxArch}.AppImage`;
+    }
+    return null;
+  }
+
+  /**
+   * Stream download file to disk following redirects.
+   */
+  downloadFileToDisk(url, destPath, onProgress, maxRedirects = 8) {
+    return new Promise((resolve, reject) => {
+      if (maxRedirects < 0) return reject(new Error('下载跳转过多 (Too many redirects)'));
+
+      https.get(url, {
+        headers: { 'User-Agent': `${this.appName}-AppUpdater` }
+      }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          return resolve(this.downloadFileToDisk(res.headers.location, destPath, onProgress, maxRedirects - 1));
+        }
+        if (res.statusCode !== 200) {
+          return reject(new Error(`下载失败，服务器返回 HTTP ${res.statusCode}`));
+        }
+
+        const totalBytes = parseInt(res.headers['content-length'] || '0', 10);
+        let receivedBytes = 0;
+        let lastReport = 0;
+
+        const fileStream = fs.createWriteStream(destPath);
+        res.on('data', (chunk) => {
+          receivedBytes += chunk.length;
+          const now = Date.now();
+          if (now - lastReport > 2000 && onProgress) {
+            lastReport = now;
+            onProgress(receivedBytes, totalBytes);
+          }
+        });
+
+        res.pipe(fileStream);
+        fileStream.on('finish', () => {
+          fileStream.close();
+          resolve(destPath);
+        });
+        fileStream.on('error', (err) => {
+          fs.unlink(destPath, () => {});
+          reject(err);
+        });
+      }).on('error', reject);
+    });
+  }
+
+  /**
+   * Download installer directly and trigger OS installer / mount DMG automatically.
+   */
+  async downloadAndInstallApp(latestAppTag) {
+    const assetName = this.getInstallerAsset(latestAppTag);
+    if (!assetName) {
+      shell.openExternal(`https://github.com/${this.appRepo}/releases/tag/${latestAppTag}`);
+      return;
+    }
+
+    const downloadUrl = `https://github.com/${this.appRepo}/releases/download/${latestAppTag}/${assetName}`;
+    const downloadsDir = app.getPath('downloads');
+    const targetPath = path.join(downloadsDir, assetName);
+    const tempPath = `${targetPath}.downloading`;
+
+    new Notification({
+      title: `${this.appName} 正在下载`,
+      body: `开始下载最新安装包 ${assetName}，请稍候...`
+    }).show();
+
+    try {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+
+      await this.downloadFileToDisk(downloadUrl, tempPath, (received, total) => {
+        const mb = (received / 1024 / 1024).toFixed(1);
+        const totalMb = (total / 1024 / 1024).toFixed(1);
+        console.log(`[UpdateManager] Downloading installer: ${mb}MB / ${totalMb}MB`);
+      });
+
+      if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath);
+      fs.renameSync(tempPath, targetPath);
+
+      new Notification({
+        title: `${this.appName} 下载完成`,
+        body: `安装包已就绪，正在自动打开...`
+      }).show();
+
+      // 自动打开安装包（macOS 自动挂载 DMG，Windows 自动启动安装向导）
+      await shell.openPath(targetPath);
+
+      const confirmRes = await dialog.showMessageBox({
+        type: 'info',
+        title: `${this.appName} 安装包已就绪`,
+        message: '🎉 新版本安装包已自动打开！',
+        detail: `安装包已保存至：\n${targetPath}\n\n请直接将 ${this.appName} 拖入「应用程序 (Applications)」替换即可完成升级。`,
+        buttons: ['在访达中显示文件', '完成'],
+        defaultId: 1
+      });
+
+      if (confirmRes.response === 0) {
+        shell.showItemInFolder(targetPath);
+      }
+    } catch (err) {
+      console.error('[UpdateManager] Download installer failed:', err);
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+
+      const fallbackRes = await dialog.showMessageBox({
+        type: 'error',
+        title: `${this.appName} 下载中断`,
+        message: '直接下载安装包受阻',
+        detail: `下载过程出现网络中断 (${err.message})。\n是否打开官方网页手动下载？`,
+        buttons: ['前往网页下载', '取消'],
+        defaultId: 0,
+        cancelId: 1
+      });
+
+      if (fallbackRes.response === 0) {
+        shell.openExternal(`https://github.com/${this.appRepo}/releases/tag/${latestAppTag}`);
+      }
+    }
+  }
+
+  /**
+   * Download a binary buffer following redirects (for kernel zip).
    */
   downloadBuffer(url, maxRedirects = 6) {
     return new Promise((resolve, reject) => {
@@ -117,9 +254,6 @@ class UpdateManager {
     }
   }
 
-  /**
-   * Cross-platform safe directory swap with retry (handles Windows file locks & EBUSY).
-   */
   async safeSwapCoreDirs(stagingContentDir, targetCoreDir, backupDir) {
     fs.rmSync(backupDir, { recursive: true, force: true });
 
@@ -195,13 +329,16 @@ class UpdateManager {
           type: 'info',
           title: `${this.appName} 发现新版本安装包`,
           message: `发现 ${this.appName} 客户端新版本：${latestAppTag}`,
-          detail: `• 当前本地客户端：v${currentAppVersion}\n• 官方最新安装包：${latestAppTag}\n\n检测到官方发布了新的完整客户端安装包（包含最新核心引擎架构、功能增强与修复）。建议立即升级安装包以获得完整支持。\n\n点击“前往下载”可直接访问发布页面获取最新安装包。`,
-          buttons: ['前往下载安装包', '稍后再说'],
+          detail: `• 当前本地客户端：v${currentAppVersion}\n• 官方最新安装包：${latestAppTag}\n\n检测到官方发布了新的完整客户端安装包（包含最新核心引擎架构、功能增强与修复）。\n\n是否立即直接下载最新安装包？\n下载完成后将自动为您打开安装包。`,
+          buttons: ['直接下载安装包', '去网页查看', '稍后再说'],
           defaultId: 0,
-          cancelId: 1
+          cancelId: 2
         });
 
         if (res.response === 0) {
+          // 直接在客户端内下载安装包并自动打开挂载！
+          await this.downloadAndInstallApp(latestAppTag);
+        } else if (res.response === 1) {
           shell.openExternal(`https://github.com/${this.appRepo}/releases/tag/${latestAppTag}`);
         }
         return;
