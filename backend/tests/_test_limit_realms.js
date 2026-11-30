@@ -1,6 +1,6 @@
 /* 限额表的前端契约：全局默认 + 可选分版本。
  *
- * 后端把五条护栏存成「全局默认 + 可选分版本覆盖」，面板这张表必须一一对上：
+ * 后端把六条护栏存成「全局默认 + 可选分版本覆盖」，面板这张表必须一一对上：
  * 每条护栏三列输入（全局 / 国际版 / 国内版），id 由 LIMIT_FIELDS 与
  * LIMIT_SCOPES 的名字拼出来；某一版本留空表示继承全局，保存时发 null 让服务端
  * 清掉旧覆盖值；收起「分别设置」再保存，等于把两个覆盖一起清回继承。
@@ -51,7 +51,7 @@ const api = new Function(script + `
       assert.ok(html.includes('id="' + id + '"'), '缺少输入框 ' + id);
     }
   }
-  assert.equal(api.LIMIT_FIELDS.length, 5, '五条护栏');
+  assert.equal(api.LIMIT_FIELDS.length, 6, '六条护栏');
   assert.deepStrictEqual(api.LIMIT_SCOPES.map(s => s.scope),
                          ['global', 'intl', 'cn']);
 
@@ -163,7 +163,8 @@ const api = new Function(script + `
                          '收起分版本 = 两个覆盖一起清回继承');
   assert.deepStrictEqual(Object.keys(sent.limits).sort(), [
     'daily_credit_limit', 'daily_token_limit',
-    'expiring_window_days', 'model_daily_token_limit', 'reserve_credits',
+    'expiring_share_cap', 'expiring_window_days',
+    'model_daily_token_limit', 'reserve_credits',
   ]);
 
   // 5. 勾上分版本时保存：填了值的版本发数字，留空的仍发 null。

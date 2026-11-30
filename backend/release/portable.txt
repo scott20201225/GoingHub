@@ -26,6 +26,7 @@ docs/CHANGELOG.md
 docs/CLAUDE-DIRECT-AND-EFFORT.md
 docs/OUTBOUND-HEADER-AUDIT.md
 docs/TROUBLESHOOTING-11-128.md
+docs/NAS-DOCKER.md
 dashboard.html
 console_tail.py
 ops/aliyun/install-updater.sh

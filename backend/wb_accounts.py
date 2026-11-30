@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zlib
 from wb_fingerprint import derive_id, generate_request_id, session_id
 import wb_pool_scope
 import wb_activity
@@ -1016,6 +1017,27 @@ def is_refresh_revoked_error(err_msg):
     return "revoked" in low and ("refresh" in low or "grant" in low or "token" in low)
 
 
+_CN_TZ = datetime.timezone(datetime.timedelta(hours=8))
+
+
+def _package_expire_epoch(package):
+    """A credit package's deduction deadline as an epoch, or None.
+
+    The upstream sends China wall-clock text ("2026-12-01 09:00:00"). Parsing it
+    with the host's local zone would shift every deadline by the host offset (a
+    Docker container defaults to UTC, i.e. eight hours off). Pin +08:00.
+    """
+    text = package.get("expire_time") or package.get("cycle_end_time")
+    if not text:
+        return None
+    try:
+        clean = str(text).replace("T", " ")[:19]
+        parsed = datetime.datetime.strptime(clean, "%Y-%m-%d %H:%M:%S")
+        return parsed.replace(tzinfo=_CN_TZ).timestamp()
+    except Exception:
+        return None
+
+
 class Account(object):
     def __init__(self, data, path=None):
         data = data or {}
@@ -1217,6 +1239,10 @@ class Account(object):
         # 最近一次软限流（429）的时刻：两条软限流阶梯用同一个时间窗。
         self.last_soft_at = 0.0
         self.credits = data.get("credits") or None
+        # 到期缓存：解析 expire_time（strptime）很贵，而积分快照十几小时才换一次。
+        # 缓存「绝对到期 epoch + 剩余量」，每次派发只做减法。
+        self._expiry_epochs = None
+        self._expiry_epochs_key = None
         # 账号档位，来自计费摘要（#505）：{paid, package, package_code,
         # protected_price, trial, checked_at, source}。企业账号不写——上游对
         # 它们的 IsPaidUser 语义还没验证过（见 _fetch_tier_summary）。
@@ -1268,6 +1294,9 @@ class Account(object):
         # be written off get spent first. Resolved from the global setting by
         # AccountPool.apply_expiring_window(); 0 disables the preference.
         self.expiring_window_days = 0
+        # 临期层里单账号的份额上限（百分比，0 = 不限）。由 settings 应用到账号上，
+        # 请求路径不需要再读一次设置文件。
+        self.expiring_share_cap = 0
         # Daily token guard: an account that already burned this many tokens
         # today stops being handed out, so a client that would burn the rest
         # of the day's quota rotates to another account instead of hitting
@@ -1417,6 +1446,9 @@ class Account(object):
     def public(self):
         exp = self.expires_at or jwt_exp(self.access_token)
         now = time.time()
+        # 面板徽章与分派必须同口径：下发「当前时刻按 expire_time 算出的秒数」，
+        # 让前端不再依赖快照里 0.1 天取整的 days_left。
+        expiring_seconds = self.soonest_expiring_seconds()
         is_token_expired = bool(getattr(self, "token_expired", False) or (exp and exp <= now) or not self.access_token)
         last_error, deadline, models, last_error_detail = \
             self._throttle_snapshot(now)
@@ -1480,6 +1512,8 @@ class Account(object):
             "addedAt": self.added_at,
             "file": os.path.basename(self.path) if self.path else None,
             "credits": self.credits,
+            "expiringSeconds": (int(expiring_seconds) if expiring_seconds is not None else None),
+            "expiringWindowDays": int(self.expiring_window_days or 0),
             # 账号档位（#505）：面板在「会员类型」旁显示包名与读取时刻。
             "tier": self.tier,
             "reserveCredits": int(self.reserve_credits or 0),
@@ -1744,21 +1778,137 @@ class Account(object):
                 remain_of_soonest = float(remain)
         return remain_of_soonest
 
-    def in_expiring_window(self):
-        """True when this account should jump the dispatch queue.
+    def _expiry_epochs_cached(self):
+        """[(epoch, remain)] for funded packages, parsed once per snapshot.
 
-        Unknown or missing credit data is never a preference: an account the
-        gateway cannot judge keeps its plain round-robin turn instead of being
-        pushed to the front on a guess.
+        Parsing ``expire_time`` with ``strptime`` on every pick cost ~30ms for a
+        7-account pool (521 packages). The credit blob only changes when
+        ``credits`` is replaced, so cache the absolute epochs and key the cache
+        on the blob's own fingerprint; every pick then just subtracts the clock.
+
+        Packages without ``expire_time`` fall back to ``days_left``, which was
+        measured at the snapshot's ``updated_at`` - so anchor it there instead of
+        pretending it counts from now (a 12h-old snapshot would otherwise look
+        12h less urgent than it is).
+        """
+        credits = self.credits
+        if not isinstance(credits, dict):
+            return []
+        packages = credits.get("packages") or []
+        key = (credits.get("updated_at"), len(packages),
+               credits.get("remain"), credits.get("used"))
+        if self._expiry_epochs_key == key and self._expiry_epochs is not None:
+            return self._expiry_epochs
+        stamp = credits.get("updated_at")
+        base = float(stamp) if isinstance(stamp, (int, float)) else time.time()
+        out = []
+        for package in packages:
+            if not isinstance(package, dict):
+                continue
+            if package.get("no_expiry") or package.get("package_code") == "enterprise":
+                continue
+            if package.get("is_expired"):
+                continue
+            # 只有 status=0（或字段缺失的老数据）才是「还能扣减」的包；其它
+            # 状态（含 3=已用尽/作废）一律不参与临期判定——宁可少算，也不能
+            # 把冻结/作废的包当成「快到期、先用掉」。
+            status = package.get("status", 0)
+            if status not in (0, None):
+                continue
+            remain = package.get("remain")
+            if not isinstance(remain, (int, float)) or remain <= 0:
+                continue
+            epoch = _package_expire_epoch(package)
+            if epoch is None:
+                days = package.get("days_left")
+                if isinstance(days, (int, float)) and days >= 0:
+                    epoch = base + float(days) * 86400.0
+            if epoch is None:
+                continue
+            out.append((epoch, float(remain)))
+        self._expiry_epochs = out
+        self._expiry_epochs_key = key
+        return out
+
+    def live_expiring_packages(self):
+        """[(seconds_left, remain)] for packages that still hold credits."""
+        now = time.time()
+        out = []
+        for epoch, remain in self._expiry_epochs_cached():
+            seconds = epoch - now
+            if seconds <= 0:
+                continue
+            out.append((seconds, remain))
+        return out
+
+    def soonest_expiring_info(self):
+        """(seconds_left, remain) of the soonest-lapsing funded package, or None."""
+        best = None
+        for seconds, remain in self.live_expiring_packages():
+            if best is None or seconds < best[0] or (seconds == best[0] and remain > best[1]):
+                best = (seconds, remain)
+        return best
+
+    def soonest_expiring_seconds(self):
+        """Seconds until the earliest still-funded package lapses, or None."""
+        info = self.soonest_expiring_info()
+        return info[0] if info else None
+
+    def soonest_expiring_remain_live(self):
+        """Credits still held by that soonest-lapsing package, or None."""
+        info = self.soonest_expiring_info()
+        return info[1] if info else None
+
+    def expiring_fade_fraction(self):
+        """Stable width of the fade band just outside the window: 10%..20%.
+
+        The width is derived from the uid, so it is "random" across accounts
+        (mean 15%) but fixed for one account across restarts and refreshes -
+        accounts do not enter the band in lock-step, and tests stay reproducible.
+        """
+        uid = str(self.uid or "")
+        code = zlib.crc32(uid.encode("utf-8")) & 0xFFFFFFFF
+        return 0.10 + 0.10 * (code / 4294967295.0)
+
+    def in_expiring_fade(self):
+        """True inside the buffer band just outside the window.
+
+        The band softens the window cliff: an account a minute past the window
+        still gets a small share instead of dropping to plain rotation.
         """
         try:
             window = int(self.expiring_window_days or 0)
         except (TypeError, ValueError):
             window = 0
+        window = max(0, min(30, window))
         if window <= 0:
             return False
-        soonest = self.soonest_expiring_days()
-        return soonest is not None and soonest <= window
+        seconds = self.soonest_expiring_seconds()
+        if seconds is None:
+            return False
+        window_sec = window * 86400.0
+        return window_sec < seconds <= window_sec * (1.0 + self.expiring_fade_fraction())
+
+    def in_expiring_window(self):
+        """True when this account should jump the dispatch queue.
+
+        The window is compared against the account's real soonest expiry
+        (computed from ``expire_time`` in +08:00), not the snapshot's rounded
+        ``days_left``. It is clamped to 0..30 days so a typo cannot put the whole
+        pool "in the window" and flatten the preference. Unknown or missing
+        credit data is never a preference.
+        """
+        try:
+            window = int(self.expiring_window_days or 0)
+        except (TypeError, ValueError):
+            window = 0
+        window = max(0, min(30, window))
+        if window <= 0:
+            return False
+        seconds = self.soonest_expiring_seconds()
+        # 大 epoch 相减会有 µs 级浮点误差：恰好落在窗口边界的包不能被误差
+        # 判成窗外，给半秒容差（语义上「满 N 天」仍然算在窗口内）。
+        return seconds is not None and seconds <= window * 86400.0 + 0.5
 
     def daily_limit_blocked(self):
         """True when today's counted usage has reached the configured limit.
@@ -4660,6 +4810,8 @@ class AccountPool(object):
         # 手动权重优先（面板按账号设置，weight > 1 才生效）的平滑加权轮询
         # 累计值，键是 uid：与前两条偏好各自的轮次分开。派生值，不落盘。
         self._manual_weights = {}
+        # 临期层最近 60 秒的选择记录：[(stamp, uid)]，用于份额上限。
+        self._expiry_pick_log = []
         # 页内轮转（超限对话）的每页游标，键是 (页号, 页大小)；整池轮转仍用
         # _cursor，两条轮转互不挪动对方的位置。派生值，不落盘。
         self._page_cursors = {}
@@ -5029,9 +5181,17 @@ class AccountPool(object):
 
         if values is None:
             values = wb_settings.limit_values(self.dir, "expiring_window_days")
+            share_values = wb_settings.limit_values(self.dir, "expiring_share_cap")
+        else:
+            # 显式传值时（测试/迁移）只改窗口：份额上限保持账号自身设定，
+            # 避免一次窗口写入顺手改掉另一个护栏的默认值。
+            share_values = None
         with self._lock:
             for account in self.accounts:
                 account.expiring_window_days = _realm_limit(values, account.realm)
+                if share_values is not None:
+                    account.expiring_share_cap = _realm_limit(
+                        share_values, account.realm) or 0
         return values
 
     def apply_remaining_weights(self, weights):
@@ -5432,58 +5592,79 @@ class AccountPool(object):
         share. Accounts that lapse on the same day carry the same weight, so
         they keep taking turns.
         """
-        urgent = [a for a in snapshot if a.in_expiring_window()]
+        urgent = [a for a in snapshot
+                  if a.in_expiring_window() or a.in_expiring_fade()]
         if not urgent:
             return None
         ready = [a for a in urgent if a.uid not in exclude and a.ready(model=model)]
         if not ready:
             return None
-        return self._weighted_pick(ready)
+        # 份额上限：同一账号在最近 60 秒的临期层选择里不得超过它自己的
+        # expiring_share_cap%（0 = 不限）。只挡「已经吃满」的账号，窗口内其他
+        # 账号照常接单；如果全被挡（cap 设得极小）就放行，绝不空转。
+        now = time.time()
+        log = self._expiry_pick_log
+        while log and log[0][0] <= now - 60.0:
+            log.pop(0)
+        total = len(log)
+        if len(ready) > 1 and total > 0:
+            allowed = []
+            for account in ready:
+                cap = int(getattr(account, "expiring_share_cap", 0) or 0)
+                if cap <= 0:
+                    allowed.append(account)
+                    continue
+                used = sum(1 for _stamp, uid in log if uid == account.uid)
+                if (used + 1) * 100.0 <= cap * (total + 1):
+                    allowed.append(account)
+            if allowed:
+                ready = allowed
+        picked = self._weighted_pick(ready)
+        if picked is not None:
+            self._expiry_pick_log.append((now, picked.uid))
+        return picked
 
     def _expiry_weight(self, account):
         """How much of the window's traffic this account should take.
 
-        Two factors, multiplied, floored at 1 so an account at the far edge of
-        the window still gets served rather than starved until the others run
-        dry:
+        Linear in how much of the window is left: an account whose soonest
+        package lapses in one hour inside a one-day window is worth ~24x the
+        traffic of one that lapses at the far edge. The old 1.0-2.0 urgency
+        saturated almost immediately and collapsed the preference into a plain
+        rotation. The amount factor still nudges accounts holding more credits.
 
-          * urgency - how close the soonest-lapsing package is. Kept as a
-            fraction of the window rather than a rounded day count, because
-            rounding collapsed the whole 0-1.4 day range onto one weight and
-            that is exactly where a real pool sits: on the live pool 110 of
-            112 accounts reported days_left 0.10 and every one of them got the
-            same weight, so the preference degraded into a plain rotation.
-
-          * amount - how much of the lapsing package is still unspent. This is
-            the part that actually gets "spent before it expires": an account
-            holding 30 expiring credits is worth 30x the traffic of one holding
-            1, and the old weight ignored the figure entirely. Logarithmic, so
-            a 30-vs-1 gap does not turn into a 30x share that starves everyone
-            else, and floored at 1 so a nearly-spent package still counts.
-
-        A pool where nobody can be judged keeps the plain rotation: an unknown
-        soonest-expiring day yields weight 1, and equal weights degenerate to
-        a plain rotation in `_smooth_weighted_pick`.
+        Both the window and the resulting weight are capped: 30 days keeps a
+        typo from flattening the preference, and a 20:1 ceiling keeps one
+        near-lapse account from taking literally everything (that burst is what
+        gets upstreams to 429).
         """
         try:
-            window = float(account.expiring_window_days or 0)
+            window_days = float(account.expiring_window_days or 0)
         except (TypeError, ValueError):
-            window = 0.0
-        days = account.soonest_expiring_days()
-        if days is None:
+            window_days = 0.0
+        window_days = max(0.0, min(30.0, window_days))
+        info = account.soonest_expiring_info()
+        if info is None or window_days <= 0:
             return 1
-        # urgency: 1 at the far edge of the window, growing to ~1+1/scale at 0
-        if window <= 0:
-            return 1
-        remaining_fraction = max(0.0, min(1.0, 1.0 - (float(days) / window)))
-        urgency = 1.0 + remaining_fraction
-        # amount: log-scaled so 30 credits is not a 30x share of the traffic
-        amount = account.soonest_expiring_remain()
-        if amount is None or amount <= 0:
-            amount_weight = 1.0
-        else:
-            amount_weight = 1.0 + math.log10(1.0 + float(amount))
-        return max(1, int(round(urgency * amount_weight * EXPIRY_WEIGHT_SCALE)))
+        seconds, remain = info
+        window_sec = window_days * 86400.0
+        if seconds > window_sec:
+            # Fade band: weight slides 2.0 -> 1.0 across the 10%..20% buffer, so
+            # an account that just left the window keeps a small share instead of
+            # falling off a cliff. Outside the band there is no preference at all.
+            span = window_sec * account.expiring_fade_fraction()
+            if span <= 0 or seconds > window_sec + span:
+                return 1
+            position = (seconds - window_sec) / span
+            return 1.0 + (1.0 - position)
+        amount = 1.0 + math.log10(1.0 + float(remain)) if remain and remain > 0 else 1.0
+        # 开方而不是线性：线性在「所有账号都只剩 0.1 天」时会把权重全部顶到
+        # 上限、区分度消失（生产池实测形态）；开方后 1h vs 20h 仍有 ~4x，
+        # 且极端值更容易落在 100 以内。
+        urgency = min(200.0, math.sqrt((window_days * 86400.0) / max(60.0, float(seconds))))
+        # 上限只挡极端（<1 分钟）的情况；压得太低会把「同一天到期、剩余量不同」
+        # 的区分度也一起压平（生产池实测 110 个账号 days_left 全相同）。
+        return max(1, int(round(min(100.0, urgency * amount))))
 
     def _pick_remaining_first(self, snapshot, exclude, model):
         """剩余估算接近耗尽的 (账号, 模型) 优先接单，或 None（没有可交的）。

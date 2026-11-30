@@ -2041,7 +2041,7 @@ def _best_cached_tokens(usage):
 
 def record_usage(model, usage, stream=None, elapsed_ms=None, ttft_ms=None, gen_ms=None, fp=None,
                 account=None, outcome="completed", key=None, effort=None,
-                requested_model=None, realm=None, proxy_slot=None, proxy_exit=None,
+                requested_model=None, fallback_from=None, realm=None, proxy_slot=None, proxy_exit=None,
                 kind="chat", media=None, request_id=None, status=None):
     """Record one finished request as exactly one JSONL row.
 
@@ -2081,6 +2081,8 @@ def record_usage(model, usage, stream=None, elapsed_ms=None, ttft_ms=None, gen_m
     }
     if requested_model and requested_model != model:
         row["requested_model"] = requested_model
+    if fallback_from and fallback_from != model:
+        row["fallback_from"] = fallback_from
     if request_id:
         row["request_id"] = request_id
     if status is not None:
@@ -2193,12 +2195,14 @@ def record_upstream_usage(upstream, requested_model, usage, **kwargs):
         # point shared by chat/responses/messages and streaming/non-streaming.
         usage = finalize(usage)
     billed_model = getattr(upstream, "_wb_billed_model", requested_model)
+    fallback_from = getattr(upstream, "_wb_fallback_from", None)
     # 出口归因（#743）：每条完成行都带上响应对象的账号槽位与实际出口。
     account = POOL.get(getattr(upstream, "_wb_account_uid", "")) if POOL else None
     if account is not None:
         kwargs.setdefault("proxy_slot", account.proxy_slot)
         kwargs.setdefault("proxy_exit", egress_exit(account.proxy))
-    record_usage(billed_model, usage, requested_model=requested_model, **kwargs)
+    record_usage(billed_model, usage, requested_model=requested_model,
+                 fallback_from=fallback_from, **kwargs)
 
 
 def _persist_usage(row, fail_label):
@@ -7482,6 +7486,7 @@ def recent_filter_match(item, account=None, model=None, key=None, outcome=None):
 
 _recent_reply_lock = threading.Lock()
 _recent_replies = OrderedDict()
+_RECENT_CACHE_SLOTS = 32
 
 
 def _recent_reply_stamp():
@@ -7489,36 +7494,61 @@ def _recent_reply_stamp():
     return (USAGE_LOG, wb_usage_io.log_key(USAGE_LOG), wb_usage_io.active_stamp(USAGE_LOG),
             _realm_inputs(), wb_usage_io.active_stamp(wb_settings.settings_path(ACCOUNTS_DIR)),
             tuple(_object_digest(item) for item in pricing) if pricing else None,
-            wb_pricing.usd_cny(), _recent_index_enabled(), RECENT_FILTER_SCAN_ROWS)
+            wb_pricing.usd_cny(),
+            wb_pricing._file_key(wb_pricing.overrides_path()),
+            wb_pricing._file_key(wb_pricing.markup_path()),
+            _recent_index_enabled(), RECENT_FILTER_SCAN_ROWS)
 
 
-def _versioned_recent_reply(query_key, revision):
-    # Resolve a stable response body before publishing its version. Never
-    # hold the page cache lock across an index rebuild or a filtered scan.
+def _recent_cached_entry(query_key):
+    """Cached recent_usage payload + pre-serialized plain/versioned bytes.
+
+    Cache entries stay valid as long as `_recent_reply_stamp()` is unchanged (log file,
+    realm/settings, pricing policies/overrides/markup, index flags). No artificial 15s
+    expiry when nothing has changed.
+    """
     try:
         stamp = _recent_reply_stamp()
     except OSError:
         stamp = None
-    now = time.monotonic()
     with _recent_reply_lock:
         cached = _recent_replies.get(query_key)
-        if (stamp is not None and cached is not None and stamp == cached[0]
-                and now - cached[1] < 15):
+        if stamp is not None and cached is not None and stamp == cached[0]:
             _recent_replies.move_to_end(query_key)
-            payload = cached[2]
-            if revision == payload["revision"]:
-                return {"revision": revision, "unchanged": True}
-            return payload
-    payload = _redact_account_names(recent_usage(*query_key))
-    version = hashlib.sha256(json.dumps(
-        payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")).hexdigest()[:32]
-    payload["revision"] = version
+            return cached[1]
+    raw_payload = _redact_account_names(recent_usage(*query_key))
+    raw_bytes_plain = json.dumps(
+        raw_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    version = hashlib.sha256(raw_bytes_plain).hexdigest()[:32]
+    versioned_payload = dict(raw_payload)
+    versioned_payload["revision"] = version
+    if raw_bytes_plain.endswith(b"}"):
+        raw_bytes_versioned = (
+            raw_bytes_plain[:-1] + (',"revision":"%s"}' % version).encode("ascii"))
+    else:
+        raw_bytes_versioned = json.dumps(
+            versioned_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    entry = {
+        "payload": versioned_payload,
+        "plain_payload": raw_payload,
+        "revision": version,
+        "raw_plain": raw_bytes_plain,
+        "gz_plain": None,
+        "raw_versioned": raw_bytes_versioned,
+        "gz_versioned": None,
+    }
     with _recent_reply_lock:
-        _recent_replies[query_key] = stamp, now, payload
+        _recent_replies[query_key] = (stamp, entry)
         _recent_replies.move_to_end(query_key)
-        while len(_recent_replies) > 16:
+        while len(_recent_replies) > _RECENT_CACHE_SLOTS:
             _recent_replies.popitem(last=False)
-    return {"revision": version, "unchanged": True} if revision == version else payload
+    return entry
+
+
+def _versioned_recent_reply(query_key, revision):
+    entry = _recent_cached_entry(query_key)
+    version = entry["revision"]
+    return {"revision": version, "unchanged": True} if revision == version else entry["payload"]
 
 
 def recent_usage(limit=100, realm=None, page=1, account=None, model=None, key=None,
@@ -13433,6 +13463,7 @@ def runtime_settings_view():
                                         else MAX_PAYLOAD_BYTES),
         "usage": wb_settings.usage_config(ACCOUNTS_DIR),
         "prompt": wb_settings.prompt_config(ACCOUNTS_DIR),
+        "content_rescue": CONTENT_RESCUE.stats(),
         "model_fallback": wb_settings.model_fallback_config(ACCOUNTS_DIR),
         "ip_blacklist": wb_settings.ip_blacklist(ACCOUNTS_DIR),
         "window_probe": wb_settings.window_probe(ACCOUNTS_DIR),
@@ -13442,7 +13473,7 @@ def runtime_settings_view():
         "accounts_dir": ACCOUNTS_DIR,
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
-"version": "2.3.3",
+"version": "2.3.5",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -18166,6 +18197,35 @@ def account_inflight_snapshot():
 #: 让并发请求一起变慢（这才是「一次短暂的全局退避」）。
 EGRESS_SLEEP_MAX = 5.0
 
+# ---------------------------------------------------------------- 429 观测
+# 最近一小时的 429 事件（时间戳, uid 前 8 位）。/health 用它回答「近 10 分钟
+# 有没有被上游限流」——只做聚合，不带账号身份。
+_RATE_LIMIT_EVENTS = []
+_RATE_LIMIT_LOCK = threading.Lock()
+
+
+def note_rate_limited(uid=""):
+    """Record one upstream 429 for the rolling /health summary."""
+    now = time.time()
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMIT_EVENTS.append((now, str(uid or "")[:8]))
+        cutoff = now - 3600.0
+        while _RATE_LIMIT_EVENTS and _RATE_LIMIT_EVENTS[0][0] < cutoff:
+            _RATE_LIMIT_EVENTS.pop(0)
+
+
+def rate_limited_summary(seconds=600.0):
+    """{count, window_seconds, last_at} for the trailing window."""
+    now = time.time()
+    cutoff = now - float(seconds)
+    with _RATE_LIMIT_LOCK:
+        count = sum(1 for stamp, _uid in _RATE_LIMIT_EVENTS if stamp >= cutoff)
+        last = _RATE_LIMIT_EVENTS[-1][0] if _RATE_LIMIT_EVENTS else None
+    return {"window_seconds": int(seconds), "count": count,
+            "last_at": (wb_time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last))
+                        if last is not None else None)}
+
+
 #: 固定账号（/u/<ref>/ 路由、流式中断原地重连）在名额占满时最多等这么久。
 #: 固定账号没法「换一个」，所以只能等；但这个等待必须有界，否则一个卡住的
 #: 流会把同账号的后续请求全部拖死。
@@ -19833,6 +19893,7 @@ def open_upstream(payload, session_key=None, target_realm=None, prebuilt_body=No
                         last_error = exc
                         continue
                     if rate_limit_is_account_level(detail, reset_at):
+                        note_rate_limited(account.uid)
                         wait = account.note_soft_rate("HTTP 429 (account soft rate)")
                         log("account %s soft-rate limited (%r), cooling %.0fs (streak %d)"
                             % (account.uid[:8], credential_scope_phrase(detail), wait,
@@ -19851,12 +19912,14 @@ def open_upstream(payload, session_key=None, target_realm=None, prebuilt_body=No
                     # same 60s on one model, with no streak at all.
                     wait = max(1.0, reset_at - time.time()) if reset_at else 60.0
                     if reset_at is None and rate_limit_is_soft_shape(detail):
+                        note_rate_limited(account.uid)
                         wait = account.note_unscoped_rate(model)
                         log("account %s: unscoped 429, parking '%s' for %.0fs "
                             "(unscoped streak %d)"
                             % (account.uid[:8], model, wait, account.unscoped_streak))
                     # Model-scoped: only this model is throttled for this account,
                     # so sibling models stay serviceable on the same credential.
+                    note_rate_limited(account.uid)
                     account.note_error("HTTP 429 (model throttled)", model=model, until=reset_at,
                                        cooldown=wait, detail=detail)
                     # 除了记冷却，还要把重置时刻交给后台探针：到点主动发一个最小
@@ -20452,6 +20515,43 @@ def pool_unavailable_detail(realm, model=None, allowed_accounts=None):
     if not reasons:
         return ""
     return "；各账号：%s" % "，".join(reasons)
+
+
+def expiring_priority_snapshot(include_accounts=False):
+    """What the expiring-credits preference sees right now.
+
+    The public part is aggregate on purpose: /health is also used by
+    unauthenticated launchers, so per-account rows (masked uid, hours left,
+    remaining credits, weight) are only attached for an authorised caller.
+    """
+    out = {"window_days": 0, "accounts_in_window": 0, "soonest_hours": None}
+    try:
+        out["window_days"] = wb_settings.expiring_window_days(ACCOUNTS_DIR)
+    except Exception:
+        pass
+    pool = POOL
+    if not pool:
+        return out
+    rows = []
+    try:
+        for account in pool.accounts:
+            info = account.soonest_expiring_info()
+            if not info or not account.in_expiring_window():
+                continue
+            seconds, remain = info
+            rows.append({"uid": account.uid[:8],
+                         "hours": round(seconds / 3600.0, 2),
+                         "remain": round(float(remain), 2),
+                         "weight": pool._expiry_weight(account)})
+    except Exception as exc:
+        out["error"] = str(exc)[:200]
+    rows.sort(key=lambda row: row["hours"])
+    out["accounts_in_window"] = len(rows)
+    if rows:
+        out["soonest_hours"] = rows[0]["hours"]
+    if include_accounts:
+        out["accounts"] = rows
+    return out
 
 
 def pool_readiness(pool=None, realm=None):
@@ -23585,6 +23685,14 @@ _DASHBOARD_GZIP_LOCK = threading.Lock()
 _DASHBOARD_GZIP_CACHE = {}
 
 
+def _dashboard_gzip_cached(etag):
+    """Return pre-compressed dashboard bytes for `etag`, or None on miss."""
+    if not etag:
+        return None
+    with _DASHBOARD_GZIP_LOCK:
+        return _DASHBOARD_GZIP_CACHE.get(etag)
+
+
 def _dashboard_gzip(etag, body):
     """把首页压成 gzip 字节；压缩失败返回 None，调用方退回未压缩。"""
     with _DASHBOARD_GZIP_LOCK:
@@ -23606,6 +23714,24 @@ def _dashboard_gzip(etag, body):
             _DASHBOARD_GZIP_CACHE.clear()
         _DASHBOARD_GZIP_CACHE[etag] = packed
     return packed
+
+
+_JSON_GZIP_MIN_BYTES = 2048
+_JSON_ETAG_BYTES_LOCK = threading.Lock()
+_JSON_ETAG_BYTES_CACHE = OrderedDict()
+_JSON_ETAG_BYTES_MAX = 32
+
+
+def _gzip_bytes(raw):
+    """Compress JSON bytes deterministically with gzip (Python 3.9+ compatible)."""
+    try:
+        buffer = io.BytesIO()
+        with gzip.GzipFile(fileobj=buffer, mode="wb", compresslevel=5,
+                           mtime=0) as out:
+            out.write(raw)
+        return buffer.getvalue()
+    except Exception:
+        return None
 
 
 def _if_none_match_hit(header_value, etag):
@@ -23745,6 +23871,7 @@ def _release_key_slot(key_entry):
 BODYLESS_PANEL_POSTS = ("/console/toggle", "/shutdown", "/updates/check",
                         "/updates/install", "/quota-scan/run",
                         "/settings/restriction/reset",
+                        "/settings/rescue/reset",
                         "/settings/device-token/reload")
 
 class Handler(BaseHTTPRequestHandler):
@@ -23842,7 +23969,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.3.3"
+    server_version = "wb-proxy/2.3.5"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -23859,15 +23986,34 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
         log(fmt % args)
-    def _json(self, code, obj):
-        if getattr(self, "_capture", None) is not None:
-            # 内部复用（MCP tools/call）：把响应收进槽里，一个字节都不发。
-            self._capture = (code, obj)
-            return
-        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    def _client_accepts_gzip(self):
+        headers = getattr(self, "headers", None)
+        if headers is None:
+            return False
+        try:
+            return _accepts_gzip(headers.get("Accept-Encoding"))
+        except Exception:
+            return False
+
+    def _send_json_bytes(self, code, raw_bytes, gz_bytes=None, cache_entry=None,
+                         gz_field="gz"):
+        body = raw_bytes
+        compressed = False
+        if len(raw_bytes) >= _JSON_GZIP_MIN_BYTES and self._client_accepts_gzip():
+            packed = gz_bytes
+            if packed is None:
+                packed = _gzip_bytes(raw_bytes)
+                if packed is not None and cache_entry is not None:
+                    cache_entry[gz_field] = packed
+            if packed is not None and len(packed) < len(raw_bytes):
+                body = packed
+                compressed = True
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         # 429 需要把恢复时刻带出去（见 rate_limit_headers）；其余响应一个
         # 头都不多发，保持与从前逐字节一致。
         for name, value in (self._json_extra_headers or ()):
@@ -23876,11 +24022,12 @@ class Handler(BaseHTTPRequestHandler):
         # 一个头都不多发。
         etag = self._json_etag
         if etag is not None:
+            response_etag = (etag[:-1] + '-gzip"') if compressed else etag
             # no-cache 而不是 no-store：允许浏览器存一份，但每次使用前必须回源
             # 校验。配合 ETag，校验命中就是一次 304（无 body），而不是重传
             # 10~100KB 的 JSON；no-store 会让浏览器连存都不存，条件请求无从谈起。
             self.send_header("Cache-Control", "no-cache")
-            self.send_header("ETag", etag)
+            self.send_header("ETag", response_etag)
         # self.path is unset when parse_request() never ran (an over-long
         # request line is rejected before it), so fall back to "".
         if cors_origin_allowed(getattr(self, "path", "") or ""):
@@ -23895,7 +24042,16 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             self.close_connection = True
-    def _json_cached(self, code, data_fn, etag_fn):
+
+    def _json(self, code, obj):
+        if getattr(self, "_capture", None) is not None:
+            # 内部复用（MCP tools/call）：把响应收进槽里，一个字节都不发。
+            self._capture = (code, obj)
+            return
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        return self._send_json_bytes(code, body)
+
+    def _json_cached(self, code, data_fn, etag_fn, _redacted=False):
         """带 TTL 缓存的只读接口：_json() + 条件请求（命中 If-None-Match 回 304）。
 
         data_fn() 取数、etag_fn() 取"当前缓存条目的校验符"，两者在这里配对调用，
@@ -23930,6 +24086,15 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 # 没有 headers 对象（测试桩 / 未走 parse_request）时按不匹配处理。
                 inm = None
+            gz_etag = etag[:-1] + '-gzip"'
+            accepts_gz = self._client_accepts_gzip()
+            if inm is not None and accepts_gz and _if_none_match_hit(inm, gz_etag):
+                self.send_response(304)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("ETag", gz_etag)
+                self.end_headers()
+                return
             if inm is not None and _if_none_match_hit(inm, etag):
                 # 304 不带 body，也不带 Content-Length：RFC 7230 §3.3.3 规定 304
                 # 在空行处结束，再报一个全量长度反而会诱使客户端 / 代理去等一个
@@ -23942,6 +24107,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json_etag = etag
         try:
+            if etag is not None and getattr(self, "_capture", None) is None:
+                cache_key = (etag, bool(_redacted))
+                with _JSON_ETAG_BYTES_LOCK:
+                    entry = _JSON_ETAG_BYTES_CACHE.get(cache_key)
+                    if entry is not None:
+                        _JSON_ETAG_BYTES_CACHE.move_to_end(cache_key)
+                if entry is None:
+                    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                    entry = {"raw": raw, "gz": None}
+                    with _JSON_ETAG_BYTES_LOCK:
+                        _JSON_ETAG_BYTES_CACHE[cache_key] = entry
+                        _JSON_ETAG_BYTES_CACHE.move_to_end(cache_key)
+                        while len(_JSON_ETAG_BYTES_CACHE) > _JSON_ETAG_BYTES_MAX:
+                            _JSON_ETAG_BYTES_CACHE.popitem(last=False)
+                return self._send_json_bytes(
+                    code, entry["raw"], gz_bytes=entry.get("gz"), cache_entry=entry)
             return self._json(code, data)
         finally:
             # 无论 _json() 是否抛异常，都不能把这次请求的 tag 留给下一次。
@@ -23959,7 +24140,7 @@ class Handler(BaseHTTPRequestHandler):
         # 与响应体无关，所以掩码不会造成「缓存体与校验符对不上」。
         return self._json_cached(code,
                                  lambda: _redact_account_names(data_fn()),
-                                 etag_fn)
+                                 etag_fn, _redacted=True)
     def _discard_body(self):
         """Drain the request body so the connection stays in sync.
 
@@ -25273,6 +25454,9 @@ class Handler(BaseHTTPRequestHandler):
         if _MEDIA_TASKS is not None:
             # 只有任务表真的被创建过才报（否则 health 会顺带建目录、起线程）。
             info["media"]["tasks"] = _MEDIA_TASKS.stats()
+        info["expiring_priority"] = expiring_priority_snapshot(
+            include_accounts=self._key_ok())
+        info["rate_limited_10m"] = rate_limited_summary(600)
         if self._key_ok():
             info.update({
                 "uid": rep.uid if rep else None,
@@ -25453,12 +25637,26 @@ class Handler(BaseHTTPRequestHandler):
             return ((query.get(name) or [""])[0] or "").strip() or None
         args = (limit, req_realm, page, _pick("account"), _pick("model"),
                 _pick("key"), _pick("outcome"))
+        if getattr(self, "_capture", None) is not None:
+            if query.get("watch") == ["1"]:
+                return self._json_panel(200, _versioned_recent_reply(
+                    args, (query.get("rev") or [None])[0]))
+            return self._json_panel(200, recent_usage(
+                limit, realm=req_realm, page=page,
+                account=args[3], model=args[4], key=args[5], outcome=args[6]))
+        entry = _recent_cached_entry(args)
         if query.get("watch") == ["1"]:
-            return self._json_panel(200, _versioned_recent_reply(
-                args, (query.get("rev") or [None])[0]))
-        return self._json_panel(200, recent_usage(
-            limit, realm=req_realm, page=page,
-            account=args[3], model=args[4], key=args[5], outcome=args[6]))
+            rev = (query.get("rev") or [None])[0]
+            if rev == entry["revision"]:
+                return self._json_panel(200, {"revision": rev, "unchanged": True})
+            return self._send_json_bytes(
+                200, entry["raw_versioned"],
+                gz_bytes=entry.get("gz_versioned"),
+                cache_entry=entry, gz_field="gz_versioned")
+        return self._send_json_bytes(
+            200, entry["raw_plain"],
+            gz_bytes=entry.get("gz_plain"),
+            cache_entry=entry, gz_field="gz_plain")
 
     def _get_activity_history(self, query):
         """账号每日活动的结构化历史（issue #34）。只读，供面板的签到记录用。
@@ -26185,6 +26383,21 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Vary", "Accept-Encoding")
                 self.send_header("ETag", response_etag)
                 self.end_headers()
+                return
+        if use_gzip and etag is not None:
+            cached_gz = _dashboard_gzip_cached(etag)
+            if cached_gz is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(cached_gz)))
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("X-Robots-Tag", "noindex, nofollow")
+                self.send_header("Cache-Control", "no-cache")
+                if response_etag is not None:
+                    self.send_header("ETag", response_etag)
+                self.end_headers()
+                self.wfile.write(cached_gz)
                 return
         try:
             with open(DASHBOARD_HTML, "rb") as fh:
@@ -28245,7 +28458,7 @@ class Handler(BaseHTTPRequestHandler):
                 # One pass refreshes all three: a limit edit is rare, and the
                 # guards publish from the same fold anyway.
                 apply_daily_guards(refresh=True)
-            if "expiring_window_days" in touched and POOL:
+            if any(k in touched for k in ("expiring_window_days", "expiring_share_cap")) and POOL:
                 POOL.apply_expiring_window()
 
         if "pricing_enabled" in payload:
@@ -31715,6 +31928,15 @@ class Handler(BaseHTTPRequestHandler):
                 "message": "风控连坐暂停已立即解除 / Restriction hold cleared",
                 "restriction_holds": {},
             })
+        if path == "/settings/rescue/reset":
+            if not self._panel_ok():
+                return self._error(401, "panel password required", "invalid_request_error")
+            CONTENT_RESCUE.reset()
+            return self._json(200, {
+                "ok": True,
+                "message": "11-128 内容抢救记忆已清空",
+                "content_rescue": CONTENT_RESCUE.stats(),
+            })
         if path == "/updates/check":
             # Panel-only management write, like the pricing ones. No body to
             # read: the action takes no parameters, so a button that posts
@@ -32990,6 +33212,42 @@ class GatewayServer(ThreadingHTTPServer):
     """
     request_queue_size = 128
 
+def _usage_warmup_enabled():
+    """Whether background startup cache warmup is enabled (default on)."""
+    return os.environ.get("WB_USAGE_WARMUP", "1").strip().lower() not in (
+        "0", "false", "no", "off")
+
+
+def _run_usage_warmup():
+    """Prewarm pricing tables, recent index/cache, and summary stats asynchronously."""
+    steps = (
+        wb_pricing.load_policies,
+        wb_pricing.load_timeline,
+        lambda: _recent_cached_entry((20, CURRENT_REALM, 1, None, None, None, None)),
+        lambda: _recent_cached_entry((12, "all", 1, None, None, None, None)),
+        lambda: usage_snapshot(realm=CURRENT_REALM),
+        lambda: perf_stats(realm=CURRENT_REALM),
+        lambda: usage_timeseries(realm=CURRENT_REALM, range="today"),
+    )
+    for fn in steps:
+        try:
+            fn()
+        except Exception:
+            pass
+
+
+def _start_usage_warmup():
+    """Spawn a daemon thread to prewarm panel usage caches after socket bind."""
+    if not _usage_warmup_enabled():
+        return None
+    thread = threading.Thread(target=_run_usage_warmup, name="usage-warmup", daemon=True)
+    try:
+        thread.start()
+        return thread
+    except Exception:
+        return None
+
+
 def _serve_forever(args):
     global USAGE_BOARD
     try:
@@ -33025,6 +33283,7 @@ def _serve_forever(args):
     _ctrl_handler = install_console_close_handler()
     try:
         USAGE_BOARD = _start_usage_board()
+        _start_usage_warmup()
         server.serve_forever()
     except KeyboardInterrupt:
         log("bye")

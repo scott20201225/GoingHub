@@ -1573,6 +1573,7 @@ _policy_lock = threading.RLock()
 _policies_cache = {"key": None, "data": None}
 _timeline_cache = {"key": None, "data": None}
 _data_dir_override = None
+_DEFAULT_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usage")
 
 
 def data_dir():
@@ -1583,7 +1584,7 @@ def data_dir():
     if env:
         return env
     usage = os.environ.get("WB_PROXY_USAGE_DIR")
-    return usage or os.path.join(os.path.dirname(os.path.abspath(__file__)), "usage")
+    return usage or _DEFAULT_DATA_DIR
 
 
 def set_data_dir(path):
@@ -1593,10 +1594,14 @@ def set_data_dir(path):
         _data_dir_override = path
         _policies_cache.update({"key": None, "data": None})
         _timeline_cache.update({"key": None, "data": None})
+        _runtime_overrides_cache.update({"key": None, "data": {}})
+        _markup_cache.update({"key": None, "data": {}})
+    with _file_key_lock:
+        _file_key_cache.clear()
 
 
 # 聚合一份两万行的日志时，每一行都要问几次「策略表 / 时间线 / 覆盖表在哪」，
-# 每个问题都是一次 os.path.join，而数据目录在一次聚合里根本不会变。四个派生
+# 每个问题都是一次 os.path.join，而数据目录在一次聚合里根本不会变。五个派生
 # 路径按目录字符串缓存——键就是 data_dir() 本身，所以目录一变（面板换数据
 # 目录、测试里每个用例一个临时目录）自然落到新键上，返回的字符串与逐个
 # os.path.join 拼出来的完全一致。
@@ -1604,7 +1609,7 @@ _paths_cache = {}
 
 
 def _data_paths():
-    """(策略表, 时间线, usage 日志, 覆盖表) —— 当前数据目录下的四个路径。"""
+    """(策略表, 时间线, usage 日志, 覆盖表, 校准表) —— 当前数据目录下的五个路径。"""
     base = data_dir()
     hit = _paths_cache.get(base)
     if hit is not None:
@@ -1612,7 +1617,8 @@ def _data_paths():
     hit = (os.path.join(base, "pricing-policies.jsonl"),
            os.path.join(base, "pricing-timeline.jsonl"),
            os.path.join(base, "usage.jsonl"),
-           os.path.join(base, "pricing-overrides.json"))
+           os.path.join(base, "pricing-overrides.json"),
+           os.path.join(base, "pricing-markup.json"))
     _memo_put(_paths_cache, base, hit)
     return hit
 
@@ -1661,9 +1667,8 @@ def _read_runtime_overrides():
 def runtime_overrides():
     """{hub id: OpenRouter id}——面板手填、按 mtime 缓存的覆盖映射。"""
     path = overrides_path()
-    try:
-        key = (path, os.path.getmtime(path), os.path.getsize(path))
-    except OSError:
+    key = _file_key(path)
+    if key is None:
         return {}
     with _policy_lock:
         if _runtime_overrides_cache["key"] == key:
@@ -1682,7 +1687,7 @@ def markup_path():
     official price can scale each model without rewriting the policy history.
     The file is a plain {model: factor} map next to pricing-overrides.json.
     """
-    return os.path.join(os.path.dirname(overrides_path()), "pricing-markup.json")
+    return _data_paths()[4]
 
 
 _markup_cache = {"key": None, "data": {}}
@@ -1710,9 +1715,8 @@ def _read_markup():
 def markup_for(model):
     """The calibration factor for `model` (1.0 when nothing is configured)."""
     path = markup_path()
-    try:
-        key = (path, os.path.getmtime(path), os.path.getsize(path))
-    except OSError:
+    key = _file_key(path)
+    if key is None:
         return 1.0
     with _policy_lock:
         if _markup_cache["key"] == key:
@@ -1743,6 +1747,7 @@ def save_runtime_override(model, or_id):
             json.dump(data, fh, ensure_ascii=False, indent=2, sort_keys=True)
         os.replace(tmp, path)
         _runtime_overrides_cache.update({"key": None, "data": data})
+    _forget_file_key(path)
     return data
 
 

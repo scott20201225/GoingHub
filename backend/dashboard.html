@@ -3760,8 +3760,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '每日积分限额': 'Daily credit limit',
     '临期积分优先': 'Expiring credits first',
     '读取签到记录失败:': 'Failed to read the activity log:',
-    '账号「最早到期的积分包」（还有剩余、且到期会真正作废的那些）距今不超过该天数时，分派优先使用临期积分的账号——份额同时看两件事：离到期越近越大，包里剩的积分越多也越大（对数压缩，剩 30 分不会变成 30 倍）；但不会全压在一个账号上，到期日与剩余量都相同的账号彼此等权轮流。这些账号暂时都不可用（冷却、达日限额等）时，其他账号照常顶上。填 0 表示关闭；天数取自各账号最近一次刷新的积分数据。': 'When the soonest-expiring credit package of an account (one that still has credits and would really lapse) is within this many days, dispatch prefers the accounts with expiring credits - their share grows both as expiry approaches and as the package holds more unspent credits (log-scaled, so 30 credits is not a 30x share) - but never all of it in one account: accounts with the same expiry and the same remainder rotate evenly. When none of them is usable (cooling down, over a daily limit), the other accounts serve as usual. 0 turns it off; the day counts come from the most recent credit refresh of each account.',
+    '账号「最早到期的积分包」（仍有剩余、且到期会真正作废）距今不超过该天数时，分派会明显偏向它：权重在每次派发时按真实到期时间实时重算（不依赖积分刷新快照），越接近到期越高——窗口 1 天时，剩 1 小时的权重约为剩 20 小时的 20 倍；该包里剩的积分越多还会略高（对数压缩）。为避免把单个账号打到上游限流，仍保留少量分摊：到期时间与剩余量都相同的账号等权轮换，较晚到期的账号也会分到少量流量；这些账号都不可用时其他账号照常顶上。计算只在真正需要选号时进行（按当下时刻），已被会话粘滞固定的账号不会被重排；到期时间仅在积分快照更新时解析一次并缓存，剩余时间仍每次现算。窗口外再留 10%~20%（每个账号固定、均值 15%）的缓冲带，带内权重由 2 线性降到 1，避免到点突变；只有状态正常的积分包（status=0）参与判定，已用尽/作废的包不计。填 0 表示关闭；只有窗口内的账号参与。': 'When the soonest-expiring package of an account (still funded, and would really lapse) is within this many days, dispatch strongly favours those accounts. The weight is recomputed live from the real expiry on every dispatch and does not depend on the credit-refresh snapshot; it rises sharply as expiry approaches - with a 1-day window, an account 1 hour from expiry weighs about 20 times one 20 hours away. A larger unspent balance in that package adds a mild log-scaled bonus. To avoid driving a single account into upstream rate limits, a small share is still spread: accounts with the same expiry and remainder rotate evenly, and later-expiring accounts still get a little traffic. When none of them is usable, the other accounts serve as usual. The calculation runs only when a dispatch actually needs to pick (against the current clock); conversations already pinned by session affinity keep their account and are not re-ordered. Expiry timestamps are parsed once per credit snapshot and cached; the remaining time is still computed per pick. A 10%-20% buffer band (fixed per account, 15% on average) sits just outside the window; inside it the weight slides from 2 down to 1 so the boundary is not a cliff. Only packages with a normal status (status=0) take part; exhausted or void ones are ignored. 0 turns it off; only accounts inside the window take part.',
     '启用临期优先': 'Enable expiring-credits first',
+    '临期优先份额上限': 'Expiring-credits share cap',
+    '在「临期积分优先」这一层里，同一账号在最近 60 秒的选择中最多占该百分比；吃满后由窗口内其他账号接单。填 0 = 不限制。只影响临期优先层，普通轮询与其他账号限额都不变。': 'Inside the expiring-credits layer one account may take at most this percentage of the picks made in the last 60 seconds; once full, the other in-window accounts serve instead. 0 = no cap. Only the expiring layer is affected; plain round-robin and the other account limits are unchanged.',
     '已开启临期积分优先': 'Expiring-credits priority on',
     '已关闭临期积分优先': 'Expiring-credits priority off',
     '积分数据刷新间隔（小时）': 'Credit refresh interval (hours)',
@@ -4587,6 +4589,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "启动参数": "啟動引數",
     "启用": "啟用",
     "启用临期优先": "啟用臨期優先",
+    "临期优先份额上限": "臨期優先份額上限",
+    "在「临期积分优先」这一层里，同一账号在最近 60 秒的选择中最多占该百分比；吃满后由窗口内其他账号接单。填 0 = 不限制。只影响临期优先层，普通轮询与其他账号限额都不变。": "在「臨期積分優先」這一層裡，同一帳號在最近 60 秒的選擇中最多佔該百分比；吃滿後由窗口內其他帳號接單。填 0 = 不限制。只影響臨期優先層，普通輪詢與其他帳號限額都不變。",
     "启用价估算": "啟用價估算",
     "启用自动切换": "啟用自動切換",
     "允许切换的身份：": "允許切換的身分：",
@@ -4971,7 +4975,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "账号已成功启用": "帳號已成功啟用",
     "账号当日消耗的 token 达到该值后暂停接单，请求自动切到其他账号；本地时间 0 点后自动恢复。填 0 表示不限（不限额）；与「保留积分」各自独立，任一命中都会暂停接单。": "帳號當日消耗的 token 達到該值後暫停接單，請求自動切到其他帳號；本地時間 0 點後自動恢復。填 0 表示不限（不限額）；與「保留積分」各自獨立，任一命中都會暫停接單。",
     "账号当日消费的积分达到该值后，只允许请求免费模型（目录中标记为 x0.00 的模型），需要花费积分的模型自动切到其他账号；本地时间 0 点后自动恢复。填 0 表示关闭（默认）。": "帳號當日消費的積分達到該值後，只允許請求免費模型（目錄中標記為 x0.00 的模型），需要花費積分的模型自動切到其他帳號；本地時間 0 點後自動恢復。填 0 表示關閉（預設）。",
-    "账号「最早到期的积分包」（还有剩余、且到期会真正作废的那些）距今不超过该天数时，分派优先使用临期积分的账号——份额同时看两件事：离到期越近越大，包里剩的积分越多也越大（对数压缩，剩 30 分不会变成 30 倍）；但不会全压在一个账号上，到期日与剩余量都相同的账号彼此等权轮流。这些账号暂时都不可用（冷却、达日限额等）时，其他账号照常顶上。填 0 表示关闭；天数取自各账号最近一次刷新的积分数据。": "帳號「最早到期的積分包」（還有剩餘、且到期會真正作廢的那些）距今不超過該天數時，分派優先使用臨期積分的帳號——份額同時看兩件事：離到期越近越大，包裡剩的積分越多也越大（對數壓縮，剩 30 分不會變成 30 倍）；但不會全壓在一個帳號上，到期日與剩餘量都相同的帳號彼此等權輪流。這些帳號暫時都不可用（冷卻、達日限額等）時，其他帳號照常頂上。填 0 表示關閉；天數取自各帳號最近一次重新整理的積分資料。",
+    "账号「最早到期的积分包」（仍有剩余、且到期会真正作废）距今不超过该天数时，分派会明显偏向它：权重在每次派发时按真实到期时间实时重算（不依赖积分刷新快照），越接近到期越高——窗口 1 天时，剩 1 小时的权重约为剩 20 小时的 20 倍；该包里剩的积分越多还会略高（对数压缩）。为避免把单个账号打到上游限流，仍保留少量分摊：到期时间与剩余量都相同的账号等权轮换，较晚到期的账号也会分到少量流量；这些账号都不可用时其他账号照常顶上。计算只在真正需要选号时进行（按当下时刻），已被会话粘滞固定的账号不会被重排；到期时间仅在积分快照更新时解析一次并缓存，剩余时间仍每次现算。窗口外再留 10%~20%（每个账号固定、均值 15%）的缓冲带，带内权重由 2 线性降到 1，避免到点突变；只有状态正常的积分包（status=0）参与判定，已用尽/作废的包不计。填 0 表示关闭；只有窗口内的账号参与。": "帳號「最早到期的積分包」（仍有剩餘、且到期會真正作廢）距今不超過該天數時，分派會明顯偏向它：權重於每次派發時按真實到期時間即時重算（不依賴積分重新整理快照），越接近到期越高——窗口 1 天時，剩 1 小時的權重約為剩 20 小時的 20 倍；該包裡剩的積分越多還會略高（對數壓縮）。為避免把單一帳號打到上游限流，仍保留少量分攤：到期時間與剩餘量都相同的帳號等權輪換，較晚到期的帳號也會分到少量流量；這些帳號都不可用時其他帳號照常頂上。計算只在真正需要選號時進行（按當下時刻），已被會話黏滯固定的帳號不會被重排；到期時間僅在積分快照更新時解析一次並快取，剩餘時間仍每次現算。窗口外再留 10%~20%（每個帳號固定、均值 15%）的緩衝帶，帶內權重由 2 線性降到 1，避免到點突變；只有狀態正常的積分包（status=0）參與判定，已用盡/作廢的包不計。填 0 表示關閉；只有窗口內的帳號參與。",
     "剩余用量优先调度": "剩餘用量優先排程",
     "出口级瞬时失败退避": "出口級瞬時失敗退避",
     "启用出口级退避": "啟用出口級退避",
@@ -9803,7 +9807,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
     <div class="console-filterbar acct-filterbar" aria-label="账号列表筛选">
       <input id="accountSearchFilter" class="console-search" type="search" placeholder="搜索昵称、备注或 UID" aria-label="搜索账号" oninput="ACCOUNT_FILTERS.query=this.value;clearAccountSelection();renderAccounts()">
       <select id="accountStatusFilter" aria-label="账号状态" onchange="ACCOUNT_FILTERS.status=this.value;clearAccountSelection();renderAccounts()">
-        <option value="">全部状态</option><option value="healthy">可用</option><option value="attention">需关注</option><option value="disabled">本地停用</option>
+        <option value="">全部状态</option><option value="healthy">可用</option><option value="attention">需关注</option><option value="non_renewable">不可续期 / 凭证失效</option><option value="disabled">本地停用</option>
       </select>
       <select id="accountGroupFilter" aria-label="账号分组" onchange="ACCOUNT_FILTERS.group=this.value;clearAccountSelection();renderAccounts()">
         <option value="">全部分组</option>
@@ -10861,7 +10865,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
         <div>
           <h2 class="tw-section-title">账号限额 <em id="setLimitsState"></em></h2>
           <div class="tw-help">
-            五条护栏默认按<b>全局默认</b>生效，同时作用于<b>国际版</b>与<b>国内版</b>；需要时可单独给某一版本设值，留空即<b>继承全局</b>。每条护栏填 0 表示关闭该项。
+            六条护栏默认按<b>全局默认</b>生效，同时作用于<b>国际版</b>与<b>国内版</b>；需要时可单独给某一版本设值，留空即<b>继承全局</b>。每条护栏填 0 表示关闭该项。
           </div>
         </div>
         <div class="tw-form-actions">
@@ -10933,7 +10937,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
               <td class="limit-name">
                 <div class="tw-strong">临期积分优先 <em id="setExpiringWindowState"></em></div>
                 <div class="tw-meta tw-mt-0.5">
-                  账号「最早到期的积分包」（还有剩余、且到期会真正作废的那些）距今不超过该天数时，分派优先使用临期积分的账号——份额同时看两件事：离到期越近越大，包里剩的积分越多也越大（对数压缩，剩 30 分不会变成 30 倍）；但不会全压在一个账号上，到期日与剩余量都相同的账号彼此等权轮流。这些账号暂时都不可用（冷却、达日限额等）时，其他账号照常顶上。填 0 表示关闭；天数取自各账号最近一次刷新的积分数据。
+                  账号「最早到期的积分包」（仍有剩余、且到期会真正作废）距今不超过该天数时，分派会明显偏向它：权重在每次派发时按真实到期时间实时重算（不依赖积分刷新快照），越接近到期越高——窗口 1 天时，剩 1 小时的权重约为剩 20 小时的 20 倍；该包里剩的积分越多还会略高（对数压缩）。为避免把单个账号打到上游限流，仍保留少量分摊：到期时间与剩余量都相同的账号等权轮换，较晚到期的账号也会分到少量流量；这些账号都不可用时其他账号照常顶上。计算只在真正需要选号时进行（按当下时刻），已被会话粘滞固定的账号不会被重排；到期时间仅在积分快照更新时解析一次并缓存，剩余时间仍每次现算。窗口外再留 10%~20%（每个账号固定、均值 15%）的缓冲带，带内权重由 2 线性降到 1，避免到点突变；只有状态正常的积分包（status=0）参与判定，已用尽/作废的包不计。填 0 表示关闭；只有窗口内的账号参与。
                 </div>
                 <label class="switch tw-mt-1.5">
                   <input id="setExpiringWindowToggle" type="checkbox" onchange="toggleExpiringWindow(this)">
@@ -10950,6 +10954,17 @@ html:not([data-ui="next"]) .settings-cat-bar{
               <td data-label="全局默认"><input id="limitGlobalExpiringWindow" class="limit-input" type="number" min="0" step="1" value="7"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlExpiringWindow" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
               <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnExpiringWindow" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
+            </tr>
+            <tr>
+              <td class="limit-name">
+                <div class="tw-strong">临期优先份额上限 <em id="setExpiringShareCapState"></em></div>
+                <div class="tw-meta tw-mt-0.5">
+                  在「临期积分优先」这一层里，同一账号在最近 60 秒的选择中最多占该百分比；吃满后由窗口内其他账号接单。填 0 = 不限制。只影响临期优先层，普通轮询与其他账号限额都不变。
+                </div>
+              </td>
+              <td data-label="全局默认"><input id="limitGlobalExpiringShareCap" class="limit-input" type="number" min="0" max="100" step="1" value="70"></td>
+              <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlExpiringShareCap" class="limit-input" type="number" min="0" max="100" step="1" placeholder="继承全局"></td>
+              <td class="limit-realm-col" style="display:none" data-label="国内版"><input id="limitCnExpiringShareCap" class="limit-input" type="number" min="0" max="100" step="1" placeholder="继承全局"></td>
             </tr>
           </tbody>
         </table>
@@ -11469,6 +11484,10 @@ html:not([data-ui="next"]) .settings-cat-bar{
         <div class="tw-help tw-mt-1.5">
           只作用于对外对话；网页活跃、保活与签到等网关内部请求不注入。内容上限 64 KiB。
         </div>
+        <div class="tw-form-actions tw-mt-2">
+          <span class="tw-help" style="margin:0">11-128 内容抢救记忆：<b id="setContentRescueStats" class="mono">0 条</b></span>
+          <button type="button" class="sec mini" onclick="resetContentRescue(this)">清空抢救记忆</button>
+        </div>
       </section>
 
       <section data-cat="tasks" data-settings-group="model">
@@ -11684,6 +11703,12 @@ html:not([data-ui="next"]) .settings-cat-bar{
         </div>
         <div class="tw-form-row" style="margin-top:8px">
           <div class="tw-field" style="flex:1 1 100%;max-width:640px">
+            <div class="tw-form-actions" style="margin-bottom:6px;flex-wrap:wrap">
+              <input id="mfQuickSource" list="mfModelOptions" class="tw-control mono" placeholder="原模型（可下拉选）" style="flex:1;min-width:150px;max-width:230px">
+              <input id="mfQuickTarget" list="mfModelOptions" class="tw-control mono" placeholder="备选模型（可下拉选）" style="flex:1;min-width:150px;max-width:230px">
+              <button type="button" class="sec mini" onclick="appendModelFallbackRule()">+ 加入映射</button>
+              <datalist id="mfModelOptions"></datalist>
+            </div>
             <div class="tw-field-label">手工映射表（每行：原模型 = 备选1, 备选2）</div>
             <textarea id="setModelFallbackChains" rows="4" class="tw-control mono" placeholder="claude-sonnet-4-5 = deepseek-v4.1-flash, glm-5.3&#10;gpt-5.6-sol = gemini-3.5-flash, deepseek-v4.1-flash"></textarea>
           </div>
@@ -13614,6 +13639,7 @@ async function loadModels(){
     const r = await getJSON('/v1/models?realm=' + encodeURIComponent(window.VIEW_REALM));
     const list = r.data || [];
     window.MODELS_DATA = list;
+    if(typeof refreshModelFallbackOptions === 'function') refreshModelFallbackOptions();
     if(typeof globalThis !== 'undefined') globalThis.MODELS_DATA = list;
     mergeUnseenModelsForCurrentRealm();
     renderModelsSourceLine(r.catalog || null);
@@ -16482,7 +16508,18 @@ function accountRow(a){
   }
   const cred = a.credits;
   let expBadge = '';
-  if(cred && cred.earliest_expiring && cred.earliest_expiring.days_left !== undefined && cred.earliest_expiring.days_left !== null){
+  // 与分派同口径：优先用后端按「当前时刻 + expire_time」算出的 expiringSeconds，
+  // 缺失（旧后端）才回退快照里 0.1 天取整的 earliest_expiring.days_left。
+  const liveSec = (typeof a.expiringSeconds === 'number') ? a.expiringSeconds : null;
+  const winDays = (typeof a.expiringWindowDays === 'number') ? a.expiringWindowDays : 0;
+  if(liveSec !== null && winDays > 0){
+    const hrs = Math.max(0, Math.round(liveSec / 3600));
+    if(liveSec <= winDays * 86400){
+      expBadge = '<span class="badge mini bad" style="font-size:10px;padding:1px 4px" title="最近积分包约剩 ' + hrs + ' 小时到期（在 ' + winDays + ' 天窗口内）">临期</span>';
+    } else if(liveSec <= winDays * 86400 * 2){
+      expBadge = '<span class="badge mini warn" style="font-size:10px;padding:1px 4px" title="最近积分包约剩 ' + hrs + ' 小时到期（窗口 ' + winDays + ' 天，处于缓冲带附近）">接近临期</span>';
+    }
+  } else if(cred && cred.earliest_expiring && cred.earliest_expiring.days_left !== undefined && cred.earliest_expiring.days_left !== null){
     const d = Number(cred.earliest_expiring.days_left);
     if(d <= 3 && d >= 0){
       const expEnd = String(cred.earliest_expiring.cycle_end_time || '');
@@ -16738,6 +16775,9 @@ function accountMatchesFilters(a){
   if(ACCOUNT_FILTERS.group && String(a.group || '') !== ACCOUNT_FILTERS.group) return false;
   if(ACCOUNT_FILTERS.errorCode && accountErrorCode(a) !== ACCOUNT_FILTERS.errorCode) return false;
   if(ACCOUNT_FILTERS.status === 'disabled') return !a.enabled || !!a.accountBanned;
+  if(ACCOUNT_FILTERS.status === 'non_renewable'){
+    return !!(a.nonRenewable || a.refreshRevoked || a.tokenExpired || a.expiresIn === 'expired');
+  }
   const attention = !accountIsHealthy(a);
   if(ACCOUNT_FILTERS.status === 'healthy') return !attention;
   if(ACCOUNT_FILTERS.status === 'attention') return !!attention;
@@ -19573,7 +19613,11 @@ async function refreshInner(gen, polled){
         if(costKey) COST_TIP_ROWS.set(costKey, r);
         return '<tr>'
         + '<td class="mono c-time" data-label="时间">' + esc((r.iso||'').replace('T',' ').slice(5)) + '</td>'
-        + '<td class="mono c-model" data-label="模型">' + esc(r.model) + '</td>'
+        + '<td class="mono c-model" data-label="模型">' + esc(r.model)
+        +   (r.fallback_from && r.fallback_from !== r.model
+              ? ' <span class="badge mini warn" title="触发 6004 降级：原模型 ' + esc(r.requested_model || r.fallback_from) + ' → 实际服务 ' + esc(r.model) + '">降级自 ' + esc(r.requested_model || r.fallback_from) + '</span>'
+              : '')
+        + '</td>'
         + '<td data-label="推理强度">' + (r.reasoning_effort ? ('<span class="badge-effort">' + esc(r.reasoning_effort) + '</span>') : '<span style="color:var(--dim)">—</span>') + '</td>'
         + '<td class="mono" style="font-size:11px;color:var(--dim)" data-label="账号" title="' + esc(r.account||'') + '">' + esc(acctName(r.account)) + '</td>'
         + '<td class="mono c-key" style="font-size:11px;color:var(--dim)" data-label="API Key" title="' + esc(r.key||'') + '">' + esc(r.key_name || '—') + '</td>'
@@ -19714,7 +19758,7 @@ function renderRecentView(){
   const serverCount = recentServerFilters().length;
   const rows = RECENT_RENDER.rows.filter(r => {
     if(!q) return true;
-    return [r.model, RECENT_RENDER.acctName(r.account), r.account, r.key_name, r.key]
+    return [r.model, r.fallback_from, r.requested_model, RECENT_RENDER.acctName(r.account), r.account, r.key_name, r.key]
       .some(v => String(v || '').toLowerCase().includes(q));
   });
   const count = document.getElementById('recentFilterCount');
@@ -19753,7 +19797,7 @@ function openRecentFailDetail(idx){
   const code = Number(r.status) > 0 ? String(Number(r.status)) : '';
   const pairs = [
     ['时间', String(r.iso || '').replace('T', ' ') || '—'],
-    ['模型', r.model || '—'],
+    ['模型', (r.model || '—') + (r.fallback_from && r.fallback_from !== r.model ? ('（降级自 ' + (r.requested_model || r.fallback_from) + '）') : '')],
     ['账号', (RECENT_RENDER.acctName(r.account) || '—') + (r.account ? '（' + String(r.account).slice(0, 8) + '…）' : '')],
     ['API Key', r.key_name || r.key || '—'],
     ['HTTP 状态', code || '—'],
@@ -20066,13 +20110,13 @@ async function startDashboard(){
   // 页面，内存里的旧筛选会留着把账号列表过滤成空；普通刷新时浏览器还可能把
   // <select> 的旧值恢复回 DOM。两边都清掉，状态与控件才一致。
   resetAccountFilters();
-  // 前两步决定下面各自查什么（VIEW_REALM / 面板可见性），必须先行；之后就并行，
-  // 别让国内版那条约 2 秒的成长任务接口把首屏的用量卡片拖在后面。
-  await loadSettings(false, {deferSecondary: true});
+  // 设置与区域各自独立，并行拉取省掉一趟串行往返；两边都落定后再启动次要目录。
+  const settingsPromise = loadSettings(false, {deferSecondary: true});
+  await initRealm();
+  await settingsPromise;
   // 新面板把账号固定成独立页：服务端仍保留 accounts_separate_tab 字段给旧壳，
   // 但新壳每次都按拆分布局渲染，避免账号区被搬回总览。
   if(window.__NEXT_UI__) applyAccountsTabLayout(true);
-  await initRealm();
   const initialTab = MAIN_TABS.includes(window.__MAIN_TAB__)
     ? window.__MAIN_TAB__ : (window.__NEXT_UI__ ? 'overview' : 'gateway');
   if(initialTab === 'analytics') switchMainTab(initialTab);
@@ -21912,6 +21956,14 @@ async function loadSettings(showToast, opts){
         promptState.style.color = promptMode === 'passthrough'
           ? 'var(--dim)' : 'var(--accent2)';
       }
+      const rescueEl = document.getElementById('setContentRescueStats');
+      if(rescueEl){
+        const cr = (data.content_rescue && typeof data.content_rescue === 'object') ? data.content_rescue : {};
+        const n = Number(cr.entries || 0);
+        const cap = Number(cr.max_entries || 1024);
+        const ttlMin = Math.round(Number(cr.ttl_seconds || 1800) / 60);
+        rescueEl.textContent = n + ' 条（TTL ' + ttlMin + ' 分钟 / 上限 ' + cap + '）';
+      }
       const localWeb = data.local_web_tools === true;
       const localWebInput = document.getElementById('setLocalWebTools');
       if(localWebInput) localWebInput.checked = localWeb;
@@ -22012,6 +22064,7 @@ async function loadSettings(showToast, opts){
         mfState.textContent = mfEnabled ? ('(已启用 · ' + ruleCount + ' 条映射)') : '(未启用)';
         mfState.style.color = mfEnabled ? 'var(--accent2)' : 'var(--dim)';
       }
+      refreshModelFallbackOptions();
       const poolSeparation = data.pool_separation_enabled === true;
       const poolSeparationEffective = data.pool_separation_effective === true;
       const poolSeparationInput = document.getElementById('setPoolSeparation');
@@ -22287,7 +22340,7 @@ async function savePanelPassword(btn){
 }
 
 // ---- 限额（全局默认 + 可选分版本） -------------------------------------
-// 五个护栏共用一张表：一列一个作用域。国际版/国内版留空即继承全局默认，
+// 六个护栏共用一张表：一列一个作用域。国际版/国内版留空即继承全局默认，
 // 所以“不分版本”只是“两列都留空”的一个特例，不必再另存一套开关。
 const LIMIT_FIELDS = [
   {key:'reserve_credits',         id:'Reserve',         label:'保留积分'},
@@ -22295,6 +22348,7 @@ const LIMIT_FIELDS = [
   {key:'daily_credit_limit',      id:'DailyCredit',     label:'每日积分限额'},
   {key:'model_daily_token_limit', id:'ModelDailyToken', label:'按模型每日 Token 限额'},
   {key:'expiring_window_days',    id:'ExpiringWindow',  label:'临期积分优先'},
+  {key:'expiring_share_cap',      id:'ExpiringShareCap',label:'临期优先份额上限'},
 ];
 const LIMIT_SCOPES = [
   {scope:'global', prefix:'Global', label:'全局默认'},
@@ -23539,6 +23593,75 @@ async function saveModelFallback(btn){
   } finally {
     if(btn) btn.disabled = false;
   }
+}
+
+async function resetContentRescue(btn){
+  if(btn) btn.disabled = true;
+  try {
+    const res = await postJSON('/settings/rescue/reset', {});
+    const cr = (res && res.content_rescue) || {};
+    const rescueEl = document.getElementById('setContentRescueStats');
+    if(rescueEl){
+      const n = Number(cr.entries || 0);
+      const cap = Number(cr.max_entries || 1024);
+      const ttlMin = Math.round(Number(cr.ttl_seconds || 1800) / 60);
+      rescueEl.textContent = n + ' 条（TTL ' + ttlMin + ' 分钟 / 上限 ' + cap + '）';
+    }
+    toast((res && res.message) || '11-128 内容抢救记忆已清空', 'ok');
+  } catch(e) {
+    toast('清空失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+}
+
+function refreshModelFallbackOptions(){
+  const dl = document.getElementById('mfModelOptions');
+  if(!dl) return;
+  const aliases = new Set(['auto', 'auto-chat', 'deep-model', 'balanced-model', 'fast-model', 'primary-model', 'default-model']);
+  const seen = new Set();
+  const list = [];
+  const push = (id) => {
+    const s = String(id || '').trim();
+    if(!s || aliases.has(s.toLowerCase()) || seen.has(s)) return;
+    seen.add(s);
+    list.push(s);
+  };
+  (Array.isArray(window.MODELS_DATA) ? window.MODELS_DATA : []).forEach(m => push(m && (m.id || m)));
+  (Array.isArray(window.QUOTA_MODEL_CATALOG) ? window.QUOTA_MODEL_CATALOG : []).forEach(m => push(m && (m.id || m)));
+  dl.innerHTML = list.map(id => '<option value="' + esc(id) + '"></option>').join('');
+}
+
+function appendModelFallbackRule(){
+  const srcEl = document.getElementById('mfQuickSource');
+  const dstEl = document.getElementById('mfQuickTarget');
+  const box = document.getElementById('setModelFallbackChains');
+  const src = String((srcEl && srcEl.value) || '').trim();
+  const dst = String((dstEl && dstEl.value) || '').trim();
+  if(!src || !dst){
+    toast('请先填写原模型与备选模型', 'warn');
+    return;
+  }
+  if(src.toLowerCase() === dst.toLowerCase()){
+    toast('原模型与备选模型不能相同', 'warn');
+    return;
+  }
+  const lines = String((box && box.value) || '').split(/\r?\n/).filter(l => l.trim() !== '');
+  let updated = false;
+  const nextLines = lines.map(line => {
+    const eq = line.indexOf('=');
+    if(eq <= 0) return line;
+    const k = line.slice(0, eq).trim();
+    if(k.toLowerCase() !== src.toLowerCase()) return line;
+    updated = true;
+    const targets = line.slice(eq + 1).replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean);
+    if(!targets.some(t => t.toLowerCase() === dst.toLowerCase())) targets.push(dst);
+    return k + ' = ' + targets.join(', ');
+  });
+  if(!updated) nextLines.push(src + ' = ' + dst);
+  if(box) box.value = nextLines.join('\n');
+  if(dstEl) dstEl.value = '';
+  toast('已加入映射，点击「保存降级链」后生效', 'ok');
 }
 
 async function savePoolSeparation(btn){
@@ -27186,12 +27309,13 @@ function renderPerfMatrix(usage, perf){
 
 async function loadAnalytics(){
   try {
-    // 载荷永远按当前选中的窗口取，它的 window 桶就是第一列要展示的数字。
-    const data = await getJSON('/usage/analytics' + analyticsQuery(), POLL_READ);
-    renderAnalytics(data);
+    // 四个独立读接口同时发出，各自返回即渲染，避免时间序列/剩余额度/积分包被押在后面。
+    const analyticsPromise = getJSON('/usage/analytics' + analyticsQuery(), POLL_READ);
     loadUsageSeries();
     loadRemainingUsage();
     loadCreditGrants();
+    const data = await analyticsPromise;
+    renderAnalytics(data);
   } catch(err) {
     console.error('loadAnalytics failed:', err);
   }

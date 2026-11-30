@@ -1,0 +1,87 @@
+# 核心机密数据（千万不能上传到公共仓库）
+accounts/*.json
+accounts/agent-backups/
+!accounts/README.txt
+
+# 运行时日志和用量统计
+usage/*.jsonl
+usage/*.jsonl.lock
+usage/*.jsonl.archive.lock
+usage/*.jsonl.segments/
+usage/*.json
+usage/*.sqlite3
+usage/*.sqlite3-journal
+usage/*.sqlite3-wal
+usage/*.sqlite3-shm
+!usage/README.txt
+usage/*.bak*
+usage/11-128-dumps/
+
+# 运行时模型目录落盘缓存（上游 /v3/config 成功响应的副本，重启后作兜底；删除安全）
+catalog/*.json
+catalog/*.tmp
+!catalog/README.txt
+
+# 媒体产物（生图的临时文件、生视频的 mp4 与任务表；删除安全，只是丢了历史）
+media/out/
+media/*.json
+media/*.json.tmp
+# 生视频产物（mp4 是运行时资产，不进仓库；tasks.json 已单独忽略）
+media/*.mp4
+
+# 运行时日志文件
+logs/
+
+# 测试套件输出（tests/run_all.py --logs 落盘的每个套件的完整输出）
+suite-logs/
+suite-logs-*/
+
+# 便携版内置运行时（仓库只保存纯源码，绿色包通过 Release 发布）
+python/
+*.zip
+
+# 发布打包产物（release 工作流与 wrt/ 脚本的输出，只该出现在 Release 资产里）
+dist/
+.sdk-cache/
+wrt/ipk/
+wrt/apk/
+# build-apk.sh 把 wb_*.py 暂存进包目录再拷给 SDK，这是构建中间产物
+wrt/openwrt/workbuddy2api/files/usr/lib/
+
+# Go/uTLS bridge 只从源码构建；本地/CI 产物不得提交
+tools/wb-tls-bridge/wb-tls-bridge
+tools/wb-tls-bridge/wb-tls-bridge.exe
+tools/wb-tls-bridge/bin/
+bin/wb-tls-bridge*
+
+# 项目隔离测试环境
+.venv/
+.playwright-browsers/
+.test-artifacts/
+.pytest_cache/
+
+# Python 编译缓存
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 本地运行日志（用户服务可能仍持有文件句柄）
+.run-*.log
+
+# Tailwind 构建依赖与本地调试产物
+node_modules/
+tailwind/.*.css
+tailwind/.*.html
+# PowerShell 里误写 `$null` 会生成这个零字节文件；它从来不是项目产物
+$null
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.codebuddy/
+
+# Local Docker Compose override
+docker-compose.override.yml

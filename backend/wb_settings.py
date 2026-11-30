@@ -875,7 +875,7 @@ def set_auth_disabled(accounts_dir, disabled):
 # and one that does only ever has to reason about a single number per guard.
 LIMIT_KEYS = ("reserve_credits", "daily_token_limit",
               "daily_credit_limit", "model_daily_token_limit",
-              "expiring_window_days")
+              "expiring_window_days", "expiring_share_cap")
 LIMIT_REALMS = ("intl", "cn")
 LIMIT_SCOPES = ("global",) + LIMIT_REALMS
 LIMITS_KEY = "limits"
@@ -883,7 +883,7 @@ LIMITS_KEY = "limits"
 # Guards whose global default is not "off". Every key still reads 0 as off;
 # only the expiring-credits window ships enabled, because 0 would make the
 # preference a silent no-op until someone turned it on by hand.
-LIMIT_DEFAULTS = {"expiring_window_days": 7}
+LIMIT_DEFAULTS = {"expiring_window_days": 7, "expiring_share_cap": 70}
 
 
 def _default_global(key):
@@ -1058,6 +1058,19 @@ def set_limit(accounts_dir, key, scope, value):
             entry["global"] = _coerce_global(value)
         else:
             entry[scope] = _coerce_override(value)
+        if key == "expiring_window_days":
+            # 30 天已经远大于任何真实积分包的有效期；再大只会把整池都算进
+            # 「临期」，把偏好摊平成普通轮询。
+            for _slot in LIMIT_SCOPES:
+                _value = entry.get(_slot)
+                if isinstance(_value, int):
+                    entry[_slot] = max(0, min(30, _value))
+        if key == "expiring_share_cap":
+            # 百分比：0 = 不限制，1..100 = 单账号在临期层滚动 60s 里的最大占比。
+            for _slot in LIMIT_SCOPES:
+                _value = entry.get(_slot)
+                if isinstance(_value, int):
+                    entry[_slot] = max(0, min(100, _value))
         data[LIMITS_KEY] = limits
         save(accounts_dir, data)
     return entry
@@ -1134,6 +1147,20 @@ def expiring_window_days(accounts_dir, realm=None):
     round-robin; the shipped default is 7 days.
     """
     return limit_value(accounts_dir, "expiring_window_days", realm)
+
+
+def expiring_share_cap(accounts_dir, realm=None):
+    """Max share (percent) one account may take inside the expiring layer.
+
+    0 disables the cap; the default 70 keeps a near-lapse account from taking
+    essentially every request (which is what trips upstream per-account 429s
+    and then parks the account - so the expiring credits lapse unspent).
+    """
+    return limit_value(accounts_dir, "expiring_share_cap", realm)
+
+
+def set_expiring_share_cap(accounts_dir, value):
+    return set_limit(accounts_dir, "expiring_share_cap", "global", value)["global"]
 
 
 def set_expiring_window_days(accounts_dir, value):
