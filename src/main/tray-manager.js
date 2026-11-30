@@ -184,7 +184,7 @@ class TrayManager {
         }
       },
       {
-        label: '检查内核更新',
+        label: '检查更新 (Check for Updates)',
         icon: this.getMenuIcon('update'),
         click: () => {
           if (this.updateManager) {
