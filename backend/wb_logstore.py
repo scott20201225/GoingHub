@@ -81,6 +81,9 @@ class LogStore:
         self._caps = {"rows": None, "days": None, "bytes": None}
         self._last_trim = 0.0
         self._last_trim_bytes = 0.0
+        self._stats_cache = None
+        self._cached_max_id = None
+        self._gen = 0
 
     # -- lifecycle ---------------------------------------------------------
     @property
@@ -105,6 +108,9 @@ class LogStore:
                 self._thread.start()
             elif not enabled and self._enabled:
                 self._enabled = False
+                self._stats_cache = None
+                self._cached_max_id = None
+                self._gen += 1
                 self._queue.put(None)
                 thread, self._thread = self._thread, None
                 if thread is not None:
@@ -117,6 +123,9 @@ class LogStore:
             if not self._enabled and self._thread is None:
                 return
             self._enabled = False
+            self._stats_cache = None
+            self._cached_max_id = None
+            self._gen += 1
             self._queue.put(None)
             thread, self._thread = self._thread, None
         if thread is not None:
@@ -128,8 +137,9 @@ class LogStore:
         if not self._enabled:
             return
         try:
+            row_id = int(entry.get("id") or 0)
             row = (
-                int(entry.get("id") or 0),
+                row_id,
                 str(entry.get("ts") or ""),
                 str(entry.get("time") or ""),
                 str(entry.get("level") or "INFO"),
@@ -138,12 +148,21 @@ class LogStore:
             )
         except Exception:
             return
+        with self._lock:
+            self._gen += 1
+            self._stats_cache = None
+            if self._cached_max_id is not None and row_id > self._cached_max_id:
+                self._cached_max_id = row_id
         self._queue.put(("append", row, None))
 
     def clear(self):
         """Delete every stored row. Returns True when it was accepted."""
         if not self._enabled:
             return False
+        with self._lock:
+            self._gen += 1
+            self._stats_cache = None
+            self._cached_max_id = 0
         self._submit("clear", wait=True)
         return True
 
@@ -152,6 +171,11 @@ class LogStore:
         """Rows matching the panel's filters, shaped like wb_proxy.get_logs."""
         if not self._enabled:
             return None
+        if since_id and since_id > 0:
+            with self._lock:
+                max_id = self._cached_max_id
+            if max_id is not None and since_id >= max_id and self._queue.empty():
+                return {"total": 0, "logs": [], "max_id": since_id}
         payload = {"limit": limit, "level": level, "tag": tag,
                    "search": search, "since_id": since_id}
         return self._submit("query", payload, wait=True)
@@ -160,7 +184,16 @@ class LogStore:
         """Row count, file size and the stored time span; None when off."""
         if not self._enabled:
             return None
-        return self._submit("stats", wait=True)
+        with self._lock:
+            if self._stats_cache is not None:
+                return dict(self._stats_cache)
+            gen = self._gen
+        res = self._submit("stats", wait=True)
+        if res is not None:
+            with self._lock:
+                if self._gen == gen:
+                    self._stats_cache = dict(res)
+        return res
 
     def max_id(self):
         """Highest stored id, or 0. Used once on startup to resume numbering.
@@ -231,6 +264,14 @@ class LogStore:
                 pass
 
     def _loop(self, conn):
+        try:
+            row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM logs").fetchone()
+            db_max = int(row[0]) if row and row[0] is not None else 0
+            with self._lock:
+                if self._cached_max_id is None or db_max > self._cached_max_id:
+                    self._cached_max_id = db_max
+        except Exception:
+            pass
         stop = False
         while not stop:
             try:
@@ -315,6 +356,10 @@ class LogStore:
                 "SELECT %s FROM logs%s ORDER BY id DESC LIMIT ?" % (columns, clause),
                 args + [int(limit)]).fetchall()
             rows.reverse()
+        elif limit and limit > 0:
+            rows = conn.execute(
+                "SELECT %s FROM logs%s ORDER BY id ASC LIMIT ?" % (columns, clause),
+                args + [int(limit)]).fetchall()
         else:
             rows = conn.execute(
                 "SELECT %s FROM logs%s ORDER BY id" % (columns, clause), args).fetchall()
@@ -352,6 +397,7 @@ class LogStore:
 
     def _trim(self, conn):
         """Apply the row and age caps. Both are cheap DELETEs."""
+        before = conn.total_changes
         days = self._caps.get("days")
         if days:
             cutoff = wb_time.iso_seconds(time.time() - days * 86400)
@@ -365,6 +411,10 @@ class LogStore:
                     "(SELECT id FROM logs ORDER BY id DESC LIMIT ?)",
                     (int(rows_cap),))
         conn.commit()
+        if conn.total_changes != before:
+            with self._lock:
+                self._gen += 1
+                self._stats_cache = None
 
     def _trim_bytes(self, conn, cap):
         """Delete oldest-first, then rebuild, until the file is under `cap`.
@@ -393,6 +443,9 @@ class LogStore:
                 "DELETE FROM logs WHERE id IN "
                 "(SELECT id FROM logs ORDER BY id ASC LIMIT ?)", (int(drop),))
             conn.commit()
+            with self._lock:
+                self._gen += 1
+                self._stats_cache = None
             try:
                 conn.execute("VACUUM")
                 conn.commit()

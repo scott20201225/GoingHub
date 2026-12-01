@@ -79,14 +79,20 @@ class RemoteCatalogTests(unittest.TestCase):
     def setUp(self):
         P._models_cache["intl"] = {"at": 0.0, "data": None}
         P._models_cache["cn"] = {"at": 0.0, "data": None}
+        P._free_models_cache.update({"at": 0.0, "data": None})
         self._orig = (P.fetch_remote_product_config,
                                 P.read_product_config_models,
+                                P.read_cached_remote_catalog,
                                 P.fetch_endpoint_models,
                                 P.product_config_path)
 
     def tearDown(self):
         (P.fetch_remote_product_config, P.read_product_config_models,
-         P.fetch_endpoint_models, P.product_config_path) = self._orig
+         P.read_cached_remote_catalog, P.fetch_endpoint_models,
+         P.product_config_path) = self._orig
+        P._models_cache["intl"] = {"at": 0.0, "data": None}
+        P._models_cache["cn"] = {"at": 0.0, "data": None}
+        P._free_models_cache.update({"at": 0.0, "data": None})
 
     def test_credits_follow_the_endpoint_and_fall_back_for_a_pinned_model(self):
         """What the multiplier badge can follow, and what it cannot.
@@ -125,20 +131,57 @@ class RemoteCatalogTests(unittest.TestCase):
             P.model_entry("hy4-preview", entries["hy4-preview"])["credits"],
             "x0.29")
 
-    def test_live_zero_does_not_overwrite_a_known_paid_price(self):
-        """Issue #774: a remote x0.00 placeholder must not hide real billing."""
+    def test_remote_zero_wins_as_source_of_truth(self):
+        """Real-time /v3/config is truth: promo x0.00 and restore x0.11 follow live."""
+        ids = ["deepseek-v4.1-flash"] + [
+            m for m in INTL_IDS if m != "deepseek-v4.1-flash"
+        ]
+        meta = dict(INTL_META)
+        meta["deepseek-v4.1-flash"] = {"credits": "x0.00"}
+        meta["deepseek-v4.1-flash-sg"] = {"credits": "x0.11"}
+        P.fetch_remote_product_config = (
+            lambda realm: (ids, meta) if realm == "intl" else None)
+        P._models_cache["intl"] = {"at": 0.0, "data": None}
+        entries = dict(P.fetch_models("intl"))
+        self.assertEqual(entries["deepseek-v4.1-flash"]["credits"], "x0.00")
+        self.assertEqual(
+            P.model_entry("deepseek-v4.1-flash",
+                          entries["deepseek-v4.1-flash"], "intl")["credits"],
+            "x0.00")
+        self.assertEqual(entries["deepseek-v4.1-flash-sg"]["credits"], "x0.11")
+
+        # Promo ends: live /v3/config flips back to x0.11 and propagates at once.
+        meta_paid = dict(meta)
+        meta_paid["deepseek-v4.1-flash"] = {"credits": "x0.11"}
+        P.fetch_remote_product_config = (
+            lambda realm: (ids, meta_paid) if realm == "intl" else None)
+        P._models_cache["intl"] = {"at": 0.0, "data": None}
+        entries_paid = dict(P.fetch_models("intl"))
+        self.assertEqual(entries_paid["deepseek-v4.1-flash"]["credits"], "x0.11")
+
+    def test_cached_zero_does_not_overwrite_a_known_paid_price(self):
+        """Issue #774: stale cache/legacy x0.00 must not hide bundled billing."""
         meta = dict(INTL_META)
         meta["deepseek-v4.1-flash-sg"] = {"credits": "x0.00"}
-        P.fetch_remote_product_config = (
-            lambda realm: (INTL_IDS, meta)
-            if realm == "intl" else None)
+        P.fetch_remote_product_config = lambda realm: None
+        P.read_cached_remote_catalog = (
+            lambda realm: (INTL_IDS, meta) if realm == "intl" else None)
         P._models_cache["intl"] = {"at": 0.0, "data": None}
         entries = dict(P.fetch_models("intl"))
         self.assertEqual(entries["deepseek-v4.1-flash-sg"]["credits"], "x0.11")
         self.assertEqual(
             P.model_entry("deepseek-v4.1-flash-sg",
-                          entries["deepseek-v4.1-flash-sg"])["credits"],
+                          entries["deepseek-v4.1-flash-sg"], "intl")["credits"],
             "x0.11")
+        # Direct merge_catalog(): source="remote" trusts x0.00, omitted keeps #774.
+        live_only = dict(P.merge_catalog(
+            [("deepseek-v4.1-flash-sg", {"credits": "x0.00"})],
+            realm="intl", source="remote"))
+        self.assertEqual(live_only["deepseek-v4.1-flash-sg"]["credits"], "x0.00")
+        default_src = dict(P.merge_catalog(
+            [("deepseek-v4.1-flash-sg", {"credits": "x0.00"})],
+            realm="intl"))
+        self.assertEqual(default_src["deepseek-v4.1-flash-sg"]["credits"], "x0.11")
 
     def test_live_zero_still_updates_a_bundled_free_model(self):
         """A genuinely free bundled model keeps following the live catalogue."""

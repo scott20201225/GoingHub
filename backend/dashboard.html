@@ -1083,7 +1083,7 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
 /* 归属表表头里的行开关，直接复用设置页的 .switch 胶囊样式，只是表头比
    设置页紧凑，把 40px 的最小高度收掉。 */
 .key-row-switch{min-height:0}
-.log-line{display:flex;align-items:flex-start;gap:8px;padding:3px 6px;border-radius:4px;font-family:Consolas,Monaco,'Courier New',monospace;font-size:12px;line-height:1.55;transition:background .1s}
+.log-line{display:flex;align-items:flex-start;gap:8px;padding:3px 6px;border-radius:4px;font-family:Consolas,Monaco,'Courier New',monospace;font-size:12px;line-height:1.55}
 .log-line:hover{background:rgba(255,255,255,.05)}
 .log-ts{color:var(--terminal-dim);font-variant-numeric:tabular-nums;flex-shrink:0;user-select:none}
 .log-lvl{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;flex-shrink:0;text-align:center;min-width:46px;user-select:none}
@@ -12298,7 +12298,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
         </div>
         <div id="logTerminalStatus" style="font-size:11px;color:var(--terminal-dim);font-family:monospace">就绪</div>
       </div>
-      <div id="logTerminalBody" style="height:620px;overflow-y:auto;padding:10px 12px;background:var(--terminal-bg);color:var(--terminal-fg)" onscroll="handleLogTerminalScroll()">
+      <div id="logTerminalBody" style="height:620px;overflow-y:auto;padding:10px 12px;background:var(--terminal-bg);color:var(--terminal-fg);contain:layout style paint" onscroll="handleLogTerminalScroll()">
         <div class="log-empty">正在拉取网关日志...</div>
       </div>
     </div>
@@ -20563,10 +20563,10 @@ function observePageNav(){
   if(window.__pageNavObserved || typeof MutationObserver === 'undefined') return;
   window.__pageNavObserved = true;
   const schedule = function(records){
-    // 导航自身重建/改高亮引起的变更不必再算一遍，否则滚动时会自激
+    // 导航自身重建与高频日志流/请求列表刷新都不影响页面区块目录，跳过避免无谓重算。
     if(records && records.every(function(r){
       const el = r.target;
-      return el && el.closest && el.closest('.page-sidebar');
+      return el && el.closest && el.closest('.page-sidebar, #logTerminalBody, #logTerminalStatus, #logStatsBadge, #logPageHint, #recent');
     })) return;
     if(pageNavTimer) clearTimeout(pageNavTimer);
     pageNavTimer = setTimeout(refreshPageNav, 200);
@@ -26609,7 +26609,7 @@ async function fetchNewLogs(forceReset){
       //  - 没有任何新行：直接跳过——旧实现里 `data.logs` 为空数组也真，于是每
       //    2 秒把整个终端重写一遍，2000 行时每次约 700KB 的 HTML 解析 + 布局
       //    （实测 layout 254~324ms）全白烧，忙碌时"每 2 秒卡 0.3 秒"就是它。
-      if(forceReset || logDomKey !== logFilterKey() || logDomCount === 0){
+      if(forceReset || logDomKey !== logFilterKey() || (logDomCount === 0 && (logDomKey === null || (fresh && fresh.length)))){
         renderLogs();
       } else {
         if(dropped && dropped.length) dropLogDomHead(dropped);
@@ -29990,10 +29990,13 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     if (typeof MutationObserver !== 'undefined'){
       new MutationObserver(function(muts){
         for (var i = 0; i < muts.length; i++){
+          var t = muts[i].target;
+          if (t && (t.id === 'logTerminalBody' || t.id === 'logTerminalStatus' || (t.closest && t.closest('#logTerminalBody')))) continue;
           var added = muts[i].addedNodes;
           for (var j = 0; j < added.length; j++){
             var n = added[j];
             if (n.nodeType !== 1) continue;
+            if (n.classList && n.classList.contains('log-line')) continue;
             if (n.tagName === 'SELECT') enhance(n);
             else if (n.querySelectorAll) scan(n);
           }
@@ -30503,6 +30506,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   var toggle = null;
   var observer = null;
   var scheduled = false;
+  var decorating = false;
 
   function currentTab(){
     var page = document.querySelector('.main-page.active');
@@ -30662,18 +30666,26 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   function normalizeSourceBadge(){
     var el = document.getElementById('modelsSourceLine');
     if(!el) return;
-    el.classList.add('next-source-badge');
-    el.style.cssText = '';
-    el.removeAttribute('style');
+    if(!el.classList.contains('next-source-badge')) el.classList.add('next-source-badge');
+    if(el.hasAttribute('style')){
+      el.style.cssText = '';
+      el.removeAttribute('style');
+    }
   }
 
   function decorate(){
     if(!document.documentElement || document.documentElement.getAttribute('data-ui') !== 'next') return;
-    syncGatewayCopy();
-    syncPicker();
-    hideRedundantHeaders();
-    hideTinyPageNavs();
-    normalizeSourceBadge();
+    decorating = true;
+    try {
+      syncGatewayCopy();
+      syncPicker();
+      hideRedundantHeaders();
+      hideTinyPageNavs();
+      normalizeSourceBadge();
+    } finally {
+      if(observer && typeof observer.takeRecords === 'function') observer.takeRecords();
+      decorating = false;
+    }
   }
 
   function scheduleDecorate(){
@@ -30734,14 +30746,19 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   function observe(){
     if(observer || typeof window.MutationObserver !== 'function') return;
     observer = new window.MutationObserver(function(records){
+      if(decorating) return;
       for(var i = 0; i < records.length; i++){
         var record = records[i];
         if(record.type === 'attributes'){
-          if(record.attributeName === 'data-theme') scheduleDecorate();
+          if(record.attributeName === 'data-theme'){
+            scheduleDecorate();
+            return;
+          }
           continue;
         }
-        if(record.target && record.target.id === 'modelsSourceLine') continue;
-        if(record.target && record.target.closest && record.target.closest('#modelsSourceLine')) continue;
+        var t = record.target;
+        if(t && (t.id === 'modelsSourceLine' || t.id === 'logTerminalBody' || t.id === 'logTerminalStatus' || t.id === 'logStatsBadge' || t.id === 'logPageHint' || t.id === 'recent')) continue;
+        if(t && t.closest && t.closest('#modelsSourceLine, #logTerminalBody, #logTerminalStatus, #logStatsBadge, #logPageHint, #recent')) continue;
         scheduleDecorate();
         return;
       }
@@ -31117,6 +31134,9 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   var mediaLoaded = {};
   var observer = null;
   var reconcileTimer = 0;
+  var resizeTimer = 0;
+  var reconciling = false;
+  var dispatchingResize = false;
   var lastTab = '';
   var analyticsActive = '';
   var mediaActive = '';
@@ -31135,8 +31155,11 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
 
   function setHidden(el, hidden){
     if(!el) return;
-    if(hidden) el.setAttribute('hidden', '');
-    else el.removeAttribute('hidden');
+    if(hidden){
+      if(!el.hasAttribute('hidden')) el.setAttribute('hidden', '');
+    } else {
+      if(el.hasAttribute('hidden')) el.removeAttribute('hidden');
+    }
   }
 
   function readStore(storage, key){
@@ -31184,9 +31207,11 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   function syncTabs(nav, active){
     qa(nav, '[data-next-subtab]').forEach(function(button){
       var on = button.getAttribute('data-next-subtab') === active;
-      button.setAttribute('aria-selected', String(on));
-      button.classList.toggle('active', on);
-      button.setAttribute('tabindex', on ? '0' : '-1');
+      var selVal = String(on);
+      var tabVal = on ? '0' : '-1';
+      if(button.getAttribute('aria-selected') !== selVal) button.setAttribute('aria-selected', selVal);
+      if(button.classList) button.classList.toggle('active', on);
+      if(button.getAttribute('tabindex') !== tabVal) button.setAttribute('tabindex', tabVal);
     });
   }
 
@@ -31217,8 +31242,13 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   }
 
   function dispatchResizeSoon(){
-    window.setTimeout(function(){
+    if(dispatchingResize) return;
+    if(resizeTimer) window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(function(){
+      resizeTimer = 0;
+      dispatchingResize = true;
       try { window.dispatchEvent(new Event('resize')); } catch(e){}
+      finally { dispatchingResize = false; }
     }, 40);
   }
 
@@ -31291,19 +31321,20 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       current = groups[0];
     }
     var leavingCreditTrend = analyticsActive === 'credit-trend' && key !== analyticsActive;
+    var tabChanged = analyticsActive !== key;
     analyticsActive = key;
     groups.forEach(function(group){
       var on = group.key === key;
       group.blocks.forEach(function(block){
         if(!block) return;
-        block.setAttribute(ANALYTICS_PANEL_ATTR, group.key);
+        if(block.getAttribute(ANALYTICS_PANEL_ATTR) !== group.key) block.setAttribute(ANALYTICS_PANEL_ATTR, group.key);
         setHidden(block, !on);
       });
       group.details.forEach(function(detail){
         if(!detail) return;
-        detail.setAttribute(ANALYTICS_PANEL_ATTR, group.key);
+        if(detail.getAttribute(ANALYTICS_PANEL_ATTR) !== group.key) detail.setAttribute(ANALYTICS_PANEL_ATTR, group.key);
         setHidden(detail, !on);
-        if(on && detail && detail.tagName === 'DETAILS'){ try { detail.open = true; } catch(e){} }
+        if(on && detail && detail.tagName === 'DETAILS' && !detail.open){ try { detail.open = true; } catch(e){} }
       });
     });
     var folds = q(page, '.folds');
@@ -31312,13 +31343,15 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
         current.details.some(isVisible));
     }
     syncTabs(q(page, '#nextAnalyticsTabs'), key);
-    remember(page, 'data-next-analytics-active', ANALYTICS_TAB_KEY, key);
+    if(page.getAttribute('data-next-analytics-active') !== key){
+      remember(page, 'data-next-analytics-active', ANALYTICS_TAB_KEY, key);
+    }
     if(key === 'credit-trend' && typeof window.loadModelCreditTrend === 'function'){
       window.loadModelCreditTrend();
     }else if(leavingCreditTrend && typeof window.loadAnalytics === 'function'){
       window.loadAnalytics();
     }
-    dispatchResizeSoon();
+    if(page.classList.contains('active') && tabChanged) dispatchResizeSoon();
   }
 
   function ensureAnalytics(page){
@@ -31485,8 +31518,9 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       var button = q(section, '.next-cn-collapse-toggle');
       if(button){
         setHidden(button, !collapse);
-        button.textContent = '展开查看';
-        button.setAttribute('aria-expanded', String(!collapse));
+        if(button.textContent !== '展开查看') button.textContent = '展开查看';
+        var exp = String(!collapse);
+        if(button.getAttribute('aria-expanded') !== exp) button.setAttribute('aria-expanded', exp);
       }
     });
     if(!noCn) cnExpanded = false;
@@ -31601,7 +31635,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   }
 
   function moveNode(from, to){
-    if(!from || !to || from === to) return;
+    if(!from || !to || from === to || from.parentNode === to) return;
     try { to.appendChild(from); } catch(e){}
   }
 
@@ -31634,15 +31668,22 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   }
 
   function ensureAll(){
-    hookTaskUpdate();
-    ensureTask(document.getElementById('pageTasks'));
-    ensureMedia(document.getElementById('pageMedia'));
-    ensureAnalytics(document.getElementById('pageAnalytics'));
-    ensureLogs();
+    if(reconciling) return;
+    reconciling = true;
+    try {
+      hookTaskUpdate();
+      ensureTask(document.getElementById('pageTasks'));
+      ensureMedia(document.getElementById('pageMedia'));
+      ensureAnalytics(document.getElementById('pageAnalytics'));
+      ensureLogs();
+    } finally {
+      if(observer && typeof observer.takeRecords === 'function') observer.takeRecords();
+      reconciling = false;
+    }
   }
 
   function scheduleReconcile(){
-    if(reconcileTimer) return;
+    if(reconcileTimer || reconciling) return;
     reconcileTimer = window.setTimeout(function(){
       reconcileTimer = 0;
       ensureAll();
@@ -31652,15 +31693,25 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   function observe(){
     if(observer || typeof MutationObserver === 'undefined') return;
     observer = new MutationObserver(function(records){
+      if(reconciling) return;
       for(var i = 0; i < records.length; i++){
         var target = records[i].target;
-        if(target && target.id === 'pageAnalytics'){
+        if(!target || target.nodeType !== 1) continue;
+        if(target.id === 'logTerminalBody' || target.id === 'logTerminalStatus' || target.id === 'logStatsBadge' || target.id === 'logPageHint' || target.id === 'recent') continue;
+        if(target.closest && target.closest('#logTerminalBody, #logTerminalStatus, #logStatsBadge, #logPageHint, #recent')) continue;
+        var host = (target.id === 'pageTasks' || target.id === 'pageMedia' || target.id === 'pageAnalytics' || target.id === 'pageLogs')
+          ? target
+          : (target.closest && target.closest('#pageTasks, #pageMedia, #pageAnalytics, #pageLogs'));
+        if(!host) continue;
+        if(host.id === 'pageLogs' && q(host, '.next-terminal-actions')) continue;
+        if(target.id === 'pageAnalytics'){
           if(analyticsActive) setAnalyticsTab(target, analyticsActive);
           else scheduleReconcile();
           return;
         }
+        scheduleReconcile();
+        return;
       }
-      scheduleReconcile();
     });
     observer.observe(document.body, {
       childList: true,
@@ -31694,11 +31745,6 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       window.setTimeout(syncActivePage, 0);
       window.setTimeout(syncActivePage, 180);
     }, true);
-    window.addEventListener('resize', function(){
-      if(analyticsActive && document.getElementById('pageAnalytics')){
-        dispatchResizeSoon();
-      }
-    }, { passive: true });
     if(typeof window.switchMainTab === 'function' && !window.switchMainTab.__nextAgentCBound){
       var originalSwitch = window.switchMainTab;
       var wrappedSwitch = function(){

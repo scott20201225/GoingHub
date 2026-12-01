@@ -68,6 +68,40 @@ class AliasTests(unittest.TestCase):
             else:
                 os.environ["WB_INTL_MODEL_ALIAS"] = previous
 
+    def test_adaptive_passthrough_when_live_catalog_lists_base(self):
+        prev_live = P._intl_live_model_ids
+        prev_env = os.environ.pop("WB_INTL_MODEL_ALIAS", None)
+        try:
+            P._intl_live_model_ids = frozenset({LEGACY, RENAMED})
+            self.assertEqual(P.intl_model_alias(LEGACY, "intl"), LEGACY)
+            self.assertEqual(P.intl_model_alias(RENAMED, "intl"), RENAMED)
+
+            os.environ["WB_INTL_MODEL_ALIAS"] = "1"
+            self.assertEqual(P.intl_model_alias(LEGACY, "intl"), RENAMED)
+            os.environ.pop("WB_INTL_MODEL_ALIAS", None)
+
+            P._intl_live_model_ids = frozenset({RENAMED})
+            self.assertEqual(P.intl_model_alias(LEGACY, "intl"), RENAMED)
+        finally:
+            P._intl_live_model_ids = prev_live
+            if prev_env is None:
+                os.environ.pop("WB_INTL_MODEL_ALIAS", None)
+            else:
+                os.environ["WB_INTL_MODEL_ALIAS"] = prev_env
+
+    def test_curate_keeps_both_free_base_and_sg_variant(self):
+        curated = P.curate_remote_catalog(
+            "intl",
+            [LEGACY, RENAMED, "hy3", "hy3-x"],
+            {
+                LEGACY: {"credits": "x0.00"},
+                RENAMED: {"credits": "x0.11"},
+                "hy3": {"credits": "x0.00"},
+                "hy3-x": {"credits": "x0.05"},
+            },
+        )
+        self.assertEqual(curated, [LEGACY, RENAMED, "hy3"])
+
 
 class _Sock(object):
     def settimeout(self, value):

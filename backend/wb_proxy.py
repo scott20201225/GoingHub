@@ -1282,6 +1282,12 @@ INTL_MODEL_ALIASES = {
     "deepseek-v4.1-flash": "deepseek-v4.1-flash-sg",
 }
 
+#: Lowercase model IDs returned by the latest live intl `/v3/config` fetch.
+#: None before the first live fetch (preserving legacy fallback in offline tests);
+#: once fetched, a model listed live (e.g. `deepseek-v4.1-flash` x0.00) is sent
+#: as-is without forcing the paid `-sg` variant.
+_intl_live_model_ids = None
+
 
 def intl_model_alias_enabled():
     """The intl id remap is on unless WB_INTL_MODEL_ALIAS disables it."""
@@ -1290,21 +1296,27 @@ def intl_model_alias_enabled():
 
 
 def intl_model_alias(name, realm=None):
-    """The intl upstream id for `name`, or `name` unchanged.
+    """The intl upstream id for `name`, adaptive to live `/v3/config`.
 
-    The intl exit renamed deepseek-v4.1-flash to the "-sg" build in 2026-11:
-    the desktop client's own catalogue (and the product config fetched from
-    www.workbuddy.ai) lists only deepseek-v4.1-flash-sg, while a request for
-    the old base id answers code 6004 "usage exceeds frequency limit" on
-    accounts whose base bucket is empty.
-
-    This is an outbound alias only. Clients and /v1/models keep the logical
-    id, and API-key model checks run before the alias is applied.
+    When WB_INTL_MODEL_ALIAS=0/false/no/off, never rewrites.
+    When WB_INTL_MODEL_ALIAS=1/true/yes/on/force, always applies INTL_MODEL_ALIASES.
+    Otherwise (default auto): if live intl `/v3/config` directly advertises `name`
+    (e.g. 2026-12 free `deepseek-v4.1-flash`), keep `name` verbatim; if absent from
+    live `/v3/config` (e.g. only `-sg` exists), fall back to INTL_MODEL_ALIASES.
     """
     text = str(name or "")
-    if (realm or CURRENT_REALM) != "intl" or not intl_model_alias_enabled():
+    if (realm or CURRENT_REALM) != "intl":
         return text
-    return INTL_MODEL_ALIASES.get(text.strip().lower(), text)
+    raw = os.environ.get("WB_INTL_MODEL_ALIAS", "").strip().lower()
+    if raw in ("0", "false", "no", "off"):
+        return text
+    low = text.strip().lower()
+    if raw in ("1", "true", "yes", "on", "force"):
+        return INTL_MODEL_ALIASES.get(low, text)
+    live = _intl_live_model_ids
+    if live is not None and low in live:
+        return text
+    return INTL_MODEL_ALIASES.get(low, text)
 
 
 def apply_intl_model_alias(payload, realm=None):
@@ -13473,7 +13485,7 @@ def runtime_settings_view():
         "accounts_dir": ACCOUNTS_DIR,
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
-"version": "2.3.5",
+"version": "2.3.7",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -14226,7 +14238,7 @@ def merge_reasoning(base, live):
         out.setdefault("defaultEffort", out["effort"])
         out.pop("effort", None)
     return out
-def merge_catalog(primary, realm=None, extras=False):
+def merge_catalog(primary, realm=None, extras=False, source=None):
     r = realm or CURRENT_REALM
     merged = {}
     # "all" is the union of both realms. The analytics dashboard lists every
@@ -14250,10 +14262,14 @@ def merge_catalog(primary, realm=None, extras=False):
             base = merged.get(mid) or {}
             base_reasoning = base.get("reasoning")
             live = dict(meta)
-            # A live/cache catalogue can report x0.00 while the bundled table
-            # knows the model is paid (issue #774). Do not let that placeholder
-            # downgrade a known-paid model to "free"; all other fields update.
-            if (credits_is_free(live.get("credits"))
+            # Real-time upstream /v3/config (source == "remote") is the single
+            # source of truth for multipliers, so limited-time free promotions
+            # (e.g. a paid model becoming x0.00) and price restorations
+            # propagate immediately without code releases. Keep the #774 guard
+            # for stale local cache / legacy files (and direct callers that
+            # omit source).
+            if (source != "remote"
+                    and credits_is_free(live.get("credits"))
                     and base.get("credits")
                     and not credits_is_free(base.get("credits"))):
                 live.pop("credits", None)
@@ -14380,7 +14396,7 @@ def fetch_models(realm=None):
             extras = False
             if live:
                 source = "endpoint"
-        entries = merge_catalog(live, realm=r, extras=extras)
+        entries = merge_catalog(live, realm=r, extras=extras, source=source)
         note_bundled_reasoning(r, live, entries)
         if not live:
             # 没有任何活数据：清单完全来自内置快照（硬编码兜底）。
@@ -14660,11 +14676,11 @@ def _read_product_config_dir(cache_dir):
 #: snapshot.
 REMOTE_CONFIG_PATH = "/v3/config"
 
-#: Suffixes that mark a variant of a name the catalogue already carries: the
-#: regional build (deepseek-v4.1-flash-sg) and the experimental one (hy3-x).
-#: Measured on both exits: the plain name is the free (x0.00) one and the
-#: variant is the paid one, so the plain name is what gets advertised.
+#: Variant suffixes checked against bundled/static metadata, while
+#: CURATE_DROP_SUFFIXES controls which suffixes are hidden when their base
+#: model is also advertised (we keep `-sg` so paid/free siblings both show).
 VARIANT_SUFFIXES = ("-sg", "-x")
+CURATE_DROP_SUFFIXES = ("-x",)
 
 
 def remote_config_headers(account, realm, ua=None):
@@ -14815,7 +14831,7 @@ def curate_remote_catalog(realm, ids, meta=None):
         return credits.get(mid) in ("x0.00", "x0", "0", "0.00")
 
     def variant_base(mid):
-        for suffix in VARIANT_SUFFIXES:
+        for suffix in CURATE_DROP_SUFFIXES:
             if mid.endswith(suffix) and mid != suffix:
                 return mid[:-len(suffix)]
         return ""
@@ -14882,6 +14898,11 @@ def fetch_remote_product_config(realm):
             # 而聊天目录那一步会把媒体条目丢掉。留内存（5 分钟 TTL 与目录缓存一致）
             # 比 dsh 插件再发一次 /v3/config 省一次往返。
             _catalog_raw[realm] = payload
+            if realm == "intl":
+                global _intl_live_model_ids
+                _intl_live_model_ids = frozenset(
+                    str(m or "").strip().lower() for m in parsed[0] if str(m or "").strip()
+                )
             return parsed
         last = "empty catalogue"
     log("remote catalog: %s fetch failed (%s)" % (realm, last))
@@ -14936,7 +14957,7 @@ def refresh_catalog(realm):
         ids, meta = remote
         live = [(mid, meta.get(mid) or {})
                 for mid in curate_remote_catalog(realm, ids, meta)]
-        entries = merge_catalog(live, realm=realm, extras=True)
+        entries = merge_catalog(live, realm=realm, extras=True, source="remote")
         note_bundled_reasoning(realm, live, entries)
         with _lock:
             _models_cache[realm] = {"at": time.time(), "data": entries}
@@ -23969,7 +23990,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.3.5"
+    server_version = "wb-proxy/2.3.7"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -33223,6 +33244,7 @@ def _run_usage_warmup():
     steps = (
         wb_pricing.load_policies,
         wb_pricing.load_timeline,
+        lambda: fetch_models("intl"),
         lambda: _recent_cached_entry((20, CURRENT_REALM, 1, None, None, None, None)),
         lambda: _recent_cached_entry((12, "all", 1, None, None, None, None)),
         lambda: usage_snapshot(realm=CURRENT_REALM),
