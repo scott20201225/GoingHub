@@ -153,21 +153,8 @@ jobs:
         with:
           path: dist-raw
 
-      - name: Flatten and stage artifacts
-        run: |
-          mkdir -p dist
-          find dist-raw -type f \( \
-            -name "*.dmg" -o \
-            -name "*.zip" -o \
-            -name "*.exe" -o \
-            -name "*.AppImage" -o \
-            -name "*.deb" -o \
-            -name "*.tar.gz" -o \
-            -name "*.blockmap" -o \
-            -name "*.yml" \
-          \) -exec cp -f {} dist/ \;
-          echo "--- Staged release files ---"
-          ls -la dist/
+      - name: Stage and verify multi-arch artifacts
+        run: node scripts/stage-release-artifacts.js dist-raw dist
 
       - name: Generate SHA256SUMS
         working-directory: dist
