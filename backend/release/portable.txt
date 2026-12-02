@@ -124,6 +124,7 @@ wb_webgateway/protocols/__init__.py
 wb_webgateway/protocols/anthropic.py
 wb_webgateway/protocols/gemini.py
 wb_webgateway/providers/__init__.py
+wb_webgateway/providers/agentic.py
 wb_webgateway/providers/base.py
 wb_webgateway/providers/local_engines.py
 wb_webgateway/providers/local_http.py

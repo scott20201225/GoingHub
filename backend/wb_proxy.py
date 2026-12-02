@@ -13485,7 +13485,7 @@ def runtime_settings_view():
         "accounts_dir": ACCOUNTS_DIR,
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
-"version": "2.3.7",
+"version": "2.3.9",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -23990,7 +23990,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.3.7"
+    server_version = "wb-proxy/2.3.9"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -29872,10 +29872,14 @@ class Handler(BaseHTTPRequestHandler):
                 log("panel      : crypto failure setting password: %s" % exc)
                 return self._error(500, str(exc), "server_error")
             log("panel      : password changed")
+            current_tok = self._panel_token()
             if new != wb_settings.DEFAULT_PANEL_PASSWORD:
-                # Rotating the password invalidates every other browser session.
-                PANEL.revoke_all()
-            token = PANEL.create()
+                # Rotating the password invalidates every other browser session
+                # while keeping this caller's session alive so in-flight polls
+                # on the same tab cannot race into a spurious 401 logout.
+                PANEL.revoke_others(current_tok)
+            token = (current_tok if (current_tok and PANEL.valid(current_tok))
+                     else PANEL.create())
             return self._json(200, {
                 "ok": True, "token": token,
                 "using_default_password":

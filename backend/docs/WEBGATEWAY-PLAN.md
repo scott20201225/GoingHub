@@ -109,6 +109,7 @@ wb_webgateway/
   providers/
     base.py           Provider 抽象：name / kind / search() / fetch() / health()
     workbuddy.py      /agenttool/v1/search + /agenttool/v1/webfetch
+    agentic.py        /agenttool/v1/agentic_search（SSE 带引用综述，默认关，PR #59）
     local_engines.py  包装新增的 wb_webtools.web_search_results()
     local_http.py     包装新增的 wb_webtools.web_fetch_result()
   protocols/

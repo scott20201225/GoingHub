@@ -26,6 +26,12 @@ def build_registry(pool=None, accounts_dir=None, log=None):
         registry.register(WorkbuddyProvider())
     except Exception:  # 可选依赖：没有 workbuddy provider 时其余照常工作
         pass
+    try:
+        from .providers.agentic import AgenticProvider
+
+        registry.register(AgenticProvider())
+    except Exception:  # 可选依赖：缺 agentic provider 时其余照常工作
+        pass
     return registry
 
 

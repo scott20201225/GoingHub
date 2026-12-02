@@ -3225,6 +3225,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '搜索后端': 'Search providers',
     '抓取后端': 'Fetch providers',
     '元宝账号池': 'Yuanbao account pool',
+    '云端深度检索': 'Cloud deep search (agentic)',
     '本地引擎': 'Local engines',
     '本机 HTTP': 'Local HTTP',
     '全池随机轮换': 'Rotate the whole pool',
@@ -3304,8 +3305,16 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     // 「网关模型清单」勾选：静态说明、勾选框 tooltip、表头三个批量动作、已选计数与两个即时提示。
     '只有勾选的模型才会写入 DSH 等客户端（一键配置）；默认全部勾选，可用表头「全选 / 全不选 / 反选」批量调整，改完请重新一键配置并重启客户端。': 'Only the models you tick are written into the one-click configuration for DSH and other clients; everything is ticked by default, the header buttons Select all / Clear all / Invert change them in bulk, so re-run the one-click configuration and restart the client after changing it.',
     '全选': 'Select all',
+    '全选对话': 'Select chat',
+    '全选媒体': 'Select media',
     '全不选': 'Clear all',
     '反选': 'Invert',
+    '对话模型': 'Chat models',
+    '媒体与嵌入模型': 'Media & embedding models',
+    '已保存的其它模型': 'Saved other models',
+    '生图': 'Image',
+    '生视频': 'Video',
+    '嵌入': 'Embedding',
     '保存勾选': 'Save selection',
     '保存中...': 'Saving...',
     '把当前清单里的模型全部勾上（与「从未改过勾选」的默认态等价）': 'Tick every model in the current catalog - the same as the default state of never having touched the selection',
@@ -4721,6 +4730,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "搜索后端": "搜尋後端",
     "抓取后端": "抓取後端",
     "元宝账号池": "元寶帳號池",
+    "云端深度检索": "雲端深度檢索",
     "本地引擎": "本機引擎",
     "本机 HTTP": "本機 HTTP",
     "全池随机轮换": "全池隨機輪換",
@@ -4905,8 +4915,16 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     // 「网关模型清单」勾选：静态说明、勾选框 tooltip、表头三个批量动作、已选计数与两个即时提示。
     "只有勾选的模型才会写入 DSH 等客户端（一键配置）；默认全部勾选，可用表头「全选 / 全不选 / 反选」批量调整，改完请重新一键配置并重启客户端。": "只有勾選的模型才會寫入 DSH 等客戶端（一鍵配置）；預設全部勾選，可用表頭「全選 / 全不選 / 反選」批次調整，改完請重新一鍵配置並重啟客戶端。",
     "全选": "全選",
+    "全选对话": "全選對話",
+    "全选媒体": "全選媒體",
     "全不选": "全不選",
     "反选": "反選",
+    "对话模型": "對話模型",
+    "媒体与嵌入模型": "媒體與嵌入模型",
+    "已保存的其它模型": "已儲存的其他模型",
+    "生图": "生圖",
+    "生视频": "生影片",
+    "嵌入": "嵌入",
     "保存勾选": "儲存勾選",
     "保存中...": "儲存中...",
     "把当前清单里的模型全部勾上（与「从未改过勾选」的默认态等价）": "把當前清單裡的模型全部勾上（與「從未改過勾選」的預設態等價）",
@@ -11559,6 +11577,10 @@ html:not([data-ui="next"]) .settings-cat-bar{
               WorkBuddy 元宝
             </label>
             <label class="tw-check-row tw-check-row-compact">
+              <input id="setSearchAgentic" type="checkbox" class="tw-check" onchange="saveWebGateway()">
+              云端深度检索
+            </label>
+            <label class="tw-check-row tw-check-row-compact">
               <input id="setSearchLocal" type="checkbox" class="tw-check" onchange="saveWebGateway()">
               本地引擎
             </label>
@@ -15927,8 +15949,12 @@ async function getJSON(url, opts){
   const hit = GETJSON_INFLIGHT.get(key);
   if(hit && (Date.now() - hit.at) < GETJSON_STALE_MS) return hit.p;
   const run = async () => {
+    const sentToken = PANEL_TOKEN;
     const r = await fetch(url, {cache: cache, headers: authHeaders()});
-    if(r.status === 401 || r.status === 403){ panelSessionLost(); throw new Error('unauthorized'); }
+    if(r.status === 401 || r.status === 403){
+      if(sentToken === PANEL_TOKEN) panelSessionLost();
+      throw new Error('unauthorized');
+    }
     if(!r.ok) throw new Error(r.status);
     return r.json();
   };
@@ -15943,15 +15969,23 @@ async function getJSON(url, opts){
 // 只有真的会被轮询、且服务端确实发 ETag 的只读接口才用它；其余读取保持默认的
 // no-store，免得"顺手加上"之后把必须每次都新的响应也变成可缓存校验的。
 const POLL_READ = {revalidate: true};
-async function postJSON(url, body){
+async function postJSON(url, body, opts){
   if(GATEWAY_DOWN) throw new Error('服务已关闭');
+  const sentToken = PANEL_TOKEN;
   const r = await fetch(url, {method:'POST', headers: authHeaders({'Content-Type':'application/json'}),
                               body: JSON.stringify(body || {})});
   const t = await r.text();
   let parsed = {};
   try { parsed = t ? JSON.parse(t) : {}; } catch(e) { parsed = {raw: t}; }
-  if(r.status === 401 || r.status === 403){ panelSessionLost(); throw new Error('unauthorized'); }
-  if(!r.ok) throw new Error((parsed.error && parsed.error.message) || r.status);
+  const errMsg = (parsed && parsed.error && parsed.error.message) || '';
+  if(opts && opts.keepSessionOn401 && r.status === 401 && errMsg && errMsg !== 'panel password required'){
+    throw new Error(errMsg);
+  }
+  if(r.status === 401 || r.status === 403){
+    if(sentToken === PANEL_TOKEN) panelSessionLost();
+    throw new Error('unauthorized');
+  }
+  if(!r.ok) throw new Error(errMsg || r.status);
   return parsed;
 }
 function toast(msg, kind){
@@ -21992,11 +22026,14 @@ async function loadSettings(showToast, opts){
       if(gwMode) gwMode.value = gateway.web_search_mode || 'multi';
       const gwPick = (list, name) => (Array.isArray(list) ? list : []).filter(x => x && x.name === name)[0] || {};
       const gwSearchWb = gwPick(gateway.search_providers, 'workbuddy');
+      const gwSearchAgentic = gwPick(gateway.search_providers, 'agentic');
       const gwSearchLocal = gwPick(gateway.search_providers, 'local-engines');
       const gwFetchWb = gwPick(gateway.fetch_providers, 'workbuddy');
       const gwFetchLocal = gwPick(gateway.fetch_providers, 'local-http');
       const gwSearchWbBox = document.getElementById('setSearchWorkbuddy');
       if(gwSearchWbBox) gwSearchWbBox.checked = !!gwSearchWb.enabled;
+      const gwSearchAgenticBox = document.getElementById('setSearchAgentic');
+      if(gwSearchAgenticBox) gwSearchAgenticBox.checked = !!gwSearchAgentic.enabled;
       const gwSearchLocalBox = document.getElementById('setSearchLocal');
       if(gwSearchLocalBox) gwSearchLocalBox.checked = !!gwSearchLocal.enabled;
       const gwFetchWbBox = document.getElementById('setFetchWorkbuddy');
@@ -22309,7 +22346,7 @@ async function savePanelPassword(btn){
   if(!cur || !nw){ toast('请填写当前密码和新密码', 'warn'); return; }
   btn.disabled = true;
   try {
-    const data = await postJSON('/panel/password', {current: cur, new: nw});
+    const data = await postJSON('/panel/password', {current: cur, new: nw}, {keepSessionOn401: true});
     if(data.token){
       panelStoreToken(data.token, PANEL_REMEMBER);
     }
@@ -22923,11 +22960,12 @@ async function saveIdentityVersions(btn){
   });
   if(btn) btn.disabled = true;
   try {
-    await postJSON('/settings/save', {identity_versions: versions, panel_password: password});
+    await postJSON('/settings/save', {identity_versions: versions, panel_password: password}, {keepSessionOn401: true});
     toast('出站身份版本号已保存', 'ok');
     toggleIdentityVersionEditor(false);
     loadSettings();
   } catch(e) {
+    if(isAuthError(e)) return;
     toast('保存失败: ' + e.message, 'bad');
   } finally {
     if(btn) btn.disabled = false;
@@ -23423,6 +23461,10 @@ async function saveWebGateway(){
         name: 'workbuddy', enabled: on('setSearchWorkbuddy'),
         priority: 10, fallback: true, realm: val('setWorkbuddyRealm') || 'all',
         allowed_uids: pickedAccounts
+      }),
+      Object.assign({}, prevPick(prev.search_providers, 'agentic'), {
+        name: 'agentic', enabled: on('setSearchAgentic'), priority: 15, fallback: true,
+        realm: val('setWorkbuddyRealm') || 'all', allowed_uids: pickedAccounts
       }),
       Object.assign({}, prevPick(prev.search_providers, 'local-engines'), {
         name: 'local-engines', enabled: on('setSearchLocal'), priority: 20, fallback: true
@@ -24676,6 +24718,8 @@ function renderKeyRows(){
         +       '<div class="tw-api-picker-toolbar">'
         +         '<input id="editKeyModelSearch_' + i + '" placeholder="搜索模型" oninput="filterKeyModelPicker(' + i + ')" class="tw-api-input tw-api-search">'
         +         '<button class="sec mini" onclick="setKeyModelsAll(' + i + ',true)">全选</button>'
+        +         '<button class="sec mini" onclick="setKeyModelsByKind(' + i + ',\'chat\',true)">全选对话</button>'
+        +         '<button class="sec mini" onclick="setKeyModelsByKind(' + i + ',\'media\',true)">全选媒体</button>'
         +         '<button class="sec mini" onclick="setKeyModelsAll(' + i + ',false)">全不选</button>'
         +       '</div>'
         +       '<div id="editKeyModelList_' + i + '" class="tw-api-picker-list tw-api-model-list"></div>'
@@ -24882,6 +24926,37 @@ async function loadKeyModelCatalog(row){
   if(out.length) cache[cacheKey] = out;
   return out;
 }
+async function loadKeyExtraModelCatalog(row){
+  const bound = String((row && row.realm) || '');
+  if(bound === 'codearts') return [];
+  const cacheKey = bound || 'all';
+  const cache = (window.KEY_EXTRA_MODEL_CATALOG_CACHE = window.KEY_EXTRA_MODEL_CATALOG_CACHE || {});
+  if(Array.isArray(cache[cacheKey]) && cache[cacheKey].length) return cache[cacheKey];
+  const out = [];
+  const seen = new Set();
+  const realms = bound ? [bound] : ['intl', 'cn'];
+  for(const realm of realms){
+    try {
+      const resp = await fetch('/v1/media/models?realm=' + realm, {cache: 'no-store', headers: authHeaders()});
+      if(!resp.ok) continue;
+      const r = await resp.json().catch(() => null);
+      for(const m of ((r && r.models) || [])){
+        const id = String((m && m.id) || '');
+        if(!id || seen.has(id)) continue;
+        seen.add(id);
+        const tags = Array.isArray(m && m.tags) ? m.tags : [];
+        const kind = tags.some(t => t === 'text-to-video' || t === 'image-to-video') ? 'video' : 'image';
+        out.push({id: id, name: String((m && m.name) || ''), _realm: realm, _kind: kind});
+      }
+    } catch(e) { /* media pool disabled or unavailable; degrade quietly */ }
+  }
+  if(!seen.has('bge-m3')){
+    seen.add('bge-m3');
+    out.push({id: 'bge-m3', name: 'BGE-M3', _realm: bound || 'all', _kind: 'embedding'});
+  }
+  if(out.length) cache[cacheKey] = out;
+  return out;
+}
 async function renderKeyPickers(i){
   const row = API_KEY_ROWS[i];
   if(!row) return;
@@ -24895,7 +24970,22 @@ async function renderKeyPickers(i){
     if(!(models || []).length && Array.isArray(window.MODELS_DATA)){
       models = window.MODELS_DATA;
     }
-    if(!(models || []).length){
+    let extraModels = [];
+    if(typeof loadKeyExtraModelCatalog === 'function'){
+      try { extraModels = await loadKeyExtraModelCatalog(row); } catch(e) { extraModels = []; }
+    }
+    const knownIds = new Set();
+    for(const m of (models || [])){
+      const mid = String((m && m.id) || '');
+      if(mid) knownIds.add(mid);
+    }
+    for(const m of (extraModels || [])){
+      const mid = String((m && m.id) || '');
+      if(mid) knownIds.add(mid);
+    }
+    const exactSelected = keyModelExact(row);
+    const savedExtra = exactSelected.filter(id => id && !knownIds.has(id)).map(id => ({id: id, _kind: 'saved'}));
+    if(!(models || []).length && !extraModels.length && !savedExtra.length){
       modelList.innerHTML = '<div style="font-size:12px;color:var(--warn);padding:4px">模型清单为空或加载失败，<a href="javascript:void(0)" onclick="renderKeyPickers(' + i + ')">重试</a></div>';
     } else {
       // 绑定了出口的 Key 只列该出口的目录：用已有的出口徽章说明范围，不新增
@@ -24903,15 +24993,48 @@ async function renderKeyPickers(i){
       const boundHint = row.realm
         ? '<div style="padding:2px 4px 6px">' + keyRealmBadge(row.realm, 10) + '</div>'
         : '';
-      modelList.innerHTML = boundHint + models.map(m => {
+      const renderModelRow = function(m, groupKind){
         const id = String((m && m.id) || '');
         if(!id) return '';
-        const checked = keyModelExact(row).indexOf(id) >= 0 ? ' checked' : '';
-        const tag = (m && m._realm === 'codearts')
-          ? '<span class="realm-badge-codearts" style="font-size:10px;padding:0 5px;margin-left:4px">CodeArts</span>'
-          : '';
-        return '<label class="key-pick-row" data-search="' + esc(id.toLowerCase()) + '" style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 4px"><input type="checkbox" value="' + esc(id) + '"' + checked + ' onchange="toggleKeyModel(' + i + ',this)">' + esc(id) + tag + '</label>';
-      }).join('');
+        const checked = exactSelected.indexOf(id) >= 0 ? ' checked' : '';
+        const kind = String((m && m._kind) || '');
+        let tag = '';
+        if(m && m._realm === 'codearts'){
+          tag = '<span class="realm-badge-codearts" style="font-size:10px;padding:0 5px;margin-left:4px">CodeArts</span>';
+        } else if(kind === 'image'){
+          tag = '<span class="badge s" style="font-size:10px;padding:0 5px;margin-left:4px">生图</span>';
+        } else if(kind === 'video'){
+          tag = '<span class="badge s" style="font-size:10px;padding:0 5px;margin-left:4px">生视频</span>';
+        } else if(kind === 'embedding'){
+          tag = '<span class="badge s" style="font-size:10px;padding:0 5px;margin-left:4px">嵌入</span>';
+        }
+        const extraSearch = kind === 'image' ? ' 媒体 media 生图 image'
+          : (kind === 'video' ? ' 媒体 media 生视频 video'
+            : (kind === 'embedding' ? ' 嵌入 embedding' : ''));
+        const searchText = (id + ' ' + String((m && m.name) || '') + extraSearch).trim().toLowerCase();
+        return '<label class="key-pick-row" data-kind="' + esc(groupKind) + '" data-search="' + esc(searchText) + '" style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 4px"><input type="checkbox" value="' + esc(id) + '"' + checked + ' onchange="toggleKeyModel(' + i + ',this)">' + esc(id) + tag + '</label>';
+      };
+      const parts = [];
+      if((models || []).length){
+        const showTitle = extraModels.length || savedExtra.length;
+        parts.push('<div class="key-pick-group">'
+          + (showTitle ? '<div class="key-pick-group-title" style="font-size:11px;font-weight:600;color:var(--dim);padding:4px 4px 2px">对话模型</div>' : '')
+          + (models || []).map(m => renderModelRow(m, 'chat')).join('')
+          + '</div>');
+      }
+      if(extraModels.length){
+        parts.push('<div class="key-pick-group">'
+          + '<div class="key-pick-group-title" style="font-size:11px;font-weight:600;color:var(--dim);padding:6px 4px 2px">媒体与嵌入模型</div>'
+          + extraModels.map(m => renderModelRow(m, 'media')).join('')
+          + '</div>');
+      }
+      if(savedExtra.length){
+        parts.push('<div class="key-pick-group">'
+          + '<div class="key-pick-group-title" style="font-size:11px;font-weight:600;color:var(--dim);padding:6px 4px 2px">已保存的其它模型</div>'
+          + savedExtra.map(m => renderModelRow(m, 'saved')).join('')
+          + '</div>');
+      }
+      modelList.innerHTML = boundHint + parts.join('');
     }
     updateKeyModelSummary(i);
   }
@@ -25001,6 +25124,18 @@ function setKeyModelsAll(i, on){
   row.models = keyModelWildcards(row).concat(exact);
   updateKeyModelSummary(i);
 }
+function setKeyModelsByKind(i, kind, on){
+  const list = document.getElementById('editKeyModelList_' + i);
+  const row = API_KEY_ROWS[i];
+  if(!list || !row) return;
+  const exact = new Set(keyModelExact(row));
+  list.querySelectorAll('.key-pick-row[data-kind="' + kind + '"] input[type=checkbox]').forEach(el => {
+    el.checked = on;
+    if(on) exact.add(el.value); else exact.delete(el.value);
+  });
+  row.models = keyModelWildcards(row).concat(Array.from(exact).sort());
+  updateKeyModelSummary(i);
+}
 function setKeyAccountsAll(i, on){
   const list = document.getElementById('editKeyAccountList_' + i);
   const row = API_KEY_ROWS[i];
@@ -25034,6 +25169,10 @@ function filterKeyModelPicker(i){
   const q = String((input && input.value) || '').trim().toLowerCase();
   list.querySelectorAll('.key-pick-row').forEach(el => {
     el.style.display = !q || (el.getAttribute('data-search') || '').indexOf(q) >= 0 ? 'flex' : 'none';
+  });
+  list.querySelectorAll('.key-pick-group').forEach(grp => {
+    const anyVisible = Array.from(grp.querySelectorAll('.key-pick-row')).some(r => r.style.display !== 'none');
+    grp.style.display = anyVisible ? '' : 'none';
   });
 }
 function filterKeyAccountPicker(i){

@@ -17,6 +17,15 @@ REALM_VALUES = (None, "cn", "intl")
 KIND_VALUES = ("search", "fetch")
 PROVIDER_KINDS = ("search", "fetch")
 
+#: ``timeout_ms`` 的 (缺省值, 上限)，按 provider 自己的量级给。面板保存时不会
+#: 带 timeout_ms（新条目 prevPick 拿到空对象），所以缺省值就在这里落地——
+#: 一律按 20s 补会把 agentic 的深度检索（实测 17–29s，上游插件按 300s 设计）
+#: 截断在中途。未列出的 provider 沿用原口径。
+TIMEOUT_BOUNDS = {
+    "agentic": (120000, 300000),
+}
+DEFAULT_TIMEOUT_BOUNDS = (20000, 60000)
+
 
 def defaults():
     """首次写入面板时用的完整默认值。"""
@@ -31,6 +40,9 @@ def defaults():
             {"name": "workbuddy", "enabled": False, "priority": 10, "fallback": True,
              "realm": None, "allowed_uids": None, "max_results": 5,
              "freshness": "", "timeout_ms": 20000},
+            {"name": "agentic", "enabled": False, "priority": 15, "fallback": True,
+             "realm": None, "allowed_uids": None, "max_results": 5,
+             "timeout_ms": 120000},
             {"name": "local-engines", "enabled": True, "priority": 20, "fallback": True},
         ],
         "fetch_providers": [
@@ -77,12 +89,14 @@ def _normalize_provider(raw, kind, fallback_default):
         "fallback": _as_bool(entry.get("fallback"), fallback_default),
     }
     if kind == "search":
+        default_timeout, max_timeout = TIMEOUT_BOUNDS.get(name, DEFAULT_TIMEOUT_BOUNDS)
         out.update({
             "realm": _normalize_realm(entry.get("realm")),
             "allowed_uids": _normalize_uids(entry.get("allowed_uids")),
             "max_results": _as_int(entry.get("max_results"), 5, 1, 50),
             "freshness": str(entry.get("freshness") or "").strip(),
-            "timeout_ms": _as_int(entry.get("timeout_ms"), 20000, 1000, 60000),
+            "timeout_ms": _as_int(entry.get("timeout_ms"), default_timeout,
+                                  1000, max_timeout),
         })
     return out
 

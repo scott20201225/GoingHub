@@ -4212,3 +4212,13 @@ class PanelSessions(object):
     def revoke_all(self):
         with self._lock:
             self._tokens.clear()
+
+    def revoke_others(self, keep_token=None):
+        """Revoke every session except `keep_token` (if still valid)."""
+        with self._lock:
+            if keep_token and keep_token in self._tokens:
+                expiry = self._tokens[keep_token]
+                self._tokens.clear()
+                self._tokens[keep_token] = expiry
+            else:
+                self._tokens.clear()
