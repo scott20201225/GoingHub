@@ -136,7 +136,7 @@ ok('分组渲染：组标题在前、未分组垫底、行跟在标题后面', (
 
 ok('组标题带计数与动作；未分组不给批量启停', () => {
   const named = api.accountGroupHeaderRow('Team A', [acct('a', 'Team A'), acct('b', 'Team A', false)]);
-  assert.ok(/colspan="11"/.test(named), 'header row must span the whole table');
+  assert.ok(/colspan="12"/.test(named), 'header row must span the whole table');
   assert.ok(/2 个/.test(named) && /启用 1 个/.test(named), 'counts missing: ' + named);
   for (const label of ['本组启用', '本组停用', '只看此组']) {
     assert.ok(named.includes(label), 'missing group action ' + label);

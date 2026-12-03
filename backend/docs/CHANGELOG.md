@@ -1,3 +1,51 @@
+## v2.4.2
+
+- **流式尾部 usage 帧兼容严格客户端（[PR #69](https://github.com/niyouqianma/workbuddy2api-hub/pull/69)，感谢 [@baimocn](https://github.com/baimocn)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) 的 `chat_usage_chunk()` 与 [`wb_codearts.py`](../wb_codearts.py) 的 `CodeArtsChatStream.__iter__()` 将流式结束前的 usage 帧由 `choices: []` 改为空 delta `choices: [{"index": 0, "delta": {}, "finish_reason": null}]`，并在流转期间丢弃上游空 `choices` 纯 usage 壳帧（保留非空错误帧），兼容 Google Antigravity 等要求每帧包含 `choices` 的严格客户端（[`tests/_test_chat_stream_usage_frame.py`](../tests/_test_chat_stream_usage_frame.py)、[`tests/_test_usage_chunk_choices.py`](../tests/_test_usage_chunk_choices.py)）。
+- **支持单账号保留积分覆盖 `reserveCreditsOverride`（[#68](https://github.com/niyouqianma/workbuddy2api-hub/issues/68)，感谢 [@Yuyang-0423](https://github.com/Yuyang-0423)）**：
+  - [`wb_accounts.py`](../wb_accounts.py) 为账号新增可选字段 `reserveCreditsOverride`（`null`/留空 = 继承全局/分版本 `limits.reserve_credits`；`0` = 不保留、允许耗尽至 0；正整数 = 自定义留底值），`AccountPool.apply_reserve_credits()` 优先采用单账号覆盖，`to_dict()`、`public()`、`normalise_import_row()` 及重登保值逻辑均完整保留该字段；新增 `AccountPool.set_reserve_credits_override()` 落盘并立即重算生效。
+  - [`wb_proxy.py`](../wb_proxy.py) 的 `/accounts/set` 支持 `reserveCreditsOverride` 参数校验与修改，并同步更新 `nothing to update` 400 提示。
+  - [`dashboard.html`](../dashboard.html) 账号表格在「权重」旁新增「保留积分」输入列（桌面 `colgroup` / 宽屏比例、移动端卡片布局、分组行与续行 `colspan="12"`、表头排序 `SORT_COL_KINDS.accounts` 与三语词典同步更新），新增 [`tests/_test_account_reserve_override.py`](../tests/_test_account_reserve_override.py) 与 [`tests/_test_account_reserve_override_ui.js`](../tests/_test_account_reserve_override_ui.js)。
+- **全量测试**：**352 个套件：266 个 Python + 86 个 JS，352 passed, 0 failed, 0 skipped**。
+
+## v2.4.1
+
+- **国际版桌面端出站身份升级至 `5.11.7 / 2.176.0` 并携带 `X-Client-*` 三头**：
+  - [`wb_identity.py`](../wb_identity.py) 将 `DESKTOP_VERSION_INTL` 升至 `5.11.7`、`desktop_cli` 默认值升至 `2.176.0`（UA：`WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0`），并新增 `desktop_client_headers(realm)` 为国际/国内桌面端出站（含 [`wb_accounts.py`](../wb_accounts.py) 计费路径与 [`wb_proxy.py`](../wb_proxy.py) `remote_config_headers()`）统一补充 `X-Client-Version`、`X-Client-Platform` 与 `X-Client-Product`（国内 `WorkBuddy`、国际 `workbuddy-ai`）。
+  - 同步更新 [`tests/_test_identity_versions.py`](../tests/_test_identity_versions.py)、[`tests/_test_product_persistence.py`](../tests/_test_product_persistence.py)、[`tests/_test_vscode_identity.py`](../tests/_test_vscode_identity.py) 与 [`tests/_test_restricted_403.py`](../tests/_test_restricted_403.py)。
+- **品牌词清洗作用域收窄至身份提示词**：
+  - [`wb_proxy.py`](../wb_proxy.py) 的 `has_fingerprint()`、`sanitize_text()`、`sanitize_message_text()`、`sanitize_content()` 新增 `brand` 控制位；`sanitize_messages()` 仅在 `system` / `developer` 角色开启全局品牌词缩减，并在 `SANITIZE_DSH_GUI_RE` 内完成 GUI 句内缩减，确保 `assistant` 历史 GUI 指纹仍受拦截保护的同时保留正常 `assistant` / `user` / `tool` 正文与 `sanitize_tools()` 工具描述中的 `"DeepSeek Harness"` 原文（[`tests/_test_sanitize_fingerprint.py`](../tests/_test_sanitize_fingerprint.py)）。
+- **全池在途并发占满统一返回 HTTP `429 pool_busy` + `Retry-After`**：
+  - [`wb_proxy.py`](../wb_proxy.py) `RateLimited` 新增 `error_code`（默认保持 `429`）；`open_upstream()` 全池账号并发占满（含固定账号等待超时）以及 `_chat_slots.acquire()` 超时均返回 HTTP `429`（`Retry-After: 5`、`error.code == "pool_busy"`、`error.type == "rate_limit_error"`），同步更新 `gateway_hint()` 与 [`tests/_test_account_concurrency.py`](../tests/_test_account_concurrency.py)，避免客户端将并发忙误当服务端 503 故障高频重试。
+- **新增 MCP 只读预检工具（[#67](https://github.com/niyouqianma/workbuddy2api-hub/issues/67)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) 在现有 `POST /mcp` 新增 `get_credit_balance({realm?})`（复用 `credit_balance_summary()` 本地快照，无数据时保持 `balance: null`）与 `get_model_remaining({model?, realm?})`（复用 `remaining_usage()` 24h 滚动估算，支持 `model` 小写子串模糊匹配与 `cn`/`intl`/`codearts`/`all` 筛选），严格遵守 API Key 出口绑定、`_key_allowed_accounts()` 账号白名单与 `_redact_account_names()` 脱敏，零上游请求、不计费。
+  - 更新 `MCP_INSTRUCTIONS`、[`dashboard.html`](../dashboard.html) 的 `MCP_TOOLS_DOC`（8 个工具）、[`README.md`](../README.md) 与 [`tests/_test_dashboard_extensions.js`](../tests/_test_dashboard_extensions.js)，新增 [`tests/_test_mcp_preflight.py`](../tests/_test_mcp_preflight.py)。
+- **全量测试**：**349 个套件：264 个 Python + 85 个 JS，349 passed, 0 failed, 0 skipped**。
+
+## v2.4.0
+
+- **新增 CodeArts 账号积分明细弹窗（[PR #66](https://github.com/niyouqianma/workbuddy2api-hub/pull/66)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)）**：
+  - [`wb_codearts.py`](../wb_codearts.py) 与 [`wb_proxy.py`](../wb_proxy.py) 新增只读端点 `POST /codearts/accounts/credits`，聚合并展示 `snap-manager/v1/statistics/plugin`（套餐名、状态、有效期 `start_date`/`end_date`、规格与四类积分构成：合计/基础套餐/按需/赠送）与 `/v1/ops/delivery?channel=IDE`（活动积分及到期时间），附 [`tests/_test_codearts_credit_detail.py`](../tests/_test_codearts_credit_detail.py)。
+  - [`dashboard.html`](../dashboard.html) 「CodeArts 账号」新增「明细积分」按钮与弹窗（按 `seq` 序号丢弃快速切换导致的过期响应），并在后端统一校验空 `uid` 返回 HTTP 400。
+- **修复 CodeArts 请求列表记录真实推理强度（[PR #65](https://github.com/niyouqianma/workbuddy2api-hub/pull/65)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) `_open_codearts_chat()` 改为返回 4 元组 `(stream, account, model, effort)`，取 `wb_codearts.build_chat_body()` 归一化后的 `reasoning_effort`；统一 `/v1/chat/completions`、`/v1/responses` 与 Anthropic `/v1/messages` 三条 CodeArts 分支透传真实 `effort`，修复此前 `/v1/responses` 与 `/v1/messages` 将 `model` 误当成 `effort`、`/v1/chat/completions` 未传 `effort` 的问题；新增 [`tests/_test_codearts_reasoning_effort.py`](../tests/_test_codearts_reasoning_effort.py)。
+- **全量测试**：**348 个套件：263 个 Python + 85 个 JS，348 passed, 0 failed, 0 skipped**。
+
+## v2.3.10
+
+- **新增远程模型目录自动拉取开关（[PR #61](https://github.com/niyouqianma/workbuddy2api-hub/pull/61) / [#60](https://github.com/niyouqianma/workbuddy2api-hub/issues/60)，感谢 [@Ethan-ai889](https://github.com/Ethan-ai889)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) 新增 `WB_PROXY_CATALOG_REMOTE` 环境变量（`0/false/no/off` 关闭启动预热、请求触发、每日兜底与 `/v1/models` 回退的自动上游 `/v3/config` 请求；面板手动刷新不受影响），关闭时自动回放最近一次存档的 `catalog/product-config-<realm>.json`（`source == "archive"`）。
+  - 补全 `read_archived_remote_catalog()` / `read_cached_remote_catalog()` 对 `_intl_live_model_ids` 与 `_catalog_raw` 的水合，避免关闭远程拉取重启后国际版免费原版模型（如 `deepseek-v4.1-flash`）退回 `-sg` 付费别名；新增 [`tests/_test_catalog_remote_switch.py`](../tests/_test_catalog_remote_switch.py)。
+- **修复 `settings.json` 损坏或 UTF-8 BOM 导致回退 `admin` 默认密码与整文件被覆盖（[#62](https://github.com/niyouqianma/workbuddy2api-hub/issues/62)）**：
+  - [`wb_settings.py`](../wb_settings.py) 改用 `utf-8-sig` 读取（兼容 Windows 记事本带 BOM 保存的 JSON），解析失败或顶层非对象时不再静默当成空配置：对同一文件状态仅保留一份 `.corrupt-<时间戳>` 备份，记录 `settings_load_error()`，`panel_password_is_default()` 返回 `False`，`verify_panel_password()` 拒绝回退默认密码 `admin`，且所有写入路径（`save` / `ensure_launcher_key` / 各 setter）统一抛出 `SettingsCorrupt` 拒绝覆盖原文件；正常覆盖写入前保留滚动备份 `.bak`。
+  - [`wb_proxy.py`](../wb_proxy.py) 在启动、`ensure_launcher_key()`、`/panel/status`、`/health`、`runtime_settings_view()`、`/panel/login`、`/panel/password` 及 `/settings/save` 等写入口接入 `SettingsCorrupt` 防护与 `settings_parse_error` 状态暴露；新增 [`tests/_test_settings_corrupt.py`](../tests/_test_settings_corrupt.py)。
+- **修复 TLS 桥 `CONNECT` 超时误杀健康 Go/uTLS 桥接进程（[#63](https://github.com/niyouqianma/workbuddy2api-hub/issues/63)）**：
+  - [`wb_upstream_pool.py`](../wb_upstream_pool.py) 的 `_connect_via_tls_bridge()` 在 `sock.sendall` / `sock.recv(1)` 阶段优先捕获 `socket.timeout`，抛出 `TlsBridgeConnectError("bridge_connect_timeout", False)`，在 `auto` 模式下仅对当前超时请求回退 Python、不再误标 `bridge_unavailable=True` 永久禁用健康的本地桥；新增 [`tests/_test_bridge_connect_timeout.py`](../tests/_test_bridge_connect_timeout.py)。
+- **修复额度扫描 401 未标失效与日志 SQLite 异常退出状态残留（[#64](https://github.com/niyouqianma/workbuddy2api-hub/issues/64)）**：
+  - [`wb_quota_scan.py`](../wb_quota_scan.py) 在探测返回 HTTP 401 / Unauthorized 时置位 `account.auth_failed_401 = True`（排除 429 与网络超时/重置），让调度器保活在 JWT 未到过期窗口前即可主动尝试刷新或标失效；新增 [`tests/_test_quota_scan_401.py`](../tests/_test_quota_scan_401.py)。
+  - [`wb_logstore.py`](../wb_logstore.py) 为异步队列增加有界上限 `_QUEUE_MAX = 8192` 与非阻塞入队，修复工作线程异常退出时未重置 `_enabled` / `_thread`、未唤醒等待查询线程以及 `configure()` 持锁 `join` 潜在死锁；新增 [`tests/_test_logstore_resilience.py`](../tests/_test_logstore_resilience.py)。
+- **全量测试**：**346 个套件：261 个 Python + 85 个 JS，346 passed, 0 failed, 0 skipped**。
+
 ## v2.3.9
 
 - **修复面板修改密码触发 401 踢出登录的竞态与错误提示吞没问题**：

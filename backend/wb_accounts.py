@@ -637,6 +637,29 @@ def normalise_disabled_models(raw):
     return out
 
 
+def normalise_reserve_override(raw):
+    """归一单账号保留积分覆盖（None = 继承全局/分版本设置，int >= 0 = 覆盖）。
+
+    无效值（布尔、负数、非整数、坏类型）一律退化为 None，避免坏数据阻止加载。
+    """
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw >= 0 else None
+    if isinstance(raw, float):
+        return int(raw) if raw.is_integer() and raw >= 0 else None
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return None
+        try:
+            v = int(s)
+        except ValueError:
+            return None
+        return v if v >= 0 else None
+    return None
+
+
 def is_free_cap_model(realm, model):
     """该「账号区域 × 模型」是否在限额联动的范围内。
 
@@ -1287,7 +1310,16 @@ class Account(object):
         # stops being handed out, so it never drops to zero (a zero balance is
         # what makes the upstream start sending nagging SMS). Resolved from the
         # global setting by AccountPool.apply_reserve_credits(); 0 disables it.
-        self.reserve_credits = 0
+        # Per-account reserveCreditsOverride (None = inherit, >= 0 = override)
+        # takes precedence over the global / per-realm setting.
+        self.reserve_credits_override = normalise_reserve_override(
+            data.get("reserveCreditsOverride")
+        )
+        self.reserve_credits = (
+            int(self.reserve_credits_override)
+            if self.reserve_credits_override is not None
+            else 0
+        )
         # Expiring-credits preference: while this account's soonest-expiring
         # credit package is inside this many days, the pool hands the account
         # out before accounts whose credits lapse later, so credits about to
@@ -1375,6 +1407,7 @@ class Account(object):
             "enabled": self.enabled,
             "tasksEnabled": bool(self.tasks_enabled),
             "weight": self.weight,
+            "reserveCreditsOverride": self.reserve_credits_override,
             "note": self.note,
             "group": self.group,
             "disabledModels": list(self.disabled_models),
@@ -1517,6 +1550,7 @@ class Account(object):
             # 账号档位（#505）：面板在「会员类型」旁显示包名与读取时刻。
             "tier": self.tier,
             "reserveCredits": int(self.reserve_credits or 0),
+            "reserveCreditsOverride": self.reserve_credits_override,
             # Account-level state, even while an explicitly free model serves.
             "reserveBlocked": self.reserve_blocked(),
             "dailyTokenLimit": int(self.daily_token_limit or 0),
@@ -2378,6 +2412,8 @@ class Account(object):
                 headers["X-No-Enterprise-Id"] = "1"
             if self.realm == "cn":
                 headers["X-Product"] = "SaaS"
+            if wb_identity.normalize_product(self.product) == wb_identity.PRODUCT_DESKTOP:
+                headers.update(wb_identity.desktop_client_headers(self.realm))
             # 官方 CLI 全包没有设备 token 逻辑，CLI 身份一律不发。
             device_token = self._device_token() if not self.is_cli_identity() else ""
             if device_token:
@@ -4944,6 +4980,9 @@ class AccountPool(object):
                     account.proxy_slot = existing.proxy_slot
                 if not account.proxy_legacy and existing.proxy_legacy:
                     account.proxy_legacy = existing.proxy_legacy
+                if (account.reserve_credits_override is None
+                        and existing.reserve_credits_override is not None):
+                    account.reserve_credits_override = existing.reserve_credits_override
                 account.token_expired = False
                 with account._throttle_lock:
                     account.last_error = ""
@@ -5079,6 +5118,22 @@ class AccountPool(object):
         account.save(self.dir)
         return account.public()
 
+    def set_reserve_credits_override(self, uid, value):
+        """设置单账号保留积分覆盖（None/空串 = 继承，>=0 整数 = 覆盖），立即重算生效。"""
+        account = self.get(uid)
+        if account is None:
+            return None
+        if value is None or (isinstance(value, str) and not value.strip()):
+            account.reserve_credits_override = None
+        else:
+            parsed = normalise_reserve_override(value)
+            if parsed is None:
+                return None
+            account.reserve_credits_override = parsed
+        account.save(self.dir)
+        self.apply_reserve_credits()
+        return account.public()
+
     def set_note(self, uid, note):
         """设置账号备注（面板标记「批量」/「自用」等），落盘并回公共视图。
 
@@ -5152,9 +5207,10 @@ class AccountPool(object):
         truth and the per-account value is derived here, so the request path
         needs no extra settings lookup. `values` is the guard resolved per
         realm ({"global": g, "intl": ..., "cn": ...}); each account picks its
-        own realm, so a per-realm override lands only on that realm's accounts
-        while the global default keeps covering both. `free_models` is the
-        caller's realm -> free-id catalogue view; None retains the last one.
+        own realm unless `reserve_credits_override` is set on the account,
+        which takes precedence (including 0 = allow draining to zero).
+        `free_models` is the caller's realm -> free-id catalogue view; None
+        retains the last one.
         """
         import wb_settings
 
@@ -5162,7 +5218,10 @@ class AccountPool(object):
             values = wb_settings.limit_values(self.dir, "reserve_credits")
         with self._lock:
             for account in self.accounts:
-                account.reserve_credits = _realm_limit(values, account.realm)
+                if account.reserve_credits_override is not None:
+                    account.reserve_credits = int(account.reserve_credits_override)
+                else:
+                    account.reserve_credits = _realm_limit(values, account.realm)
                 if free_models is not None:
                     account.free_models = frozenset(
                         free_models.get(account.realm) or ())
@@ -6425,6 +6484,9 @@ def normalise_import_row(row, realm=None):
                       else normalize_epoch(pick("expiresAt")) or jwt_exp(token)),
         "source": str(pick("source") or (SOURCE_API_KEY if api_key else "import")),
         "group": str(pick("group") or "").strip()[:64],
+        "reserveCreditsOverride": normalise_reserve_override(
+            pick("reserveCreditsOverride")
+        ),
         "enabled": True,
         # Imported accounts start with tasks on (they are new to this pool);
         # an export that carries the flag keeps the operator's choice.

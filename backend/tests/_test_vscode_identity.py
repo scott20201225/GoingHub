@@ -353,9 +353,14 @@ print()
 print("[8] the desktop / CLI identities are untouched")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok",
                                        model="ignored")
-check("desktop UA is the 5.9.4 capture",
-      d.get("User-Agent") == "WorkBuddy/5.9.4 workbuddy-ai/5.9.4 CLI/2.165.0",
+check("desktop UA is the 5.11.7 capture",
+      d.get("User-Agent") == "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0",
       d.get("User-Agent"))
+check("desktop carries X-Client-* headers",
+      d.get("X-Client-Version") == "5.11.7"
+      and d.get("X-Client-Product") == "workbuddy-ai"
+      and d.get("X-Client-Platform") in ("windows", "darwin", "linux"),
+      d.get("X-Client-Product"))
 check("desktop keeps Request-ID = Message-ID",
       d.get("X-Request-ID") == d.get("X-Conversation-Message-ID"))
 check("desktop keeps its traceparent and three-segment b3",

@@ -273,13 +273,13 @@ assert.ok(mcpDocSource, '应能取到 MCP 工具清单常量');
   render();
   const table = doc.nodes.mcpToolList.innerHTML;
   ['list_generation_models', 'generate_image', 'edit_image', 'generate_video',
-   'get_video_task', 'strip_watermark'].forEach(name => {
+   'get_video_task', 'strip_watermark', 'get_credit_balance', 'get_model_remaining'].forEach(name => {
     assert.ok(table.includes(name), '工具表应列出 ' + name);
   });
   assert.ok(table.includes('bge-m3') === false, 'MCP 工具表不该混进嵌入模型');
   assert.ok(doc.nodes.mcpSnippet.textContent.includes('mcpServers'),
     '代码块应填入可复制的客户端配置');
-  assert.ok(doc.nodes.mcpState.textContent.includes('6 个工具'),
+  assert.ok(doc.nodes.mcpState.textContent.includes('8 个工具'),
     '状态位应报工具数量，实际：' + doc.nodes.mcpState.textContent);
   assert.ok(doc.nodes.mcpState.textContent.includes('http://127.0.0.1:8788/mcp'),
     '状态位应带上端点地址');

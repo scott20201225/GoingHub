@@ -17,6 +17,7 @@
 依赖：Python 3.9+ 标准库；密码学原语在 `wb_codearts_crypto.py`。
 """
 
+import datetime
 import http.client
 import io
 import json
@@ -2265,12 +2266,16 @@ class CodeArtsStream(object):
         if not self._finish_sent:
             yield self._chunk({}, "stop")
         if self._usage:
+            # ``choices: []`` is what the spec describes for a usage-only
+            # frame, but Google Antigravity rejects it outright ("no choices
+            # in chunk") and the whole turn fails. An empty delta is
+            # equivalent and survives both parser styles.
             yield ("data: " + json.dumps({
                 "id": "chatcmpl-codearts",
                 "object": "chat.completion.chunk",
                 "created": self._created,
                 "model": self.model,
-                "choices": [],
+                "choices": [{"index": 0, "delta": {}, "finish_reason": None}],
                 "usage": self._usage,
             }, ensure_ascii=False) + "\n\n").encode("utf-8")
         yield b"data: [DONE]\n\n"
@@ -3283,6 +3288,91 @@ def refresh_credits(config):
         "refreshed": refreshed,
         "errors": errors[:3],
         "message": "已刷新 %d 个账号的积分" % refreshed,
+    }
+
+
+def _campaign_expiry(value):
+    """ISO-8601（上游给 UTC，带 Z）-> 本地 "YYYY-MM-DD HH:MM:SS"。
+
+    解析不了就原样返回，绝不因为一个时间格式把整张明细表打崩。
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    text = raw
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return raw
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def credit_detail(config, uid):
+    """明细积分：套餐有效期 + 积分构成 + 各活动积分的到期时间。
+
+    华为云 CodeArts 上游没有「逐个积分包」的清单接口（snap-manager 只给
+    套餐级 start_date/end_date 与聚合的 package_credit_expiring_amount，
+    活动接口 /v1/ops/delivery 给每条奖励的 startTime/endTime）。这里把两个
+    接口能拿到的到期信息全部摊开，不做任何推算，也不伪造不存在的字段。
+    """
+    pool = pool_for(config["accounts_dir"])
+    acct = pool.get(uid)
+    if acct is None:
+        raise CodeArtsNotFound("account not found")
+    _ensure_token(acct)
+    info = fetch_account_info(acct, timeout=15.0)
+    campaigns = []
+    campaign_error = ""
+    try:
+        data = _credit_request(acct, "GET", EP_CREDIT_DELIVERY + "?channel=IDE")
+        items = ((data or {}).get("data") or {}).get("items") or []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            extra = item.get("extra") or {}
+            status = str(item.get("status") or "")
+            if not status:
+                status = "CLAIMABLE" if item.get("claimable") else ""
+            campaigns.append({
+                "id": item.get("campaignId"),
+                "title": str(item.get("title") or ""),
+                "type": str(item.get("type") or ""),
+                "amount": float(item.get("benefitAmount") or 0),
+                "unit": str(item.get("benefitUnit") or "CREDIT"),
+                "status": status,
+                "claimable": item.get("claimable") is True,
+                "starts_at": _campaign_expiry(extra.get("startTime")),
+                "expires_at": _campaign_expiry(extra.get("endTime")),
+                "note": str(item.get("description") or ""),
+            })
+    except CodeArtsError as exc:
+        campaign_error = str(exc)[:200]
+    except Exception as exc:
+        campaign_error = str(exc)[:200]
+    campaigns.sort(key=lambda row: (row.get("expires_at") or "9999"))
+    return {
+        "ok": True,
+        "uid": acct.uid,
+        "nickname": acct.nickname,
+        "package": {
+            "name": info.get("package_name") or "",
+            "status": info.get("package_status") or "",
+            "spec_code": info.get("spec_code") or "",
+            "start_date": info.get("start_date") or "",
+            "end_date": info.get("end_date") or "",
+            "is_credit_package": bool(info.get("is_credit_package")),
+        },
+        "credits": info.get("credits") or {},
+        "campaigns": campaigns,
+        "campaign_error": campaign_error,
+        "fetched_at": time.time(),
+        "note": ("CodeArts 上游不提供逐条发放记录的到期清单；「即将过期」"
+                 "只给金额、不附具体日期。本表含套餐有效期、积分构成"
+                 "（总额/已用/剩余/即将过期）与活动积分到期时间。"),
     }
 
 

@@ -113,8 +113,10 @@ assert.ok(/table\.account-cards td:nth-child\(3\)\{order:0;grid-column:1\/-1;gri
 assert.ok(/table\.account-cards td:nth-child\(3\)::before\{content:none\}/.test(html),
   '窄屏卡片里不该再出现「账号」这个列标签');
 
-// 积分与用量并排两列。
-assert.ok(/table\.account-cards td:nth-child\(9\),\s*table\.account-cards td:nth-child\(10\)\{order:6;grid-column:span 3;/
+// 保留积分单独一行（第 9 列），积分（第 10 列）与用量（第 11 列）并排两列。
+assert.ok(/table\.account-cards td:nth-child\(9\)\{order:6;grid-column:span 6;/.test(html),
+  '窄屏下保留积分应占据独立一行');
+assert.ok(/table\.account-cards td:nth-child\(10\),\s*table\.account-cards td:nth-child\(11\)\{order:7;grid-column:span 3;/
     .test(html),
   '窄屏下积分与用量应各占半行并排');
 

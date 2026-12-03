@@ -129,7 +129,7 @@ const stubCreate = document.createElement.bind(document);
 document.getElementById = id => id === 'accounts' ? box : stubGet(id);
 document.createElement = tag => tag === 'div' ? new El('div') : stubCreate(tag);
 
-const USAGE_COL = 9;   // 「用量」列：data-sort="total_tokens"，纯数字
+const USAGE_COL = 10;  // 「用量」列：data-sort="total_tokens"，纯数字
 const N = 120;
 // 用量与服务端顺序打乱（i*37 mod 120 是 0..119 的一个排列），默认排序（同权重
 // 保持服务端顺序）与按用量排序完全不同。

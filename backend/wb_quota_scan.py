@@ -26,6 +26,7 @@
 
 import json
 import os
+import re
 import threading
 import time
 
@@ -338,7 +339,12 @@ def _scan(accounts_dir, account, model, log, now=None):
         return "throttled"
 
     attempts += 1
-    result = "throttled" if "429" in str(detail or "") else "error"
+    detail_text = str(detail or "")
+    if (re.search(r"(?:^|\D)401(?:\D|$)", detail_text)
+            or "Unauthorized" in detail_text
+            or "Authorization" in detail_text):
+        account.auth_failed_401 = True
+    result = "throttled" if "429" in detail_text else "error"
     if attempts >= MAX_ATTEMPTS:
         # 连续失败说明不是一次抖动：推迟到下一个周期，别一直重试。
         _record(accounts_dir, uid, model, now, last_scan=now, attempts=0,

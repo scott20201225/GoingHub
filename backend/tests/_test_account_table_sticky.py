@@ -32,6 +32,7 @@ def fixture(table_width=1073):
         '<th style="text-align:center">活动</th>',
         '<th style="text-align:center">出口</th>',
         '<th style="text-align:center">权重</th>',
+        '<th style="text-align:center">保留积分</th>',
         '<th style="text-align:left">积分</th>',
         '<th style="text-align:right">用量</th>',
         '<th style="text-align:center">操作</th>',
@@ -40,8 +41,8 @@ def fixture(table_width=1073):
         '<colgroup>'
         '<col class="acct-col-check"><col class="acct-col-version"><col class="acct-col-name">'
         '<col class="acct-col-tags"><col class="acct-col-status"><col class="acct-col-activity">'
-        '<col class="acct-col-egress"><col class="acct-col-weight"><col class="acct-col-credits">'
-        '<col class="acct-col-usage"><col class="acct-col-actions">'
+        '<col class="acct-col-egress"><col class="acct-col-weight"><col class="acct-col-reserve">'
+        '<col class="acct-col-credits"><col class="acct-col-usage"><col class="acct-col-actions">'
         '</colgroup>'
     )
     cells = [
@@ -55,6 +56,7 @@ def fixture(table_width=1073):
         '<td style="text-align:center" data-label="今日活动">已完成</td>',
         '<td style="text-align:center" data-label="出口">默认</td>',
         '<td style="text-align:center;white-space:nowrap" data-label="权重">1</td>',
+        '<td style="text-align:center;white-space:nowrap" data-label="保留积分"></td>',
         '<td style="text-align:left;white-space:normal" data-label="积分">42</td>',
         '<td style="text-align:right" data-label="用量">1000 tok</td>',
         '<td class="acct-actions" style="text-align:center;white-space:nowrap;vertical-align:middle">'
@@ -64,7 +66,7 @@ def fixture(table_width=1073):
     ]
     rows = (
         '<tr class="has-alert">' + "".join(cells) + "</tr>"
-        '<tr class="cool-row"><td colspan="11"><div class="cool-list">'
+        '<tr class="cool-row"><td colspan="12"><div class="cool-list">'
         '<span class="cool-pill">model-a · 撞线 12:00 · 恢复 18:00（时间为本地时间）</span>'
         "</div></td></tr>"
         "<tr>" + "".join(cells) + "</tr>"
@@ -162,15 +164,15 @@ class AccountTableStickyTests(unittest.TestCase):
             )
         finally:
             page.close()
-        # 固定列保持像素宽，中间七列共享余量。
+        # 固定列保持像素宽，中间八列共享余量。
         self.assertAlmostEqual(widths[0], 32, delta=1)
         self.assertAlmostEqual(widths[1], 62, delta=1)
-        self.assertAlmostEqual(widths[10], 252, delta=1)
-        for index in range(3, 10):
-            self.assertGreater(widths[index], 65)
+        self.assertAlmostEqual(widths[11], 252, delta=1)
+        for index in range(3, 11):
+            self.assertGreater(widths[index], 55)
         self.assertGreater(widths[2], 110)
-        self.assertGreater(widths[8], widths[6])
         self.assertGreater(widths[9], widths[6])
+        self.assertGreater(widths[10], widths[6])
         self.assertAlmostEqual(widths[-1], 252, delta=1)
 
     def test_sticky_edges_use_plain_borders_without_shadows(self):

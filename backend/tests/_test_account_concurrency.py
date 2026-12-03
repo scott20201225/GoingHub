@@ -330,13 +330,58 @@ class TestOpenUpstreamDispatch(unittest.TestCase):
         for account in self.accounts:
             self.assertTrue(wb_proxy.account_slot_acquire(account))
         try:
-            with self.assertRaises(Exception) as caught:
+            with self.assertRaises(wb_proxy.RateLimited) as caught:
                 self._request()
             self.assertEqual(self.hits, [], "全满时不该发出任何上游请求")
             self.assertIn("already serving", str(caught.exception))
+            self.assertEqual(caught.exception.error_code, "pool_busy")
+            self.assertEqual(caught.exception.wait, 5)
         finally:
             for account in self.accounts:
                 wb_proxy.account_slot_release(account)
+        self.assertEqual(wb_proxy.account_inflight_snapshot(), {})
+
+    def test_pinned_account_busy_reports_pool_busy_and_rate_limited_response(self):
+        import io
+        wb_settings.set_account_max_concurrent(self.dir, 1)
+        pinned = self.accounts[0]
+        self.assertTrue(wb_proxy.account_slot_acquire(pinned))
+        old_wait = wb_proxy.ACCOUNT_SLOT_WAIT_MAX
+        wb_proxy.ACCOUNT_SLOT_WAIT_MAX = 0.01
+        try:
+            with self.assertRaises(wb_proxy.RateLimited) as caught:
+                wb_proxy.open_upstream(
+                    {"model": "deepseek-v4.1-flash",
+                     "messages": [{"role": "user", "content": "hi"}]},
+                    target_realm="intl",
+                    pin_account=pinned,
+                )
+            self.assertEqual(caught.exception.error_code, "pool_busy")
+            self.assertEqual(caught.exception.wait, 5)
+
+            sent = {}
+            buf = io.BytesIO()
+            fake = type("H", (), {
+                "_rate_limited": wb_proxy.Handler._rate_limited,
+                "_capture": None,
+                "path": "/v1/chat/completions",
+                "wfile": buf,
+                "_handle_expect_continue": lambda _s: None,
+                "_discard_body": lambda _s: None,
+                "send_response": lambda _s, code: sent.__setitem__("status", code),
+                "send_header": lambda _s, k, v: sent.setdefault("headers", {})
+                                                  .__setitem__(k.lower(), v),
+                "end_headers": lambda _s: None,
+            })()
+            fake._rate_limited(caught.exception)
+            self.assertEqual(sent.get("status"), 429)
+            self.assertEqual(sent.get("headers", {}).get("retry-after"), "5")
+            body = json.loads(buf.getvalue().decode("utf-8"))
+            self.assertEqual(body["error"]["code"], "pool_busy")
+            self.assertEqual(body["error"]["type"], "rate_limit_error")
+        finally:
+            wb_proxy.ACCOUNT_SLOT_WAIT_MAX = old_wait
+            wb_proxy.account_slot_release(pinned)
         self.assertEqual(wb_proxy.account_inflight_snapshot(), {})
 
     def test_failed_attempt_does_not_leak_the_slot(self):

@@ -1118,6 +1118,9 @@ class _PooledHTTPSConnection(http.client.HTTPSConnection):
             lines.append("")
             try:
                 sock.sendall("\r\n".join(lines).encode("latin-1"))
+            except socket.timeout as exc:
+                raise TlsBridgeConnectError(
+                    "bridge_connect_timeout", False) from exc
             except Exception as exc:
                 raise TlsBridgeConnectError(
                     "bridge_local_io", True) from exc
@@ -1125,6 +1128,9 @@ class _PooledHTTPSConnection(http.client.HTTPSConnection):
             while b"\r\n\r\n" not in buf:
                 try:
                     chunk = sock.recv(1)
+                except socket.timeout as exc:
+                    raise TlsBridgeConnectError(
+                        "bridge_connect_timeout", False) from exc
                 except Exception as exc:
                     raise TlsBridgeConnectError(
                         "bridge_local_io", True) from exc

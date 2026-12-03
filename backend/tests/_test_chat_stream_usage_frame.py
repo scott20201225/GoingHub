@@ -251,7 +251,17 @@ try:
     usage_at = usage_frames[0] if usage_frames else -1
     usage_frame = frames[usage_at] if usage_frames else {}
 
-    check("the usage frame has no choices", usage_frame.get("choices") == [],
+    # The contract this test guards is "usage arrives alone, in one trailing
+    # frame, after the finish frame" - not the exact spelling of `choices`.
+    # Open's spec writes that frame as `choices: []`, but strict clients reject
+    # an empty choices array outright (Google Antigravity: "no choices in
+    # chunk" -> the whole turn fails on its last frame, even though every
+    # content frame arrived intact). An empty delta carries the same meaning
+    # and both parser styles accept it, so the frame may carry either `[]` or
+    # a single content-free choice; what it must never do is carry content.
+    check("the usage frame carries no content",
+          all((c or {}).get("delta") == {} and not (c or {}).get("finish_reason")
+              for c in (usage_frame.get("choices") or [{}])),
           usage_frame.get("choices"))
     check("the usage frame is a chat.completion.chunk",
           usage_frame.get("object") == "chat.completion.chunk", usage_frame.get("object"))
@@ -275,8 +285,13 @@ try:
     check("cached tokens survive the hoist",
           (usage.get("prompt_tokens_details") or {}).get("cached_tokens") == 5, usage)
 
-    check("no choice-bearing frame carries usage",
-          all(not (isinstance(f, dict) and f.get("choices") and isinstance(f.get("usage"), dict))
+    # Same idea as above: usage must not ride on a frame that also delivers
+    # content. A single content-free choice is allowed (see the note above
+    # about strict clients rejecting an empty choices array).
+    check("no content-bearing frame carries usage",
+          all(not (isinstance(f, dict) and isinstance(f.get("usage"), dict)
+                   and any((c or {}).get("delta") and ((c or {}).get("delta") != {})
+                           for c in (f.get("choices") or [])))
               for f in frames), frames)
 
     print()

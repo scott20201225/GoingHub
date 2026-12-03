@@ -67,18 +67,20 @@ import uuid
 
 import wb_settings
 
-# 5.9.4 实测（本机国际版桌面客户端 5.9.4 的日志/解包）: 对话请求的版本号与 UA。
-# UA 末段 CLI/2.165.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
-# 自己的版本。客户端日志原样记录：
-#   user-agent: WorkBuddy/5.9.4 workbuddy-ai/5.9.4 CLI/2.165.0
-DESKTOP_VERSION_INTL = "5.9.4"
+# 5.11.7 实测（国际版桌面客户端 5.11.7 真机抓包）: 对话请求的版本号与 UA。
+# UA 末段 CLI/2.176.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
+# 自己的版本。
+DESKTOP_VERSION_INTL = "5.11.7"
+DESKTOP_CLI_INTL = "2.176.0"
 # 对话请求由客户端内置 CLI 子进程发出，该进程带 CLIENT_INFO_IDE_TYPE=WorkBuddy
 # （sidecar-manager.js 硬编码），buildUserAgent 里 platform 段取它、application
 # 段取 product.json 的 applicationName（国际版为 workbuddy-ai），所以首段是大写
 # WorkBuddy、次段是小写 workbuddy-ai。
 # 注意 Electron 主进程自己发的旁路请求（msg-center / conversations）UA 是
 # workbuddy-ai/... workbuddy-ai/...，两者不是同一条链路，别照抄错。
-DESKTOP_UA_INTL = "WorkBuddy/5.9.4 workbuddy-ai/5.9.4 CLI/2.165.0"
+DESKTOP_UA_INTL = (
+    f"WorkBuddy/{DESKTOP_VERSION_INTL} workbuddy-ai/{DESKTOP_VERSION_INTL} CLI/{DESKTOP_CLI_INTL}"
+)
 # CN version defaults from workbuddy2api-panel v2026.11.21.939.
 DESKTOP_VERSION_CN = "5.11.3"
 DESKTOP_CLI_CN = "2.176.0"
@@ -200,7 +202,7 @@ DEFAULT_WORKBUDDY_PRODUCT_VERSION = VSCODE_PRODUCT_VERSION
 _VERSION_DEFAULTS = {
     "desktop_intl": DESKTOP_VERSION_INTL,
     "desktop_cn": DESKTOP_VERSION_CN,
-    "desktop_cli": "2.165.0",
+    "desktop_cli": DESKTOP_CLI_INTL,
     "vscode_product": VSCODE_PRODUCT_VERSION,
     "vscode_ide": VSCODE_IDE_VERSION,
     "cli": DEFAULT_IDE_VERSION,
@@ -245,6 +247,25 @@ def desktop_ua(realm):
         cli = _version("desktop_cli")
     product = "WorkBuddy" if realm == "cn" else "workbuddy-ai"
     return "WorkBuddy/%s %s/%s CLI/%s" % (app, product, app, cli)
+
+
+def _client_platform():
+    """Lowercase OS platform token matching X-Client-Platform (windows/darwin/linux)."""
+    name = _identity_os().strip().lower()
+    if name in ("macos", "darwin"):
+        return "darwin"
+    if name in ("windows", "win32"):
+        return "windows"
+    return name or "linux"
+
+
+def desktop_client_headers(realm):
+    """Outbound X-Client-* trio shared by CN (5.11.3+) and Intl (5.11.7+) desktop captures."""
+    return {
+        "X-Client-Version": desktop_version(realm),
+        "X-Client-Platform": _client_platform(),
+        "X-Client-Product": "WorkBuddy" if realm == "cn" else "workbuddy-ai",
+    }
 
 
 def vscode_product_version():
@@ -537,6 +558,7 @@ def build_identity_headers(product, realm, uid, token,
             "X-Conversation-Message-ID": msg_id,
             "X-Request-ID": msg_id,
         }
+        headers.update(desktop_client_headers(realm))
         compat = desktop_chat_compat_enabled(accounts_dir)
         headers.update(trace_headers(with_parent=compat))
         if compat:

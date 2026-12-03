@@ -22,6 +22,7 @@ read paths (the panel's log view) submit a job and wait for its result.
 import os
 import queue
 import sqlite3
+import sys
 import threading
 import time
 
@@ -46,6 +47,8 @@ _TRIM_BYTES_INTERVAL = 30.0
 # pathological payload (a whole response body logged by mistake) taking the
 # file to its cap in one line. 64 KiB of text is far past any real log line.
 _MSG_MAX = 64 * 1024
+# Bound the queue so a stalled/crashed worker never leaks unbounded memory.
+_QUEUE_MAX = 8192
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS logs (
@@ -75,7 +78,7 @@ class LogStore:
     def __init__(self, path):
         self.path = path
         self._lock = threading.RLock()
-        self._queue = queue.Queue()
+        self._queue = queue.Queue(maxsize=_QUEUE_MAX)
         self._thread = None
         self._enabled = False
         self._caps = {"rows": None, "days": None, "bytes": None}
@@ -95,6 +98,7 @@ class LogStore:
 
         Idempotent and cheap: called on startup and on every settings save.
         """
+        thread = None
         with self._lock:
             self._caps = {
                 "rows": max_rows if max_rows and max_rows > 0 else None,
@@ -111,10 +115,10 @@ class LogStore:
                 self._stats_cache = None
                 self._cached_max_id = None
                 self._gen += 1
-                self._queue.put(None)
+                self._enqueue_stop()
                 thread, self._thread = self._thread, None
-                if thread is not None:
-                    thread.join(timeout=5.0)
+        if thread is not None:
+            thread.join(timeout=5.0)
         return self._enabled
 
     def close(self):
@@ -126,10 +130,34 @@ class LogStore:
             self._stats_cache = None
             self._cached_max_id = None
             self._gen += 1
-            self._queue.put(None)
+            self._enqueue_stop()
             thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout=5.0)
+
+    def _enqueue_stop(self):
+        """Deliver the None stop sentinel without blocking even if queue is full."""
+        while True:
+            try:
+                self._queue.put_nowait(None)
+                return
+            except queue.Full:
+                try:
+                    dropped = self._queue.get_nowait()
+                except queue.Empty:
+                    continue
+                if isinstance(dropped, tuple) and len(dropped) == 3:
+                    self._finish(dropped[2], None, None)
+
+    def _drain_waiters(self):
+        """Wake any callers blocked on queued jobs after the worker exits."""
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(item, tuple) and len(item) == 3:
+                self._finish(item[2], None, None)
 
     # -- writes ------------------------------------------------------------
     def append(self, entry):
@@ -153,7 +181,10 @@ class LogStore:
             self._stats_cache = None
             if self._cached_max_id is not None and row_id > self._cached_max_id:
                 self._cached_max_id = row_id
-        self._queue.put(("append", row, None))
+        try:
+            self._queue.put_nowait(("append", row, None))
+        except queue.Full:
+            pass
 
     def clear(self):
         """Delete every stored row. Returns True when it was accepted."""
@@ -221,7 +252,13 @@ class LogStore:
     # -- worker ------------------------------------------------------------
     def _submit(self, kind, payload=None, wait=False, timeout=8.0):
         fut = {"event": threading.Event(), "result": None, "error": None}
-        self._queue.put((kind, payload, fut))
+        with self._lock:
+            if not self._enabled:
+                return None
+            try:
+                self._queue.put_nowait((kind, payload, fut))
+            except queue.Full:
+                return None
         if not wait:
             return True
         if not fut["event"].wait(timeout):
@@ -251,17 +288,29 @@ class LogStore:
         return conn
 
     def _run(self):
+        conn = None
         try:
             conn = self._connect()
-        except Exception:
-            return
-        try:
             self._loop(conn)
-        finally:
+        except Exception as exc:
             try:
-                conn.close()
+                sys.stderr.write("[wb_logstore] ERROR: worker exited: %s\n" % exc)
             except Exception:
                 pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._enabled = False
+                    self._thread = None
+                    self._stats_cache = None
+                    self._cached_max_id = None
+                    self._gen += 1
+            self._drain_waiters()
 
     def _loop(self, conn):
         try:

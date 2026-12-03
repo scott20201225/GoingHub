@@ -246,6 +246,22 @@ class AssistantHistoryFingerprintTests(unittest.TestCase):
             out = P.sanitize_messages([{"role": "assistant", "content": text}])
             self.assertEqual(out[0]["content"], text, text)
 
+    def test_bare_brand_in_assistant_user_tool_and_tool_desc_untouched(self):
+        # 裸品牌词仅在 system/developer 身份作用域缩减；assistant/user/tool 与工具描述保留原文。
+        prose = "Please echo the exact phrase: DeepSeek Harness works great."
+        out = P.sanitize_messages([
+            {"role": "system", "content": prose},
+            {"role": "assistant", "content": prose},
+            {"role": "user", "content": prose},
+            {"role": "tool", "content": prose},
+        ])
+        self.assertEqual(out[0]["content"], "Please echo the exact phrase: DeepSeek works great.")
+        self.assertEqual(out[1]["content"], prose)
+        self.assertEqual(out[2]["content"], prose)
+        self.assertEqual(out[3]["content"], prose)
+        tools = P.sanitize_tools([{"type": "function", "function": {"name": "t", "description": prose}}])
+        self.assertEqual(tools[0]["function"]["description"], prose)
+
     def test_wire_body_carries_assistant_rewrite(self):
         body = P.build_upstream_body({
             "model": "deepseek-v4.1-flash",

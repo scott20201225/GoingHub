@@ -225,13 +225,18 @@ check("uuid7 is time-ordered and version 7",
       (a7, b7))
 
 print()
-print("[6] the desktop identity matches the 5.9.4 capture")
+print("[6] the desktop identity matches the 5.11.7 capture")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
-check("X-IDE-Version is 5.9.4", d.get("X-IDE-Version") == "5.9.4",
+check("X-IDE-Version is 5.11.7", d.get("X-IDE-Version") == "5.11.7",
       d.get("X-IDE-Version"))
 check("the UA is the captured one",
-      d.get("User-Agent") == "WorkBuddy/5.9.4 workbuddy-ai/5.9.4 CLI/2.165.0",
+      d.get("User-Agent") == "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0",
       d.get("User-Agent"))
+check("X-Client-* headers present for intl desktop",
+      d.get("X-Client-Version") == "5.11.7"
+      and d.get("X-Client-Product") == "workbuddy-ai"
+      and d.get("X-Client-Platform") in ("windows", "darwin", "linux"),
+      (d.get("X-Client-Version"), d.get("X-Client-Product"), d.get("X-Client-Platform")))
 check("X-Product is SaaS", d.get("X-Product") == "SaaS", d.get("X-Product"))
 check("X-Agent-Type / X-Agent-Purpose / X-Agent-Intent",
       (d.get("X-Agent-Type"), d.get("X-Agent-Purpose"), d.get("X-Agent-Intent"))
