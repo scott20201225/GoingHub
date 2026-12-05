@@ -18,7 +18,7 @@
 This project is for protocol research and personal use only. Use the official client whenever possible, do not log in with your primary account, do not share accounts, and do not use this for commercial resale.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.4.3-2496ED?style=flat-square" alt="Version 2.4.3"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.4.4-2496ED?style=flat-square" alt="Version 2.4.4"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -264,7 +264,7 @@ python tests/run_all.py            # Run all suites
 python tests/run_all.py realm      # Run suites matching "realm"
 ```
 
-- **357 test suites**: 270 Python + 87 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).
+- **358 test suites**: 271 Python + 87 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).
 - `tests/_mobile_check.py` is a standalone Playwright mobile/desktop layout checker (requires Playwright installed separately) and is not part of `run_all.py`.
 - `tests/_visual_recent.py` is another manual visual check: it spins up a 1480px-wide synthetic "Recent Requests" fixture, verifies failure badge popovers and filter dropdown queries against `/usage/recent`, and saves screenshots to `wb-visual-recent/` in the system temp directory.
 - CI (`.github/workflows/tests.yml`) runs the same command on Ubuntu (Python 3.9 & 3.12) and Windows (Python 3.12). Pushing a `v*` tag also asserts `tag == source version` (exempt for `-ci` dry-run tags).

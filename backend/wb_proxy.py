@@ -67,6 +67,12 @@ except ValueError:
 CHAT_SLOT_WAIT_SECONDS = float(os.environ.get("WB_CHAT_SLOT_WAIT", 30))
 import socket
 import sys
+if __name__ == "__main__":
+    # `python -m wb_proxy` / `python wb_proxy.py` execute this file as `__main__`,
+    # never under `sys.modules["wb_proxy"]`. Aliasing it up front ensures every
+    # helper module (`wb_realm_fallback`, `wb_stats_alias`, etc.) resolves the
+    # live running module instead of loading a second empty copy with POOL=None.
+    sys.modules.setdefault("wb_proxy", sys.modules[__name__])
 import threading
 import time
 import urllib.error
@@ -13501,7 +13507,7 @@ def runtime_settings_view():
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
         "settings_parse_error": wb_settings.settings_load_error(ACCOUNTS_DIR),
-"version": "2.4.3",
+"version": "2.4.4",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -24106,7 +24112,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.4.3"
+    server_version = "wb-proxy/2.4.4"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。

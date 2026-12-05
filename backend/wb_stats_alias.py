@@ -41,13 +41,23 @@ def normalize_aliases(raw):
     return out
 
 
+def _existing_proxy():
+    """Return the already-loaded gateway module without importing a duplicate."""
+    main = sys.modules.get("__main__")
+    if (main is not None
+            and hasattr(main, "open_upstream_with_fallback")
+            and hasattr(main, "ACCOUNTS_DIR")):
+        return main
+    return sys.modules.get("wb_proxy")
+
+
 def _accounts_dir(accounts_dir=None):
     if accounts_dir:
         return accounts_dir
     env = os.environ.get("ACCOUNTS_DIR")
     if env:
         return env
-    proxy = sys.modules.get("wb_proxy")
+    proxy = _existing_proxy()
     return getattr(proxy, "ACCOUNTS_DIR", None) if proxy is not None else None
 
 

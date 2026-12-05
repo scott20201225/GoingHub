@@ -23,9 +23,19 @@ _cache = {"key": None, "value": {}, "at": 0.0}
 _CACHE_TTL = 5.0
 
 
+def _existing_proxy():
+    """Return the already-loaded gateway module without importing a duplicate."""
+    main = sys.modules.get("__main__")
+    if (main is not None
+            and hasattr(main, "open_upstream_with_fallback")
+            and hasattr(main, "ACCOUNTS_DIR")):
+        return main
+    return sys.modules.get("wb_proxy")
+
+
 def log(message):
     try:
-        module = sys.modules.get("wb_proxy")
+        module = _existing_proxy()
         if module is not None:
             module.log(message)
     except Exception:
@@ -60,7 +70,7 @@ def _accounts_dir(accounts_dir=None):
     env = os.environ.get("ACCOUNTS_DIR")
     if env:
         return env
-    proxy = sys.modules.get("wb_proxy")
+    proxy = _existing_proxy()
     return getattr(proxy, "ACCOUNTS_DIR", None) if proxy is not None else None
 
 
@@ -133,9 +143,10 @@ def targets(realm, accounts_dir=None):
 
 
 def _proxy():
-    module = sys.modules.get("wb_proxy")
-    if module is None:
-        import wb_proxy as module  # noqa: F401
+    module = _existing_proxy()
+    if module is not None:
+        return module
+    import wb_proxy as module  # noqa: F401
     return module
 
 

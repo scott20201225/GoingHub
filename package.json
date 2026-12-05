@@ -1,7 +1,7 @@
 {
   "name": "goinghub",
   "productName": "GoingHub",
-  "version": "2.4.3",
+  "version": "2.4.4",
   "description": "GoingHub - Multi-Protocol AI Gateway Desktop Client for macOS, Windows & Linux (OpenAI Chat/Responses, Anthropic Messages, Media APIs)",
   "main": "src/main/index.js",
   "author": "scott20201225 <scottchengmingfeng@outlook.com>",
