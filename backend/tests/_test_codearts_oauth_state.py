@@ -93,14 +93,53 @@ status, html = call(cfg, "code=FAKE_CODE&ticket_id=%s" % session.ticket_id)
 check("ticket_id 形态照旧可用",
       "缺少会话标识" not in html and "登录失败" in html, (status, html[:160]))
 
-# --- 5. 陌生 state 必须拒绝，绝不猜最近的 pending 会话 ----------------------
+# --- 5. 陌生 state + 假 code：兜底试错失败，但不污染任何会话 -----------------
+# 2026-11 起华为云回传的 state 是随机值（不再等于 ticket_id），所以认不出
+# 会话时必须靠「各 pending 会话自己兑换」来定身份；假 code 谁都换不到，
+# 于是报 400，且不能让无辜会话被标成 error。（不是"猜最近的会话"——身份由
+# 每个会话自己的 PKCE verifier + DPoP 私钥在兑换时作密码学证明。）
 reset_sessions()
 cfg, started, session = new_session()
 status, html = call(cfg, "code=FAKE_CODE&state=deadbeefdeadbeefdeadbeefdeadbeef.pkg")
-check("陌生 state 被拒（不会登进别人的会话）",
-      status == 400 and "会话不存在" in html, (status, html[:160]))
-check("陌生 state 不影响原会话状态",
+check("陌生 state + 假 code 兑换失败时报 400",
+      status == 400 and "登录失败" in html, (status, html[:160]))
+check("兜底试错失败不会把会话标成 error",
       session.status == "pending", session.status)
+
+# --- 5b. 兜底能靠 PKCE 找出正确会话（用假 token 隔离网络） -------------------
+reset_sessions()
+cfg, old_started, old_session = new_session()
+cfg, new_started, new_session_obj = new_session()
+_FAKE_TOKEN = {
+    "user_id": "u-trial", "user_name": "trial-user", "domain_id": "d-trial",
+    "credentials": {"security_token": "tok", "access_key_id": "ak",
+                    "secret_access_key": "sk",
+                    "expiration": "2030-01-01T00:00:00Z"},
+    "refresh_token": "rt",
+}
+_calls = []
+
+
+def _fake_exchange(code, verifier, port, dpop_jwk):
+    _calls.append((code, verifier))
+    if verifier == new_session_obj.verifier:
+        return dict(_FAKE_TOKEN)
+    raise C.CodeArtsBadRequest("invalid_grant")
+
+
+_real_exchange = C.exchange_code
+C.exchange_code = _fake_exchange
+try:
+    status, html = call(cfg, "code=GOOD_CODE&state=" + "ab" * 36)
+finally:
+    C.exchange_code = _real_exchange
+check("随机 state 也能登录成功（兜底兑换命中正确会话）",
+      status == 200 and "登录成功" in html, (status, html[:160]))
+check("按最近发起的会话优先尝试", _calls and _calls[0][1] == new_session_obj.verifier,
+      _calls)
+check("命中的会话被标成 done 并写入账号", new_session_obj.status == "done",
+      new_session_obj.status)
+check("更早的会话没被碰", old_session.status == "pending", old_session.status)
 
 # --- 6. 完全没有会话标识时必须报错，不能凭空造一个 --------------------------
 reset_sessions()

@@ -381,7 +381,9 @@ class RemoteCatalogTests(unittest.TestCase):
         self.assertEqual(ids[0], "hy4-preview")
         self.assertNotIn("auto", ids)
         self.assertIn("new-model-9", ids)   # live-only name with credits ships, no release
-        self.assertNotIn("uncredited-model", ids)  # unpriced model is hidden until credits configured
+        # 无倍率不再等于「不对外」：上游模型表里没写 credits 的对话模型照常列出，
+        # 面板把倍率显示成「-」，客户端仍可 pin（hunyuan-chat 等就是这种）。
+        self.assertIn("uncredited-model", ids)
 
 
 if __name__ == "__main__":

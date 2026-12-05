@@ -584,7 +584,11 @@ def yaml_refs_upsert(text, key, value):
 # Text-level TOML editor (subset; standard library only)
 # ---------------------------------------------------------------------------
 
-_TOML_TABLE_RE = re.compile(r"^\s*\[([A-Za-z0-9_.-]+)\]\s*(?:#.*)?$")
+# Table names may be quoted and contain dots/backslashes, e.g. Codex writes
+# [projects."C:\\Users\\Administrator"].  Keeping the old character class made
+# that header look like a plain line, so top-level keys were inserted into the
+# table body and Codex could no longer find model_provider/model.
+_TOML_TABLE_RE = re.compile(r"^\s*\[{1,2}([^\]]+)\]{1,2}\s*(?:#.*)?$")
 _TOML_KEY_RE = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=")
 
 

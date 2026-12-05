@@ -1,3 +1,23 @@
+## v2.4.3
+
+- **识别带引号的 TOML 表头（[PR #75](https://github.com/niyouqianma/workbuddy2api-hub/pull/75)，感谢 [@answer6141](https://github.com/answer6141)）**：
+  - [`wb_agents.py`](../wb_agents.py) 放宽 `_TOML_TABLE_RE`，支持 `[projects."C:\\..."]` 等含引号/点号/反斜杠的表头，防止顶层 `model_provider` / `model` 被误插入表体（[`tests/_test_agents.py`](../tests/_test_agents.py)）。
+- **CodeArts 随机 `state` 回调通过 PKCE 兑换恢复会话（[PR #76](https://github.com/niyouqianma/workbuddy2api-hub/pull/76)，感谢 [@answer6141](https://github.com/answer6141)）**：
+  - [`wb_codearts.py`](../wb_codearts.py) 适配华为云随机 72 位 hex `state` 回调：当精确匹配失败且回调携带 `code` 时，由 `_exchange_any_pending()` 按时间倒序用最多 4 个 pending 会话各自的 PKCE `code_verifier` 与 DPoP 私钥尝试兑换（失败不写错误状态、保留 `secret`-only 首次回调与无标识直接拒绝，[`tests/_test_codearts_oauth_state.py`](../tests/_test_codearts_oauth_state.py)）。
+- **上游模型目录补全与生成型模型过滤（[PR #77](https://github.com/niyouqianma/workbuddy2api-hub/pull/77)，感谢 [@answer6141](https://github.com/answer6141)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) `parse_remote_catalog()` 补全上游模型表中有但选择器列表省略的模型 id，`merge_catalog()` 放开无倍率对话模型（面板倍率为 `-`），`curate_remote_catalog()` 按 `MEDIA_TAGS` 过滤图/视频/语音模型并增补 `quick-answer` / `wb-lite` / `default-*` 非对话别名（[`tests/_test_remote_catalog.py`](../tests/_test_remote_catalog.py)）。
+- **新增英文版 `README_EN.md`（[PR #78](https://github.com/niyouqianma/workbuddy2api-hub/pull/78)，感谢 [@lacioris](https://github.com/lacioris)）**：
+  - 新增完整英文文档 [`README_EN.md`](../README_EN.md)，并在 [`README.md`](../README.md) 顶部加入中英语言切换链接。
+- **CodeArts 行按同名模型估算价格（[PR #70](https://github.com/niyouqianma/workbuddy2api-hub/pull/70)，感谢 [@DWDN](https://github.com/DWDN)，默认关闭）**：
+  - [`wb_settings.py`](../wb_settings.py) 新增 `codearts_pricing_estimate` 开关（默认 `false`），[`wb_pricing.py`](../wb_pricing.py) 的 `codearts:unpriced` 分支在开启时剥离 `-1017` / `-9999` 后缀按同名模型查策略表估价（[`tests/_test_codearts_pricing_estimate.py`](../tests/_test_codearts_pricing_estimate.py)）。
+- **统计层模型别名归并（[PR #71](https://github.com/niyouqianma/workbuddy2api-hub/pull/71)，感谢 [@DWDN](https://github.com/DWDN)，默认关闭）**：
+  - 新增 [`wb_stats_alias.py`](../wb_stats_alias.py) 与 `wb_settings.stats_model_aliases`（`{别名: 主 id}`，默认空表），在 [`wb_proxy.py`](../wb_proxy.py) 四个统计折叠点归并模型名称（保持 `recent_usage()` 原 id），并补充 `wb_proxy.ACCOUNTS_DIR` 默认目录回退（[`tests/_test_stats_model_aliases.py`](../tests/_test_stats_model_aliases.py)）。
+- **出口间限流回退链（[PR #73](https://github.com/niyouqianma/workbuddy2api-hub/pull/73)，感谢 [@DWDN](https://github.com/DWDN)，默认关闭）**：
+  - 新增 [`wb_realm_fallback.py`](../wb_realm_fallback.py) 与 `realm_fallback_chain` / `realm_fallback_key_realm` 设置接入 [`wb_proxy.py`](../wb_proxy.py) 开流路径；合入同时修正 `allow_fallback(explicit_realm)` 传参反转与 `wb_proxy.ACCOUNTS_DIR` 配置目录回退（[`tests/_test_realm_fallback_chain.py`](../tests/_test_realm_fallback_chain.py)）。
+- **用量页统计范围跟随顶栏出口（[PR #74](https://github.com/niyouqianma/workbuddy2api-hub/pull/74)，感谢 [@DWDN](https://github.com/DWDN)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) 的 `/usage/board` 新增 `realm` 参数与按 `(区间, realm)` 分区缓存，[`dashboard.html`](../dashboard.html) 顶栏在用量页新增「全部」选项；合入同时修复 `_board_series()` / `_board_heat()` `"all"` → `None` 缓存命中键及 `_preview_usage_today()` 单出口过滤（[`tests/_test_usage_board_realm.py`](../tests/_test_usage_board_realm.py)、[`tests/_test_usage_realm_scope.js`](../tests/_test_usage_realm_scope.js)）。
+- **全量测试**：**357 个套件：270 个 Python + 87 个 JS，357 passed, 0 failed, 0 skipped**。
+
 ## v2.4.2
 
 - **流式尾部 usage 帧兼容严格客户端（[PR #69](https://github.com/niyouqianma/workbuddy2api-hub/pull/69)，感谢 [@baimocn](https://github.com/baimocn)）**：

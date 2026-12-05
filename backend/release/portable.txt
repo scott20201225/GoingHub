@@ -91,11 +91,13 @@ wb_modelsdev.py
 wb_pricing.py
 wb_probes.py
 wb_prompt.py
+wb_realm_fallback.py
 wb_proxy.py
 wb_quota_scan.py
 wb_rescue.py
 wb_scheduler.py
 wb_settings.py
+wb_stats_alias.py
 wb_tasks.py
 wb_usage_io.py
 wb_usage_board.py

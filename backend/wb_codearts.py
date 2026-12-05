@@ -2970,14 +2970,23 @@ def oauth_callback(config, session_id, callback_url):
 def oauth_callback_get(config, query):
     """浏览器 GET /oauth/callback 的处理；返回 HTML。
 
-    华为云的授权回调会把授权链接里的 `ticket_id` 改写成 `state` 再送回来
-    （实测：授权 URL 带 `ticket_id=<32 hex>`，回调带 `state=<hex>.pkg`），
-    所以这里必须两个名字都认；只认 `ticket_id` 会让每一个浏览器回调都
-    撞上「回调缺少会话标识」，用户只能手工拼 URL 才能登录。
+    华为云早先的回调把授权链接里的 `ticket_id` 改名成 `state` 送回
+    （`state=<ticket_id>.pkg`），所以这里两个名字都认。
 
-    刻意**不做**「猜最近一个 pending 会话」的兜底：没有会话标识的回调按
-    设计就该被拒（既有测试 `_test_codearts_admin.py` 钉住了这条），用过期
-    或陌生的回调去兑换 token 只会把错误搅浑。这里只做精确匹配。
+    但 2026-11 实测**已不是这样**：回调的 `state` 是一串 72 位 hex 随机值，
+    与发起该次授权的 `ticket_id` 无关（同一会话连续几次回调前缀各不相同，
+    且都不等于会话的 ticket_id）。只按 state 认会话时，每一个真实浏览器回调
+    都撞上「登录会话不存在或已过期」，用户只能手工把回调地址粘回看板。
+
+    所以策略分四层：
+    1. `ticket_id` / `secret` / `state` 精确匹配（老门户形态仍有效，不做改动）；
+    2. 首次回调只带 `secret` + `redirect` 时，认领唯一 pending 会话（v2.4.2
+       新增，portal 登录链路必需，保持原样）；
+    3. 仍匹配不上、但回调带了 `code`：交给 `_exchange_any_pending()`，让各
+       pending 会话用**各自的** PKCE verifier + DPoP 私钥逐个兑换——只有真正
+       持有这个 code 的会话能换到 token，身份由密码学证明，不是"猜最近的会话"；
+       失败不写任何会话状态，不会污染无辜会话；
+    4. 连会话标识都没有的回调仍然直接拒绝，不碰任何会话状态。
     """
     def value(key):
         raw = query.get(key)
@@ -2992,8 +3001,8 @@ def oauth_callback_get(config, query):
     if ticket_id or callback_secret:
         session = _find_session(ticket_id=ticket_id, secret=callback_secret)
     if session is None and state:
-        # 华为云的回调形态：ticket_id 被改名成 state。逐级尝试，
-        # 全部精确匹配，不做「随便找一个 pending」的猜测。
+        # 老形态：state 就是 ticket_id（可能带后缀）。逐条精确匹配；
+        # 2026-11 起的随机 state 在这里匹配不上，走下面的 code 兜底。
         for candidate in _state_candidates(state):
             session = _find_session(ticket_id=candidate)
             if session is not None:
@@ -3006,11 +3015,13 @@ def oauth_callback_get(config, query):
         session = _only_pending_session()
         if session is not None:
             session.secret = callback_secret
-    if session is None:
-        return 400, "<h3>登录会话不存在或已过期，请回到看板重新发起。</h3>"
     code = value("code")
     secret = value("secret")
     redirect = value("redirect")
+    if session is None:
+        if code:
+            return _exchange_any_pending(config, code)
+        return 400, "<h3>登录会话不存在或已过期，请回到看板重新发起。</h3>"
     try:
         if code:
             _exchange_session(config, session, code)
@@ -3031,6 +3042,46 @@ def oauth_callback_get(config, query):
         import html as html_module
         return 400, "<h3>登录失败：%s</h3>" % html_module.escape(str(exc))
     return 400, "<h3>回调地址缺少 code 或 secret。</h3>"
+
+
+_TRIAL_MAX_SESSIONS = 4
+
+
+def _pending_sessions(limit=_TRIAL_MAX_SESSIONS):
+    """按发起时间倒序返回 pending 会话，最多 limit 个。"""
+    _gc_oauth()
+    with _OAUTH_LOCK:
+        items = [s for s in _OAUTH_SESSIONS.values() if s.status == "pending"]
+    items.sort(key=lambda s: s.created_at, reverse=True)
+    return items[:limit]
+
+
+def _exchange_any_pending(config, code):
+    """`state` 认不出会话时的兜底：用各 pending 会话自己的 verifier 兑换 code。
+
+    为什么这不是"猜会话"：兑换请求带着该会话的 `code_verifier`、
+    `redirect_uri` 和 DPoP 私钥，PKCE 校验只有真正发起这次授权的会话能通过；
+    其余会话都会被上游拒掉，而且这里**不写会话状态**，所以试错不会把某个
+    无辜会话标成 error。拿到的 token 照常写进账号池。
+
+    顺序是"最近发起的优先"：用户刚授权完，正确的那个几乎总是最新的会话。
+    """
+    import html as html_module
+    last_error = ""
+    tried = 0
+    for session in _pending_sessions():
+        tried += 1
+        try:
+            _exchange_session(config, session, code)
+        except CodeArtsError as exc:
+            last_error = str(exc)
+            continue
+        return 200, "<h3>CodeArts 登录成功，可以关闭此页面。</h3>"
+    if not tried:
+        return 400, "<h3>登录会话不存在或已过期，请回到看板重新发起。</h3>"
+    if not last_error:
+        return 400, "<h3>登录失败：没有可用的授权会话，请回到看板重新发起。</h3>"
+    return 400, "<h3>登录失败：%s</h3>" % html_module.escape(last_error)
 
 
 def _state_candidates(state):

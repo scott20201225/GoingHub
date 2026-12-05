@@ -211,6 +211,17 @@ check("top key lives before the first table",
 check("existing table untouched", "[some_other]\na = 1" in t, repr(t))
 
 print()
+print("[8b] quoted table headers are not mistaken for top-level lines")
+
+t = '[projects."C:\\Users\\Administrator"]\ntrust_level = "trusted"\n\n[tui]\nx = true\n'
+t = A.toml_upsert_top_key(t, "model_provider", "wb-proxy")
+t = A.toml_upsert_top_key(t, "model", "m1")
+check("top keys land before a quoted table header",
+      t.index("model_provider") < t.index('[projects."C:')
+      and t.index("model = ") < t.index('[projects."C:'), repr(t))
+check("quoted table body untouched", 'trust_level = "trusted"' in t, repr(t))
+
+print()
 print("[9] repeated toml application is idempotent")
 
 t1 = ""

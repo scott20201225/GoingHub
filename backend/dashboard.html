@@ -9481,7 +9481,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
         </div>
       </div>
       <div class="next-topbar-actions" id="nextTopbarActions">
-        <div id="nextRealmPill" class="next-realm-picker" data-next-realm-picker><button type="button" id="nextRealmToggle" class="next-realm-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="nextRealmMenu" title="切换当前查看版本"><span class="next-status-dot"></span><span id="nextRealmName">国际版</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 9 5 5 5-5"/></svg></button><div id="nextRealmMenu" class="next-realm-menu" role="menu" aria-label="选择查看版本" hidden><button type="button" role="menuitemradio" data-realm="intl" ><span>国际版</span><small>Global</small></button><button type="button" role="menuitemradio" data-realm="cn" ><span>国内版</span><small>China</small></button><button type="button" role="menuitemradio" data-realm="codearts" ><span>CodeArts</span><small>华为云</small></button></div></div>
+        <div id="nextRealmPill" class="next-realm-picker" data-next-realm-picker><button type="button" id="nextRealmToggle" class="next-realm-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="nextRealmMenu" title="切换当前查看版本"><span class="next-status-dot"></span><span id="nextRealmName">国际版</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 9 5 5 5-5"/></svg></button><div id="nextRealmMenu" class="next-realm-menu" role="menu" aria-label="选择查看版本" hidden><button type="button" role="menuitemradio" data-realm="intl" ><span>国际版</span><small>Global</small></button><button type="button" role="menuitemradio" data-realm="cn" ><span>国内版</span><small>China</small></button><button type="button" role="menuitemradio" data-realm="codearts" ><span>CodeArts</span><small>华为云</small></button><button type="button" role="menuitemradio" data-realm="all" data-analytics-only="1" hidden><span>全部</span><small>All</small></button></div></div>
       </div>
     </div>
     <div id="nextContent">
@@ -13157,6 +13157,10 @@ async function switchViewRealm(r){
   setViewRealm(r);
   RECENT_PAGE = 1;
   window.updateUI();
+  if(r === "all"){
+    await Promise.all([loadModels(), loadAnalytics(), refresh()]);
+    return;
+  }
   // 智能体页的模型目录跟着视图走（见 agentRequestRealm）：换了版本就把下拉框
   // 重取一次，否则切到国际版后它还在列上一次（国内版）的目录。不 await——
   // 它要 import wb_agents 并探测本机客户端，比其它接口慢得多。
@@ -13174,7 +13178,12 @@ async function switchViewRealm(r){
 };
 
 function realmLabel(r){
-  return r === "intl" ? "国际版" : (r === "cn" ? "国内版" : "CodeArts");
+  return r === "intl" ? "国际版" : (r === "cn" ? "国内版" : (r === "all" ? "全部" : "CodeArts"));
+}
+
+/* 用量页的统计范围：跟随顶栏视图；"all" = 所有出口合并（默认）。 */
+function usageScopeRealm(){
+  return window.VIEW_REALM === "all" ? "all" : (window.VIEW_REALM || "all");
 }
 
 let gatewayRealmSwitching = false;
@@ -26099,6 +26108,16 @@ function switchMainTab(tab){
   if(!window.__NEXT_UI__ && tab === 'overview') tab = 'gateway';
   const prevTab = currentMainTab;
   currentMainTab = tab;
+  if(tab === 'analytics' && prevTab !== 'analytics'){
+    // 用量页默认「全部」：进入时若没有明确的用量范围，回到 all。
+    setViewRealm('all');
+  }
+  if(tab !== 'analytics' && window.VIEW_REALM === 'all'){
+    setViewRealm(window.ACTIVE_GATEWAY_REALM || 'intl');
+  }
+  document.querySelectorAll('[data-analytics-only]').forEach(function(el){
+    el.hidden = tab !== 'analytics';
+  });
   if(prevTab === 'settings' && tab !== 'settings') toggleIdentityVersionEditor(false);
   syncConsoleContext(tab);
   // 从不轮询账号的页签切过来：立刻拉一次，不等下一轮 15 秒。
@@ -27249,7 +27268,7 @@ function onRangeCustomChange(){
 /* 三个取数端点共用同一个查询串，避免 /usage 与 /usage/perf 各拼一份而漏掉自定义
  * 区间——那正是「卡片与表格口径不一致」的复发路径。 */
 function analyticsQuery(){
-  let q = '?realm=all&range=' + encodeURIComponent(analyticsRange || 'today');
+  let q = '?realm=' + encodeURIComponent(usageScopeRealm()) + '&range=' + encodeURIComponent(analyticsRange || 'today');
   if(analyticsRange === 'custom'){
     const sEl = document.getElementById('rangeCustomSince');
     const uEl = document.getElementById('rangeCustomUntil');
@@ -28462,7 +28481,7 @@ let recentListRows = [];
 const recentListKeys = new WeakMap();
 async function loadRecent(){
   try{
-    const r = await api('/usage/recent?limit=12&watch=1&rev=' + recentListRevision, {});
+    const r = await api('/usage/recent?limit=12&realm=' + encodeURIComponent(usageScopeRealm()) + '&watch=1&rev=' + recentListRevision, {});
     const list = $('recentList');
     if(!r.unchanged){
       recentListRevision = r.revision || '';
@@ -28544,7 +28563,9 @@ let boardRecentInFlight = false;
 let boardDetailsAt = 0;
 
 function usageBoardQuery(){
-  const query = new URLSearchParams({range: state.range});
+  const scopeRealm = (typeof window !== 'undefined' && window.VIEW_REALM)
+    ? (window.VIEW_REALM === 'all' ? 'all' : window.VIEW_REALM) : 'all';
+  const query = new URLSearchParams({range: state.range, realm: scopeRealm});
   if(state.range === 'custom'){
     for (const [key, id] of [['since','rangeCustomSince'], ['until','rangeCustomUntil']]){
       const stamp = fromLocalInputValue($(id).value);
@@ -29030,7 +29051,7 @@ async function loadModelCreditTrend(force = false){
   if(!creditTrendPanel || creditTrendPanel.hidden || currentMainTab !== 'analytics'
       || document.hidden || GATEWAY_DOWN) return;
   const query = usageBoardQuery();
-  query.set('realm', window.VIEW_REALM || 'intl');
+  query.set('realm', usageScopeRealm());
   const key = query.toString();
   const change = key !== creditTrendRequest?.key;
   if(!change && (creditTrendRequest.loading || (!force && Date.now() - creditTrendRequest.at < 30000))) return;
@@ -30809,7 +30830,8 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   var REALM_LABELS = {
     intl: '国际版',
     cn: '国内版',
-    codearts: 'CodeArts'
+    codearts: 'CodeArts',
+    all: '全部'
   };
   var picker = null;
   var menu = null;
@@ -30884,15 +30906,16 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     if(name) name.textContent = REALM_LABELS[key];
 
     var codeartsOn = codeartsVisible();
+    var tab = currentTab();
     menuItems().forEach(function(item){
       var itemRealm = item.getAttribute('data-realm');
       if(itemRealm === 'codearts') item.hidden = !codeartsOn;
+      if(itemRealm === 'all') item.hidden = (tab !== 'analytics');
       var active = itemRealm === realmKey();
       item.setAttribute('aria-checked', active ? 'true' : 'false');
       item.classList.toggle('active', active);
     });
 
-    var tab = currentTab();
     var switchable = !!(tab && SWITCHABLE[tab]);
     picker.classList.toggle('next-realm-muted', !switchable);
     picker.setAttribute('data-next-realm-scope', switchable ? 'switchable' : 'global');

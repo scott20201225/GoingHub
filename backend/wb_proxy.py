@@ -79,6 +79,7 @@ import wb_atrest
 import wb_catalog
 import wb_client_aliases
 import wb_codearts
+import wb_realm_fallback
 import wb_egress
 import wb_ipintel
 import wb_logstore
@@ -102,6 +103,7 @@ import wb_upstream_pool
 import wb_webtools
 import wb_identity
 import wb_model_fallback
+import wb_stats_alias
 import wb_prompt
 import wb_rescue
 import wb_modelsdev
@@ -2494,7 +2496,7 @@ def _perf_stats_uncached(sample=5000, realm=None, since=None, until=None):
         # Every row reaches the model bucket, whatever its outcome, so a model
         # that only ever saw cancellations still shows up with a zero success
         # count instead of silently vanishing from the per-model table.
-        m_id = r.get("model") or "unknown"
+        m_id = wb_stats_alias.canonical(r.get("model")) or "unknown"
         r_realm = row_realm(r)
         mb = m_buckets.setdefault(m_id, {"total": 0, "ok": 0, "err": 0, "aborted": 0,
                                         "ttfts": [], "gens": [], "walls": [],
@@ -2845,7 +2847,7 @@ def _perf_line_entry(state, line):
         return (at,)
     if until and at_value > until:
         return (at,)
-    return (at, r.get("model") or "unknown", row_realm(r),
+    return (at, wb_stats_alias.canonical(r.get("model")) or "unknown", row_realm(r),
             r.get("account") or "(unattributed)", row_outcome(r),
             r.get("elapsed_ms"), r.get("ttft_ms"), r.get("gen_ms"),
             r.get("tokens_per_sec"), r.get("cache_hit_pct"))
@@ -5741,7 +5743,7 @@ def _fold_usage_snapshot(row, snap, r, since, until, pricing_on=None, also=None,
         # 不碰价，所以不记）。记的是这次折叠真正读到的价，价表无关的变动
         # 因此不再判废这条状态（见「用到的价」状态指纹一节）。
         _priced_note(priced, row, cost, pricing)
-    model = row.get("model")
+    model = wb_stats_alias.canonical(row.get("model"))
     targets = (snap,) if not also else (snap,) + tuple(also)
     if outcome != "completed":
         for tgt in targets:
@@ -9116,7 +9118,7 @@ def _fold_usage_analytics(row, realm, maps, half, pricing_on=None, also=None,
     vals = _analytics_row_values(row)
     sample_tokens = _model_credit_sample_tokens(row, outcome, vals)
     acct_uid = row.get("account") or "(unattributed)"
-    m_id = row.get("model") or "(unknown)"
+    m_id = wb_stats_alias.canonical(row.get("model")) or "(unknown)"
     # A row written before this feature existed has no `key` field at all; a
     # row from a deployment that never configured a key has one, and it is
     # empty.
@@ -11407,12 +11409,13 @@ def _maintain_usage_archive(stop):
                 break
 
 
-def _board_series(lo, hi, step):
+def _board_series(lo, hi, step, realm=None):
     """Reuse full days, with exact row scans for the two edges."""
+    state_realm = None if not realm or realm == "all" else realm
     parts = None
     if step in (3600, 86400):
         with _series_state_lock:
-            state = _series_state.get(None)
+            state = _series_state.get(state_realm)
             if state:
                 parts = _usage_day_window_parts(state, lo, hi)
             if parts:
@@ -11428,33 +11431,34 @@ def _board_series(lo, hi, step):
                 else:
                     parts = None
     if parts is None:
-        out = _usage_timeseries_uncached(None, lo, hi, step)
+        out = _usage_timeseries_uncached(state_realm, lo, hi, step)
         out.pop("credits", None)
         return out
     for start, end in edges:
-        edge = _usage_timeseries_scan(None, start, end, step)
+        edge = _usage_timeseries_scan(state_realm, start, end, step)
         entries.extend(edge["series"])
     if (len({item["at"] for item in entries}) != len(entries)
             or any((item["at"] - origin) % step for item in entries)):
-        out = _usage_timeseries_scan(None, lo, hi, step)
+        out = _usage_timeseries_scan(state_realm, lo, hi, step)
         out.pop("credits", None)
         return out
     return {"series": sorted(entries, key=lambda item: item["at"]),
             "since": lo, "until": hi, "bucket_seconds": step}
 
 
-def _board_heat(now):
+def _board_heat(now, realm=None):
+    state_realm = None if not realm or realm == "all" else realm
     lo, hi = _local_midnight(now, 372), _local_midnight(now, -1)
     with _series_state_lock:
-        state = _series_state.get(None)
+        state = _series_state.get(state_realm)
         if state and _days_cover(state, _local_day_key(lo)):
             return {"series": [{"at": day["at"], "requests": day["requests"],
                                 "total_tokens": day["total_tokens"]}
                                for day in state["days"].values() if lo <= day["at"] < hi]}
-    return _board_series(lo, math.nextafter(hi, -math.inf), 86400)
+    return _board_series(lo, math.nextafter(hi, -math.inf), 86400, realm)
 
 
-def _board_previous(period, start, now, step):
+def _board_previous(period, start, now, step, realm=None):
     if period in ("today", "week", "month", "d3", "d30"):
         if period == "month":
             prev_start = _local_midnight(start - 1)
@@ -11464,7 +11468,7 @@ def _board_previous(period, start, now, step):
         else:
             prev_start = start - (now - start)
         prev_end = min(start, prev_start + (now - start))
-        rows = _board_series(prev_start, prev_end, step)["series"]
+        rows = _board_series(prev_start, prev_end, step, realm)["series"]
         fields = {"tok": "total_tokens", "req": "requests", "cred": "credit",
                   "prompt": "prompt_tokens", "cached": "cached_tokens"}
         result = {name: sum(row.get(field, 0) for row in rows)
@@ -11475,8 +11479,10 @@ def _board_previous(period, start, now, step):
 
 
 def _build_usage_board(key, matrix, stop, progress):
-    period, since, until = key
-    _warm_usage_board(stop, progress)
+    period, since, until, realm = key
+    # 具体出口的 board 只需要该出口的折叠：先预热全出口会白扫一遍日志。
+    if realm == "all":
+        _warm_usage_board(stop, progress)
     if stop.is_set():
         return None, None
     now = time.time()
@@ -11487,22 +11493,24 @@ def _build_usage_board(key, matrix, stop, progress):
     step = 60 if span <= 6 * 3600 else 3600 if span <= 14 * 86400 else 86400
     _usage_scan_local.board_window = True
     try:
-        analytics = _compute_usage_analytics_uncached(since=lo, until=hi)
+        analytics = _compute_usage_analytics_uncached(
+            realm=None if realm == "all" else realm, since=lo, until=hi)
     finally:
         del _usage_scan_local.board_window
     core = {
         "analytics": analytics,
-        "series": _board_series(slo, shi, step),
+        "series": _board_series(slo, shi, step, realm),
     }
     if not matrix:
         return core, None
-    return core, {"perf": perf_stats(realm="all"), "heat": _board_heat(now),
-                  "previous": _board_previous(period, slo, now, step)}
+    return core, {"perf": perf_stats(realm=realm), "heat": _board_heat(now, realm),
+                  "previous": _board_previous(period, slo, now, step, realm)}
 
 
 def _preview_usage_today(key, stop):
     if key[0] != "today":
         return None
+    preview_realm = None if len(key) <= 3 or not key[3] or key[3] == "all" else key[3]
     now = time.time()
     lo = _local_midnight(now)
     summary = _new_analytics_stat()
@@ -11512,6 +11520,8 @@ def _preview_usage_today(key, stop):
     def fold(row):
         if stop.is_set():
             raise InterruptedError("usage preview stopped")
+        if preview_realm and not row_matches_realm(row, preview_realm):
+            return
         at = row.get("at") or 0
         outcome = row_outcome(row)
         if lo <= at <= now and outcome != "client_aborted":
@@ -13491,7 +13501,7 @@ def runtime_settings_view():
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
         "settings_parse_error": wb_settings.settings_load_error(ACCOUNTS_DIR),
-"version": "2.4.2",
+"version": "2.4.3",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -14168,16 +14178,26 @@ VIRTUAL_ALIAS_MODELS = {
     "balanced-model",
     "primary-model",
     "deep-model",
+    # 国内出口的「快速回答」预设：和 fast/balanced 一样是入口别名，
+    # 不是客户端可以 pin 的模型。
+    "quick-answer",
     # The domestic exit's auto-router entry: the picker shows it, but it is
     # not a model a client can pin, so it stays out of the advertised list.
     "auto",
 }
-NON_CHAT_MODELS = {"lite"} | VIRTUAL_ALIAS_MODELS
-NON_CHAT_PREFIXES = ("codewise-", "completion-")
+# "wb-lite" 是同一个 helper 的对外名字；上游对它同样回 11102。
+NON_CHAT_MODELS = {"lite", "wb-lite"} | VIRTUAL_ALIAS_MODELS
+# default-1.1 / default-1.2：老版本桌面端的内置默认预设，不是可 pin 的模型。
+NON_CHAT_PREFIXES = ("codewise-", "completion-", "default-")
 # 纯媒体生成模型：上游目录里它们不带 credits、没有对话规格，只有生成参数
 # （如 kling-video-v3 的 videoGeneration）。名字上无法用前后缀区分，只能列名。
 NON_CHAT_SUFFIXES = ("-image-alpha", "-image-alpha-edit", "-taco-completion")
 NON_CHAT_IDS = {"hy-image-3.5", "kling-video-v3"}
+# 目录里没有固定命名规律、只能靠 tags 认出来的生成型模型（如 minimax-video-h3）。
+# 它们没有对话规格，进 /v1/models 只会让客户端拿去做对话然后失败；媒体清单
+# 走 /v1/media/models（见 wb_media）。
+MEDIA_TAGS = {"text-to-image", "image-to-image", "text-to-video",
+              "image-to-video", "text-to-speech", "speech-to-text"}
 def is_chat_model(mid):
     if not mid:
         return False
@@ -14303,12 +14323,11 @@ def merge_catalog(primary, realm=None, extras=False, source=None):
         # not enough: it also carries legacy entries the picker may not show.
         for mid, _meta in primary or []:
             if mid in merged and mid not in seen:
-                item = merged[mid]
-                # 无倍率模型隐藏：未配置有效 credits（内置表无、远程 meta 也无）不进入对外目录
-                if not item.get("credits"):
-                    continue
+                # 无倍率也照列：上游模型表里没写 credits 的模型（hunyuan-chat、
+                # deepseek-v3-0324 等）同样可被客户端 pin，隐藏它们只会让清单
+                # 比上游目录少一截。倍率未知时面板显示「-」，不阻止调用。
                 seen.add(mid)
-                out.append((mid, item))
+                out.append((mid, merged[mid]))
     return out
 _catalog_lock = threading.Lock()
 
@@ -14758,9 +14777,11 @@ def parse_remote_catalog(payload):
     The picker's list rides in agents[].models as bare ids - under "data" in
     the endpoint's answer, at the top level in the desktop cache file. The
     per-model metadata (credits, limits, copy) lives in a separate models
-    array. An unusable credential answers HTTP 200 with an *empty* list, so
-    an empty catalogue is reported as None and the caller falls back instead
-    of publishing "this exit has no models".
+    array; every id in that table is part of the exit's catalogue too, so the
+    ids are the union of both (picker order first). An unusable credential
+    answers HTTP 200 with an *empty* list, so an empty catalogue is reported as
+    None and the caller falls back instead of publishing "this exit has no
+    models".
     """
     if not isinstance(payload, dict):
         return None
@@ -14793,6 +14814,17 @@ def parse_remote_catalog(payload):
                 walk(value)
 
     walk(payload)
+    # agents[].models is only the subset the desktop picker menu offers; the
+    # same document carries the exit's whole model table (credits, limits,
+    # copy). A client that pins a model by id can use every chat entry in that
+    # table, so append the ones the picker omits - in table order, after the
+    # picker's own order. Curation (curate_remote_catalog) still drops the
+    # non-chat, media and virtual-alias entries, so this only widens the list
+    # to real models.
+    for mid in meta:
+        if mid not in seen:
+            seen.add(mid)
+            ids.append(mid)
     return ids, meta
 
 
@@ -14848,6 +14880,12 @@ def curate_remote_catalog(realm, ids, meta=None):
     out = []
     for mid in ids:
         if not is_chat_model(mid):
+            continue
+        item = (meta or {}).get(mid) or {}
+        tags = item.get("tags") if isinstance(item, dict) else None
+        if isinstance(tags, list) and any(
+                str(tag).strip().lower() in MEDIA_TAGS for tag in tags):
+            # 生成型模型（图/视频/TTS）没有对话规格，只走 /v1/media/models。
             continue
         base = variant_base(mid)
         if base and base in listed:
@@ -24068,7 +24106,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.4.2"
+    server_version = "wb-proxy/2.4.3"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -25207,7 +25245,7 @@ class Handler(BaseHTTPRequestHandler):
                     body.pop("tools", None)
             upstream, account, effort = open_upstream_with_fallback(
                 body, session_key=session_key, target_realm=req_realm,
-                allow_realm_fallback=not explicit_realm,
+                allow_realm_fallback=wb_realm_fallback.allow_fallback(explicit_realm),
                 **key_open_kwargs(getattr(self, "key_entry", None)))
             with upstream:
                 chat_obj = aggregate_stream(upstream, model, None)
@@ -26160,8 +26198,11 @@ class Handler(BaseHTTPRequestHandler):
                    for value in (since, until)):
                 return self._error(400, "Invalid usage range", "invalid_request_error")
         closed = period == "custom" and until is not None and until <= time.time()
+        req_realm = (query.get("realm") or [None])[0] or self.headers.get("X-Realm") or "all"
+        if req_realm not in ("intl", "cn", "codearts", "all"):
+            req_realm = "all"
         return self._json_panel(200, USAGE_BOARD.request(
-            (period, since, until), (query.get("rev") or [None])[0],
+            (period, since, until, req_realm), (query.get("rev") or [None])[0],
             (query.get("matrix_rev") or [None])[0],
             preview_revision=(query.get("preview_rev") or [None])[0],
             closed=closed, force=query.get("refresh") == ["1"]))
@@ -31553,9 +31594,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._handle_codearts_responses(
                     chat_req, session_key, model, want_stream, compaction,
                     custom_names, request_meta, ns_map, fp, t_start)
-            upstream, account, effort = open_upstream_with_fallback(
+            upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
                 chat_req, session_key=session_key, target_realm=req_realm,
-                allow_realm_fallback=not explicit_realm,
+                allow_realm_fallback=wb_realm_fallback.allow_fallback(explicit_realm),
                 **key_open_kwargs(getattr(self, "key_entry", None)))
         except PinnedAccountError as exc:
             record_error(model, exc.status, exc.message[:200],
@@ -31607,15 +31648,15 @@ class Handler(BaseHTTPRequestHandler):
             if compaction:
                 return self._responses_compaction_response(
                     upstream, model, fp, account, t_start, want_stream,
-                    session_key=session_key, realm=req_realm)
+                    session_key=session_key, realm=served_realm)
             if want_stream:
                 return self._responses_stream_response(
                     upstream, model, custom_names, request_meta, fp, account, t_start, ns_map,
-                    base_body=chat_req, session_key=session_key, realm=req_realm,
+                    base_body=chat_req, session_key=session_key, realm=served_realm,
                     effort=effort)
             return self._responses_nonstream_response(
                 upstream, model, custom_names, request_meta, fp, account, t_start, ns_map,
-                base_body=chat_req, session_key=session_key, realm=req_realm,
+                base_body=chat_req, session_key=session_key, realm=served_realm,
                 effort=effort)
 
     def _responses_compaction_response(self, upstream, model, fp, account, t_start,
@@ -31947,9 +31988,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._messages_web_loop(
                     chat_req, session_key, req_realm, explicit_realm, model,
                     want_stream, fp, t_start, web_meta)
-            upstream, account, effort = open_upstream_with_fallback(
+            upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
                 chat_req, session_key=session_key, target_realm=req_realm,
-                allow_realm_fallback=not explicit_realm,
+                allow_realm_fallback=wb_realm_fallback.allow_fallback(explicit_realm),
                 **key_open_kwargs(getattr(self, "key_entry", None)))
         except PinnedAccountError as exc:
             record_error(model, exc.status, exc.message[:200],
@@ -32016,11 +32057,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._messages_stream_response(
                     upstream, model, fp, account, t_start,
                     base_body=chat_req, session_key=session_key,
-                    realm=req_realm, effort=effort, web_meta=web_meta)
+                    realm=served_realm, effort=effort, web_meta=web_meta)
             return self._messages_nonstream_response(
                 upstream, model, fp, account, t_start,
                 base_body=chat_req, session_key=session_key,
-                realm=req_realm, effort=effort, web_meta=web_meta)
+                realm=served_realm, effort=effort, web_meta=web_meta)
 
     def _messages_nonstream_response(self, upstream, model, fp, account, t_start,
                                      base_body=None, session_key=None, realm=None,
@@ -32611,9 +32652,9 @@ class Handler(BaseHTTPRequestHandler):
             key_blocked = self._key_model_error(payload.get("model"))
             if key_blocked:
                 return self._error(400, key_blocked, "invalid_request_error")
-            upstream, account, effort = open_upstream_with_fallback(
+            upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
                 payload, session_key=session_key, target_realm=req_realm,
-                allow_realm_fallback=not explicit_realm,
+                allow_realm_fallback=wb_realm_fallback.allow_fallback(explicit_realm),
                 prebuilt_body=forwarded, defer_egress_success=True,
                 **key_open_kwargs(getattr(self, "key_entry", None)))
         except PinnedAccountError as exc:
@@ -32668,16 +32709,20 @@ class Handler(BaseHTTPRequestHandler):
             def reopen_stream():
                 # Same account, same egress: only the TCP connection is new.
                 return open_upstream(
-                    payload, session_key=session_key, target_realm=req_realm,
+                    payload, session_key=session_key, target_realm=served_realm,
                     prebuilt_body=forwarded, pin_account=account,
                     defer_egress_success=True,
                     **key_open_kwargs(getattr(self, "key_entry", None)))
             if want_stream:
                 return self._chat_stream_response(
                     upstream, model, fp, account, t_start, effort=effort,
-                    reopen=reopen_stream)
+                    # 回退到 CodeArts 之后没有「同号重连」这回事：realm 变了，
+                    # 不能拿 CodeArts 的流去跟 WorkBuddy 的账号配对。
+                    reopen=None if served_realm == "codearts" else reopen_stream,
+                    realm=served_realm)
             return self._chat_nonstream_response(
-                upstream, model, fp, account, t_start, effort=effort)
+                upstream, model, fp, account, t_start, effort=effort,
+                realm=served_realm)
 
     def _open_codearts_chat(self, payload, session_key):
         """选号并打开 CodeArts 的 SSE 上游；返回 (stream, account, model, effort)。"""
@@ -32728,44 +32773,63 @@ class Handler(BaseHTTPRequestHandler):
         t_start = time.time()
         fp = prompt_fingerprint(payload.get("messages"))
         try:
-            upstream, account, billed_model, effort = self._open_codearts_chat(
-                payload, session_key)
+            upstream, account, effort, served_realm = (
+                wb_realm_fallback.open_cross_upstream(
+                    payload, session_key=session_key, target_realm="codearts",
+                    allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                    allowed_accounts=self._key_allowed_accounts(),
+                    primary_opener=lambda: self._open_codearts_chat(payload, session_key)))
         except wb_codearts.CodeArtsError as exc:
             return self._codearts_error(model, exc, t_start, realm)
-        log("codearts chat: model=%s stream=%s msgs=%d key=%s"
-            % (billed_model or model, want_stream,
-               len(payload.get("messages") or []),
-               key_label(self._key_id()) or "-"))
+        except RateLimited as exc:
+            return self._rate_limited(exc)
+        except Exception as exc:
+            return upstream_failure_response(self, model, exc, t_start,
+                                             self._key_id())
+        log("codearts chat: model=%s stream=%s msgs=%d realm=%s key=%s"
+            % (model, want_stream, len(payload.get("messages") or []),
+               served_realm, key_label(self._key_id()) or "-"))
         with upstream:
             if want_stream:
                 return self._chat_stream_response(
-                    upstream, model, fp, account, t_start, effort=effort, realm=realm)
+                    upstream, model, fp, account, t_start, effort=effort,
+                    realm=served_realm)
             return self._chat_nonstream_response(
-                upstream, model, fp, account, t_start, effort=effort, realm=realm)
+                upstream, model, fp, account, t_start, effort=effort,
+                realm=served_realm)
 
     def _handle_codearts_responses(self, chat_req, session_key, model, want_stream,
                                    compaction, custom_names, request_meta, ns_map,
                                    fp, t_start):
         """`/v1/responses` 的 CodeArts 分支。"""
         try:
-            upstream, account, billed_model, effort = self._open_codearts_chat(
-                chat_req, session_key)
+            upstream, account, effort, served_realm = (
+                wb_realm_fallback.open_cross_upstream(
+                    chat_req, session_key=session_key, target_realm="codearts",
+                    allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                    allowed_accounts=self._key_allowed_accounts(),
+                    primary_opener=lambda: self._open_codearts_chat(chat_req, session_key)))
         except wb_codearts.CodeArtsError as exc:
             return self._codearts_error(model, exc, t_start, "codearts")
+        except RateLimited as exc:
+            return self._rate_limited(exc)
+        except Exception as exc:
+            return upstream_failure_response(self, model, exc, t_start,
+                                             self._key_id())
         with upstream:
             if compaction:
                 return self._responses_compaction_response(
                     upstream, model, fp, account, t_start, want_stream,
-                    session_key=session_key, realm="codearts")
+                    session_key=session_key, realm=served_realm)
             if want_stream:
                 return self._responses_stream_response(
                     upstream, model, custom_names, request_meta, fp, account,
                     t_start, ns_map, base_body=chat_req, session_key=session_key,
-                    realm="codearts", effort=effort)
+                    realm=served_realm, effort=effort)
             return self._responses_nonstream_response(
                 upstream, model, custom_names, request_meta, fp, account,
                 t_start, ns_map, base_body=chat_req, session_key=session_key,
-                realm="codearts", effort=effort, allow_web_tools=False)
+                realm=served_realm, effort=effort, allow_web_tools=False)
 
     def _codearts_anthropic_error(self, model, exc, t_start, realm):
         reset_at = None
@@ -32790,18 +32854,27 @@ class Handler(BaseHTTPRequestHandler):
                                   fp, t_start):
         """Anthropic Messages 的 CodeArts 分支。"""
         try:
-            upstream, account, billed_model, effort = self._open_codearts_chat(
-                chat_req, session_key)
+            upstream, account, effort, served_realm = (
+                wb_realm_fallback.open_cross_upstream(
+                    chat_req, session_key=session_key, target_realm="codearts",
+                    allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                    allowed_accounts=self._key_allowed_accounts(),
+                    primary_opener=lambda: self._open_codearts_chat(chat_req, session_key)))
         except wb_codearts.CodeArtsError as exc:
             return self._codearts_anthropic_error(model, exc, t_start, "codearts")
+        except RateLimited as exc:
+            return self._anthropic_rate_limited(exc)
+        except Exception as exc:
+            return self._anthropic_error(502, "upstream unreachable: %s" % exc,
+                                         "api_error")
         with upstream:
             if want_stream:
                 return self._messages_stream_response(
                     upstream, model, fp, account, t_start, base_body=chat_req,
-                    session_key=session_key, realm="codearts", effort=effort)
+                    session_key=session_key, realm=served_realm, effort=effort)
             return self._messages_nonstream_response(
                 upstream, model, fp, account, t_start, base_body=chat_req,
-                session_key=session_key, realm="codearts", effort=effort)
+                session_key=session_key, realm=served_realm, effort=effort)
 
     def _chat_stream_response(self, upstream, model, fp, account, t_start, effort=None,
                               reopen=None, headers_sent=False, retried=False,

@@ -1408,6 +1408,18 @@ def variant_inherit_enabled(accounts_dir=None):
                           wb_settings.pricing_variant_inherit, accounts_dir, True)
 
 
+_CODEARTS_ESTIMATE_CACHE = {"key": None, "value": False}
+_codearts_estimate_lock = threading.Lock()
+
+
+def codearts_estimate_enabled(accounts_dir=None):
+    """CodeArts 行是否按同名模型估价；读 settings.json，默认关闭。"""
+    import wb_settings
+    return _cached_switch(_CODEARTS_ESTIMATE_CACHE, _codearts_estimate_lock,
+                          wb_settings.codearts_pricing_estimate_enabled,
+                          accounts_dir, False)
+
+
 def pricing_enabled(accounts_dir=None):
     """价估算总开关是否打开。默认打开；读不到设置按打开处理。"""
     import wb_settings
@@ -2475,13 +2487,30 @@ def cost_for_row(row, details=True, enabled=None):
     model = row.get("model")
     pid = row.get("cost_policy")
     if pid == "codearts:unpriced":
-        # CodeArts 没有 WorkBuddy 的积分/价目口径，显式标成不可计价；
+        # CodeArts 没有 WorkBuddy 的积分/价目口径，默认显式标成不可计价；
         # 不能让未知 pid 回退到内置价表把同名模型估出一个假价格。
-        cost = {"cny": 0.0, "known": False, "band": None,
-                "source": pid, "source_at": None, "backfilled": False}
-        if details:
-            cost.update(_no_details())
-        return cost
+        # 打开 codearts_pricing_estimate 后，按同名模型的公开价目估价：先把
+        # CodeArts 的路线/快照后缀（-1017 / -9999）剥掉，再查策略表；查不到
+        # 策略的仍按不可计价处理，绝不猜价。
+        canonical = None
+        if codearts_estimate_enabled():
+            candidate = str(model or "").strip()
+            head, sep, tail = candidate.rpartition("-")
+            if sep and tail.isdigit() and 3 <= len(tail) <= 5:
+                candidate = head
+            alt = policy_ref_at(row.get("at"), candidate)[0] if candidate else None
+            if alt and load_policies().get(alt):
+                canonical = candidate
+                pid = alt
+                model = candidate
+                row = dict(row, model=candidate)
+        if canonical is None:
+            cost = {"cny": 0.0, "known": False, "band": None,
+                    "source": "codearts:unpriced", "source_at": None,
+                    "backfilled": False}
+            if details:
+                cost.update(_no_details())
+            return cost
     backfilled = False
     if not pid:
         pid, backfilled = policy_ref_at(row.get("at"), model)
