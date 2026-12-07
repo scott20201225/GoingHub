@@ -323,7 +323,7 @@ def _digest(password, salt_hex, rounds=PBKDF2_ROUNDS):
         ) from exc
 
 
-# settings.json 的解析结果按 (path, mtime, size) 缓存：请求热路径上它被读约 10
+# settings.json 的解析结果按 (path, mtime_ns, size, inode) 缓存：请求热路径上它被读约 10
 # 次（prompt_config×2 / api_keys×2 / limits_data×3 / auto_switch_product /
 # upstream_config×2），单次 156~273µs，合计 1.6~2.7ms/请求。所有写入都走 save()
 # 的 os.replace 原子替换，mtime/size 必变，所以面板改动仍然即时生效；save() 里
@@ -343,7 +343,7 @@ _load_errors = {}
 def _stat_key(path):
     try:
         info = os.stat(path)
-        return (path, info.st_mtime, info.st_size)
+        return (path, info.st_mtime_ns, info.st_size, info.st_ino)
     except OSError:
         return (path, None, None)
 
@@ -397,7 +397,7 @@ def _record_corrupt_load(path, key, err_msg):
 def load(accounts_dir):
     """Return the persisted settings, or an empty dict on a fresh install.
 
-    Cached on (path, mtime, size); the returned dict is a fresh top-level copy
+    Cached on the file's stat key; the returned dict is a fresh top-level copy
     so callers keep the previous "mutate freely" semantics.
     """
     path = settings_path(accounts_dir)
@@ -1783,6 +1783,86 @@ def resolve_unified_model(name, realm, directory):
     return mapping.get(r, name)
 
 
+def resolve_exit_model(name, realm, directory):
+    """按出口解析模型 id，并在名字是**另一个出口的真实 id** 时反查翻译。
+
+    客户端经常把当前出口视图里的模型 id 一直用下去：在 CodeArts 视图里拿到
+    ``deepseek-v4.1-flash-1017``，之后切到国内版（或那把 Key 绑的是国内版）
+    仍然发这个名字，国内版上游不认识带批号的 id，直接 400。统一模型表里
+    已经写明三者等价，所以这里做两件事：
+
+      1. 统一对外名 → 本出口真实 id（``resolve_unified_model``，原语义）；
+      2. 本出口不认、但表里某条映射的另一出口值正是它 → 用本出口那一列。
+
+    都命中不了就原样返回，让上游按自己的规则回答（行为与改动前一致）。
+    返回 ``(model, translated)``。
+    """
+    if not isinstance(name, str) or not name.strip():
+        return name, False
+    current = name.strip()
+    r = str(realm or "").strip().lower()
+    if not r:
+        return name, False
+    resolved = resolve_unified_model(current, r, directory)
+    if resolved and resolved != current:
+        return resolved, True
+    table = effective_unified_models(directory)
+    if not table:
+        return name, False
+    low = current.lower()
+    # 本出口自己就有这个 id：原样直通，不要因为别的行也提到它就改写成别的模型。
+    for _alias, mapping in table.items():
+        if str((mapping or {}).get(r) or "").strip() == current:
+            return name, False
+    # 同一个 id 撞上多条映射时不能「先到先得」：那会按 settings.json 的键顺序
+    # 静默换成一个不同的模型。只有所有命中行给出同一个目标才翻译。
+    targets = set()
+    for _alias, mapping in table.items():
+        mapping = mapping or {}
+        target = str(mapping.get(r) or "").strip()
+        # 精确相等才跳过：仅大小写不同的目标仍是表内规范拼写，应当返回它。
+        if not target or target == current:
+            continue
+        if any(str(value or "").strip().lower() == low
+               for key, value in mapping.items() if key != r):
+            targets.add(target)
+    if len(targets) == 1:
+        return targets.pop(), True
+    # 多条等价映射：不能按 settings.json 的键顺序先到先得（那会静默换模型）。
+    # 交回原样，让调用方按「未翻译」处理。
+    return name, False
+
+
+def reverse_exit_candidates(name, realm, directory):
+    """``name`` 是别的出口的真实 id 时，返回本出口所有可能的等价 id。
+
+    与 :func:`resolve_exit_model` 的区别：那里遇到多条等价映射就拒绝猜测
+    （入口改写没有目录上下文，猜错就是换模型）；这里把所有候选交回调用方，
+    由它用「本出口目录/账号是否真的服务」逐个筛选后再决定。
+    """
+    out = []
+    if not isinstance(name, str) or not name.strip():
+        return out
+    current = name.strip()
+    r = str(realm or "").strip().lower()
+    if not r:
+        return out
+    table = effective_unified_models(directory)
+    if not table:
+        return out
+    low = current.lower()
+    for _alias, mapping in table.items():
+        mapping = mapping or {}
+        target = str(mapping.get(r) or "").strip()
+        if not target or target == current:
+            continue
+        if any(str(value or "").strip().lower() == low
+               for key, value in mapping.items() if key != r):
+            if target not in out:
+                out.append(target)
+    return out
+
+
 def set_claude_aliases_enabled(accounts_dir, enabled):
     enabled = bool(enabled)
     with _lock:
@@ -1992,7 +2072,7 @@ def set_pricing_variant_inherit(accounts_dir, enabled):
     return enabled
 
 
-def pricing_enabled(accounts_dir):
+def pricing_enabled(accounts_dir, *, settings=None):
     """Master switch for the OpenRouter price estimation, on unless turned off.
 
     Off disables the feature end to end: no price fetch, no policy table, no
@@ -2000,7 +2080,8 @@ def pricing_enabled(accounts_dir):
     reads back as on, which is the behaviour every install ships with - the
     switch only exists to let an operator turn the whole thing off.
     """
-    value = load(accounts_dir).get(PRICING_ENABLED_KEY)
+    data = load(accounts_dir) if settings is None else settings
+    value = data.get(PRICING_ENABLED_KEY)
     return True if value is None else value is True
 
 
@@ -2014,15 +2095,10 @@ def set_pricing_enabled(accounts_dir, enabled):
     return enabled
 
 
-def codearts_pricing_estimate_enabled(accounts_dir):
-    """CodeArts 行是否按同名模型估价（默认关闭）。
-
-    CodeArts 没有 WorkBuddy 的积分/价目口径，默认仍按「不可计价」处理。
-    打开后只对能按同名找到公开价目的模型估价（`-1017` 这类批号会先剥掉），
-    查不到策略的依旧返回不可计价，绝不猜价。
-    """
-    value = load(accounts_dir).get(CODEARTS_PRICING_ESTIMATE_KEY)
-    return value is True
+def codearts_pricing_estimate_enabled(accounts_dir, *, settings=None):
+    """CodeArts 行是否按同名策略估价（默认关闭；没有策略不估）。"""
+    data = load(accounts_dir) if settings is None else settings
+    return data.get(CODEARTS_PRICING_ESTIMATE_KEY) is True
 
 
 def set_codearts_pricing_estimate_enabled(accounts_dir, enabled):
@@ -2035,10 +2111,11 @@ def set_codearts_pricing_estimate_enabled(accounts_dir, enabled):
     return enabled
 
 
-def stats_model_aliases(accounts_dir):
+def stats_model_aliases(accounts_dir, *, settings=None):
     """统计层模型别名表（默认空表 = 不归并）。"""
     import wb_stats_alias
-    return wb_stats_alias.normalize_aliases(load(accounts_dir).get(STATS_MODEL_ALIASES_KEY))
+    data = load(accounts_dir) if settings is None else settings
+    return wb_stats_alias.normalize_aliases(data.get(STATS_MODEL_ALIASES_KEY))
 
 
 def set_stats_model_aliases(accounts_dir, raw):
@@ -2049,7 +2126,6 @@ def set_stats_model_aliases(accounts_dir, raw):
         data = load(accounts_dir)
         data[STATS_MODEL_ALIASES_KEY] = cleaned
         save(accounts_dir, data)
-    wb_stats_alias.reset_cache()
     return cleaned
 
 
@@ -2057,6 +2133,18 @@ def realm_fallback_key_is_preference(accounts_dir):
     """Key 绑定的出口在回退时算「偏好」还是「硬指定」（默认 pin = 硬指定）。"""
     value = load(accounts_dir).get(REALM_FALLBACK_KEY_REALM)
     return str(value or "").strip().lower() in ("preference", "prefer", "1", "true")
+
+
+def set_realm_fallback_key_realm(accounts_dir, raw):
+    """保存 Key 出口绑定语义：``pin``（硬指定）或 ``preference``（可互备）。"""
+    value = str(raw or "").strip().lower()
+    if value not in ("pin", "preference"):
+        raise ValueError("realm_fallback_key_realm must be pin or preference")
+    with _lock:
+        data = load(accounts_dir)
+        data[REALM_FALLBACK_KEY_REALM] = value
+        save(accounts_dir, data)
+    return value
 
 
 def realm_fallback_chain(accounts_dir):
@@ -2075,6 +2163,14 @@ def set_realm_fallback_chain(accounts_dir, raw):
     text = raw.strip()
     if len(text) > wb_realm_fallback.MAX_CHAIN_LEN:
         raise ValueError("realm_fallback_chain is too long")
+    # 保存必须逐段严格：只要一段非法就整条拒绝，避免“界面显示成功、
+    # 实际只有部分链生效”。运行时 parse_chain 仍可宽容读取旧手改配置。
+    for part in (text.replace("，", ",").split(",") if text else []):
+        part = part.strip()
+        if not part or len(wb_realm_fallback.parse_chain(part)) != 1:
+            raise ValueError("realm_fallback_chain has an invalid segment: %s" % part)
+        if not wb_realm_fallback.parse_chain(part).get(part.split(">", 1)[0].strip().lower()):
+            raise ValueError("realm_fallback_chain has an invalid segment: %s" % part)
     if text and not wb_realm_fallback.parse_chain(text):
         raise ValueError("realm_fallback_chain has no valid realm>realm entry")
     with _lock:
@@ -3696,6 +3792,29 @@ def set_local_web_tools(accounts_dir, enabled):
         data["local_web_tools"] = enabled
         save(accounts_dir, data)
     return enabled
+
+
+IMAGE_FORMAT_POLICY_KEY = "image_format_policy"
+IMAGE_FORMAT_POLICIES = ("off", "png", "jpeg", "auto")
+
+
+def image_format_policy(accounts_dir):
+    """Vision image conversion policy: off / png / jpeg / auto (default auto)."""
+    raw = str(load(accounts_dir).get(IMAGE_FORMAT_POLICY_KEY) or "").strip().lower()
+    return raw if raw in IMAGE_FORMAT_POLICIES else "auto"
+
+
+def set_image_format_policy(accounts_dir, value):
+    """Persist the image format policy. Returns the stored value."""
+    text = str(value or "").strip().lower()
+    if text not in IMAGE_FORMAT_POLICIES:
+        raise ValueError("image_format_policy must be one of %s"
+                         % "/".join(IMAGE_FORMAT_POLICIES))
+    with _lock:
+        data = load(accounts_dir)
+        data[IMAGE_FORMAT_POLICY_KEY] = text
+        save(accounts_dir, data)
+    return text
 
 
 WEB_GATEWAY_KEY = "web_gateway"

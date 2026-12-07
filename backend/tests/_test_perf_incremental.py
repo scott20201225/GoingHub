@@ -671,7 +671,7 @@ check("0 新字节的 TTL 重算：日志只被读 64B 的 tail 签名（不重�
 P._perf_cache.clear()
 reads, nbytes = count_reads(lambda: inc(5000, "all"))
 check("样本没变时连渲染都省掉（载荷直接复用）",
-      P._perf_state[(5000, "all", -1, -1)]["dirty"] is False)
+      P._perf_state[P._perf_stats_scope(5000, "all", None, None, None)[3]]["dirty"] is False)
 
 # --------------------------------------------------------------------------
 # [5] 口径钉住：sample_from / sample_capped / 桶顺序 / TTL

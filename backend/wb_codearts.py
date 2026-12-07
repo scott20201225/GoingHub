@@ -22,6 +22,7 @@ import http.client
 import io
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -235,6 +236,23 @@ class CodeArtsConflict(CodeArtsError):
 
 class CodeArtsUpstreamError(CodeArtsError):
     """上游 HTTP 200 但 SSE 内嵌业务错误（排队/TPM/模型未注册等）。"""
+
+
+class CodeArtsServerError(CodeArtsError):
+    """上游 HTTP 5xx（如 504 Backend timeout）。
+
+    与业务错误分开：这是「上游后端临时超时/过载」，不是账号问题、也不该给账号
+    打冷却；网关应把它如实透传为对应 5xx（如 504），并可做一次退避重试。
+    携带 account_uid 便于用量行归因。
+    """
+    def __init__(self, message, status=502, account_uid=None, retryable=True):
+        super(CodeArtsServerError, self).__init__(message, status=status)
+        try:
+            self.http_status = int(status or 502)
+        except (TypeError, ValueError):
+            self.http_status = 502
+        self.account_uid = account_uid
+        self.retryable = retryable
 
 
 # ---------------------------------------------------------------------------
@@ -1871,6 +1889,17 @@ def _flatten_content(content):
     return "".join(str(part.get("text") or "") for part in parts)
 
 
+def _normalize_bmp_images(messages):
+    """Compatibility shim: shared vision image policy handles BMP and friends."""
+    try:
+        import wb_gateway_runtime
+        import wb_image_format
+        accounts_dir = wb_gateway_runtime.resolve_accounts_dir()
+        return wb_image_format.normalize_payload({"messages": messages}, accounts_dir)
+    except Exception as exc:
+        raise CodeArtsBadRequest("图片格式转换失败：%s" % str(exc)[:120])
+
+
 def build_chat_body(payload, session_key=None):
     """把客户端载荷收敛成 CodeArts `/api/v2/chat/completions` 的请求体。"""
     if not isinstance(payload, dict):
@@ -1961,6 +1990,8 @@ def build_chat_body(payload, session_key=None):
     body["prompt_cache_key"] = chat_id
     body["stream"] = True
     body["tool_stream"] = True
+    # CodeArts deepseek 不接受 image/bmp 等格式：发出前按策略转码。
+    _normalize_bmp_images(body.get("messages"))
     return body
 
 
@@ -2135,7 +2166,7 @@ class CodeArtsStream(object):
             self._raise_embedded(data)
             return
 
-    def _raise_embedded(self, data):
+    def _raise_embedded(self, data, in_stream=False):
         text = data.decode("utf-8", "replace")
         if text == "[DONE]":
             return
@@ -2156,6 +2187,14 @@ class CodeArtsStream(object):
             if ("request param is invalid" in lowered
                     or "request model is not multimodal" in lowered
                     or "tool function cannot empty" in lowered):
+                if in_stream:
+                    # 同一句话在两种位置含义不同：首包就被拒，说明请求确实不
+                    # 合法；流已经跑起来之后才吐，是上游中途放弃（实测这类
+                    # 失败集中在 138~142 秒，同样的请求重试往往就过了）。当
+                    # 成终态 400 会让客户端把整轮判为不可重试并放弃，所以这
+                    # 里改成 429——客户端按退避重试，账号只走软冷却。
+                    raise CodeArtsUpstreamError(
+                        message, status=429, code="UPSTREAM_STREAM_REJECTED")
                 raise CodeArtsBadRequest(message, status=400, code=str(code))
             raise CodeArtsUpstreamError(message, code=str(code))
 
@@ -2201,7 +2240,7 @@ class CodeArtsStream(object):
             if text == "[DONE]":
                 self._done = True
                 break
-            self._raise_embedded(data)
+            self._raise_embedded(data, in_stream=True)
             try:
                 payload = json.loads(text)
             except Exception:
@@ -2378,6 +2417,286 @@ def _model_output_limit(acct, model):
     return DEFAULT_MAX_OUTPUT_TOKENS
 
 
+#: Context windows for CodeArts model ids that the bundled WorkBuddy tables do
+#: not list. CodeArts advertises these in its own catalogue, but a freshly
+#: started gateway has not fetched that yet, and requests can arrive before the
+#: first discovery finishes. Without a fallback the context guard silently does
+#: nothing during that window (observed 2026-12-04 23:08: three requests hit
+#: the upstream's opaque "The request param is invalid" 400 while every account
+#: still had an empty model catalogue).
+_CONTEXT_FALLBACKS = {
+    "deepseek-v4.1-flash-1017": 1_048_576,
+}
+
+
+def _model_context_limit(acct, model):
+    """Advertised context window (prompt + completion) for the model.
+
+    Lookup order: the account's own catalogue, then the bundled WorkBuddy
+    tables, then ``_CONTEXT_FALLBACKS``. 0 means "unknown" - callers must not
+    guess a limit in that case.
+
+    A dated build id (``deepseek-v4.1-flash-1017``) may only be listed under
+    its base name upstream, so the tables are retried with the trailing
+    ``-<digits>`` build suffix stripped before giving up.
+    """
+    key = str(model or "").strip().lower()
+    for item in acct.models or ():
+        if str(item.get("id") or "").strip().lower() != key:
+            continue
+        for field in ("context_window", "context_length", "max_input_tokens"):
+            try:
+                value = int(item.get(field) or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if value > 0:
+                return value
+
+    candidates = [model]
+    base = re.sub(r"-\d{3,}$", "", str(model or "").strip())
+    if base and base.lower() != key:
+        candidates.append(base)
+    # Exact-id fallbacks first: a dated build (-1017) can have a different
+    # window from its base name, so the hardcoded table must win over the
+    # base-name lookup.
+    for candidate in candidates:
+        ctx = _CONTEXT_FALLBACKS.get(candidate.strip().lower())
+        if ctx:
+            return ctx
+    for candidate in candidates:
+        try:
+            ctx, _value = _wb_catalog_limits(candidate)
+            if ctx > 0:
+                return ctx
+        except Exception:
+            pass
+    return 0
+
+
+#: Bytes-per-token for prompt text. Calibrated against this deployment's own
+#: traffic (pure-text sessions measured 3.7-3.9 B/token over 930 KB - 1 MB
+#: bodies, which is a CJK-heavy mix). Deliberately slightly optimistic: this
+#: estimate only decides whether to shrink an output reservation, and an
+#: over-estimate would take away output room the user could have used.
+_PROMPT_BYTES_PER_TOKEN = 3.6
+
+#: Minimum output reservation worth keeping. Below this the request is not
+#: worth sending - an answer cut off after a handful of tokens is worse than
+#: a clear error telling the caller to compact the conversation.
+_MIN_OUTPUT_RESERVE = 1024
+
+#: Total base64 image payload a single request may carry.
+#:
+#: Measured on this deployment 2026-12-05 by replaying a real failing request
+#: with progressively larger images (chat completions, deepseek-v4.1-flash-1017):
+#:
+#:     7.94 MB base64 -> 200
+#:     9.03 MB base64 -> 200
+#:    10.10 MB base64 -> 400 "The request param is invalid, Please check it"
+#:    10.68 MB base64 -> 400
+#:    11.98 MB base64 -> 400
+#:    14.58 MB base64 -> 400
+#:
+#: The upstream cutoff therefore sits between 9.03 and 10.10 MB, and 9.5 MB is
+#: the tightest value that still admits every size proven to work while
+#: rejecting the smallest one proven to fail.
+#:
+#: Note the limit is on the *encoded* payload, not the token count: the real
+#: failing request carried 8.81 MB of images but only ~30k image tokens (20
+#: screenshots), nowhere near the 1,048,576 context window. That is why the
+#: context guard never caught it - it only counted tokens.
+MAX_REQUEST_IMAGE_BYTES = 9_961_472  # 9.5 MiB
+
+
+def _image_payload_bytes(upstream_body):
+    """Total encoded image bytes in a request body.
+
+    Walks the same part shapes ``_flatten_content`` normalizes to
+    (``image_url`` parts, with a ``data:`` URL, a bare URL string, or an
+    Anthropic-style ``source``).
+    """
+    total = 0
+
+    def payload_of(part):
+        raw = part.get("image_url") or part.get("url") or part.get("source")
+        blob = ""
+        if isinstance(raw, dict):
+            blob = str(raw.get("url") or raw.get("data") or "")
+            if not blob and isinstance(raw.get("source"), dict):
+                blob = str(raw["source"].get("data") or "")
+        elif raw:
+            blob = str(raw)
+        if not blob and part.get("data"):
+            blob = str(part["data"])
+        return len(blob.encode("utf-8", "ignore"))
+
+    def walk(value):
+        nonlocal total
+        if isinstance(value, list):
+            for item in value:
+                walk(item)
+            return
+        if not isinstance(value, dict):
+            return
+        part_type = str(value.get("type") or "")
+        if part_type in ("image_url", "input_image", "image") \
+                or "image_url" in value:
+            total += payload_of(value)
+            return
+        for item in value.values():
+            walk(item)
+
+    walk(upstream_body)
+    return total
+
+
+def _check_image_budget(upstream_body):
+    """Refuse a request whose encoded images exceed the upstream's tolerance.
+
+    Without this the request goes out, the upstream spends 15-140 seconds
+    processing it, and only then answers the opaque
+    ``The request param is invalid, Please check it`` - which the client then
+    reports as ``provider_code=400 reason=invalid_request retryable=false``,
+    giving no hint that the images were the problem.
+    """
+    total = _image_payload_bytes(upstream_body)
+    if total <= MAX_REQUEST_IMAGE_BYTES:
+        return
+    raise CodeArtsBadRequest(
+        "本次请求的图片总量 %.1f MB，超过本网关的限制 %.1f MB"
+        "（上游约在 9.5~10 MB 之间开始拒绝）。"
+        "请减少截图数量或先压缩图片再重试（例如先裁剪到需要的区域）。"
+        % (total / 1048576.0, MAX_REQUEST_IMAGE_BYTES / 1048576.0),
+        status=400, code="image_payload_too_large")
+
+
+def _estimate_prompt_tokens(upstream_body):
+    """Rough prompt-token estimate for the body about to be sent upstream.
+
+    Two effects would wreck a naive "serialized bytes / bytes-per-token":
+
+    * images are embedded as base64 ``data:`` URLs - megabytes of payload that
+      upstream bills by pixels, not by encoded bytes. Charging them at the text
+      rate over-estimates by two orders of magnitude, so the payload is
+      removed from the byte count first and a fixed per-image allowance is
+      added instead;
+    * UTF-8 byte length already reflects the CJK/ASCII mix, so no character
+      multiplier is needed.
+
+    A content part is judged by its own ``type`` (or by carrying an
+    ``image_url`` key); a text part sitting next to an image in the same
+    message is still charged as text.
+
+    Only used to size the output reservation (see ``_fit_context_window``);
+    it never rejects a request on its own.
+    """
+    image_count = 0
+    image_bytes = 0
+
+    def image_payload(part):
+        """Byte length of the encoded image payload carried by ``part``."""
+        raw = part.get("image_url") or part.get("url") or part.get("source")
+        blob = ""
+        if isinstance(raw, dict):
+            blob = str(raw.get("url") or raw.get("data") or "")
+            if not blob and isinstance(raw.get("source"), dict):
+                blob = str(raw["source"].get("data") or "")
+        elif raw:
+            blob = str(raw)
+        if not blob and part.get("data"):
+            blob = str(part["data"])
+        return len(blob.encode("utf-8", "ignore"))
+
+    def walk(value):
+        """Serialized byte length of a value, with image payloads excluded."""
+        nonlocal image_count, image_bytes
+        if isinstance(value, str):
+            return len(value.encode("utf-8", "ignore"))
+        if isinstance(value, list):
+            return sum(walk(item) for item in value)
+        if isinstance(value, dict):
+            part_type = str(value.get("type") or "")
+            if part_type in ("image_url", "input_image", "image") \
+                    or "image_url" in value:
+                image_count += 1
+                image_bytes += image_payload(value)
+                # Charge the surviving (non-payload) keys as text: type/detail
+                # and friends, so a caption living beside the image still counts.
+                # Keys are walked individually - re-walking the dict itself
+                # would match the image branch again and recurse forever.
+                total = 0
+                for key, item in value.items():
+                    if key in ("image_url", "url", "source", "data"):
+                        continue
+                    total += walk(key)
+                    total += walk(item)
+                return total
+            return sum(walk(item) for item in value.items())
+        if isinstance(value, tuple):
+            return sum(walk(item) for item in value)
+        return len(str(value).encode("utf-8", "ignore")) if value is not None else 0
+
+    total_bytes = walk(upstream_body)
+    # `walk` already omits image payloads from its return value, so `total_bytes`
+    # is text bytes alone. `image_bytes` is tracked only to document what was
+    # skipped; subtracting it here would erase the surviving text as well.
+    text_bytes = total_bytes
+    # ~1.5k tokens is the going rate for a screenshot-sized image.
+    return int(text_bytes / _PROMPT_BYTES_PER_TOKEN) + image_count * 1500
+
+
+def _fit_context_window(acct, model, body):
+    """Shrink the output reservation when prompt + completion exceeds the window.
+
+    CodeArts rejects the whole request with a generic
+    ``The request param is invalid, Please check it`` when the two add up past
+    the model's context window - the same message it uses for every malformed
+    parameter, so the caller cannot tell what went wrong. Observed in this
+    deployment: a 1906-message conversation estimated at ~986k prompt tokens
+    plus the default 65,536-token output reservation landed 3,256 tokens over
+    the model's 1,048,576 window and failed twice in a row; the client then
+    compacted to 10 messages and it went through.
+
+    The fix is to give up output room, not to fail: a request that fits will
+    produce a (possibly shorter) answer, which is strictly better than a 400.
+    Only when even ``_MIN_OUTPUT_RESERVE`` does not fit is the request refused,
+    with a message that says what to do.
+
+    Explicit client ``max_tokens`` is honoured as an upper bound - this only
+    ever shrinks it, never grows it.
+    """
+    context = _model_context_limit(acct, model)
+    if context <= 0:
+        return
+
+    prompt_tokens = _estimate_prompt_tokens(body)
+    key = "max_tokens" if body.get("max_tokens") is not None else (
+        "max_completion_tokens" if body.get("max_completion_tokens") is not None
+        else "")
+    explicit = body.get(key) if key else None
+    try:
+        reserve = int(explicit) if explicit is not None else _model_output_limit(acct, model)
+    except (TypeError, ValueError):
+        reserve = _model_output_limit(acct, model)
+    if reserve <= 0:
+        return
+
+    available = context - prompt_tokens
+    if available >= reserve:
+        return
+
+    if available < _MIN_OUTPUT_RESERVE:
+        raise CodeArtsBadRequest(
+            "对话上下文超出模型上限：估算 prompt 约 %d tokens，"
+            "模型上下文窗口 %d tokens，放不下最小输出预留 %d tokens。"
+            "请压缩对话历史后重试（客户端一般有 /compact 或新建会话）。"
+            % (prompt_tokens, context, _MIN_OUTPUT_RESERVE),
+            status=400, code="context_window_exceeded")
+    # Only annotate when the number actually shrank, so a normal request keeps
+    # the exact wire shape it had before.
+    body[key or "max_tokens"] = available
+
+
 def _clamp_output_tokens(acct, model, body):
     """Keep an explicit output limit within what CodeArts advertises."""
     key = "max_tokens" if body.get("max_tokens") is not None else (
@@ -2429,6 +2748,12 @@ def _client_chat(acct, body, session_key):
     upstream_body["stream"] = True
     upstream_body["tool_stream"] = True
     _clamp_output_tokens(acct, model, upstream_body)
+    # prompt + 输出预留超过 context_window 时，上游只回一句含糊的
+    # "The request param is invalid"。把输出预留压到剩余空间，让请求能跑完。
+    _fit_context_window(acct, model, upstream_body)
+    # 上下文没超不代表能发：上游对单请求的图片总量还有一个约 9.5~10 MB
+    # （base64）的隐性上限，超了同样只回那句话，而且要等 15~140 秒才回。
+    _check_image_budget(upstream_body)
     raw = json.dumps(upstream_body, ensure_ascii=False).encode("utf-8")
     headers = _chat_headers(acct, chat_id, session_id, acct.is_benefit(model))
     headers = _signed_headers(acct, "POST", SNAP_HOST + EP_CHAT, headers, raw)
@@ -2477,6 +2802,11 @@ def _client_chat(acct, body, session_key):
                 raise CodeArtsBadRequest(message, status=exc.code)
             if exc.code == 429:
                 raise CodeArtsUpstreamError(message, status=exc.code, code="429")
+            if isinstance(exc.code, int) and exc.code >= 500:
+                # 504 Backend timeout / 502 / 503：上游后端临时问题，不是账号坏。
+                raise CodeArtsServerError(
+                    "CodeArts 返回 HTTP %s：%s" % (exc.code, message),
+                    status=exc.code, account_uid=getattr(acct, "uid", None))
             raise CodeArtsError("CodeArts 返回 HTTP %s：%s" % (exc.code, message),
                                 status=exc.code)
         except (urllib.error.URLError, socket.timeout, TimeoutError,
@@ -2514,6 +2844,12 @@ def _client_chat(acct, body, session_key):
     raise last_error or CodeArtsUpstreamError("CodeArts 并发会话已满")
 
 
+#: 上游 5xx 的一次退避重试：次数与基础退避（秒）。每次尝试可能耗满上游
+#: 60s 超时，所以只重试 1 次，避免放大等待。
+SERVER_RETRY_MAX = 1
+SERVER_RETRY_BACKOFF = 2.0
+
+
 def _busy_wait_seconds(config):
     """池内排队等待并发名额的上限（秒）。0 表示不等，立即回 429。"""
     return _positive_float((config or {}).get("busy_wait_seconds"),
@@ -2542,6 +2878,7 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
     model = body.get("model") or ""
     exclude = set()
     last_error = None
+    server_retries = 0
     attempts = max(2, len(pool.accounts) + 1)
     wait_started = time.time()
     wait_deadline = wait_started + _busy_wait_seconds(config)
@@ -2632,6 +2969,16 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
             pool.release(acct)
             exclude.add(acct.uid)
             last_error = exc
+        except CodeArtsServerError as exc:
+            # 上游 5xx（如 504 Backend timeout）：临时后端问题，不打账号冷却。
+            # 只做有限次退避重试（默认 1 次），仍失败则如实抛给网关（映射成 504）。
+            pool.release(acct)
+            last_error = exc
+            if getattr(exc, "retryable", True) and server_retries < SERVER_RETRY_MAX:
+                server_retries += 1
+                time.sleep(SERVER_RETRY_BACKOFF * server_retries)
+                continue
+            raise
         except CodeArtsUnavailable as exc:
             # 连接层错误（Connection reset / TLS BAD_RECORD_MAC / Remote end
             # closed）说的是「本机到华为云的这条链路此刻不通」，不是「这个号

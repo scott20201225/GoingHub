@@ -10,6 +10,7 @@
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 
@@ -46,23 +47,24 @@ class RealmFallbackTests(unittest.TestCase):
         self.assertEqual(rf.parse_chain(""), {})
         self.assertEqual(rf.parse_chain(None), {})
 
-    def test_disabled_passes_through(self):
+    def test_disabled_passes_through_with_allowlist(self):
         calls = []
 
         def fake_open(payload, session_key=None, target_realm=None,
                       allow_realm_fallback=True, **kw):
-            calls.append((target_realm, allow_realm_fallback))
+            calls.append((target_realm, allow_realm_fallback, kw.get("allowed_accounts")))
             return "WB", _acct("cn"), "high"
 
         orig = wb_proxy.open_upstream_with_fallback
         wb_proxy.open_upstream_with_fallback = fake_open
         try:
             stream, account, effort, served = rf.open_cross_upstream(
-                {"model": "deepseek-v4.1-flash"}, target_realm="cn")
+                {"model": "deepseek-v4.1-flash"}, target_realm="cn",
+                allowed_accounts={"acct-only"})
         finally:
             wb_proxy.open_upstream_with_fallback = orig
         self.assertEqual((stream, effort, served), ("WB", "high", "cn"))
-        self.assertEqual(calls, [("cn", True)])
+        self.assertEqual(calls, [("cn", True, {"acct-only"})])
 
     def test_cn_to_codearts_translates_and_switches(self):
         wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "cn>codearts")
@@ -80,7 +82,7 @@ class RealmFallbackTests(unittest.TestCase):
         orig_for = rf.model_for
         rf._open_codearts = fake_ca
         wb_proxy.open_upstream_with_fallback = fake_open
-        rf.model_for = lambda model, target, allowed=None: "deepseek-v4.1-flash-1017"
+        rf.model_for = lambda model, target, allowed=None, **kwargs: "deepseek-v4.1-flash-1017"
         try:
             stream, account, effort, served = rf.open_cross_upstream(
                 {"model": "deepseek-v4.1-flash"}, target_realm="cn")
@@ -89,6 +91,24 @@ class RealmFallbackTests(unittest.TestCase):
             rf.model_for = orig_for
         self.assertEqual((stream, served), ("CA", "codearts"))
         self.assertEqual(seen["model"], "deepseek-v4.1-flash-1017")
+
+    def test_legacy_intl_fallback_preserved_when_chain_lacks_target(self):
+        wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "codearts>cn")
+        rf.reset_cache()
+        seen = {}
+
+        def fake_open(payload, session_key=None, target_realm=None,
+                      allow_realm_fallback=True, **kw):
+            seen["allow"] = allow_realm_fallback
+            return "WB", _acct("intl"), "high"
+
+        orig = wb_proxy.open_upstream_with_fallback
+        wb_proxy.open_upstream_with_fallback = fake_open
+        try:
+            rf.open_cross_upstream({"model": "deepseek-v4.1-flash"}, target_realm="intl")
+        finally:
+            wb_proxy.open_upstream_with_fallback = orig
+        self.assertTrue(seen["allow"])
 
     def test_codearts_to_cn(self):
         wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "codearts>cn")
@@ -104,7 +124,7 @@ class RealmFallbackTests(unittest.TestCase):
         orig_for = rf.model_for
         rf._open_codearts = fake_ca
         wb_proxy.open_upstream_with_fallback = fake_open
-        rf.model_for = lambda model, target, allowed=None: "deepseek-v4.1-flash"
+        rf.model_for = lambda model, target, allowed=None, **kwargs: "deepseek-v4.1-flash"
         try:
             stream, account, effort, served = rf.open_cross_upstream(
                 {"model": "deepseek-v4.1-flash-1017"}, target_realm="codearts")
@@ -118,7 +138,7 @@ class RealmFallbackTests(unittest.TestCase):
             "deepseek-v4.1-flash": {"codearts": "deepseek-v4.1-flash-1017"}})
         wb_settings.set_unified_models_enabled(os.environ["ACCOUNTS_DIR"], True)
         orig = rf.serves
-        rf.serves = lambda realm, model, allowed=None: model == "deepseek-v4.1-flash-1017"
+        rf.serves = lambda realm, model, allowed=None, **kwargs: model == "deepseek-v4.1-flash-1017"
         try:
             self.assertEqual(rf.model_for("deepseek-v4.1-flash", "codearts"),
                              "deepseek-v4.1-flash-1017")
@@ -136,10 +156,127 @@ class RealmFallbackTests(unittest.TestCase):
         rf.reset_cache()
         import json, io
         path = os.path.join(os.environ["ACCOUNTS_DIR"], "settings.json")
-        data = json.load(open(path, encoding="utf-8"))
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
         data["realm_fallback_key_realm"] = "preference"
-        json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False)
         self.assertTrue(rf.allow_fallback(True))
+        key_handler = types.SimpleNamespace(
+            headers={}, path="/v1/chat/completions",
+            _key_realm=lambda: "cn", _request_realm=lambda: "cn")
+        header_handler = types.SimpleNamespace(
+            headers={"X-Realm": "codearts"}, path="/v1/chat/completions",
+            _key_realm=lambda: "cn", _request_realm=lambda: "codearts")
+        query_handler = types.SimpleNamespace(
+            headers={}, path="/v1/chat/completions?realm=codearts",
+            _key_realm=lambda: "cn", _request_realm=lambda: "codearts")
+        self.assertTrue(rf.allow_fallback_for(key_handler))
+        self.assertFalse(rf.allow_fallback_for(header_handler))
+        self.assertFalse(rf.allow_fallback_for(query_handler))
+
+    def test_explicit_chain_never_mixes_legacy_or_repeats_target(self):
+        wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "intl>cn")
+        seen = []
+
+        def fake_open(payload, session_key=None, target_realm=None, **kw):
+            seen.append(target_realm)
+            if target_realm == "intl":
+                raise wb_proxy.RateLimited(None, "usage exceeds frequency limit", wait=5)
+            return "WB", _acct(target_realm), "high"
+
+        orig_open, orig_serves = wb_proxy.open_upstream, rf.serves
+        wb_proxy.open_upstream = fake_open
+        rf.serves = lambda realm, model, allowed=None, **kwargs: True
+        try:
+            stream, account, effort, served = rf.open_cross_upstream(
+                {"model": "deepseek-v4.1-flash"}, target_realm="intl")
+            self.assertEqual(seen, ["intl", "cn"])
+            self.assertEqual(served, "cn")
+
+            wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "intl>codearts")
+            seen[:] = []
+            original_ca = rf._open_codearts
+            rf._open_codearts = lambda *a, **kw: ("CA", _acct("codearts"), "max")
+            try:
+                stream, account, effort, served = rf.open_cross_upstream(
+                    {"model": "deepseek-v4.1-flash"}, target_realm="intl")
+            finally:
+                rf._open_codearts = original_ca
+            self.assertEqual(seen, ["intl"])
+            self.assertEqual(served, "codearts")
+        finally:
+            wb_proxy.open_upstream = orig_open
+            rf.serves = orig_serves
+
+    def test_target_model_policy_and_prebuilt_body(self):
+        wb_settings.set_unified_models(os.environ["ACCOUNTS_DIR"], {
+            "shared": {"codearts": "ca-model"}})
+        wb_settings.set_unified_models_enabled(os.environ["ACCOUNTS_DIR"], True)
+        orig_serves, orig_banned = rf.serves, wb_proxy.is_model_banned
+        rf.serves = lambda realm, model, allowed=None, **kwargs: True
+        wb_proxy.is_model_banned = lambda model: model == "blocked"
+        try:
+            self.assertEqual(rf.model_for("blocked", "cn"), "")
+            self.assertEqual(rf.model_for("shared", "codearts", allowed_models=["shared"]),
+                             "ca-model")
+            self.assertEqual(rf.model_for("shared", "codearts", allowed_models=["other"]), "")
+        finally:
+            rf.serves, wb_proxy.is_model_banned = orig_serves, orig_banned
+
+        wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "cn>intl")
+        calls = []
+
+        def fake_open(payload, session_key=None, target_realm=None, **kw):
+            calls.append((target_realm, "prebuilt_body" in kw))
+            if len(calls) == 1:
+                raise wb_proxy.RateLimited(None, "usage exceeds frequency limit", wait=5)
+            return "WB", _acct("intl"), "high"
+
+        orig = wb_proxy.open_upstream_with_fallback
+        orig_model_for = rf.model_for
+        wb_proxy.open_upstream_with_fallback = fake_open
+        rf.model_for = lambda model, target, allowed=None, **kwargs: model
+        try:
+            rf.open_cross_upstream({"model": "deepseek-v4.1-flash"}, target_realm="cn",
+                                   prebuilt_body={"model": "deepseek-v4.1-flash"})
+        finally:
+            wb_proxy.open_upstream_with_fallback = orig
+            rf.model_for = orig_model_for
+        self.assertEqual(calls, [("cn", True), ("intl", False)])
+
+    def test_explicit_mapping_survives_cold_codearts_catalog(self):
+        account = types.SimpleNamespace(
+            uid="ca-account", models=[], healthy=lambda: True,
+            has_model=lambda model: True, model_usable=lambda model: True)
+        pool = types.SimpleNamespace(accounts=[account], _lock=threading.Lock())
+        codearts = types.SimpleNamespace(
+            load_config=lambda directory: {"accounts_dir": "codearts"},
+            configured_config=lambda config: True,
+            pool_for=lambda directory, trigger_auto=False: pool)
+        proxy = types.SimpleNamespace(wb_codearts=codearts, ACCOUNTS_DIR="accounts")
+        original_proxy = rf._proxy
+        rf._proxy = lambda: proxy
+        try:
+            self.assertFalse(rf.serves("codearts", "kimi-k3"))
+            self.assertTrue(rf.serves("codearts", "kimi-k3", allow_unknown=True))
+        finally:
+            rf._proxy = original_proxy
+
+        wb_settings.set_unified_models(os.environ["ACCOUNTS_DIR"], {
+            "kimi-k3.1-pro": {"cn": "kimi-k3.1-pro", "codearts": "kimi-k3"}})
+        wb_settings.set_unified_models_enabled(os.environ["ACCOUNTS_DIR"], True)
+        seen = []
+        original_serves = rf.serves
+        rf.serves = lambda realm, model, allowed=None, **kwargs: (
+            seen.append((model, kwargs.get("allow_unknown"))) or True)
+        try:
+            self.assertEqual(rf.model_for("kimi-k3.1-pro", "codearts",
+                                          allowed_models=["kimi-k3.1-pro"]), "kimi-k3")
+            # 先按「目录证明」（allow_unknown=False）试，通过了就不再退到宽松模式。
+            self.assertIn(("kimi-k3", False), seen)
+        finally:
+            rf.serves = original_serves
 
     def test_settings_validation(self):
         self.assertEqual(wb_settings.realm_fallback_chain(os.environ["ACCOUNTS_DIR"]), "")
@@ -149,7 +286,30 @@ class RealmFallbackTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "cn>nowhere")
         with self.assertRaises(ValueError):
+            wb_settings.set_realm_fallback_chain(
+                os.environ["ACCOUNTS_DIR"], "cn>codearts,cn>nowhere")
+        self.assertEqual(wb_settings.realm_fallback_chain(os.environ["ACCOUNTS_DIR"]),
+                         "cn>codearts")
+        self.assertEqual(wb_settings.set_realm_fallback_chain(
+            os.environ["ACCOUNTS_DIR"], "cn>codearts，codearts>cn"),
+                         "cn>codearts，codearts>cn")
+        with self.assertRaises(ValueError):
             wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], 123)
+
+    def test_panel_settings_roundtrip(self):
+        directory = os.environ["ACCOUNTS_DIR"]
+        self.assertEqual(wb_settings.set_realm_fallback_chain(
+            directory, "intl>codearts,cn>codearts"), "intl>codearts,cn>codearts")
+        self.assertEqual(wb_settings.set_realm_fallback_key_realm(directory, "preference"),
+                         "preference")
+        self.assertTrue(wb_settings.realm_fallback_key_is_preference(directory))
+        self.assertEqual(wb_settings.set_stats_model_aliases(directory, {
+            "deepseek-v4.1-flash-1017": "deepseek-v4.1-flash"}),
+                         {"deepseek-v4.1-flash-1017": "deepseek-v4.1-flash"})
+        self.assertTrue(wb_settings.set_codearts_pricing_estimate_enabled(directory, True))
+        self.assertTrue(wb_settings.codearts_pricing_estimate_enabled(directory))
+        with self.assertRaises(ValueError):
+            wb_settings.set_realm_fallback_key_realm(directory, "sometimes")
 
     def test_falls_back_to_proxy_accounts_dir_and_proxy_wires_explicit_flag(self):
         wb_settings.set_realm_fallback_chain(os.environ["ACCOUNTS_DIR"], "cn>codearts")

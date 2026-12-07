@@ -2539,6 +2539,21 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '最近任务': 'Recent tasks',
     '生视频是异步任务：提交后在这里看进度、失败原因与产物。每个 API Key 只看得到自己提交的任务。': 'Video generation is asynchronous: submission returns immediately, progress, failure reasons and artifacts show up here. Each API key only sees its own tasks.',
     '媒体能力（生图 / 生视频）': 'Media (image / video generation)',
+    '图片兼容': 'Image compatibility',
+    '图片格式兼容': 'Image format compatibility',
+    '视觉模型接口通常只接受': 'Vision model APIs usually only accept ',
+    '这里对': 'This converts ',
+    '做自动转换，': ' automatically, applying to all three exits (International / CN / CodeArts); it only affects input images, not image or video generation.',
+    '三个出口（国际版 / 国内版 / CodeArts）统一生效；只影响输入图片，不影响生图/生视频。': 'It applies to all three exits (International / CN / CodeArts); it only affects input images, not image or video generation.',
+    '转换策略': 'Conversion policy',
+    '自动（默认，按内容选 PNG/JPEG）': 'Auto (default, pick PNG/JPEG by content)',
+    '统一转 PNG': 'Always convert to PNG',
+    '统一转 JPEG': 'Always convert to JPEG',
+    '关闭（原样透传）': 'Off (pass through unchanged)',
+    '保存图片格式策略': 'Save image format policy',
+    '图片格式策略已保存': 'Image format policy saved',
+    '已关闭：不支持的格式将原样转发，可能被上游拒绝。': 'Off: unsupported formats are forwarded as-is and may be rejected upstream.',
+    '只影响输入图片；三个出口统一按该策略转换。': 'Only affects input images; all three exits convert under this policy.',
     '网关始终提供': 'The gateway always serves',
     '。请求优先使用 API Key 绑定的出口；': '. Requests prefer the exit bound to the API key;',
     '未绑定时自动选择当前有可用媒体账号的出口。': 'when unbound, it automatically chooses an exit with available media accounts.',
@@ -10197,6 +10212,33 @@ html:not([data-ui="next"]) .settings-cat-bar{
       <div id="mediaModelsList" class="table-wrap"></div>
     </section>
 
+    <section id="mediaImageFormatSection">
+      <div class="tw-section-head tw-block">
+        <h2 class="tw-section-title">图片格式兼容 <em id="setImageFormatState"></em></h2>
+        <div class="tw-help">
+          视觉模型接口通常只接受 <code>png / jpeg / gif / webp</code>。这里对
+          <code>TIFF / SVG / AVIF / HEIC / BMP / JP2 / ICO / TGA</code> 做自动转换，
+          三个出口（国际版 / 国内版 / CodeArts）统一生效；只影响输入图片，不影响生图/生视频。
+        </div>
+      </div>
+      <div class="tw-settings-grid">
+        <div class="tw-field tw-field-wide">
+          <div class="tw-field-label">转换策略</div>
+          <select id="setImageFormatPolicy" class="tw-control"
+                  title="对视觉接口不支持的图片格式（TIFF/SVG/AVIF/HEIC/BMP/JP2/ICO/TGA）自动转换">
+            <option value="auto">自动（默认，按内容选 PNG/JPEG）</option>
+            <option value="png">统一转 PNG</option>
+            <option value="jpeg">统一转 JPEG</option>
+            <option value="off">关闭（原样透传）</option>
+          </select>
+        </div>
+      </div>
+      <div class="tw-form-actions tw-mt-3">
+        <button onclick="saveImageFormatPolicy(this)">保存图片格式策略</button>
+        <span id="setImageFormatHint" class="tw-inline-note"></span>
+      </div>
+    </section>
+
     <section>
       <div class="tw-section-head tw-block">
         <h2 class="tw-section-title">媒体能力（生图 / 生视频） <em id="setMediaState">(始终开启)</em></h2>
@@ -10365,6 +10407,13 @@ html:not([data-ui="next"]) .settings-cat-bar{
       <button data-range="d30">近 30 天</button>
       <button data-range="all">全部</button>
       <button data-range="custom">自定义</button>
+    </div>
+    <div class="seg" id="analyticsRealmSeg" role="group" aria-label="出口筛选">
+      <span class="pagesub" style="align-self:center">出口</span>
+      <button data-realm="all" class="on">全部</button>
+      <button data-realm="cn">国内版</button>
+      <button data-realm="intl">国际版</button>
+      <button data-realm="codearts">CodeArts</button>
     </div>
     <div id="rangeCustomBox" hidden>
       <label>开始 <input id="rangeCustomSince" type="datetime-local"></label>
@@ -11086,12 +11135,12 @@ html:not([data-ui="next"]) .settings-cat-bar{
         </div>
       </section>
 
-      <section data-cat="models" data-settings-group="model" data-setting-keywords="unified_models 统一模型 出口感知 wb_cn wb_intl codearts">
+      <section data-cat="models" data-settings-group="model" data-setting-keywords="unified_models 统一模型 互备模型表 出口感知 wb_cn wb_intl codearts fallback 回退">
         <div class="tw-section-head">
           <div>
-            <h2 class="tw-section-title">统一模型（出口感知） <em id="setUnifiedModelsState"></em></h2>
+            <h2 class="tw-section-title">互备模型表（统一模型 / 出口映射） <em id="setUnifiedModelsState"></em></h2>
             <div class="tw-help">
-              一个对外名按出口解析成该出口的真实模型 ID：CN / 国际版 / CodeArts 各自独立，互不覆盖。与上面的「模型别名开关」互斥——统一模型开启时，全局别名不再生效。
+              一个对外名按出口解析成该出口的真实模型 ID：CN / 国际版 / CodeArts 各自独立，互不覆盖。跨出口互备换出口时也从这张表查目标模型；与上面的「模型别名开关」互斥——统一模型开启时，全局别名不再生效。
             </div>
             <div class="tw-help">
               留空的出口表示该出口不提供这个对外名；填同一个 ID 表示「原名直通」。
@@ -11120,6 +11169,37 @@ html:not([data-ui="next"]) .settings-cat-bar{
             </tr>
           </thead>
           <tbody id="unifiedModelsRows"></tbody>
+        </table>
+        </div>
+      </section>
+
+      <section data-cat="models" data-settings-group="model" data-setting-keywords="stats_model_aliases 统计归并 codearts_pricing_estimate CodeArts 估价 请求合并统计 用量">
+        <div class="tw-section-head">
+          <div>
+            <h2 class="tw-section-title">请求统计归并与 CodeArts 估价 <em id="setUsageModelSettingsState"></em></h2>
+            <div class="tw-help">
+              统计页把不同出口的等价模型 ID 合并到同一行（例如 CodeArts 的 <code>deepseek-v4.1-flash-1017</code> 与 WB 的 <code>deepseek-v4.1-flash</code>）；请求列表仍保留原始 ID。开启 CodeArts 估价后，CodeArts 行按同名策略折算成本；查不到策略不会猜价。留空表 = 不合并。
+            </div>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row">
+              <input id="setCodeartsPricingEstimate" type="checkbox" class="tw-check">
+              启用 CodeArts 估价
+            </label>
+            <button onclick="saveUsageModelSettings(this)">保存</button>
+          </div>
+        </div>
+        <div class="table-wrap tw-scroll tw-mt-1.5">
+        <table class="tw-settings-table">
+          <colgroup><col style="width:280px"><col style="width:280px"><col style="width:80px"></colgroup>
+          <thead>
+            <tr class="tw-settings-table-head">
+              <th class="tw-settings-th">来源模型 ID（归并前）</th>
+              <th class="tw-settings-th">统计显示名（归并后）</th>
+              <th class="tw-settings-th tw-text-center"><button onclick="addStatsAliasRow()" class="tw-settings-add">添加</button></th>
+            </tr>
+          </thead>
+          <tbody id="statsModelAliasRows"></tbody>
         </table>
         </div>
       </section>
@@ -11673,15 +11753,15 @@ html:not([data-ui="next"]) .settings-cat-bar{
         </div>
       </section>
 
-      <section data-cat="network" data-settings-group="model">
+      <section data-cat="network" data-settings-group="model" data-setting-keywords="realm_fallback_chain 互备 跨出口回退 realm fallback key preference pin">
         <div class="tw-section-head">
           <div>
-            <h2 class="tw-section-title">跨出口回退（国际版 → 国内版） <em id="setRealmFallbackState"></em></h2>
+            <h2 class="tw-section-title">跨出口回退（国际版 → 国内版）与互备 <em id="setRealmFallbackState"></em></h2>
             <div class="tw-help">
-              国际版出口把某个模型限流、当日额度用满、或整池都在冷却时，允许改用同名的国内版出口再试一次。默认关闭——两个出口是两套上游、两套额度、两套积分口径，混用会让「这个 Key 只花国际额度」的部署失去保证。
+              旧规则只支持「国际版 → 国内版」。互备链可按出口任意指定，例如 <code>intl&gt;codearts,cn&gt;codearts,codearts&gt;cn</code>：当前出口限流、额度用满或整池无可用账号时，按顺序换到下一个出口；换出口后的真实模型 ID 从上面的「互备模型表」读取。留空互备链 = 关闭新互备，仅保留旧国际版→国内版开关。
             </div>
             <div class="tw-warn-help">
-              只对两个出口都提供的模型生效（gpt-* / gemini-* 等国际版独占模型不回退）；方向是单向的，国内版永远不会回退到国际版。出口被显式指定的请求（Key 绑定了出口，或客户端带了 X-Realm / ?realm=）不受影响。
+              「Key 出口语义」只影响绑定出口的 API Key：硬指定（pin）不允许跨出口；偏好（preference）允许互备。客户端显式带 X-Realm / ?realm= 的请求始终不回退。
             </div>
           </div>
           <div class="tw-form-actions">
@@ -11689,8 +11769,24 @@ html:not([data-ui="next"]) .settings-cat-bar{
               <input id="setRealmFallback" type="checkbox" class="tw-check">
               启用跨出口回退
             </label>
-            <button onclick="saveRealmFallback(this)">保存</button>
           </div>
+        </div>
+        <div class="tw-settings-grid tw-mt-2.5">
+          <div>
+            <div class="tw-field-label">互备链（留空 = 关闭）</div>
+            <input id="setRealmFallbackChain" type="text" class="tw-control mono"
+                   placeholder="intl>codearts,cn>codearts,codearts>cn">
+          </div>
+          <div>
+            <div class="tw-field-label">Key 出口语义</div>
+            <select id="setRealmFallbackKeyRealm" class="tw-control">
+              <option value="pin">硬指定（Key 绑定的出口不回退）</option>
+              <option value="preference">偏好（Key 绑定的出口也参与互备）</option>
+            </select>
+          </div>
+        </div>
+        <div class="tw-form-actions tw-mt-2.5">
+          <button onclick="saveRealmFallback(this)">保存互备设置</button>
         </div>
       </section>
 
@@ -13186,6 +13282,25 @@ function usageScopeRealm(){
   return window.VIEW_REALM === "all" ? "all" : (window.VIEW_REALM || "all");
 }
 
+function syncAnalyticsRealmButtons(){
+  const seg = document.getElementById('analyticsRealmSeg');
+  if(!seg) return;
+  const current = usageScopeRealm();
+  Array.prototype.forEach.call(seg.querySelectorAll('button[data-realm]'), function(btn){
+    btn.classList.toggle('on', (btn.dataset.realm || '') === current);
+  });
+}
+
+async function setAnalyticsRealm(realm){
+  if(['all', 'cn', 'intl', 'codearts'].indexOf(realm) < 0) return;
+  setViewRealm(realm);
+  window.updateUI();
+  if(typeof window.syncHeaderRealmPill === 'function') window.syncHeaderRealmPill();
+  syncAnalyticsRealmButtons();
+  // 本页专用筛选：只重取用量数据，不把账号/模型目录页也刷新一遍。
+  await (window.wbaReloadUsage ? window.wbaReloadUsage() : window.loadAnalytics());
+}
+
 let gatewayRealmSwitching = false;
 async function setActiveGatewayRealm(realm, followView = false){
   const options = window.REALM_OPTIONS || ["intl", "cn"];
@@ -13746,6 +13861,10 @@ async function initRealm(){
   window.VIEW_REALM = window.ACTIVE_GATEWAY_REALM;
   const viewFromUrl = new URLSearchParams(window.location.search).get('view');
   if(viewFromUrl && ['intl', 'cn', 'codearts'].includes(viewFromUrl)) window.VIEW_REALM = viewFromUrl;
+  // 直接打开用量页时也默认看全部出口；除非 URL 明确给了一个单出口视图。
+  if(currentMainTab === 'analytics' && !viewFromUrl) window.VIEW_REALM = 'all';
+  if(currentMainTab === 'analytics' && viewFromUrl === 'all') window.VIEW_REALM = 'all';
+  if(typeof syncAnalyticsRealmButtons === 'function') syncAnalyticsRealmButtons();
   const limitFromUrl = new URLSearchParams(window.location.search).get('limit');
   if(limitFromUrl && [10, 20, 50, 100].includes(parseInt(limitFromUrl, 10))) RECENT_LIMIT = parseInt(limitFromUrl, 10);
   window.updateUI();
@@ -21130,6 +21249,42 @@ const MEDIA_STATUS_BADGE = {
   completed: 'ok', failed: 'bad'
 };
 
+async function loadMediaImageFormat(){
+  try{
+    const data = await getJSON('/settings');
+    if(data) applyImageFormatSettings(data);
+  }catch(e){}
+}
+
+function applyImageFormatSettings(settings){
+  const select = document.getElementById('setImageFormatPolicy');
+  if(select && settings && settings.image_format_policy) {
+    select.value = String(settings.image_format_policy);
+  }
+  const hint = document.getElementById('setImageFormatHint');
+  if(hint){
+    const value = select ? select.value : 'auto';
+    hint.textContent = value === 'off'
+      ? '已关闭：不支持的格式将原样转发，可能被上游拒绝。'
+      : '只影响输入图片；三个出口统一按该策略转换。';
+  }
+}
+
+async function saveImageFormatPolicy(btn){
+  const select = document.getElementById('setImageFormatPolicy');
+  if(!select) return;
+  if(btn) btn.disabled = true;
+  try{
+    const res = await postJSON('/settings/save', {image_format_policy: select.value});
+    toast('图片格式策略已保存', 'ok');
+    if(res) applyImageFormatSettings(res);
+  }catch(e){
+    toast('保存失败: ' + e.message, 'bad');
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
 function applyMediaSettings(media, settings){
   const cfg = media || {};
   const all = settings || {};
@@ -21979,6 +22134,19 @@ async function loadSettings(showToast, opts){
         umState.style.color = unifiedEnabled ? 'var(--accent2)' : 'var(--dim)';
       }
       renderUnifiedModels(unifiedModels);
+      const codeartsEstimate = data.codearts_pricing_estimate === true;
+      const codeartsEstimateInput = document.getElementById('setCodeartsPricingEstimate');
+      if(codeartsEstimateInput) codeartsEstimateInput.checked = codeartsEstimate;
+      const statsAliases = data.stats_model_aliases && typeof data.stats_model_aliases === 'object'
+        ? data.stats_model_aliases : {};
+      renderStatsModelAliases(statsAliases);
+      const usageModelState = document.getElementById('setUsageModelSettingsState');
+      if(usageModelState){
+        const count = Object.keys(statsAliases).length;
+        usageModelState.textContent = (codeartsEstimate ? '(估价已启用' : '(估价未启用')
+          + (count ? ' · ' + count + ' 条归并)' : ' · 无归并)');
+        usageModelState.style.color = (codeartsEstimate || count) ? 'var(--accent2)' : 'var(--dim)';
+      }
       const modelAliasesEnabledState = document.getElementById('setModelAliasesEnabledState');
       if(modelAliasesEnabledState){
         modelAliasesEnabledState.textContent = modelAliasesEnabled ? '(已启用)' : '(未启用)';
@@ -22235,9 +22403,18 @@ async function loadSettings(showToast, opts){
       const realmFallbackInput = document.getElementById('setRealmFallback');
       if(realmFallbackInput) realmFallbackInput.checked = realmFallback;
       const realmFallbackState = document.getElementById('setRealmFallbackState');
+      const fallbackChain = String(data.realm_fallback_chain || '');
+      const fallbackChainInput = document.getElementById('setRealmFallbackChain');
+      if(fallbackChainInput) fallbackChainInput.value = fallbackChain;
+      const fallbackKeyRealm = data.realm_fallback_key_realm === 'preference' ? 'preference' : 'pin';
+      const fallbackKeyRealmInput = document.getElementById('setRealmFallbackKeyRealm');
+      if(fallbackKeyRealmInput) fallbackKeyRealmInput.value = fallbackKeyRealm;
       if(realmFallbackState){
-        realmFallbackState.textContent = realmFallback ? '(已启用)' : '(未启用)';
-        realmFallbackState.style.color = realmFallback ? 'var(--accent2)' : 'var(--dim)';
+        const chainCount = fallbackChain ? fallbackChain.split(',').filter(function(x){ return x.indexOf('>') > 0; }).length : 0;
+        realmFallbackState.textContent = chainCount
+          ? '(互备 ' + chainCount + ' 条 · Key ' + (fallbackKeyRealm === 'preference' ? '偏好' : '硬指定') + ')'
+          : (realmFallback ? '(旧回退已启用)' : '(未启用)');
+        realmFallbackState.style.color = (chainCount || realmFallback) ? 'var(--accent2)' : 'var(--dim)';
       }
       const windowProbe = data.window_probe !== false;
       const windowProbeInput = document.getElementById('setWindowProbe');
@@ -22992,6 +23169,60 @@ async function saveUnifiedModels(btn){
   }catch(e){ toast('保存失败: '+e.message, 'bad'); }
   finally{ if(btn) btn.disabled=false; }
 }
+function _statsAliasRowHtml(alias, target){
+  const inp = (cls,v,ph)=>'<input class="'+cls+'" value="'+escapeHtml(v)+'"'
+    +(ph?' placeholder="'+escapeHtml(ph)+'"':'')
+    +' style="width:100%;box-sizing:border-box">';
+  return '<tr class="stats-alias-row">'
+    + '<td style="padding:4px 8px;text-align:left">'+inp('sa-alias',alias,'deepseek-v4.1-flash-1017')+'</td>'
+    + '<td style="padding:4px 8px;text-align:left">'+inp('sa-target',target,'deepseek-v4.1-flash')+'</td>'
+    + '<td style="padding:4px 8px;text-align:center"><button class="danger mini" onclick="this.closest(\'tr\').remove()" style="padding:4px 8px">删除</button></td>'
+    + '</tr>';
+}
+function addStatsAliasRow(alias, target){
+  const box=document.getElementById('statsModelAliasRows');
+  if(!box) return;
+  const wrap=document.createElement('tbody');
+  wrap.innerHTML=_statsAliasRowHtml(alias,target);
+  box.appendChild(wrap.firstChild);
+}
+function renderStatsModelAliases(table){
+  const box=document.getElementById('statsModelAliasRows');
+  if(!box) return;
+  box.innerHTML='';
+  const t=(table&&typeof table==='object')?table:{};
+  const keys=Object.keys(t);
+  if(!keys.length){ addStatsAliasRow('',''); return; }
+  keys.forEach(function(k){ addStatsAliasRow(k,t[k]||''); });
+}
+async function saveUsageModelSettings(btn){
+  const rows=Array.prototype.slice.call(document.querySelectorAll('#statsModelAliasRows .stats-alias-row'));
+  const aliases={};
+  for(const r of rows){
+    const alias=((r.querySelector('.sa-alias').value)||'').trim();
+    const target=((r.querySelector('.sa-target').value)||'').trim();
+    if(alias && target) aliases[alias]=target;
+  }
+  // 读不到任何行时不要用空表覆盖既有配置：那会把运营者已经配好的归并
+  // 静默清空（渲染失败、DOM 还没建好都会走到这里）。
+  const existing=(window.CURRENT_SETTINGS&&window.CURRENT_SETTINGS.stats_model_aliases)||{};
+  if(!rows.length && Object.keys(existing).length){
+    toast('归并表还没渲染出来，请刷新页面后重试（未提交，避免清空现有配置）', 'warn');
+    return;
+  }
+  const estimateBox=document.getElementById('setCodeartsPricingEstimate');
+  const estimate=!!(estimateBox&&estimateBox.checked);
+  if(btn) btn.disabled=true;
+  try{
+    await postJSON('/settings/save', {
+      codearts_pricing_estimate: estimate,
+      stats_model_aliases: aliases
+    });
+    toast('统计归并与 CodeArts 估价已保存', 'ok');
+    loadSettings();
+  }catch(e){ toast('保存失败: '+e.message, 'bad'); }
+  finally{ if(btn) btn.disabled=false; }
+}
 async function saveModelAliasesEnabled(btn){
   const el = document.getElementById('setModelAliasesEnabled');
   const value = !!(el && el.checked);
@@ -23686,10 +23917,19 @@ async function saveRemainingPriority(btn){
 async function saveRealmFallback(btn){
   const el = document.getElementById('setRealmFallback');
   const value = !!(el && el.checked);
+  const chainEl = document.getElementById('setRealmFallbackChain');
+  const chain = String((chainEl && chainEl.value) || '').trim();
+  const keyEl = document.getElementById('setRealmFallbackKeyRealm');
+  const keyRealm = keyEl && keyEl.value === 'preference' ? 'preference' : 'pin';
   if(btn) btn.disabled = true;
   try {
-    await postJSON('/settings/save', {realm_fallback_enabled: value});
-    toast(value ? '已启用：国际版限流时回退到国内版' : '已关闭跨出口回退', 'ok');
+    await postJSON('/settings/save', {
+      realm_fallback_enabled: value,
+      realm_fallback_chain: chain,
+      realm_fallback_key_realm: keyRealm
+    });
+    toast(chain ? '跨出口互备设置已保存'
+                : (value ? '已启用：国际版限流时回退到国内版' : '已关闭跨出口回退'), 'ok');
     loadSettings();
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');
@@ -26115,6 +26355,7 @@ function switchMainTab(tab){
   if(tab !== 'analytics' && window.VIEW_REALM === 'all'){
     setViewRealm(window.ACTIVE_GATEWAY_REALM || 'intl');
   }
+  if(typeof syncAnalyticsRealmButtons === 'function') syncAnalyticsRealmButtons();
   document.querySelectorAll('[data-analytics-only]').forEach(function(el){
     el.hidden = tab !== 'analytics';
   });
@@ -28478,10 +28719,14 @@ function recentStamp(iso){
 }
 let recentListRevision = '';
 let recentListRows = [];
+let recentListSeq = 0;
 const recentListKeys = new WeakMap();
 async function loadRecent(){
+  const seq = ++recentListSeq;
+  const scope = usageScopeRealm();
   try{
-    const r = await api('/usage/recent?limit=12&realm=' + encodeURIComponent(usageScopeRealm()) + '&watch=1&rev=' + recentListRevision, {});
+    const r = await api('/usage/recent?limit=12&realm=' + encodeURIComponent(scope) + '&watch=1&rev=' + recentListRevision, {});
+    if(seq !== recentListSeq || scope !== usageScopeRealm()) return;
     const list = $('recentList');
     if(!r.unchanged){
       recentListRevision = r.revision || '';
@@ -29408,6 +29653,12 @@ $('rangeSeg').addEventListener('click', ev => {
   reloadUsageSelection();
 });
 $('rangeCustomBox').addEventListener('change', () => reloadUsageSelection());
+$('analyticsRealmSeg').addEventListener('click', ev => {
+  const btn = ev.target.closest('button[data-realm]');
+  if(!btn || btn.dataset.realm === usageScopeRealm()) return;
+  setAnalyticsRealm(btn.dataset.realm);
+});
+syncAnalyticsRealmButtons();
 $('usageBoardRefresh').addEventListener('click', () => reloadUsageSelection(true));
 if(creditTrendPanel){
   creditTrendModel.addEventListener('change', renderCreditTrend);
@@ -29503,6 +29754,15 @@ function syncOldRange(){
 /* ============================================================
    启动与对外接线
    ============================================================ */
+window.wbaReloadUsage = function(){
+  // 换出口时同时作废 revision 和未返回的旧响应；加载完成前不继续展示旧出口。
+  recentListSeq++;
+  recentListRevision = '';
+  recentListRows = [];
+  $('recentList').innerHTML = '<div class="empty">正在按所选出口加载…</div>';
+  return Promise.all([loadRange(false, true), loadRecent()]);
+};
+
 function wbaTick(){
   if(currentMainTab !== 'analytics' || document.hidden) return;
   if(creditTrendPanel && !creditTrendPanel.hidden){
@@ -31724,7 +31984,8 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     return [
       { key: 'tasks', title: '任务记录', section: q(page, '#mediaTasksSection') },
       { key: 'models', title: '可用模型', section: q(page, '#mediaModelsSection') },
-      { key: 'settings', title: '限额与音频配置', section: settingsSection }
+      { key: 'settings', title: '限额与音频配置', section: settingsSection },
+      { key: 'imagefmt', title: '图片兼容', section: q(page, '#mediaImageFormatSection') }
     ].filter(function(group){ return !!group.section; });
   }
 
@@ -31735,6 +31996,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       if(key === 'tasks' && typeof window.loadMediaTasks === 'function') window.loadMediaTasks(false);
       if(key === 'models' && typeof window.loadMediaModels === 'function') window.loadMediaModels(false);
       if(key === 'settings' && typeof window.loadMediaSettings === 'function') window.loadMediaSettings();
+      if(key === 'imagefmt' && typeof window.loadMediaImageFormat === 'function') window.loadMediaImageFormat();
     } catch(e){}
   }
 
@@ -32166,6 +32428,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     setLimitsState: 1,
     setPricingEnabledState: 1,
     setUnifiedModelsState: 1,
+    setUsageModelSettingsState: 1,
     setAutoSwitchState: 1,
     setIdentityVersionsState: 1,
     setDeviceTokenState: 1,

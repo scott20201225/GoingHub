@@ -44,9 +44,10 @@ import hashlib
 import json
 import os
 import re
-import sys
 import threading
 import time
+
+import wb_gateway_runtime
 import urllib.request
 
 import wb_usage_io
@@ -1062,7 +1063,7 @@ def _pick(rate, key, fallback=None):
     return _as_float(value)
 
 
-def compute_row(row, pricing=None):
+def compute_row(row, pricing=None, *, markup=None):
     """The estimated cost of one usage row, in CNY.
 
     Returns {"cny": float, "known": bool, "band": int|None, "rates": dict|None}.
@@ -1095,7 +1096,8 @@ def compute_row(row, pricing=None):
     hit = _pick(rate, "input_cache_hit", "input_cache_miss")
     out_rate = _pick(rate, "output")
     cny = (uncached * miss + cached * hit + output * out_rate) / unit * factor
-    markup = markup_for(row.get("model"))
+    if markup is None:
+        markup = markup_for(row.get("model"))
     if markup != 1.0:
         cny *= markup
     return {"cny": cny, "known": True, "band": band, "rates": rate}
@@ -1123,10 +1125,11 @@ def sum_rows(rows, pricing=None):
     return {"cny": total, "priced": priced, "missing": missing}
 
 
-def usd_cny():
+def usd_cny(pricing=None):
     """The snapshot's CNY-per-USD rate, for callers that show USD."""
     try:
-        return float((load_pricing().get("meta") or {}).get("usd_cny") or 1.0)
+        doc = load_pricing() if pricing is None else pricing
+        return float((doc.get("meta") or {}).get("usd_cny") or 1.0)
     except (TypeError, ValueError):
         return 1.0
 
@@ -1408,21 +1411,21 @@ def variant_inherit_enabled(accounts_dir=None):
                           wb_settings.pricing_variant_inherit, accounts_dir, True)
 
 
-_CODEARTS_ESTIMATE_CACHE = {"key": None, "value": False}
-_codearts_estimate_lock = threading.Lock()
+_CODEARTS_SNAPSHOT_SUFFIXES = ("-1017", "-9999")
 
 
 def codearts_estimate_enabled(accounts_dir=None):
-    """CodeArts 行是否按同名模型估价；读 settings.json，默认关闭。"""
+    """Standalone price lookup's switch; scans pass the value they already read."""
     import wb_settings
-    return _cached_switch(_CODEARTS_ESTIMATE_CACHE, _codearts_estimate_lock,
-                          wb_settings.codearts_pricing_estimate_enabled,
-                          accounts_dir, False)
+    directory = accounts_dir or _settings_dir_override or os.environ.get("ACCOUNTS_DIR")
+    return bool(directory and wb_settings.codearts_pricing_estimate_enabled(directory))
 
 
-def pricing_enabled(accounts_dir=None):
+def pricing_enabled(accounts_dir=None, *, settings=None):
     """价估算总开关是否打开。默认打开；读不到设置按打开处理。"""
     import wb_settings
+    if settings is not None:
+        return wb_settings.pricing_enabled(accounts_dir, settings=settings)
     return _cached_switch(_enabled_cache, _enabled_lock,
                           wb_settings.pricing_enabled, accounts_dir, True)
 
@@ -1724,19 +1727,23 @@ def _read_markup():
     return data
 
 
-def markup_for(model):
-    """The calibration factor for `model` (1.0 when nothing is configured)."""
-    path = markup_path()
-    key = _file_key(path)
+def load_markup(*, fresh=False):
+    """The per-model calibration table; callers treat it as read-only."""
+    key = _file_key(markup_path(), fresh=fresh)
     if key is None:
-        return 1.0
+        return {}
     with _policy_lock:
         if _markup_cache["key"] == key:
-            return _markup_cache["data"].get(model, 1.0)
+            return _markup_cache["data"]
     data = _read_markup()
     with _policy_lock:
         _markup_cache.update({"key": key, "data": data})
-    return data.get(model, 1.0)
+    return data
+
+
+def markup_for(model):
+    """The calibration factor for `model` (1.0 when nothing is configured)."""
+    return load_markup().get(model, 1.0)
 
 
 def save_runtime_override(model, or_id):
@@ -1783,17 +1790,17 @@ def _forget_file_key(path):
         _file_key_cache.pop(path, None)
 
 
-def _file_key(path):
-    """(path, mtime, size)，按路径缓存 TTL；取不到时 None。"""
+def _file_key(path, *, fresh=False):
+    """File stat key. Scans can check immediately; standalone lookups keep the TTL."""
     now = time.monotonic()
     with _file_key_lock:
         hit = _file_key_cache.get(path)
-        if hit is not None and hit[0] > now:
+        if not fresh and hit is not None and hit[0] > now:
             return hit[1]
     try:
         # 一次 stat 同时取 mtime 和 size，比 getmtime + getsize 少一次系统调用。
         info = os.stat(path)
-        key = (path, info.st_mtime, info.st_size)
+        key = (path, info.st_mtime_ns, info.st_size, info.st_ino)
     except OSError:
         key = None
     with _file_key_lock:
@@ -1838,10 +1845,10 @@ def policy_id(model, flat, bands, usd_cny):
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:12]
 
 
-def load_policies():
+def load_policies(*, fresh=False):
     """{id: policy} - the policy table, de-duplicated by content."""
     path = policies_path()
-    key = _file_key(path)
+    key = _file_key(path, fresh=fresh)
     if key is None:
         return {}
     with _policy_lock:
@@ -1857,10 +1864,10 @@ def load_policies():
     return data
 
 
-def load_timeline():
+def load_timeline(*, fresh=False):
     """[{"at": epoch, "policies": {model: id}}], oldest first."""
     path = timeline_path()
-    key = _file_key(path)
+    key = _file_key(path, fresh=fresh)
     if key is None:
         return []
     with _policy_lock:
@@ -1944,15 +1951,8 @@ def live_index():
 # actually running; only fall back to a fresh import when none is loaded.
 
 def gateway_module():
-    """The live gateway module (or a fresh import when nothing is loaded)."""
-    main = sys.modules.get("__main__")
-    if main is not None and hasattr(main, "curated_live_sources"):
-        return main
-    module = sys.modules.get("wb_proxy")
-    if module is not None:
-        return module
-    import wb_proxy as module
-    return module
+    """Return the canonical, fully defined gateway module."""
+    return wb_gateway_runtime.gateway_module(required=True)
 
 
 def _log_pricing(msg):
@@ -2304,7 +2304,7 @@ def _timeline_ats(timeline):
     return ats
 
 
-def policy_ref_at(epoch_sec, model):
+def policy_ref_at(epoch_sec, model, *, timeline=None):
     """(policy id, backfilled) - which policy a moment in the past should use.
 
     - the last timeline row at or before the moment, if it lists this model;
@@ -2314,7 +2314,8 @@ def policy_ref_at(epoch_sec, model):
     - an empty timeline yields (None, False) and the caller falls back to the
       factory snapshot.
     """
-    timeline = load_timeline()
+    if timeline is None:
+        timeline = load_timeline()
     if not timeline:
         return None, False
     stamp = _as_float(epoch_sec)
@@ -2449,7 +2450,7 @@ def _details_for(cost, entry, meta, model):
     return out
 
 
-def cost_for_row(row, details=True, enabled=None):
+def cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None):
     """A usage row -> {"cny", "known", "band", "source", "source_at", "backfilled"}
     外加悬停要用的价格明细（rates / unit / currency / usd_cny / or_id / via /
     inherited_from / override_from / band_note / via_derived）。
@@ -2472,9 +2473,8 @@ def cost_for_row(row, details=True, enabled=None):
     请求的悬停气泡）不传这个参数，明细照旧。
 
     `enabled` 是同一件事对总开关的延伸：聚合扫描在循环外把开关问一次传进来
-    （None 表示逐行自己查，逐行路径「每行都查、改设置当场生效」的原语义不
-    变）。聚合因此看到的是扫描开始那一刻的开关值：设置改动从下一次扫描起
-    生效——整表本来就是一次快照，这与其它字段的口径一致。
+    （None 表示自己查）。整页与聚合扫描传入同一份 `estimate`、`tables`
+    （总开关、策略、时间线、出厂价格、校准表），折叠与指纹不会读到不同版本。
     """
     if not row or not (pricing_enabled() if enabled is None else enabled):
         cost = {"cny": 0.0, "known": False, "band": None, "source": "builtin",
@@ -2486,58 +2486,66 @@ def cost_for_row(row, details=True, enabled=None):
         return cost
     model = row.get("model")
     pid = row.get("cost_policy")
+    timeline = None if tables is None else tables[2]
+    policies = None if tables is None else tables[1]
+    policy, backfilled = None, False
     if pid == "codearts:unpriced":
-        # CodeArts 没有 WorkBuddy 的积分/价目口径，默认显式标成不可计价；
-        # 不能让未知 pid 回退到内置价表把同名模型估出一个假价格。
-        # 打开 codearts_pricing_estimate 后，按同名模型的公开价目估价：先把
-        # CodeArts 的路线/快照后缀（-1017 / -9999）剥掉，再查策略表；查不到
-        # 策略的仍按不可计价处理，绝不猜价。
-        canonical = None
-        if codearts_estimate_enabled():
-            candidate = str(model or "").strip()
-            head, sep, tail = candidate.rpartition("-")
-            if sep and tail.isdigit() and 3 <= len(tail) <= 5:
-                candidate = head
-            alt = policy_ref_at(row.get("at"), candidate)[0] if candidate else None
-            if alt and load_policies().get(alt):
-                canonical = candidate
-                pid = alt
-                model = candidate
-                row = dict(row, model=candidate)
-        if canonical is None:
+        # 原始模型优先，只有已知的快照后缀才尝试基名。不使用统计别名或出厂快照猜价。
+        if codearts_estimate_enabled() if estimate is None else estimate:
+            name = str(model or "").strip()
+            candidates = [name] if name else []
+            for suffix in _CODEARTS_SNAPSHOT_SUFFIXES:
+                if name.endswith(suffix) and len(name) > len(suffix):
+                    candidates.append(name[:-len(suffix)])
+                    break
+            if candidates and policies is None:
+                policies = load_policies()
+            for candidate in candidates:
+                ref, filled = policy_ref_at(row.get("at"), candidate, timeline=timeline)
+                match = policies.get(ref) if ref else None
+                if match and match.get("model") == candidate:
+                    pid, policy, backfilled = ref, match, filled
+                    model = candidate
+                    if row.get("model") != model:
+                        row = dict(row, model=model)
+                    break
+        if policy is None:
             cost = {"cny": 0.0, "known": False, "band": None,
                     "source": "codearts:unpriced", "source_at": None,
                     "backfilled": False}
             if details:
                 cost.update(_no_details())
             return cost
-    backfilled = False
-    if not pid:
-        pid, backfilled = policy_ref_at(row.get("at"), model)
-    policy = load_policies().get(pid) if pid else None
+    else:
+        if not pid:
+            pid, backfilled = policy_ref_at(row.get("at"), model, timeline=timeline)
+        if pid:
+            policy = (load_policies() if policies is None else policies).get(pid)
+    markup = (None if tables is None or len(tables) < 5
+              else tables[4].get(model, 1.0))
     if policy:
-        cost = compute_row(row, pricing=_doc_for(policy, model))
+        cost = compute_row(row, pricing=_doc_for(policy, model), markup=markup)
         cost["source"] = pid
         cost["source_at"] = _as_float(policy.get("first_seen"))
         cost["backfilled"] = backfilled
         if details:
             cost.update(_details_for(cost, policy_entry(policy), policy, model))
             if cost.get("known"):
-                markup = markup_for(model)
+                markup = markup_for(model) if markup is None else markup
                 cost["markup"] = markup
                 cost["markup_from"] = ("pricing-markup.json"
                                        if markup != 1.0 else None)
         return cost
-    doc = load_pricing()
+    doc = load_pricing() if tables is None else tables[3]
     entry = (doc.get("models") or {}).get(model)
-    cost = compute_row(row, pricing=doc)
+    cost = compute_row(row, pricing=doc, markup=markup)
     cost["source"] = "builtin"
     cost["source_at"] = None
     cost["backfilled"] = False
     if details:
         cost.update(_details_for(cost, entry, doc.get("meta"), model))
         if cost.get("known"):
-            markup = markup_for(model)
+            markup = markup_for(model) if markup is None else markup
             cost["markup"] = markup
             cost["markup_from"] = ("pricing-markup.json"
                                    if markup != 1.0 else None)
@@ -2811,3 +2819,15 @@ class PriceRefresher(threading.Thread):
             "timeline": timeline_path(),
             "logs": list(self.logs),
         }
+
+def codearts_estimate_generation(accounts_dir=None):
+    """Settings stamp for the estimate switch: changes on settings edits."""
+    directory = accounts_dir or _settings_dir_override or os.environ.get("ACCOUNTS_DIR")
+    if not directory:
+        return (None, None)
+    try:
+        import wb_settings
+        info = os.stat(wb_settings.settings_path(directory))
+        return (info.st_mtime_ns, info.st_size)
+    except OSError:
+        return (None, None)

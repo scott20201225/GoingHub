@@ -114,8 +114,10 @@ class AggregateHarness(unittest.TestCase):
         self._prev_data = wb_pricing.data_dir()
         self._prev_settings = wb_pricing._settings_dir_override
         self._prev_log = P.USAGE_LOG
+        self._prev_accounts = P.ACCOUNTS_DIR
         wb_pricing.set_data_dir(self.tmp)
         wb_pricing.set_settings_dir(self.accounts)
+        P.ACCOUNTS_DIR = self.accounts
 
         # 策略表与时间线：一条模型策略，行上的 cost_policy 与时间线回填都指它。
         doc = {"meta": {"usd_cny": 7.1},
@@ -166,6 +168,7 @@ class AggregateHarness(unittest.TestCase):
 
     def tearDown(self):
         P.USAGE_LOG = self._prev_log
+        P.ACCOUNTS_DIR = self._prev_accounts
         wb_pricing.set_data_dir(self._prev_data)
         wb_pricing.set_settings_dir(self._prev_settings)
 
@@ -326,6 +329,36 @@ class SwitchReadCountTests(AggregateHarness):
             self.assertTrue(wb_pricing.cost_for_row(dict(self.rows[0])).get("disabled"))
         finally:
             wb_pricing.pricing_enabled = original
+
+
+    def test_stats_settings_are_not_read_per_log_row(self):
+        calls = []
+        original = P._stats_settings
+
+        def counted():
+            if getattr(P._usage_scan_local, "stats", None) is None:
+                calls.append(1)
+            return original()
+
+        P._stats_settings = counted
+        try:
+            P._usage_snapshot_uncached()
+            self.assertEqual(len(calls), 1)
+            with open(self.log_path, "a", encoding="utf-8") as fh:
+                for row in self.rows:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            P._usage_snap_state.clear()
+            P._usage_snapshot_uncached()
+            self.assertEqual(len(calls), 2,
+                             "日志行数翻倍后仍然每轮只抓一份统计设置")
+            P._analytics_state.clear()
+            P._compute_usage_analytics_uncached()
+            self.assertEqual(len(calls), 3)
+            P._analytics_state.clear()
+            P._compute_usage_analytics_uncached()
+            self.assertEqual(len(calls), 4)
+        finally:
+            P._stats_settings = original
 
 
 class AggregateMatchesPerRowCostingTests(AggregateHarness):
@@ -620,9 +653,9 @@ class RowResultMemoTests(AggregateHarness):
                 counts["strftime"] += 1
             return real_strftime(fmt, *args, **kwargs)
 
-        def counted_cost(row, details=True, enabled=None):
+        def counted_cost(row, details=True, enabled=None, **kwargs):
             counts["cost"] += 1
-            return real_cost(row, details=details, enabled=enabled)
+            return real_cost(row, details=details, enabled=enabled, **kwargs)
 
         P.time.strftime = counted_strftime
         wb_pricing.cost_for_row = counted_cost

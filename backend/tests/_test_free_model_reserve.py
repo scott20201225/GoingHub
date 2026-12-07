@@ -19,7 +19,9 @@ No network: both remote-catalogue readers are stubbed in every test.
 import os
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _TMP = tempfile.mkdtemp(prefix="wb-free-model-")
@@ -208,6 +210,114 @@ class ReserveExemptsFreeModelTests(unittest.TestCase):
         account = self.make_account(1)
         account.reserve_credits = 0
         self.assertFalse(account.reserve_blocked("deepseek-v4.1-flash"))
+
+
+class BalanceParkExemptsFreeModelTests(unittest.TestCase):
+    def _make_account(self, remain=0, free_models=("hy4flash-free",)):
+        account = wb_accounts.Account({
+            "uid": "uid-balance-free-test",
+            "accessToken": "tok-test",
+            "expiresAt": time.time() + 3600,
+            "realm": "intl",
+            "enabled": True,
+            "credits": {"remain": remain, "used": 100, "size": 100},
+        })
+        account.free_models = frozenset(free_models)
+        return account
+
+    def test_balance_parked_allows_free_model_and_blocks_paid_or_unknown(self):
+        acc = self._make_account(remain=0, free_models=("hy4flash-free",))
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)", detail='{"code":14018}')
+
+        self.assertEqual(acc.throttle_wait(model="hy4flash-free"), 0.0)
+        self.assertTrue(acc.ready(model="hy4flash-free", refresh=False))
+        self.assertEqual(acc.unavailable_reason(model="hy4flash-free"), "")
+
+        self.assertGreater(acc.throttle_wait(model="claude-4.5-sonnet"), 0.0)
+        self.assertFalse(acc.ready(model="claude-4.5-sonnet", refresh=False))
+        self.assertIn("余额保护", acc.unavailable_reason(model="claude-4.5-sonnet"))
+
+        self.assertFalse(acc.ready(model="unknown-model-x", refresh=False))
+        self.assertFalse(acc.ready(model=None, refresh=False))
+
+    def test_blocked_by_model_cooldown_passes_model_to_reserve_blocked(self):
+        acc = self._make_account(remain=5, free_models=("hy4flash-free",))
+        acc.reserve_credits = 10
+        acc.model_cooldowns["hy4flash-free"] = time.time() + 120
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+        self.assertTrue(acc.blocked_by_model_cooldown(model="hy4flash-free"))
+
+    def test_non_balance_restrictions_still_block_free_model(self):
+        acc = self._make_account(remain=0)
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+        acc.enabled = False
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+
+        acc = self._make_account(remain=0)
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+        acc.token_expired = True
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+
+        acc = self._make_account(remain=0)
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+        acc.note_restricted(detail='{"code":11140}')
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+
+        acc = self._make_account(remain=0)
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+        acc.disabled_models = frozenset({"hy4flash-free"})
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+
+        acc = self._make_account(remain=0)
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+        acc.model_daily_token_limit = 1000
+        acc.model_daily_tokens = {"hy4flash-free": 1000}
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+
+        acc = self._make_account(remain=0)
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+        acc.cooldown_until = time.time() + 60
+        self.assertFalse(acc.ready(model="hy4flash-free", refresh=False))
+
+    def test_note_success_on_free_model_preserves_balance_protection(self):
+        acc = self._make_account(remain=0)
+        until = acc.note_balance_cooled(
+            "HTTP 429 (credits exhausted)", detail='{"code":14018}')
+
+        acc.note_success(model="hy4flash-free")
+
+        self.assertEqual(acc.balance_until, until)
+        self.assertEqual(acc.last_error, "HTTP 429 (credits exhausted)")
+        self.assertEqual(acc.last_error_detail, '{"code":14018}')
+        self.assertFalse(acc.ready(model="claude-4.5-sonnet", refresh=False))
+        self.assertTrue(acc.ready(model="hy4flash-free", refresh=False))
+
+    def test_apply_reserve_credits_populates_free_models_for_balance_parked_pool(self):
+        acc = self._make_account(remain=0, free_models=())
+        acc.note_balance_cooled("HTTP 429 (credits exhausted)")
+
+        class _StubPool:
+            def __init__(self, accounts):
+                self.accounts = accounts
+
+            def apply_reserve_credits(self, values=None, free_models=None):
+                for a in self.accounts:
+                    a.reserve_credits = int((values or {}).get(a.realm, 0))
+                    if free_models is not None:
+                        a.free_models = frozenset(free_models.get(a.realm) or ())
+                return values
+
+        stub_pool = _StubPool([acc])
+        with mock.patch.object(P, "POOL", stub_pool), \
+             mock.patch.object(P.wb_settings, "limit_values",
+                               return_value={"global": 0, "intl": 0, "cn": 0}), \
+             mock.patch.object(P, "free_models_by_realm",
+                               return_value={"intl": {"hy4flash-free"}, "cn": {"hy4free"}}):
+            P.apply_reserve_credits(refresh=False)
+
+        self.assertIn("hy4flash-free", acc.free_models)
+        self.assertTrue(acc.ready(model="hy4flash-free", refresh=False))
+        self.assertFalse(acc.ready(model="claude-4.5-sonnet", refresh=False))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ os.environ["WB_PROXY_USAGE_DIR"] = _TMP
 os.makedirs(os.environ["ACCOUNTS_DIR"], exist_ok=True)
 
 import wb_pricing
+import wb_proxy
 import wb_settings
 
 wb_pricing.set_data_dir(_TMP)
@@ -61,7 +62,6 @@ def row(model, realm="codearts", policy="codearts:unpriced"):
 class CodeartsPricingEstimateTests(unittest.TestCase):
     def setUp(self):
         wb_settings.set_codearts_pricing_estimate_enabled(os.environ["ACCOUNTS_DIR"], False)
-        wb_pricing._CODEARTS_ESTIMATE_CACHE.update({"key": None, "value": False})
 
     def test_default_off_keeps_unpriced(self):
         self.assertFalse(wb_settings.codearts_pricing_estimate_enabled(os.environ["ACCOUNTS_DIR"]))
@@ -84,6 +84,21 @@ class CodeartsPricingEstimateTests(unittest.TestCase):
         cost = wb_pricing.cost_for_row(row("totally-unknown-model-xyz"))
         self.assertFalse(cost["known"])
         self.assertEqual(cost["cny"], 0.0)
+
+    def test_row_cost_memo_follows_real_switch_round_trip(self):
+        sample = row("deepseek-v4.1-flash-1017")
+        wb_proxy._row_cost_memo.clear()
+        wb_settings.set_codearts_pricing_estimate_enabled(os.environ["ACCOUNTS_DIR"], False)
+        off = wb_proxy._row_cost(sample, wb_proxy._pricing_inputs(), True)
+        self.assertFalse(off["known"])
+        wb_settings.set_codearts_pricing_estimate_enabled(os.environ["ACCOUNTS_DIR"], True)
+        inputs = wb_proxy._pricing_inputs()
+        self.assertTrue(wb_proxy._row_cost(sample, inputs, True)["known"])
+        self.assertTrue(wb_proxy._row_cost(sample, inputs, True)["known"])
+        wb_settings.set_codearts_pricing_estimate_enabled(os.environ["ACCOUNTS_DIR"], False)
+        off_again = wb_proxy._row_cost(sample, wb_proxy._pricing_inputs(), True)
+        self.assertFalse(off_again["known"])
+        self.assertEqual(off_again["source"], "codearts:unpriced")
 
     def test_wb_rows_unaffected(self):
         wb_settings.set_codearts_pricing_estimate_enabled(os.environ["ACCOUNTS_DIR"], True)

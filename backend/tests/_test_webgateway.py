@@ -373,5 +373,65 @@ for path, status in (("/v1/tools/search", 200), ("/v1/tools/fetch", 403),
           and handler._json_extra_headers is None, row)
 
 print()
+print("[11] Anthropic multi-round usage is settled per real upstream round")
+streams = [object(), object()]
+accounts = [SimpleNamespace(uid="wb-round"), SimpleNamespace(uid="ca-round")]
+records = []
+
+
+class _RoundStream(object):
+    def __init__(self, marker):
+        self.marker = marker
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+round_streams = []
+
+
+def fake_cross(*args, **kwargs):
+    stream = _RoundStream(len(round_streams))
+    round_streams.append(stream)
+    index = len(round_streams) - 1
+    return stream, accounts[index], "max", "codearts" if index else "cn"
+
+
+handler = SimpleNamespace(
+    key_entry=None,
+    _key_id=lambda: "fixture-key",
+    _key_allowed_accounts=lambda: None,
+    _json=lambda code, body: body,
+)
+round_answers = [
+    {"usage": {"prompt_tokens": 10, "completion_tokens": 2}},
+    {"usage": {"prompt_tokens": 20, "completion_tokens": 3}},
+]
+with mock.patch.object(proxy.wb_realm_fallback, "open_cross_upstream", side_effect=fake_cross), \
+        mock.patch.object(proxy, "aggregate_stream", side_effect=round_answers), \
+        mock.patch.object(proxy, "internal_calls_from_chat",
+                          side_effect=[[{"name": "web_search", "arguments": "{}"}], []]), \
+        mock.patch.object(proxy, "_execute_web_tool", return_value="{}"), \
+        mock.patch.object(proxy, "_web_blocks_from_call", return_value=[]), \
+        mock.patch.object(proxy, "chat_to_messages", return_value={"content": [], "usage": {}}), \
+        mock.patch.object(proxy, "record_upstream_usage",
+                          side_effect=lambda *args, **kwargs: records.append((args, kwargs))):
+    reply = proxy.Handler._messages_web_loop(
+        handler, {"model": "m", "messages": []}, None, "cn", None,
+        "m", False, {}, 0.0, {"max_uses": 3})
+
+check("each upstream round is settled exactly once", len(records) == 2, records)
+check("real stream/account/realm/effort reach each settlement",
+      all(call[0][0] is round_streams[index]
+          and call[1]["account"] == accounts[index].uid
+          and call[1]["realm"] == ("codearts" if index else "cn")
+          and call[1]["effort"] == "max"
+          for index, call in enumerate(records)), records)
+check("the client still receives one final Anthropic message", isinstance(reply, dict), reply)
+
+print()
 print("PASS=%d FAIL=%d" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

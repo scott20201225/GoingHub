@@ -1,3 +1,24 @@
+## v2.4.5
+
+- **跨出口模型翻译、回退门禁、统计缓存与网关识别修复（[PR #83](https://github.com/niyouqianma/workbuddy2api-hub/pull/83)，感谢 [@DWDN](https://github.com/DWDN)）**：
+  - 新增 `wb_settings.resolve_exit_model()` 与 [`wb_realm_fallback.py`](../wb_realm_fallback.py) 内存目录门禁（不于请求线程联网）：CodeArts 带 `-1017` 等后缀的模型 id 回退/切出口时通过「互备模型表」准确翻译，无明确映射的同名模型先验证目标出口目录。透传 API Key `allowed_accounts` 至每条开流分支；显式 `realm_fallback_chain` 与旧 `intl→cn` 隔离去重。
+  - [`wb_proxy.py`](../wb_proxy.py) 保持上游 400/422 返回 HTTP 4xx 并附带原文、池空仍返 503，其余异常返 502；统一 `_stats_settings()` 快照签名，修改 `stats_model_aliases` 或 `codearts_pricing_estimate` 后无需重启即可刷新聚合与 ETag（[`tests/_test_exit_model_translation.py`](../tests/_test_exit_model_translation.py)）。
+  - 新增 [`wb_gateway_runtime.py`](../wb_gateway_runtime.py) 与 `_GATEWAY_MODULE_READY` 标记统一运行时网关识别；[`dashboard.html`](../dashboard.html) 设置页新增「互备模型表」「跨出口回退与互备」「请求统计归并与 CodeArts 估价」配置入口，用量页新增显式出口筛选（[`tests/_test_exit_settings_ui.js`](../tests/_test_exit_settings_ui.js)）。
+- **视觉接口图片格式兼容转换（[PR #84](https://github.com/niyouqianma/workbuddy2api-hub/pull/84)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)，`image_format_policy` 默认 `auto`）**：
+  - 新增 [`wb_image_format.py`](../wb_image_format.py)：基于 MIME + 文件魔数将 TIFF / SVG / AVIF / HEIC / HEIF / BMP / JP2 / ICO / TGA 转为 PNG / JPEG（BMP 纯 Python 转换，其余调用 ImageMagick/ffmpeg，含 32MB / 40MP / 超时防炸弹上限），失败返回 `415`；覆盖国际版、国内版（JSON / multipart）与 CodeArts 三出口，[`dashboard.html`](../dashboard.html) 媒体页新增「图片兼容」设置面板（[`tests/_test_image_format.py`](../tests/_test_image_format.py)、[`tests/_test_codearts_bmp_image.py`](../tests/_test_codearts_bmp_image.py)）。
+  - 合入时将 [`wb_codearts.py`](../wb_codearts.py) `_normalize_bmp_images()` 接入 `wb_gateway_runtime.resolve_accounts_dir()`，使未设置 `ACCOUNTS_DIR` 环境变量时也能读取配置策略。
+- **CodeArts 上游 5xx 如实透传 + 一次退避重试（[PR #85](https://github.com/niyouqianma/workbuddy2api-hub/pull/85)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)）**：
+  - 新增 `wb_codearts.CodeArtsServerError`，`open_chat()` 对上游 5xx（如 504 Backend timeout）仅做 1 次退避重试且不打账号冷却；[`wb_proxy.py`](../wb_proxy.py) `upstream_failure_response()` 与 PR #83 集成同时保留 4xx 透传与 5xx 原样透传并记录 `account_uid`（[`tests/_test_codearts_5xx_status.py`](../tests/_test_codearts_5xx_status.py)）。
+- **余额保护冷却豁免 `0.00x` 免费模型（[PR #86](https://github.com/niyouqianma/workbuddy2api-hub/pull/86)，感谢 [@Gaykerwan](https://github.com/Gaykerwan)）**：
+  - 账号触发 `429 / code: 14018` 或 `402` 进入 `balance_until` 余额保护停泊至 04:00 后，[`wb_accounts.py`](../wb_accounts.py) 与 [`wb_proxy.py`](../wb_proxy.py) 允许 `0.00x` 免费模型继续接单；若伪免费模型在 0 积分号仍返回 `14018`，则仅对该模型冷却至 04:00（[`tests/_test_free_model_reserve.py`](../tests/_test_free_model_reserve.py)）。
+- **CodeArts 上下文窗口与 9.5 MiB 图片总量双重护栏（[PR #87](https://github.com/niyouqianma/workbuddy2api-hub/pull/87)，感谢 [@baimocn](https://github.com/baimocn)）**：
+  - [`wb_codearts.py`](../wb_codearts.py) 新增 `_fit_context_window()`（含冷启动兜底 `_CONTEXT_FALLBACKS` 与按需压缩输出预留）与 `_check_image_budget()`（单请求 base64 图片总量超 9.5 MiB 提前返回明确 400 提示），提前拦住含糊的上游 400（[`tests/_test_codearts_context_window.py`](../tests/_test_codearts_context_window.py)）。
+- **CodeArts 流中 `param is invalid` 改为可重试 `429`（[PR #88](https://github.com/niyouqianma/workbuddy2api-hub/pull/88)，感谢 [@baimocn](https://github.com/baimocn)）**：
+  - [`wb_codearts.py`](../wb_codearts.py) `_raise_embedded(..., in_stream=True)` 在流启动后收到上游拒绝时抛出 `HTTP 429 UPSTREAM_STREAM_REJECTED`（触发退避重试 + 软冷却），首包仍保持 `400`（[`tests/_test_codearts_stream_rejection.py`](../tests/_test_codearts_stream_rejection.py)）。
+- **外部启动封装 `__main__` 别名守卫（[#82](https://github.com/niyouqianma/workbuddy2api-hub/issues/82)）**：
+  - [`wb_proxy.py`](../wb_proxy.py) 顶部注册 `sys.modules["wb_proxy"]` 时补充 `getattr(_main_mod, "__dict__", None) is globals()` 守卫，防止外部普通 `dict` `exec` 启动封装将 `wb_proxy` 别名错指到启动器模块。
+- **全量测试**：**365 个套件：277 个 Python + 88 个 JS，365 passed, 0 failed, 0 skipped**。
+
 ## v2.4.4
 
 - **修复 `python -m wb_proxy` / `python wb_proxy.py` 启动下所有对话接口报 `503 no usable account` 的严重回归（[#79](https://github.com/niyouqianma/workbuddy2api-hub/issues/79)，感谢 [@xiaobai-Lethe](https://github.com/xiaobai-Lethe)、[@dw2286](https://github.com/dw2286)、[@Eswink](https://github.com/Eswink)）**：

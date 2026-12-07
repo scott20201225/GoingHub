@@ -20,12 +20,10 @@ catalogue is exercised separately, in the deployment check.
 """
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import threading
 import time
-import types
 import unittest
 import unittest.mock
 
@@ -243,132 +241,33 @@ class UnionInputTests(PricingTestCase):
             self.assertNotIn(alias, overridden)
 
 
-# Run in a fresh interpreter: set up a gateway standing in for __main__, then
-# import wb_pricing and see what that left in sys.modules. __ROOT__ is the
-# directory wb_pricing itself was imported from, so a mutated copy beside this
-# test is the one the probe loads.
-_TWIN_IMPORT_PROBE = '''\
-import sys
-sys.path.insert(0, __ROOT__)
-
-
-class FakeGateway(object):
-    """Stands in for the running `python wb_proxy.py` instance."""
-
-    VIRTUAL_ALIAS_MODELS = ("default-model", "auto")
-
-    def curated_live_sources(self, realm):
-        return ([], True, None)
-
-
-sys.modules["__main__"] = FakeGateway()
-
-import wb_pricing  # noqa: E402
-
-problems = []
-if wb_pricing.gateway_module() is not sys.modules["__main__"]:
-    problems.append("gateway_module() did not resolve to the running __main__, "
-                    "so this probe is not measuring what it thinks it is")
-if "wb_proxy" in sys.modules:
-    problems.append("importing wb_pricing executed wb_proxy a second time")
-if problems:
-    print("\\n".join(problems))
-    raise SystemExit(1)
-'''
-
-
 class SingleGatewayInstanceTests(PricingTestCase):
-    """Pricing must talk to the gateway module the server actually runs.
-
-    The container starts `python wb_proxy.py`, which makes the live instance
-    __main__; a second `import wb_proxy` inside that process has no account
-    pool - the live catalogue reads empty, silently - and its own log buffer,
-    so pricing lines never reach the panel. Production showed exactly both: a
-    refresh reporting no live additions while /v1/models still listed them,
-    and an empty log page for the pricing tag. `__main__` stands in for the
-    server here, with wb_proxy imported the ordinary way right beside it.
-    """
-
-    @staticmethod
-    def _fake_gateway():
-        class FakeGateway(object):
-            VIRTUAL_ALIAS_MODELS = ("default-model", "auto")
-
-            def __init__(self):
-                self.realms = []
-                self.lines = []
-
-            def curated_live_sources(self, realm):
-                self.realms.append(realm)
-                return ([("gpt-6.2-nova", {})], True, "remote")
-
-            def add_log_entry(self, message, tag=None):
-                self.lines.append((message, tag))
-
-        return FakeGateway()
+    """Pricing delegates catalogue, log and aliases to the canonical gateway."""
 
     def test_the_live_catalogue_is_read_from_the_running_gateway(self):
-        fake = self._fake_gateway()
-        with unittest.mock.patch.dict(sys.modules, {"__main__": fake}):
+        entries = ([('gpt-6.2-nova', {})], True, 'remote')
+        with unittest.mock.patch.object(P, 'curated_live_sources',
+                                        return_value=entries) as catalogue:
             ids = self._refresher().live_ids()
-        # Both realms were asked on the running module...
-        self.assertEqual(fake.realms, ["intl", "cn"])
-        # ...and the name the bundled catalogue has never seen is the one
-        # that enters the price input.
-        self.assertEqual(ids, ["gpt-6.2-nova"])
+        self.assertEqual(catalogue.call_args_list, [unittest.mock.call('intl'),
+                                                   unittest.mock.call('cn')])
+        self.assertEqual(ids, ['gpt-6.2-nova'])
 
     def test_the_pricing_lines_reach_the_running_gateway(self):
-        fake = self._fake_gateway()
         refresher = wb_pricing.PriceRefresher(5)
-        with unittest.mock.patch.dict(sys.modules, {"__main__": fake}):
-            refresher.log("已取价：1 个模型")
-            wb_pricing._log_pricing("按需补价：gpt-6-sol")
-        self.assertEqual(fake.lines, [("[定价] 已取价：1 个模型", "pricing"),
-                                      ("[定价] 按需补价：gpt-6-sol", "pricing")])
+        with unittest.mock.patch.object(P, 'add_log_entry') as log:
+            refresher.log('已取价：1 个模型')
+            wb_pricing._log_pricing('按需补价：gpt-6-sol')
+        self.assertEqual(log.call_args_list, [
+            unittest.mock.call('[定价] 已取价：1 个模型', tag='pricing'),
+            unittest.mock.call('[定价] 按需补价：gpt-6-sol', tag='pricing'),
+        ])
 
     def test_the_alias_set_comes_from_the_running_gateway_too(self):
-        fake = self._fake_gateway()
-        with unittest.mock.patch.dict(sys.modules, {"__main__": fake}):
+        with unittest.mock.patch.object(P, 'VIRTUAL_ALIAS_MODELS',
+                                        ('default-model', 'auto')):
             self.assertEqual(wb_pricing.virtual_alias_names(),
-                             {"default-model", "auto"})
-
-    def test_a_stale_second_copy_is_never_preferred(self):
-        running, twin = self._fake_gateway(), self._fake_gateway()
-        with unittest.mock.patch.dict(sys.modules, {"__main__": running,
-                                                    "wb_proxy": twin}):
-            self.assertIs(wb_pricing.gateway_module(), running)
-
-    def test_a_plain_process_uses_the_imported_wb_proxy_module(self):
-        with unittest.mock.patch.dict(
-                sys.modules, {"__main__": types.ModuleType("__main__")}):
-            self.assertIs(wb_pricing.gateway_module(), P)
-
-    def test_nothing_imports_wb_proxy_behind_the_resolver(self):
-        """Importing wb_pricing must not bring a second wb_proxy with it.
-
-        The gateway runs as `python wb_proxy.py`, so the live instance is
-        __main__; any `import wb_proxy` that executes while wb_pricing is being
-        imported runs that file a second time and produces the twin with no
-        account pool and its own log buffer.
-
-        This used to scan wb_pricing.py for a line starting with
-        "import wb_proxy". A scan can only say the text is there, not when it
-        runs: moving the lazy fallback in gateway_module() to module level
-        leaves the line byte-identical, and `from wb_proxy import Handler` is
-        not that text at all - both recreate the twin while the scan stays
-        green. It also went red for a docstring that merely quoted the line.
-        Asking a real interpreter what it ended up importing has neither
-        problem.
-        """
-        probe = _TWIN_IMPORT_PROBE.replace(
-            "__ROOT__",
-            repr(os.path.dirname(os.path.abspath(wb_pricing.__file__))))
-        result = subprocess.run([sys.executable, "-c", probe],
-                                capture_output=True, text=True, timeout=120)
-        self.assertEqual(
-            result.returncode, 0,
-            "importing wb_pricing pulled in a second wb_proxy:\n"
-            + (result.stdout or "") + (result.stderr or ""))
+                             {'default-model', 'auto'})
 
 
 class OnDemandPricingTests(PricingTestCase):

@@ -2157,7 +2157,7 @@ class Account(object):
         if (not getattr(self, "is_paid_user", False)
                 and wb_tiers.requires_pro(model, self.realm)):
             return False
-        if self.reserve_blocked():
+        if self.reserve_blocked(model):
             return False
         if self.daily_limit_blocked():
             return False
@@ -2196,7 +2196,9 @@ class Account(object):
         # 会让人往 429 的方向查，而实际可能是上游连续断连触发的熔断（30 分钟
         # 起，与账号本身无关），或者余额保护这类完全不同的原因。
         penalties = [("熔断", self.breaker_until), ("降权", self.degrade_until),
-                     ("余额保护", self.balance_until), ("软限流冷却", self.cooldown_until)]
+                     ("软限流冷却", self.cooldown_until)]
+        if not (model and self.model_is_free(model)):
+            penalties.append(("余额保护", self.balance_until))
         if model:
             penalties.append(("模型 %s 冷却" % model, self.model_cooldowns.get(model, 0.0)))
         label, until = max(penalties, key=lambda item: item[1])
@@ -4274,8 +4276,9 @@ class Account(object):
             self.last_soft_at = 0.0
             self.breaker_until = 0.0
             self.degrade_until = 0.0
-            self.last_error = ""
-            self.last_error_detail = ""
+            if float(self.balance_until or 0.0) <= time.time():
+                self.last_error = ""
+                self.last_error_detail = ""
             self.cooldown_until = 0.0
             self.token_expired = False
             self.auth_failed_401 = False
@@ -4287,8 +4290,10 @@ class Account(object):
         now = time.time()
         with self._throttle_lock:
             wait = max(0.0, self.cooldown_until - now,
-                       self.balance_until - now, self.breaker_until - now,
+                       self.breaker_until - now,
                        self.degrade_until - now)
+            if not (model and self.model_is_free(model)):
+                wait = max(wait, self.balance_until - now)
             if model:
                 wait = max(wait, max(0.0, self.model_cooldowns.get(model, 0.0) - now))
         return wait

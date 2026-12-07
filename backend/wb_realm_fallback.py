@@ -10,9 +10,10 @@
 """
 import os
 import re
-import sys
 import threading
 import time
+
+from wb_gateway_runtime import gateway_module, resolve_accounts_dir as _accounts_dir
 
 MAX_CHAIN_ENTRIES = 8
 MAX_CHAIN_LEN = 200
@@ -23,19 +24,9 @@ _cache = {"key": None, "value": {}, "at": 0.0}
 _CACHE_TTL = 5.0
 
 
-def _existing_proxy():
-    """Return the already-loaded gateway module without importing a duplicate."""
-    main = sys.modules.get("__main__")
-    if (main is not None
-            and hasattr(main, "open_upstream_with_fallback")
-            and hasattr(main, "ACCOUNTS_DIR")):
-        return main
-    return sys.modules.get("wb_proxy")
-
-
 def log(message):
     try:
-        module = _existing_proxy()
+        module = gateway_module()
         if module is not None:
             module.log(message)
     except Exception:
@@ -62,16 +53,6 @@ def parse_chain(raw):
         if len(out) >= MAX_CHAIN_ENTRIES:
             break
     return out
-
-
-def _accounts_dir(accounts_dir=None):
-    if accounts_dir:
-        return accounts_dir
-    env = os.environ.get("ACCOUNTS_DIR")
-    if env:
-        return env
-    proxy = _existing_proxy()
-    return getattr(proxy, "ACCOUNTS_DIR", None) if proxy is not None else None
 
 
 def _settings_file(accounts_dir):
@@ -143,15 +124,11 @@ def targets(realm, accounts_dir=None):
 
 
 def _proxy():
-    module = _existing_proxy()
-    if module is not None:
-        return module
-    import wb_proxy as module  # noqa: F401
-    return module
+    return gateway_module(required=True)
 
 
-def serves(realm, model, allowed=None):
-    """目标出口此刻能否服务这个 id（不占名额）。"""
+def serves(realm, model, allowed=None, allow_unknown=False):
+    """只读检查目标出口；明确映射可越过尚未加载的 CodeArts 目录。"""
     proxy = _proxy()
     if realm == "codearts":
         codearts = proxy.wb_codearts
@@ -159,8 +136,17 @@ def serves(realm, model, allowed=None):
             config = codearts.load_config(proxy.ACCOUNTS_DIR)
             if not codearts.configured_config(config):
                 return False
-            pool = codearts.pool_for(config["accounts_dir"])
-            return pool.pick(model, allowed_accounts=allowed) is not None
+            pool = codearts.pool_for(config["accounts_dir"], trigger_auto=False)
+            with pool._lock:
+                accounts = list(pool.accounts)
+            return any(
+                (allowed is None or account.uid in allowed)
+                and account.healthy()
+                # 未配置映射的同名猜测必须有目录证明；运营者明确配置的
+                # 对等模型则只需健康、未被该模型负缓存排除。
+                and (allow_unknown or account.models)
+                and account.has_model(model) and account.model_usable(model)
+                for account in accounts)
         except Exception:
             return False
     try:
@@ -169,14 +155,81 @@ def serves(realm, model, allowed=None):
         return False
     if texts is None:
         return False
+    # `count_ready` 只问「有没有账号 ready」，并不核对这个 id 在不在该出口能服务
+    # 的集合里。别的出口的专用 id（如 CodeArts 的 -1017）因此会被判成「能服务」，
+    # 打到上游换一个 400。没有显式映射的「同名猜测」必须由目录证明。
+    #
+    # 只读进程内已经抓到的目录，绝不在这里联网：回退发生在主出口刚被限流的请求
+    # 线程里，`fetch_models()` 在缓存未命中时会同步拉上游（最多 ~20s，还持
+    # `_catalog_lock`），那会把一个退避中的请求变成二十秒的等待。
+    if not allow_unknown:
+        try:
+            cached = (getattr(proxy, "_models_cache", {}) or {}).get(realm) or {}
+            meta = (getattr(proxy, "_catalog_meta", {}) or {}).get(realm) or {}
+            # `/v1/models` 的清单只保留 UI 排序表里的 id（内置 39 个模型里只宣传
+            # 14 个），拿它当「能服务的全集」会把 25 个真实模型误判成不可用。
+            # 因此：只有数据来自上游时才用它否决，并把内置快照一并算作证据。
+            if str(meta.get("source") or "") in ("remote", "cache", "archive", "legacy"):
+                # 形状守卫：缓存一旦换了形状，这里宁可 fail-open（不否决）也
+                # 不要静默反转结论；只接受 {realm: {"data": [(id, meta), ...]}}。
+                payload = cached.get("data") if isinstance(cached, dict) else None
+                known = set()
+                if isinstance(payload, (list, tuple)):
+                    for item in payload:
+                        if isinstance(item, (tuple, list)) and len(item) == 2:
+                            known.add(str(item[0]).strip().lower())
+                static = getattr(proxy.wb_catalog,
+                                 "STATIC_CN_MODELS" if realm == "cn" else "STATIC_INTL_MODELS",
+                                 ()) or ()
+                for item in static:
+                    # 内置快照的条目形状不止一种：("id", meta) 元组、{"id": ...}
+                    # 字典、或裸字符串（见 _free_model_catalog 的同一套判断）。
+                    if isinstance(item, tuple):
+                        mid = item[0] if item else None
+                    elif isinstance(item, dict):
+                        mid = item.get("id")
+                    else:
+                        mid = item
+                    if mid:
+                        known.add(str(mid).strip().lower())
+                if known and str(model or "").strip().lower() not in known:
+                    log("[realm-fallback] %s 目录里没有 %r（source=%s），跳过"
+                        % (realm, model, meta.get("source")))
+                    return False
+        except Exception:
+            pass
     try:
         return texts.count_ready(realm=realm, model=model, allowed=allowed) > 0
     except Exception:
         return False
 
 
+def _model_allowed(candidate, requested, allowed_models=None):
+    """换目标模型时重新应用全局封锁与 Key 模型限制。"""
+    proxy = _proxy()
+    if proxy.is_model_banned(candidate):
+        return False
+    if not allowed_models:
+        return True
+    import wb_settings
+    key_stub = {"models": list(allowed_models)}
+    if wb_settings.key_allows_model(key_stub, candidate):
+        return True
+    # 运营者允许统一名，就允许该统一名在目标出口明确配置的模型；
+    # 不再从任意数字后缀猜测一个目标并继承权限。
+    try:
+        table = wb_settings.effective_unified_models(_accounts_dir())
+    except Exception:
+        table = {}
+    for name, mapping in table.items():
+        if (wb_settings.key_allows_model(key_stub, name)
+                and candidate in (mapping or {}).values()):
+            return True
+    return False
+
+
 def allow_fallback_for(handler):
-    """按 handler 的显式出口判定回退；测试桩没有 _request_realm 时按非显式处理。"""
+    """只有 Key 绑定可被 preference 软化；header/query 显式出口永远不回退。"""
     getter = getattr(handler, "_request_realm", None)
     explicit = ""
     if callable(getter):
@@ -184,34 +237,72 @@ def allow_fallback_for(handler):
             explicit = getter()
         except Exception:
             explicit = ""
+    if not explicit:
+        return True
+    headers = getattr(handler, "headers", None)
+    header = headers.get("X-Realm") if hasattr(headers, "get") else None
+    try:
+        from urllib.parse import parse_qs, urlparse
+        query = parse_qs(urlparse(str(getattr(handler, "path", "") or "")).query)
+        query_realm = (query.get("realm") or [None])[0]
+    except Exception:
+        query_realm = None
+    if header or query_realm:
+        return False
+    key_getter = getattr(handler, "_key_realm", None)
+    bound = key_getter() if callable(key_getter) else ""
+    if bound and explicit == bound:
+        return allow_fallback(True)
     return allow_fallback(bool(explicit))
 
 
-def model_for(model, target_realm, allowed=None):
-    """目标出口要用的模型 id；空串表示「没把握是同款」。"""
+def model_for(model, target_realm, allowed=None, allowed_models=None):
+    """解析目标模型，并标记哪些候选来自运营者显式统一映射。"""
     model = str(model or "").strip()
     if not model:
         return ""
     candidates = []
+    seen = set()
+
+    def add(value, explicit=False):
+        """有序去重：同一个 id 允许出现两次（先「要目录证明」，再「显式可信」）。"""
+        value = str(value or "").strip()
+        if not value:
+            return
+        marker = (value, bool(explicit))
+        if marker in seen:
+            return
+        seen.add(marker)
+        candidates.append(marker)
+
     try:
         import wb_settings
-        mapped = wb_settings.resolve_unified_model(
-            model, target_realm, _accounts_dir())
-        if mapped and mapped != model:
-            candidates.append(mapped)
+        directory = _accounts_dir()
+        # 顺序：先按「统一模型表 + 反查」把别的出口的 id 翻成本出口的 id；这是
+        # 回退能否真正成功的关键（CA 的 -1017 在国内版上游不存在）。
+        resolved, translated = wb_settings.resolve_exit_model(
+            model, target_realm, directory)
+        if translated and resolved:
+            # 先要求目录证明；目录里没有（或冷目录）时再退回「显式映射可信」。
+            add(resolved, False)
+            add(resolved, True)
+        # 入口改写遇到多条等价映射会拒绝猜测；回退这里可以把所有候选都交
+        # 给 serves 按目标出口的真实目录筛一遍（例如 kimi-k3 在 cn 侧既可能
+        # 叫 kimi-k3-1 也可能叫 kimi-k3.1-pro，只有目录知道是哪个）。
+        for candidate in wb_settings.reverse_exit_candidates(
+                model, target_realm, directory):
+            add(candidate, False)
+            add(candidate, True)
+        mapped = wb_settings.resolve_unified_model(model, target_realm, directory)
+        if mapped:
+            add(mapped, mapped != model)
     except Exception:
         pass
-    candidates.append(model)
-    stripped = _SUFFIX_RE.sub("", model)
-    if stripped != model:
-        candidates.append(stripped)
-    seen = set()
-    for candidate in candidates:
-        low = candidate.lower()
-        if low in seen:
+    add(model)
+    for candidate, explicit in candidates:
+        if not _model_allowed(candidate, model, allowed_models):
             continue
-        seen.add(low)
-        if serves(target_realm, candidate, allowed):
+        if serves(target_realm, candidate, allowed, allow_unknown=explicit):
             return candidate
     return ""
 
@@ -263,18 +354,27 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                 return stream, account, effort, "codearts"
             stream, account, effort = _open_codearts(payload, session_key, allowed_accounts)
             return stream, account, effort, "codearts"
+        fallback_kwargs = dict(kwargs)
+        if allowed_accounts is not None:
+            fallback_kwargs["allowed_accounts"] = allowed_accounts
         stream, account, effort = proxy.open_upstream_with_fallback(
             payload, session_key=session_key, target_realm=realm,
-            allow_realm_fallback=allow_realm_fallback, **kwargs)
+            allow_realm_fallback=allow_realm_fallback, **fallback_kwargs)
         return stream, account, effort, str(getattr(account, "realm", "") or realm)
+    route_targets = targets(realm) if allow_realm_fallback else []
+    # 有显式新链目标时严格按链；没有目标时才让旧 intl→cn 包装器兜底。
+    # 否则 `intl>cn` 会重复尝试 cn，`intl>codearts` 又会先走未配置的 cn。
+    legacy_first = allow_realm_fallback and not route_targets
     plan = [realm]
-    if allow_realm_fallback:
-        for target in targets(realm):
-            if target not in plan:
-                plan.append(target)
+    for target in route_targets:
+        if target not in plan:
+            plan.append(target)
     error = None
+    allowed_models = kwargs.get("allowed_models")
     for index, target in enumerate(plan):
-        model = requested if index == 0 else model_for(requested, target, allowed_accounts)
+        model = (requested if index == 0 else
+                 model_for(requested, target, allowed_accounts,
+                           allowed_models=allowed_models))
         if index and not model:
             log("[realm-fallback] 跳过 %s：没有 %r 的对等模型" % (target, requested))
             continue
@@ -285,9 +385,16 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
             elif target == "codearts":
                 stream, account, effort = _open_codearts(body, session_key, allowed_accounts)
             else:
+                attempt_kwargs = dict(kwargs)
+                if allowed_accounts is not None:
+                    attempt_kwargs["allowed_accounts"] = allowed_accounts
+                if index:
+                    # 源出口预构建的 body 只属于源模型；换目标后必须重建。
+                    attempt_kwargs.pop("prebuilt_body", None)
                 stream, account, effort = proxy.open_upstream_with_fallback(
                     body, session_key=session_key, target_realm=target,
-                    allow_realm_fallback=False, **kwargs)
+                    allow_realm_fallback=(legacy_first if index == 0 else False),
+                    **attempt_kwargs)
             served = ("codearts" if target == "codearts"
                       else str(getattr(account, "realm", "") or target))
             if index:

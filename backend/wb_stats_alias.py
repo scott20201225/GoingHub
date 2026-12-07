@@ -9,16 +9,11 @@
 小写匹配），默认空表 = 逐字节保持原行为。
 """
 import os
-import sys
-import threading
-import time
+
+from wb_gateway_runtime import resolve_accounts_dir as _accounts_dir
 
 MAX_ALIASES = 200
 MAX_NAME_LEN = 200
-_CACHE_TTL = 5.0
-
-_lock = threading.Lock()
-_cache = {"key": None, "value": {}, "at": 0.0}
 
 
 def normalize_aliases(raw):
@@ -41,76 +36,36 @@ def normalize_aliases(raw):
     return out
 
 
-def _existing_proxy():
-    """Return the already-loaded gateway module without importing a duplicate."""
-    main = sys.modules.get("__main__")
-    if (main is not None
-            and hasattr(main, "open_upstream_with_fallback")
-            and hasattr(main, "ACCOUNTS_DIR")):
-        return main
-    return sys.modules.get("wb_proxy")
-
-
-def _accounts_dir(accounts_dir=None):
-    if accounts_dir:
-        return accounts_dir
-    env = os.environ.get("ACCOUNTS_DIR")
-    if env:
-        return env
-    proxy = _existing_proxy()
-    return getattr(proxy, "ACCOUNTS_DIR", None) if proxy is not None else None
-
-
-def _settings_file(accounts_dir):
+def aliases(accounts_dir=None):
+    """当前目录的别名表；复用 settings.json 的解析缓存，不另设 TTL。"""
     import wb_settings
     directory = _accounts_dir(accounts_dir)
-    if not directory:
-        return None
-    try:
-        return wb_settings.settings_path(directory)
-    except Exception:
-        return None
+    return wb_settings.stats_model_aliases(directory) if directory else {}
 
 
-def aliases(accounts_dir=None):
-    """当前别名表（按 settings.json 的 mtime/size 缓存，5 秒 TTL 兜底）。"""
-    directory = _accounts_dir(accounts_dir)
-    path = _settings_file(directory)
-    if not path:
-        return {}
-    now = time.monotonic()
-    try:
-        info = os.stat(path)
-        key = (path, info.st_mtime, info.st_size)
-    except OSError:
-        key = (path, None, None)
-    with _lock:
-        if _cache["key"] == key and (now - _cache["at"]) < _CACHE_TTL:
-            return _cache["value"]
-    value = {}
-    if key[1] is not None and directory:
-        try:
-            import wb_settings
-            value = normalize_aliases(
-                wb_settings.load(directory).get("stats_model_aliases"))
-        except Exception:
-            value = {}
-    with _lock:
-        _cache.update({"key": key, "value": value, "at": now})
-    return value
-
-
-def canonical(model, accounts_dir=None):
-    """把模型 id 归并到主 id（仅统计用）；表为空时原样返回。"""
+def canonical(model, accounts_dir=None, *, table=None):
+    """仅统计用。扫描须传入已读的 table（空表也不再读设置）。"""
     if not model:
         return model
-    table = aliases(accounts_dir)
+    if table is None:
+        table = aliases(accounts_dir)
     if not table:
         return model
     return table.get(str(model).strip().lower(), model)
 
+def generation(accounts_dir=None):
+    """Settings stamp: changes whenever settings.json changes."""
+    import wb_settings
+    directory = _accounts_dir(accounts_dir)
+    if not directory:
+        return (None, None)
+    try:
+        info = os.stat(wb_settings.settings_path(directory))
+        return (info.st_mtime_ns, info.st_size)
+    except OSError:
+        return (None, None)
+
 
 def reset_cache():
-    """测试用：清掉缓存。"""
-    with _lock:
-        _cache.update({"key": None, "value": {}, "at": 0.0})
+    """Kept for callers that used to clear a TTL cache."""
+    pass

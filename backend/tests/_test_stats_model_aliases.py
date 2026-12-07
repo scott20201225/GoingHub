@@ -90,6 +90,91 @@ class StatsModelAliasesTests(unittest.TestCase):
         raw = {row.get("model") for row in rows}
         self.assertIn("deepseek-v4.1-flash-1017", raw)
 
+    def test_alias_change_invalidates_cached_aggregates(self):
+        # 真实生产包装器：perf、snapshot、analytics 与它们的 ETag 一起预热。
+        before = wb_proxy.perf_stats(realm="all").get("by_model") or {}
+        snap_before = wb_proxy.usage_snapshot(realm="all")
+        analytics_before = wb_proxy.compute_usage_analytics(realm="all")
+        self.assertIn("deepseek-v4.1-flash-1017", before)
+        self.assertIn("deepseek-v4.1-flash-1017", snap_before["by_model"])
+        self.assertIn("deepseek-v4.1-flash-1017",
+                      {row["model"] for row in analytics_before["models"]})
+        old_tags = (wb_proxy.perf_stats_etag(realm="all"),
+                    wb_proxy.usage_snapshot_etag(realm="all"),
+                    wb_proxy.usage_analytics_etag(realm="all"))
+        # 改设置后不再手动清任何 wb_proxy 缓存或增量状态。
+        wb_settings.set_stats_model_aliases(os.environ["ACCOUNTS_DIR"], {
+            "deepseek-v4.1-flash-1017": "deepseek-v4.1-flash"})
+        after = wb_proxy.perf_stats(realm="all").get("by_model") or {}
+        snap_after = wb_proxy.usage_snapshot(realm="all")
+        analytics_after = wb_proxy.compute_usage_analytics(realm="all")
+        self.assertNotIn("deepseek-v4.1-flash-1017", after)
+        self.assertIn("deepseek-v4.1-flash", after)
+        self.assertNotIn("deepseek-v4.1-flash-1017", snap_after["by_model"])
+        self.assertNotIn("deepseek-v4.1-flash-1017",
+                         {row["model"] for row in analytics_after["models"]})
+        new_tags = (wb_proxy.perf_stats_etag(realm="all"),
+                    wb_proxy.usage_snapshot_etag(realm="all"),
+                    wb_proxy.usage_analytics_etag(realm="all"))
+        self.assertTrue(all(old and new and old != new
+                            for old, new in zip(old_tags, new_tags)))
+
+    def test_cache_key_and_fold_share_one_settings_snapshot(self):
+        wb_proxy._snap_cache.clear()
+        wb_proxy._usage_snap_state.clear()
+        wb_settings.set_stats_model_aliases(os.environ["ACCOUNTS_DIR"], {})
+        original = wb_proxy._usage_snapshot_uncached
+
+        def change_after_scope(*args, **kwargs):
+            # 模拟“键已经按空别名算好，此刻另一线程改成归并”。
+            wb_settings.set_stats_model_aliases(os.environ["ACCOUNTS_DIR"], {
+                "deepseek-v4.1-flash-1017": "deepseek-v4.1-flash"})
+            return original(*args, **kwargs)
+
+        wb_proxy._usage_snapshot_uncached = change_after_scope
+        try:
+            first = wb_proxy.usage_snapshot(realm="all")
+            self.assertIn("deepseek-v4.1-flash-1017", first["by_model"])
+            wb_settings.set_stats_model_aliases(os.environ["ACCOUNTS_DIR"], {})
+            second = wb_proxy.usage_snapshot(realm="all")
+            self.assertIn("deepseek-v4.1-flash-1017", second["by_model"])
+        finally:
+            wb_proxy._usage_snapshot_uncached = original
+
+    def test_same_offset_with_new_signature_rewrites_checkpoint(self):
+        kind, realm = "snapshot", None
+        old_state = wb_proxy._usage_snap_state.get(realm)
+        old_written = wb_proxy._usage_cache_stats_written.get((kind, realm))
+        had_written = (kind, realm) in wb_proxy._usage_cache_stats_written
+        old_collect = wb_proxy._usage_cache_collect_kind
+        old_write = wb_proxy._usage_cache_write_kind
+        writes = []
+        wb_proxy._usage_snap_state[realm] = {"stats_key": "new-signature"}
+        wb_proxy._usage_cache_stats_written[(kind, realm)] = "old-signature"
+        wb_proxy._usage_cache_progress[kind] = 100
+        wb_proxy._usage_cache_checkpointed[kind] = 100
+        wb_proxy._usage_cache_collect_kind = lambda value: (
+            [{"realm": realm, "stats_key": "new-signature"}], 100)
+        wb_proxy._usage_cache_write_kind = lambda value, entries: writes.append(entries)
+        try:
+            self.assertTrue(wb_proxy._usage_cache_maybe_save(kind, 100))
+            self.assertEqual(writes, [[{"realm": realm, "stats_key": "new-signature"}]])
+            self.assertEqual(wb_proxy._usage_cache_stats_written[(kind, realm)],
+                             "new-signature")
+        finally:
+            wb_proxy._usage_cache_collect_kind = old_collect
+            wb_proxy._usage_cache_write_kind = old_write
+            if old_state is None:
+                wb_proxy._usage_snap_state.pop(realm, None)
+            else:
+                wb_proxy._usage_snap_state[realm] = old_state
+            if had_written:
+                wb_proxy._usage_cache_stats_written[(kind, realm)] = old_written
+            else:
+                wb_proxy._usage_cache_stats_written.pop((kind, realm), None)
+            wb_proxy._usage_cache_progress.pop(kind, None)
+            wb_proxy._usage_cache_checkpointed.pop(kind, None)
+
     def test_normalize_edges(self):
         norm = wb_stats_alias.normalize_aliases
         self.assertEqual(norm({" A ": "B", "x": "", "y": None, "same": "same"}),
