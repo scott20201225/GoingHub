@@ -118,6 +118,7 @@ class Scheduler:
         self.checkin_hours = [9, 21]
         self.travel_hours = [9, 21]
         self.codearts_checkin_hours = self.checkin_hours
+        self.raccoon_checkin_hours = self.checkin_hours
         self.cn_rewards_tasks = ()
         self.cn_rewards_state = {}
         self.keepalive_hours = [22]      # 每日 22:00 集中 Token 保活检查
@@ -138,6 +139,7 @@ class Scheduler:
         # CodeArts 独立 30 分钟保活巡检：WorkBuddy 的 keepalive_hours 是每天
         # 22:00 一次，对华为 token 来说太稀；这里只刷新快过期的账号。
         self._last_codearts_keepalive = 0.0
+        self._last_raccoon_keepalive = 0.0
         # 启动后第一次巡检要补跑当天还没活跃的国际版账号：进程在时段内停过
         # （或调度线程被卡住）时，旧实现只能等下一个时段，最多再等 12 小时。
         self._catchup_pending = True
@@ -217,6 +219,13 @@ class Scheduler:
                     self._run_codearts_keepalive(True)
                 except Exception as exc:
                     self.log(f"CodeArts 定时保活异常: {exc}")
+            if (self.enabled
+                    and time.time() - self._last_raccoon_keepalive >= 3600):
+                self._last_raccoon_keepalive = time.time()
+                try:
+                    self._run_raccoon_keepalive(True)
+                except Exception as exc:
+                    self.log(f"小浣熊定时保活异常: {exc}")
             # 每 30 秒检查一次当前整点
             now = time.localtime()
             cur_hour = now.tm_hour
@@ -382,6 +391,7 @@ class Scheduler:
         self.checkin_hours = checkin
         self.travel_hours = travel
         self.codearts_checkin_hours = hours["checkin"]
+        self.raccoon_checkin_hours = hours["checkin"]
         self.keepalive_hours = hours["keepalive"]
         self.cat_hours = hours["cat"]
         self.daily_chat_times = times
@@ -488,6 +498,7 @@ class Scheduler:
                       or (regular and (force or cycle_hour in self.travel_hours)))
         run_claim = "claim" in cn_rewards
         codearts_checkin = regular and (force or cycle_hour in self.codearts_checkin_hours)
+        raccoon_checkin = regular and (force or cycle_hour in self.raccoon_checkin_hours)
         run_keepalive = regular and (force or cycle_hour in self.keepalive_hours)
         run_cat = regular and (force or cycle_hour in self.cat_hours)
         if not self.pool:
@@ -503,7 +514,9 @@ class Scheduler:
 
         if not accounts and not (
                 self._codearts_checkin_pending(codearts_checkin)
-                or self._codearts_keepalive_pending(run_keepalive)):
+                or self._codearts_keepalive_pending(run_keepalive)
+                or self._raccoon_checkin_pending(raccoon_checkin)
+                or self._raccoon_keepalive_pending(run_keepalive)):
             self.log("暂无可用的活跃账号，跳过本次巡检")
             return
         # 时段永远存在（面板留空时是「今天随机抽的两个」），所以国际版活跃只按
@@ -661,7 +674,9 @@ class Scheduler:
 
         codearts_checkin_count = self._run_codearts_checkin(codearts_checkin)
         codearts_keepalive_count = self._run_codearts_keepalive(run_keepalive)
-        self.log(f"巡检完成：Token保活 {refreshed_count} 个，国内签到 {checkin_count} 个，CodeArts 签到 {codearts_checkin_count} 个，CodeArts 保活 {codearts_keepalive_count} 个，活跃上报 {report_count} 个，猫猫日常 {travel_count} 个，国际活跃 {daily_chat_count} 个")
+        raccoon_checkin_count = self._run_raccoon_checkin(raccoon_checkin)
+        raccoon_keepalive_count = self._run_raccoon_keepalive(run_keepalive)
+        self.log(f"巡检完成：Token保活 {refreshed_count} 个，国内签到 {checkin_count} 个，CodeArts 签到 {codearts_checkin_count} 个，CodeArts 保活 {codearts_keepalive_count} 个，小浣熊签到 {raccoon_checkin_count} 个，小浣熊保活 {raccoon_keepalive_count} 个，活跃上报 {report_count} 个，猫猫日常 {travel_count} 个，国际活跃 {daily_chat_count} 个")
         return True
 
     def _codearts_keepalive_pending(self, run_keepalive):
@@ -772,6 +787,106 @@ class Scheduler:
                          f"{res.get('message') or ''}")
             else:
                 self.log(f"! CodeArts 账号 [{uid8}] 自动签到未成功: "
+                         f"{res.get('message') or ''}")
+            time.sleep(1.0)
+        return checked
+
+    def _raccoon_keepalive_pending(self, run_keepalive):
+        if not run_keepalive:
+            return False
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return False
+        try:
+            import wb_raccoon
+            cfg = wb_raccoon.load_config(directory)
+            if not cfg.get("enabled"):
+                return False
+            pool = wb_raccoon.pool_for(directory, trigger_auto=False)
+            skew = float(cfg.get("refresh_skew_seconds", wb_raccoon.REFRESH_SKEW))
+        except Exception:
+            return False
+        return any((not acct.disabled) and acct.needs_refresh(skew)
+                   for acct in pool.accounts)
+
+    def _run_raccoon_keepalive(self, run_keepalive):
+        if not run_keepalive:
+            return 0
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return 0
+        try:
+            import wb_raccoon
+            cfg = wb_raccoon.load_config(directory)
+            if not cfg.get("enabled"):
+                return 0
+            res = wb_raccoon.keepalive(cfg)
+        except Exception as exc:
+            self.log(f"小浣熊自动保活失败: {exc}")
+            return 0
+        refreshed = int(res.get("refreshed") or 0)
+        if refreshed:
+            self.log(f"✓ 小浣熊自动保活续期 {refreshed} 个账号")
+        return refreshed
+
+    def _raccoon_checkin_pending(self, run_checkin):
+        if not run_checkin:
+            return False
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return False
+        try:
+            import wb_raccoon
+            cfg = wb_raccoon.load_config(directory)
+            if not cfg.get("enabled") or not cfg.get("credits_auto_claim", True):
+                return False
+            pool = wb_raccoon.pool_for(directory, trigger_auto=False)
+        except Exception:
+            return False
+        return any(not acct.disabled and getattr(acct, "tasks_enabled", True)
+                   for acct in pool.accounts)
+
+    def _run_raccoon_checkin(self, run_checkin):
+        if not run_checkin:
+            return 0
+        directory = getattr(self.pool, "dir", "") or ""
+        if not directory:
+            return 0
+        try:
+            import wb_raccoon
+            cfg = wb_raccoon.load_config(directory)
+        except Exception as exc:
+            self.log(f"小浣熊自动签到读取配置失败: {exc}")
+            return 0
+        if not cfg.get("enabled") or not cfg.get("credits_auto_claim", True):
+            return 0
+        try:
+            pool = wb_raccoon.pool_for(directory, trigger_auto=False)
+        except Exception as exc:
+            self.log(f"小浣熊自动签到读取账号失败: {exc}")
+            return 0
+        checked = 0
+        now = time.time()
+        for acct in list(pool.accounts):
+            uid8 = (acct.uid or "?")[:8]
+            if acct.disabled or not getattr(acct, "tasks_enabled", True):
+                continue
+            if acct.cool_until > now:
+                self.log(f"跳过小浣熊账号 [{uid8}]：冷却中")
+                continue
+            if acct.checked_in_today(now):
+                continue
+            try:
+                res = wb_raccoon.checkin(cfg, acct.uid)
+            except Exception as exc:
+                self.log(f"! 小浣熊账号 [{uid8}] 自动签到失败: {exc}")
+                continue
+            if res.get("ok"):
+                checked += 1
+                self.log(f"✓ 小浣熊账号 [{uid8}] 自动签到成功: "
+                         f"{res.get('message') or ''}")
+            else:
+                self.log(f"! 小浣熊账号 [{uid8}] 自动签到未成功: "
                          f"{res.get('message') or ''}")
             time.sleep(1.0)
         return checked

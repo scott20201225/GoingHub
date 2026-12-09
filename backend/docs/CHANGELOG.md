@@ -1,3 +1,16 @@
+## v2.5.0
+
+- **商汤小浣熊（Raccoon）原生第四出口（默认关闭，`realm="raccoon"`）**：
+  - 新增纯 Python 标准库模块 [`wb_raccoon.py`](../wb_raccoon.py) 并在 [`release/portable.txt`](../release/portable.txt) 注册便携打包清单，默认 `enabled: false` 不影响既有 `intl` / `cn` / `codearts` 出口。
+  - **三种接入方式**：浏览器 OAuth 环回授权（`/auth/callback` 自动回跳或远端手动回调中转）、本机桌面端 `auth.json` 只读扫描脱敏预览与一键导入、以及凭证粘贴导入（支持完整 JSON、回调 URL、`ac_...` 授权码、裸 JWT 与 `refresh_token`）。
+  - **认证与协议健壮性**：单飞 token 续期与 30 天 IAM 会话到顶检测（`session_capped`）、IAM `/iam/confirm`、`/devices_current_bind` 可信设备绑定（含 `100002` 已绑定识别）、`/model_catalog` 实时目录发现（含隐藏模型开关）、SSE 首帧预读拦截、`title` 转移至 `X-RACCOON-Title` 请求头（UTF-8 安全编码）、思考模型 `temperature` 剥离、`min_output_tokens` 兜底与 `max_tokens` 范围报错自动夹紧重发。
+  - **多接口路由与生图/改图**：[`wb_proxy.py`](../wb_proxy.py)、[`wb_settings.py`](../wb_settings.py)、[`wb_realm_fallback.py`](../wb_realm_fallback.py)、[`wb_pricing.py`](../wb_pricing.py)、[`wb_scheduler.py`](../wb_scheduler.py) 全面接入小浣熊出口，支持 `/v1/models?realm=raccoon`、`/v1/chat/completions`、`/v1/responses`、`/v1/messages` 以及 `/v1/images/generations` 与 `/v1/images/edits`（`multipart/form-data`，自动尺寸夹紧至 `3840` / `3840x2160`），并支持跨出口互备回退、同名策略估价开关（`raccoon_pricing_estimate`）、自动保活与每日签到。
+  - **看板 UI 与双语文档**：[`dashboard.html`](../dashboard.html) 新增小浣熊出口卡片、账号池管理、登录/导入与积分明细弹窗、「设置 → 小浣熊 (Raccoon) 接入」、互备模型表 `小浣熊` 列与 API Key 绑定选择器；[`README.md`](../README.md) 与 [`README_EN.md`](../README_EN.md) 同步更新用法并致谢 `rsfree/xhx2api` 与 `aimod-cc/Agent2API`（[`tests/_test_raccoon_native.py`](../tests/_test_raccoon_native.py)、[`tests/_test_raccoon_routing.py`](../tests/_test_raccoon_routing.py)、[`tests/_test_raccoon_ui.js`](../tests/_test_raccoon_ui.js)）。
+- **兼容性与测试门禁修复**：
+  - [`wb_proxy.py`](../wb_proxy.py) `_request_realm()` 兼容无 `.headers` 属性的最小测试桩，避免 `/v1/images/*` 测试报错。
+  - [`tests/_test_logstore_idle_cache.py`](../tests/_test_logstore_idle_cache.py) 使用动态当前时间戳替代硬编码日期，避免 7 天保留窗口到期导致假失败。
+- **全量测试**：**368 个套件：279 个 Python + 89 个 JS，368 passed, 0 failed, 0 skipped**。
+
 ## v2.4.5
 
 - **跨出口模型翻译、回退门禁、统计缓存与网关识别修复（[PR #83](https://github.com/niyouqianma/workbuddy2api-hub/pull/83)，感谢 [@DWDN](https://github.com/DWDN)）**：

@@ -22,7 +22,7 @@
 This project is for protocol research and personal use only. Prefer the official client, do not use your primary account, and do not resell or share access.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.4.5-2496ED?style=flat-square" alt="Version 2.4.5"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.5.0-2496ED?style=flat-square" alt="Version 2.5.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
@@ -32,10 +32,10 @@ This project is for protocol research and personal use only. Prefer the official
 
 ## 核心特性
 
-- **标准 API 兼容**：将 WorkBuddy（国际版/国内版）与 CodeArts 封装为标准 OpenAI 格式（Chat Completions / Responses），无缝支持 Codex、Claude Code、NextChat 等各类客户端。
+- **标准 API 兼容**：将 WorkBuddy（国际版/国内版）、CodeArts 与商汤小浣熊（Raccoon）封装为标准 OpenAI 格式（Chat Completions / Responses），无缝支持 Codex、Claude Code、NextChat 等各类客户端。
 - **开箱即用与多端部署**：便携版免装环境（Windows 自带精简运行时），支持 Docker、NAS（群晖/飞牛）一键部署及 OpenWrt 路由器固件。
 - **多账号池与出口隔离**：支持浏览器 OAuth 快速导入、每账号独立出口代理槽绑定、设备指纹隔离、自动故障转移与配额轮转。
-- **自动化福利与签到**：内置国内版成长任务、星巴克 / 记者节运营活动、小程序任务、加油站签到与猫猫旅行，支持国际版每日活跃会话与 CodeArts 自动签到；手机 App 对话、公众号关注与公益捐赠等必须真实完成的任务只提示、不伪造。
+- **自动化福利与签到**：内置国内版成长任务、星巴克 / 记者节运营活动、小程序任务、加油站签到与猫猫旅行，支持国际版每日活跃会话、CodeArts 与小浣熊自动签到；手机 App 对话、公众号关注与公益捐赠等必须真实完成的任务只提示、不伪造。
 - **可视化管理看板**：提供 Web 仪表盘，支持实时请求日志、Token/积分透视、多 API Key 权限分发（模型/账号白名单）与额度护栏。
 - **一键工作台启动**：`start-workbuddy-all.bat` 先用 `--probe-only` 检查端口上的实例是否健康，未运行才拉起网关并打开 WorkBuddy 工作台，避免重复启动或误连陌生服务。
 
@@ -162,6 +162,19 @@ CodeArts 的模型 ID 按上游目录**精确匹配**：`deepseek-v4.1-flash` �
 `/v1/models?realm=codearts` 返回的是账号当前可用的真实目录 ID；调用时请直接使用
 返回的完整 ID。
 
+### 6. 小浣熊（商汤 Raccoon）原生第四出口
+
+网关内置进程内直连商汤小浣熊（`office-raccoon` / `xiaohuanxiong.com`），支持对话、流式/非流式响应、生图与改图、单飞续期与自动签到：
+1. 打开看板 →「设置 → 小浣熊 (Raccoon) 接入」，勾选「启用小浣熊出口」并保存（默认关闭，不影响既有出口）；
+2. 切换至看板顶部「小浣熊」视图，点「+ 添加账号 / 导入」，任选以下三种方式完成接入：
+   - **浏览器 OAuth 环回授权**：支持本机 `/auth/callback` 自动回跳，也支持远端手动粘贴回调 URL；
+   - **本机桌面端 `auth.json` 只读扫描与一键导入**：扫描本机 Office Raccoon 客户端凭据并脱敏预览后导入；
+   - **粘贴凭据直接导入**：支持完整 `auth.json`、回调链接、`ac_...` 授权码、裸 JWT 或 `refresh_token`。
+3. 对话与图像接口：
+   - 对话：支持 `/v1/chat/completions`、`/v1/responses` 与 `/v1/messages`，自动兼容 `title` 请求头转移、思考模型 `temperature` 剥离、`min_output_tokens` 兜底及超范围 `max_tokens` 自动夹紧重发；
+   - 生图 / 改图：支持 `/v1/images/generations` 与 `/v1/images/edits`（`multipart/form-data`，模型 `raccoon-image-gen` 及兼容别名），自动夹紧超限尺寸（3840 / 3840×2160）；
+   - 在「设置 → API Key」中新建 Key 并绑定出口为 `小浣熊`（或通过 `/v1/models?realm=raccoon` 发现目录）。
+
 ---
 
 ### 数据备份与恢复
@@ -178,7 +191,7 @@ CodeArts 的模型 ID 按上游目录**精确匹配**：`deepseek-v4.1-flash` �
 
 ### 2. 多 API Key 权限管理
 - 「设置」页支持创建多个独立 API Key：
-  - **出口绑定**：可固定走国际版、国内版或 CodeArts；
+  - **出口绑定**：可固定走国际版、国内版、CodeArts 或小浣熊；
   - **模型限制**：支持通配符白名单（如 `deepseek*`, `gpt-6-astra`），违规请求本机直接返回 400；
   - **账号白名单**：可精确限定该 Key 仅允许调度的账号范围；
   - **用量透视**：数据看板按 Key 独立统计调用次数、Token 消耗、缓存命中与积分。
@@ -284,7 +297,7 @@ python tests/run_all.py            # 全部套件
 python tests/run_all.py realm      # 只跑名字里含 realm 的
 ```
 
-- 365 个套件：277 个 Python + 88 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
+- 368 个套件：279 个 Python + 89 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
 - `tests/_mobile_check.py` 是独立的 Playwright 手机/桌面布局检查器（需自行安装 Playwright），按需手动运行，不在上面的套件集里。
 - `tests/_visual_recent.py` 是同一类手动检查器：用合成 fixture 起一份 1480 宽的「请求列表」，验证失败徽章点开的详情弹窗、四个过滤下拉真的把参数发到 `/usage/recent`，并把列表 / 弹窗 / 筛选条截图写到系统临时目录的 `wb-visual-recent/`。
 - CI（`.github/workflows/tests.yml`）跑同一条命令：Ubuntu 上 python 3.9 与 3.12（3.9 是本项目声称的最低版本），Windows 上 python 3.12；推送 `v*` tag 时额外断言 **tag == 源码版本**（`-ci` 演练 tag 豁免）。
@@ -311,6 +324,8 @@ python tests/run_all.py realm      # 只跑名字里含 realm 的
 - **[yuanyuanyuan430/workbuddy2api-hub](https://github.com/yuanyuanyuan430/workbuddy2api-hub)**：国际版 EdgeOne CDN 证书错配排查与活跃上报优雅降级方案；
 - **[CangShui/workbuddy-cliproxy-fix](https://github.com/CangShui/workbuddy-cliproxy-fix)** & **[lovingfish/workbuddy-cliproxy](https://github.com/lovingfish/workbuddy-cliproxy)**：早期客户端代理修复与网关通信原型；
 - **[mmqz/cpa-multi-plugins](https://github.com/mmqz/cpa-multi-plugins)**：多插件管理与出站调度结构参考；
+- **[rsfree/xhx2api](https://github.com/rsfree/xhx2api)**：商汤小浣熊（Raccoon）对话/生图协议、认证续期与 SSE 错误拦截参考；
+- **[aimod-cc/Agent2API](https://github.com/aimod-cc/Agent2API)**：商汤小浣熊桌面端登录态扫描、可信设备绑定与积分账单参考；
 - **[ardeyouxipianyi/workbuddy2api](https://github.com/ardeyouxipianyi/workbuddy2api)**：国内版早期分发包逆向分析与出站 User-Agent 规范；
 
 ### 工程化与生态基础

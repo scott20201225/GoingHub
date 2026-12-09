@@ -780,6 +780,7 @@ a:hover{text-decoration:underline}
 .realm-badge-intl{color:#2c6e9e;background:rgba(106,155,204,.14);border:1px solid rgba(106,155,204,.35);padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
 .realm-badge-cn{color:#a03c32;background:rgba(201,100,66,.12);border:1px solid rgba(201,100,66,.32);padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
 .realm-badge-codearts{color:#5b3fa0;background:rgba(124,92,214,.13);border:1px solid rgba(124,92,214,.34);padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
+.realm-badge-raccoon{color:#0f766e;background:rgba(13,148,136,.12);border:1px solid rgba(13,148,136,.34);padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
 .badge-effort{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.4;white-space:nowrap;margin:1px 2px;background:var(--think-soft);color:var(--think);border:1px solid rgba(138,106,150,.3);font-weight:600}
 .realm-filter{display:inline-flex;gap:6px;margin-left:8px}
 .realm-filter button{background:var(--panel2);border:1px solid var(--line);color:var(--dim);padding:3px 9px;font-size:11px}
@@ -939,6 +940,7 @@ a:hover{text-decoration:underline}
 [data-theme="dark"] .realm-badge-intl{color:#8ab4d9;background:rgba(106,155,204,.2);border-color:rgba(106,155,204,.4)}
 [data-theme="dark"] .realm-badge-cn{color:#e09a80;background:rgba(201,100,66,.22);border-color:rgba(201,100,66,.42)}
 [data-theme="dark"] .realm-badge-codearts{color:#c4b1f5;background:rgba(124,92,214,.24);border-color:rgba(124,92,214,.46)}
+[data-theme="dark"] .realm-badge-raccoon{color:#5eead4;background:rgba(20,184,166,.22);border-color:rgba(20,184,166,.44)}
 [data-theme="dark"] .realm-switch button.active#accountsRealmCn{color:var(--bad);border-color:var(--bad)}
 [data-theme="dark"] .modal-mask{background:rgba(0,0,0,.65)}
 /* The page sections are toggled by a class so the inline head script can
@@ -3071,6 +3073,24 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     'CodeArts 设置已保存': 'CodeArts settings saved',
     'CodeArts 连接正常（': 'CodeArts connection OK (',
     'CodeArts 连接失败: ': 'CodeArts connection failed: ',
+    // 小浣熊 (Raccoon) 第四出口
+    '小浣熊': 'Raccoon',
+    '小浣熊 (Raccoon)': 'Raccoon (SenseTime)',
+    '小浣熊账号': 'Raccoon accounts',
+    '小浣熊 (Raccoon) 接入': 'Raccoon access',
+    '启用小浣熊出口': 'Enable the Raccoon exit',
+    '固定小浣熊出口': 'Raccoon exit only',
+    '小浣熊积分': 'Raccoon credits',
+    '小浣熊积分明细': 'Raccoon credit details',
+    '添加小浣熊账号': 'Add a Raccoon account',
+    '+ 添加账号 / 导入': '+ Add / Import account',
+    '保存小浣熊设置': 'Save Raccoon settings',
+    '启用生图 / 改图接口': 'Enable image gen / edit API',
+    '启用小浣熊估价': 'Enable Raccoon pricing estimate',
+    '小浣熊设置已保存': 'Raccoon settings saved',
+    '小浣熊连接正常（': 'Raccoon connection OK (',
+    '小浣熊连接失败: ': 'Raccoon connection failed: ',
+    '（小浣熊）': '(Raccoon)',
     '保存失败: ': 'Save failed: ',
     '操作失败: ': 'Action failed: ',
     '签到失败: ': 'Check-in failed: ',
@@ -5982,12 +6002,14 @@ html[data-ui="next"] .realm-card.active{
 html[data-ui="next"] .realm-card .credit-summary span[style*="font-size:22px"]{font-size:21px!important}
 html[data-ui="next"] .realm-badge-intl,
 html[data-ui="next"] .realm-badge-cn,
-html[data-ui="next"] .realm-badge-codearts{
+html[data-ui="next"] .realm-badge-codearts,
+html[data-ui="next"] .realm-badge-raccoon{
   border-radius:999px!important;padding:3px 8px!important;font-size:9.5px!important;font-weight:700!important;
 }
 html[data-ui="next"] .realm-badge-intl{background:var(--accent-soft)!important;color:var(--accent)!important;border:1px solid rgba(79,70,229,.18)!important}
 html[data-ui="next"] .realm-badge-cn{background:var(--warn-soft)!important;color:var(--warn)!important;border:1px solid rgba(247,144,9,.2)!important}
 html[data-ui="next"] .realm-badge-codearts{background:var(--accent2-soft)!important;color:#047857!important;border:1px solid rgba(18,183,106,.2)!important}
+html[data-ui="next"] .realm-badge-raccoon{background:rgba(13,148,136,.14)!important;color:#0f766e!important;border:1px solid rgba(13,148,136,.22)!important}
 html[data-ui="next"] .badge{
   border-radius:999px!important;font-size:9.5px!important;padding:3px 7px!important;font-weight:650!important;
 }
@@ -6030,7 +6052,7 @@ html[data-ui="next"] .table-wrap table{border:0}
 html[data-ui="next"] .mono{font-variant-numeric:tabular-nums}
 
 /* 限高时让列表自身滚动，筛选、操作和分页留在表格外。 */
-body.win-capped .main-page :is(#recentRequestsSection,#gatewayModelsSection,#workbuddyActivitySection,#workbuddyDisabledSection,#codeartsAccountsSection,#sectionDailyTasks,#sectionGrowthTasks,#mediaModelsSection,#mediaTasksSection){max-height:none;overflow:visible}
+body.win-capped .main-page :is(#recentRequestsSection,#gatewayModelsSection,#workbuddyActivitySection,#workbuddyDisabledSection,#codeartsAccountsSection,#raccoonAccountsSection,#sectionDailyTasks,#sectionGrowthTasks,#mediaModelsSection,#mediaTasksSection){max-height:none;overflow:visible}
 body.win-capped .main-page #sectionDailyTasks{padding-top:18px}
 body.win-capped .main-page #sectionDailyTasks>:first-child{position:static;background:transparent;padding-top:0;padding-bottom:0;margin-bottom:14px!important}
 @media (max-width:860px){body.win-capped .main-page #sectionDailyTasks{padding-top:14px}}
@@ -9309,6 +9331,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
         <button type="button" role="menuitemradio" data-realm="intl"><span>国际版</span><small>Global</small></button>
         <button type="button" role="menuitemradio" data-realm="cn"><span>国内版</span><small>China</small></button>
         <button type="button" role="menuitemradio" data-realm="codearts" hidden><span>CodeArts</span><small>华为云</small></button>
+        <button type="button" role="menuitemradio" data-realm="raccoon" hidden><span>小浣熊</span><small>Raccoon</small></button>
       </div>
     </div>
     <button type="button" class="lang-btn" id="langToggleBtn" onclick="toggleLang(event)" data-no-i18n title="切换语言 (简体中文 / 正體中文 / English)" aria-label="切换语言">
@@ -9496,7 +9519,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
         </div>
       </div>
       <div class="next-topbar-actions" id="nextTopbarActions">
-        <div id="nextRealmPill" class="next-realm-picker" data-next-realm-picker><button type="button" id="nextRealmToggle" class="next-realm-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="nextRealmMenu" title="切换当前查看版本"><span class="next-status-dot"></span><span id="nextRealmName">国际版</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 9 5 5 5-5"/></svg></button><div id="nextRealmMenu" class="next-realm-menu" role="menu" aria-label="选择查看版本" hidden><button type="button" role="menuitemradio" data-realm="intl" ><span>国际版</span><small>Global</small></button><button type="button" role="menuitemradio" data-realm="cn" ><span>国内版</span><small>China</small></button><button type="button" role="menuitemradio" data-realm="codearts" ><span>CodeArts</span><small>华为云</small></button><button type="button" role="menuitemradio" data-realm="all" data-analytics-only="1" hidden><span>全部</span><small>All</small></button></div></div>
+        <div id="nextRealmPill" class="next-realm-picker" data-next-realm-picker><button type="button" id="nextRealmToggle" class="next-realm-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="nextRealmMenu" title="切换当前查看版本"><span class="next-status-dot"></span><span id="nextRealmName">国际版</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 9 5 5 5-5"/></svg></button><div id="nextRealmMenu" class="next-realm-menu" role="menu" aria-label="选择查看版本" hidden><button type="button" role="menuitemradio" data-realm="intl" ><span>国际版</span><small>Global</small></button><button type="button" role="menuitemradio" data-realm="cn" ><span>国内版</span><small>China</small></button><button type="button" role="menuitemradio" data-realm="codearts" ><span>CodeArts</span><small>华为云</small></button><button type="button" role="menuitemradio" data-realm="raccoon" ><span>小浣熊</span><small>Raccoon</small></button><button type="button" role="menuitemradio" data-realm="all" data-analytics-only="1" hidden><span>全部</span><small>All</small></button></div></div>
       </div>
     </div>
     <div id="nextContent">
@@ -9616,7 +9639,25 @@ html:not([data-ui="next"]) .settings-cat-bar{
       </div>
     </div>
 
-    <!-- 卡片 4: 网关出口控制 -->
+    <!-- 卡片 4: 小浣熊 (商汤 Raccoon) -->
+    <div id="tabRaccoon" class="realm-card" style="display:none" onclick="switchViewRealm('raccoon')">
+      <div class="tw-inline-actions tw-mb-2">
+        <span class="realm-badge-raccoon">小浣熊 (Raccoon)</span>
+        <span id="tabRaccoonHost" class="mono tw-meta">商汤小浣熊</span>
+        <span id="tabRaccoonDefaultBadge" class="badge ok mini tw-hidden">默认出口</span>
+        <span id="tabRaccoonViewBadge" class="badge s mini tw-hidden">当前视图</span>
+        <span id="tabRaccoonOffline" class="badge bad mini tw-hidden">离线</span>
+      </div>
+      <div class="tw-card-metrics">
+        <div class="credit-summary">
+          <span id="tabRaccoonHealthy" class="tw-credit-value tw-credit-accent" title="健康账号数 / 账号总数">—</span>
+          <span class="tw-help-tight">/ <span id="tabRaccoonTotal" class="tw-strong">0</span> 账号 · <span id="tabRaccoonModels" class="tw-strong">0</span> 模型 · <span id="tabRaccoonCredits" class="tw-strong">—</span> 积分</span>
+        </div>
+        <span id="tabRaccoonKeyBadge" class="badge s mini">0 个 Key</span>
+      </div>
+    </div>
+
+    <!-- 卡片 5: 网关出口控制 -->
     <div id="cardGatewayCtrl" class="realm-card gateway-ctrl tw-cursor-default">
       <div class="tw-card-kicker-row">
         <span class="tw-kicker">网关默认出口</span>
@@ -9653,6 +9694,10 @@ html:not([data-ui="next"]) .settings-cat-bar{
   <!-- CodeArts 视图的统计条：WorkBuddy 的积分/调度口径不适用，单独一块。 -->
   <div id="codeartsSummary" class="tw-mb-4" style="display:none">
     <div class="cards" id="codeartsCards"></div>
+  </div>
+  <!-- 小浣熊视图的统计条：商汤 Raccoon 账号池与积分口径，单独一块。 -->
+  <div id="raccoonSummary" class="tw-mb-4" style="display:none">
+    <div class="cards" id="raccoonCards"></div>
   </div>
 
   <div class="console-insights" id="consoleInsights">
@@ -9761,6 +9806,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
           <button type="button" data-realm="intl" onclick="switchViewRealm('intl')" aria-pressed="false">国际版</button>
           <button type="button" data-realm="cn" onclick="switchViewRealm('cn')" aria-pressed="false">国内版</button>
           <button type="button" data-realm="codearts" id="nextGatewayRealmCodearts" onclick="switchViewRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
+          <button type="button" data-realm="raccoon" id="nextGatewayRealmRaccoon" onclick="switchViewRealm('raccoon')" aria-pressed="false" hidden style="display:none">小浣熊</button>
         </div>
       </div>
     </div>
@@ -9831,6 +9877,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
       <button type="button" id="accountsRealmIntl" onclick="switchViewRealm('intl')" aria-pressed="false">国际版</button>
       <button type="button" id="accountsRealmCn" onclick="switchViewRealm('cn')" aria-pressed="false">国内版</button>
       <button type="button" id="accountsRealmCodearts" onclick="switchViewRealm('codearts')" aria-pressed="false" style="display:none">CodeArts</button>
+      <button type="button" id="accountsRealmRaccoon" onclick="switchViewRealm('raccoon')" aria-pressed="false" style="display:none">小浣熊</button>
     </div>
   </div>
   <!-- 拆分模式下账号区块的落点（页头之后、原顺序）；合并模式搬走之后这里就空着 -->
@@ -9856,6 +9903,30 @@ html:not([data-ui="next"]) .settings-cat-bar{
           <button class="modal-x" onclick="closeCodeartsCredits()" aria-label="关闭">×</button>
         </div>
         <div class="modal-bd" id="codeartsCreditsBody" style="overflow-y:auto;flex:1"></div>
+      </div>
+    </div>
+  </section>
+  <!-- 小浣熊视图：商汤 Raccoon 账号池由本进程直接管理。 -->
+  <section id="raccoonAccountsSection" style="display:none">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+      <h2 style="margin:0">小浣熊账号<em id="raccoonAcctCount"></em></h2>
+      <div class="legend" style="margin:0">账号、token 续期、模型发现、冷却、生图与签到都由本进程直接完成。</div>
+    </div>
+    <div class="toolbar">
+      <button onclick="openRaccoonLoginModal()">+ 添加账号 / 导入</button>
+      <button class="sec" onclick="raccoonCheckinAll(this)">全员签到</button>
+      <button class="sec" onclick="refreshRaccoonCredits(this)">刷新积分</button>
+      <button class="sec" onclick="raccoonKeepalive(this)">保活</button>
+      <button class="sec" onclick="loadRaccoonOverview(true)">刷新</button>
+    </div>
+    <div id="raccoonAccounts"></div>
+    <div class="modal-mask" id="raccoonCreditsModal" onclick="if(event.target===this) closeRaccoonCredits()">
+      <div class="modal" role="dialog" aria-modal="true" style="width:min(760px,96vw);max-height:92vh;display:flex;flex-direction:column">
+        <div class="modal-hd">
+          <h2 style="margin:0"><span id="raccoonCreditsTitle">小浣熊积分明细</span> <span id="raccoonCreditsWho" class="mono" style="font-size:12px;color:var(--dim)"></span></h2>
+          <button class="modal-x" onclick="closeRaccoonCredits()" aria-label="关闭">×</button>
+        </div>
+        <div class="modal-bd" id="raccoonCreditsBody" style="overflow-y:auto;flex:1"></div>
       </div>
     </div>
   </section>
@@ -10414,6 +10485,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
       <button data-realm="cn">国内版</button>
       <button data-realm="intl">国际版</button>
       <button data-realm="codearts">CodeArts</button>
+      <button data-realm="raccoon">小浣熊</button>
     </div>
     <div id="rangeCustomBox" hidden>
       <label>开始 <input id="rangeCustomSince" type="datetime-local"></label>
@@ -10910,6 +10982,109 @@ html:not([data-ui="next"]) .settings-cat-bar{
       </div>
     </section>
 
+                                        <section data-cat="network" data-settings-group="api" data-setting-keywords="raccoon 小浣熊 商汤 images checkin">
+      <div class="tw-section-head tw-block">
+        <h2 class="tw-section-title">小浣熊 (Raccoon) 接入 <em id="setRaccoonState"></em></h2>
+        <div class="tw-help tw-mb-2.5">
+          第四个出口直接连商汤小浣熊（office-raccoon）：浏览器 OAuth 登录、本机桌面端扫描导入、
+          token 续期、模型发现、生图/编辑、冷却与签到都在本进程内完成。
+        </div>
+      </div>
+      <div class="tw-settings-grid">
+        <label class="tw-check-row">
+          <input id="setRaccoonEnabled" type="checkbox" class="tw-check">
+          启用小浣熊出口
+        </label>
+        <label class="tw-check-row" title="跟随国内版签到时段；只对已启用账号执行">
+          <input id="setRaccoonAutoCheckin" type="checkbox" class="tw-check">
+          每天自动签到
+        </label>
+        <label class="tw-check-row">
+          <input id="setRaccoonImagesEnabled" type="checkbox" class="tw-check" checked>
+          启用生图 / 改图接口
+        </label>
+        <label class="tw-check-row">
+          <input id="setRaccoonIncludeHidden" type="checkbox" class="tw-check" checked>
+          包含隐藏模型目录
+        </label>
+        <label class="tw-check-row">
+          <input id="setRaccoonStripTemp" type="checkbox" class="tw-check" checked>
+          自动剥离非 1.0 temperature
+        </label>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">单账号并发</div>
+          <input id="setRaccoonMaxConcurrent" type="number" min="1" max="50" value="5" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">管理超时（秒）</div>
+          <input id="setRaccoonTimeout" type="number" min="1" max="600" value="30" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">流式超时（秒）</div>
+          <input id="setRaccoonStreamTimeout" type="number" min="1" max="3600" value="600" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">生图超时（秒）</div>
+          <input id="setRaccoonImageTimeout" type="number" min="1" max="3600" value="300" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">模型缓存（秒）</div>
+          <input id="setRaccoonModelsTtl" type="number" min="1" max="3600" value="600" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">最小 max_tokens</div>
+          <input id="setRaccoonMinOutputTokens" type="number" min="0" max="65536" value="2048" class="tw-control tw-control-compact">
+        </div>
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">客户端版本</div>
+          <input id="setRaccoonClientVersion" type="text" placeholder="v1.1.0" class="tw-control tw-control-compact">
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">429 软冷却（秒，0 = 不冷却）</div>
+          <input id="setRaccoonSoftCooldown" type="number" min="0" max="3600" step="any"
+                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">错误冷却（秒，0 = 不冷却）</div>
+          <input id="setRaccoonErrCooldown" type="number" min="0" max="86400" step="any"
+                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">连续错误阈值（次）</div>
+          <input id="setRaccoonErrThreshold" type="number" min="1" max="100"
+                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">积分耗尽冷却（秒，0 = 不冷却）</div>
+          <input id="setRaccoonCreditCooldown" type="number" min="0" max="86400" step="any"
+                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">401 退避基数（秒）</div>
+          <input id="setRaccoonAuthCooldown" type="number" min="0" max="3600" step="any"
+                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">401 退避上限（秒）</div>
+          <input id="setRaccoonAuthCooldownMax" type="number" min="0" max="86400" step="any"
+                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        </div>
+        <div class="tw-field">
+          <div class="tw-field-label">自定义 OAuth 回调基址（可选）</div>
+          <input id="setRaccoonCallbackBase" type="text" placeholder="留空默认跟随当前本机端口 /auth/callback" class="tw-control">
+        </div>
+        <div class="tw-field">
+          <div class="tw-field-label">桌面端 auth.json 搜索目录（可选，多行/逗号分隔）</div>
+          <input id="setRaccoonClientDirs" type="text" placeholder="留空扫描默认 Office Raccoon 目录" class="tw-control">
+        </div>
+      </div>
+      <div class="tw-form-actions tw-mt-3">
+        <button onclick="saveRaccoonSettings(this)">保存小浣熊设置</button>
+        <button class="sec" onclick="testRaccoonConnection(this)">测试连接</button>
+        <span id="setRaccoonHint" class="tw-inline-note"></span>
+      </div>
+    </section>
+
                                         <section data-cat="network" data-settings-group="network">
       <div class="tw-section-head tw-block">
         <h2 class="tw-section-title">出站 TLS 状态 <em id="setOutboundTlsState"></em></h2>
@@ -11157,7 +11332,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
         <div class="table-wrap tw-scroll tw-mt-1.5">
         <table class="unified-table tw-settings-table">
           <colgroup>
-            <col style="width:210px"><col style="width:210px"><col style="width:210px"><col style="width:230px"><col style="width:80px">
+            <col style="width:190px"><col style="width:180px"><col style="width:180px"><col style="width:190px"><col style="width:180px"><col style="width:80px">
           </colgroup>
           <thead>
             <tr class="tw-settings-table-head">
@@ -11165,6 +11340,7 @@ html:not([data-ui="next"]) .settings-cat-bar{
               <th class="tw-settings-th">wb_cn</th>
               <th class="tw-settings-th">wb_intl</th>
               <th class="tw-settings-th">CodeArts</th>
+              <th class="tw-settings-th">小浣熊</th>
               <th class="tw-settings-th tw-text-center"><button onclick="addUnifiedModelRow()" class="tw-settings-add">添加</button></th>
             </tr>
           </thead>
@@ -11185,6 +11361,10 @@ html:not([data-ui="next"]) .settings-cat-bar{
             <label class="tw-check-row">
               <input id="setCodeartsPricingEstimate" type="checkbox" class="tw-check">
               启用 CodeArts 估价
+            </label>
+            <label class="tw-check-row">
+              <input id="setRaccoonPricingEstimate" type="checkbox" class="tw-check">
+              启用小浣熊估价
             </label>
             <button onclick="saveUsageModelSettings(this)">保存</button>
           </div>
@@ -12550,6 +12730,59 @@ html:not([data-ui="next"]) .settings-cat-bar{
   </div>
 </div>
 
+<div class="modal-mask" id="raccoonLoginModal" onclick="if(event.target===this) closeRaccoonLoginModal()">
+  <div class="modal" role="dialog" aria-modal="true" style="width:min(680px,100%);max-height:92vh;display:flex;flex-direction:column">
+    <div class="modal-hd">
+      <h2>添加小浣熊账号</h2>
+      <button class="modal-x" onclick="closeRaccoonLoginModal()" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-bd" style="overflow-y:auto;flex:1">
+      <div style="font-size:12px;color:var(--dim);margin-bottom:10px">
+        支持浏览器 OAuth 登录、本机桌面客户端 <code>auth.json</code> 扫描导入，以及直接粘贴回调 URL / JSON / JWT Token。
+      </div>
+      <div style="padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);margin-bottom:12px">
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px">方式 1：浏览器 OAuth 授权</div>
+        <div id="raccoonOauthUrl" class="mono" style="word-break:break-all;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:36px;font-size:11px"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <button onclick="startRaccoonOAuth()">发起 / 刷新授权</button>
+          <button class="sec" onclick="openRaccoonAuthUrl()">打开授权页</button>
+          <button class="sec" onclick="pollRaccoonOAuth(false)">我已授权</button>
+        </div>
+        <div style="font-size:11px;color:var(--dim);margin:10px 0 4px">远端回调（浏览器与网关不在同一台机器时使用）：</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="raccoonOauthCallback" type="text" placeholder="http://127.0.0.1:.../auth/callback?code=... 或 office-raccoon://auth/callback?..."
+                 style="flex:1;min-width:220px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--fg);font:inherit">
+          <button class="sec" onclick="importRaccoonCallback(this)">中转回调</button>
+        </div>
+      </div>
+
+      <div style="padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);margin-bottom:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+          <div style="font-size:12px;font-weight:600">方式 2：扫描本机桌面端 auth.json</div>
+          <div style="display:flex;gap:6px">
+            <button class="sec mini" onclick="scanRaccoonDesktop(this)">扫描</button>
+            <button class="mini" onclick="importRaccoonDesktop(this)">一键导入</button>
+          </div>
+        </div>
+        <div id="raccoonDesktopCandidates" style="font-size:12px;color:var(--dim)">点击「扫描」检查本机已登录的小浣熊客户端凭据（只读扫描）。</div>
+      </div>
+
+      <div style="padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)">
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px">方式 3：粘贴凭据（回调 URL / JSON / JWT / refresh_token）</div>
+        <textarea id="raccoonPasteInput" rows="3" placeholder="粘贴完整 auth.json 内容、回调 URL、access_token 或 refresh_token…"
+                  style="width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--fg);font:inherit;resize:vertical"></textarea>
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+          <button class="sec" onclick="importRaccoonPaste(this)">导入凭据</button>
+        </div>
+      </div>
+      <div id="raccoonLoginStatus" style="font-size:12px;color:var(--dim);margin-top:12px;min-height:18px"></div>
+    </div>
+    <div class="modal-ft">
+      <button onclick="closeRaccoonLoginModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-mask" id="loginModal">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-hd">
@@ -13024,15 +13257,23 @@ function updateUI(){
   const isIntlView = (window.VIEW_REALM === "intl");
   const isCnView = (window.VIEW_REALM === "cn");
   const isCodeartsView = (window.VIEW_REALM === "codearts");
+  const isRaccoonView = (window.VIEW_REALM === "raccoon");
+  const isExternalView = isCodeartsView || isRaccoonView;
   const caEnabled = (window.REALM_OPTIONS || []).includes("codearts");
+  const racEnabled = (window.REALM_OPTIONS || []).includes("raccoon");
   const tIntl = document.getElementById("tabIntl");
   const tCn = document.getElementById("tabCn");
   const tCa = document.getElementById("tabCodearts");
+  const tRac = document.getElementById("tabRaccoon");
   if(tIntl) tIntl.className = "realm-card" + (isIntlView ? " active" : "");
   if(tCn) tCn.className = "realm-card" + (isCnView ? " active" : "");
   if(tCa){
     tCa.style.display = caEnabled ? "" : "none";
     tCa.className = "realm-card" + (isCodeartsView ? " active" : "");
+  }
+  if(tRac){
+    tRac.style.display = racEnabled ? "" : "none";
+    tRac.className = "realm-card" + (isRaccoonView ? " active" : "");
   }
   const vbIntl = document.getElementById("tabIntlViewBadge");
   if(vbIntl) vbIntl.style.display = isIntlView ? "inline-block" : "none";
@@ -13040,8 +13281,10 @@ function updateUI(){
   if(vbCn) vbCn.style.display = isCnView ? "inline-block" : "none";
   const vbCa = document.getElementById("tabCodeartsViewBadge");
   if(vbCa) vbCa.style.display = isCodeartsView ? "inline-block" : "none";
+  const vbRac = document.getElementById("tabRaccoonViewBadge");
+  if(vbRac) vbRac.style.display = isRaccoonView ? "inline-block" : "none";
 
-  // 账号页页头的版本切换与上面两张卡片同一份状态（VIEW_REALM），所以两边永远
+  // 账号页页头的版本切换与上面卡片同一份状态（VIEW_REALM），所以两边永远
   // 一起亮：在账号页切过去，回网关页看到的就是刚切的那一版，反之亦然。
   const rsIntl = document.getElementById("accountsRealmIntl");
   if(rsIntl){
@@ -13059,16 +13302,26 @@ function updateUI(){
     rsCa.classList.toggle("active", isCodeartsView);
     rsCa.setAttribute("aria-pressed", isCodeartsView ? "true" : "false");
   }
+  const rsRac = document.getElementById("accountsRealmRaccoon");
+  if(rsRac){
+    rsRac.style.display = racEnabled ? "" : "none";
+    rsRac.classList.toggle("active", isRaccoonView);
+    rsRac.setAttribute("aria-pressed", isRaccoonView ? "true" : "false");
+  }
   const nextGwSwitch = document.getElementById("nextGatewayRealmSwitch");
   if(nextGwSwitch && typeof nextGwSwitch.querySelectorAll === "function"){
     nextGwSwitch.querySelectorAll("[data-realm]").forEach(function(btn){
       const r = btn.getAttribute("data-realm");
-      const active = (r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView);
+      const active = (r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView);
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
       if(r === "codearts"){
         btn.hidden = !caEnabled;
         btn.style.display = caEnabled ? "" : "none";
+      }
+      if(r === "raccoon"){
+        btn.hidden = !racEnabled;
+        btn.style.display = racEnabled ? "" : "none";
       }
     });
   }
@@ -13076,7 +13329,8 @@ function updateUI(){
   // 区块标题上的出口标签：这几个区块的内容都按当前视图区域取（账号、禁用汇总、
   // 最近请求、模型清单），标出来免得把国际版的数字看成全局的。用 <em> 承载：
   // 侧栏导航由 h2 生成时会剥掉 <em>，所以标签不会串进导航项。
-  const sectionRealm = isIntlView ? "（国际版）" : (isCnView ? "（国内版）" : "（CodeArts）");
+  const sectionRealm = isIntlView ? "（国际版）"
+    : (isCnView ? "（国内版）" : (isCodeartsView ? "（CodeArts）" : "（小浣熊）"));
   ["disabledRealmTag", "recentRealmTag", "modelsRealmTag"].forEach(function(id){
     const el = document.getElementById(id);
     if(el) el.textContent = sectionRealm;
@@ -13091,43 +13345,48 @@ function updateUI(){
   const isIntlGw = (gwRealm === "intl");
   const isCnGw = (gwRealm === "cn");
   const isCaGw = (gwRealm === "codearts");
+  const isRacGw = (gwRealm === "raccoon");
   const dbIntl = document.getElementById("tabIntlDefaultBadge");
   if(dbIntl) dbIntl.style.display = isIntlGw ? "inline-block" : "none";
   const dbCn = document.getElementById("tabCnDefaultBadge");
   if(dbCn) dbCn.style.display = isCnGw ? "inline-block" : "none";
   const dbCa = document.getElementById("tabCodeartsDefaultBadge");
   if(dbCa) dbCa.style.display = isCaGw ? "inline-block" : "none";
+  const dbRac = document.getElementById("tabRaccoonDefaultBadge");
+  if(dbRac) dbRac.style.display = isRacGw ? "inline-block" : "none";
 
   const gwName = document.getElementById("activeGatewayName");
   if(gwName) {
     gwName.textContent = isIntlGw ? "国际版 (Global)"
-      : (isCnGw ? "国内版 (China)" : "CodeArts (华为云)");
+      : (isCnGw ? "国内版 (China)" : (isCaGw ? "CodeArts (华为云)" : "小浣熊 (Raccoon)"));
     gwName.style.color = isIntlGw ? "var(--accent)"
-      : (isCnGw ? "var(--bad)" : "#5b3fa0");
+      : (isCnGw ? "var(--bad)" : (isCaGw ? "#5b3fa0" : "#0f766e"));
   }
   const ep = document.getElementById("activeEndpoint");
   if(ep) ep.textContent = isIntlGw ? "https://www.workbuddy.ai/v2"
     : (isCnGw ? "https://copilot.tencent.com/v2"
-              : ((window.CODEARTS_OVERVIEW || {}).base_url || "华为云 CodeArts"));
+      : (isCaGw ? ((window.CODEARTS_OVERVIEW || {}).base_url || "华为云 CodeArts")
+                : ((window.RACCOON_OVERVIEW || {}).base_url || "https://xiaohuanxiong.com")));
 
   const gwOptions = (window.REALM_OPTIONS && window.REALM_OPTIONS.length)
     ? window.REALM_OPTIONS : ["intl", "cn"];
   let gwIdx = gwOptions.indexOf(gwRealm);
   if(gwIdx < 0) gwIdx = 0;
   const nextGw = gwOptions[(gwIdx + 1) % gwOptions.length];
-  const nextGwName = (nextGw === "intl") ? "国际版" : (nextGw === "cn" ? "国内版" : "CodeArts");
+  const nextGwName = (nextGw === "intl") ? "国际版"
+    : (nextGw === "cn" ? "国内版" : (nextGw === "codearts" ? "CodeArts" : "小浣熊"));
   const btnToggle = document.getElementById("btnToggleRealm");
   if(btnToggle) {
     btnToggle.textContent = "切换默认出口为【" + nextGwName + "】";
-    btnToggle.style.borderColor = isIntlGw ? "var(--accent)" : (isCnGw ? "var(--bad)" : "#5b3fa0");
-    btnToggle.style.color = isIntlGw ? "var(--accent)" : (isCnGw ? "var(--bad)" : "#5b3fa0");
+    btnToggle.style.borderColor = isIntlGw ? "var(--accent)" : (isCnGw ? "var(--bad)" : (isCaGw ? "#5b3fa0" : "#0f766e"));
+    btnToggle.style.color = isIntlGw ? "var(--accent)" : (isCnGw ? "var(--bad)" : (isCaGw ? "#5b3fa0" : "#0f766e"));
   }
   const cardGw = document.getElementById("cardGatewayCtrl");
   if(cardGw){
     cardGw.style.borderColor = isIntlGw ? "rgba(37,99,235,.28)"
-      : (isCnGw ? "rgba(220,38,38,.28)" : "rgba(124,92,214,.30)");
+      : (isCnGw ? "rgba(220,38,38,.28)" : (isCaGw ? "rgba(124,92,214,.30)" : "rgba(13,148,136,.30)"));
     cardGw.style.background = isIntlGw ? "rgba(37,99,235,.03)"
-      : (isCnGw ? "rgba(220,38,38,.03)" : "rgba(124,92,214,.04)");
+      : (isCnGw ? "rgba(220,38,38,.03)" : (isCaGw ? "rgba(124,92,214,.04)" : "rgba(13,148,136,.04)"));
   }
 
   const btnCheckin = document.getElementById("btnCheckin");
@@ -13141,9 +13400,10 @@ function updateUI(){
   const intlKeys = keys.filter(k => k.enabled !== false && k.realm === 'intl').length;
   const cnKeys = keys.filter(k => k.enabled !== false && k.realm === 'cn').length;
   const caKeys = keys.filter(k => k.enabled !== false && k.realm === 'codearts').length;
+  const racKeys = keys.filter(k => k.enabled !== false && k.realm === 'raccoon').length;
   const followKeys = keys.filter(k => k.enabled !== false && !k.realm).length;
   const activeKeysTotal = isIntlGw ? (intlKeys + followKeys)
-    : (isCnGw ? (cnKeys + followKeys) : (caKeys + followKeys));
+    : (isCnGw ? (cnKeys + followKeys) : (isCaGw ? (caKeys + followKeys) : (racKeys + followKeys)));
 
   const elGwKeyBadge = document.getElementById("activeGatewayKeyCount");
   if(elGwKeyBadge) elGwKeyBadge.textContent = activeKeysTotal + ' 个 Key 生效';
@@ -13155,6 +13415,8 @@ function updateUI(){
   if(elCnKey) elCnKey.textContent = cnKeys + ' 个 Key';
   const elCaKey = document.getElementById("tabCodeartsKeyBadge");
   if(elCaKey) elCaKey.textContent = caKeys + ' 个 Key';
+  const elRacKey = document.getElementById("tabRaccoonKeyBadge");
+  if(elRacKey) elRacKey.textContent = racKeys + ' 个 Key';
 
   // 左侧卡片账号数与积分统计：大数字是「总剩余」（含停用账号），副行的
   // 「可用」只算 isAcctActive（启用且未触发保留/限额护栏）的账号——与旁边
@@ -13223,19 +13485,45 @@ function updateUI(){
     catch(e) { elCaHost.textContent = ca.base_url; }
   }
 
-  // CodeArts 视图隐藏 WorkBuddy 专属区块，避免把两套账号/积分读混。
+  // 小浣熊卡片：健康/总数、模型数、积分余额、离线标记
+  const rac = window.RACCOON_OVERVIEW || {};
+  const racStats = rac.stats || {};
+  const racHealthy = (racStats.healthy != null) ? racStats.healthy : "—";
+  const racTotal = (racStats.total != null) ? racStats.total : 0;
+  const racModels = (rac.models || []).length;
+  const elRacHealthy = document.getElementById("tabRaccoonHealthy");
+  if(elRacHealthy) elRacHealthy.textContent = racHealthy;
+  const elRacTotal = document.getElementById("tabRaccoonTotal");
+  if(elRacTotal) elRacTotal.textContent = racTotal;
+  const elRacModels = document.getElementById("tabRaccoonModels");
+  if(elRacModels) elRacModels.textContent = racModels;
+  const elRacCredits = document.getElementById("tabRaccoonCredits");
+  if(elRacCredits) elRacCredits.textContent = fmtCredits(racStats.credits);
+  const elRacOffline = document.getElementById("tabRaccoonOffline");
+  if(elRacOffline) elRacOffline.style.display = (rac.online === false) ? "inline-block" : "none";
+  const elRacHost = document.getElementById("tabRaccoonHost");
+  if(elRacHost && rac.base_url){
+    try { elRacHost.textContent = new URL(rac.base_url).host; }
+    catch(e) { elRacHost.textContent = rac.base_url; }
+  }
+
+  // 独立出口视图隐藏 WorkBuddy 专属区块，避免把几套账号/积分读混。
   ["workbuddyAccountsSection", "workbuddyDisabledSection"].forEach(function(id){
     const el = document.getElementById(id);
-    if(el) el.style.display = isCodeartsView ? "none" : "";
+    if(el) el.style.display = isExternalView ? "none" : "";
   });
   const caSection = document.getElementById("codeartsAccountsSection");
   if(caSection) caSection.style.display = isCodeartsView ? "" : "none";
   const caSummary = document.getElementById("codeartsSummary");
   if(caSummary) caSummary.style.display = isCodeartsView ? "" : "none";
+  const racSection = document.getElementById("raccoonAccountsSection");
+  if(racSection) racSection.style.display = isRaccoonView ? "" : "none";
+  const racSummary = document.getElementById("raccoonSummary");
+  if(racSummary) racSummary.style.display = isRaccoonView ? "" : "none";
   const wbCards = document.getElementById("cards");
-  if(wbCards) wbCards.style.display = isCodeartsView ? "none" : "";
+  if(wbCards) wbCards.style.display = isExternalView ? "none" : "";
   const wbSched = document.getElementById("schedulerBar");
-  if(wbSched) wbSched.style.display = isCodeartsView ? "none" : "";
+  if(wbSched) wbSched.style.display = isExternalView ? "none" : "";
 };
 
 // 切换视图的唯一入口：改完 VIEW_REALM 立刻用**已经加载好的**全量 window.ACCOUNTS
@@ -13267,6 +13555,12 @@ async function switchViewRealm(r){
                        loadAnalytics(), refresh()]);
     return;
   }
+  if(r === "raccoon"){
+    // 小浣熊独立账号池与目录，单独拉概览。
+    await Promise.all([loadRaccoonOverview(true), loadModels(),
+                       loadAnalytics(), refresh()]);
+    return;
+  }
   // 并行发起，不要逐个 await：国内版的成长任务一次要约 2 秒（上游两个接口），
   // 串行排队时后面那些毫秒级的用量接口全被它堵着，切过去看着就是"过几秒才刷新"。
   await Promise.all([loadAccounts(), loadModels(), loadGrowthTasks(),
@@ -13274,7 +13568,8 @@ async function switchViewRealm(r){
 };
 
 function realmLabel(r){
-  return r === "intl" ? "国际版" : (r === "cn" ? "国内版" : (r === "all" ? "全部" : "CodeArts"));
+  return r === "intl" ? "国际版"
+    : (r === "cn" ? "国内版" : (r === "all" ? "全部" : (r === "raccoon" ? "小浣熊" : "CodeArts")));
 }
 
 /* 用量页的统计范围：跟随顶栏视图；"all" = 所有出口合并（默认）。 */
@@ -13292,7 +13587,7 @@ function syncAnalyticsRealmButtons(){
 }
 
 async function setAnalyticsRealm(realm){
-  if(['all', 'cn', 'intl', 'codearts'].indexOf(realm) < 0) return;
+  if(['all', 'cn', 'intl', 'codearts', 'raccoon'].indexOf(realm) < 0) return;
   setViewRealm(realm);
   window.updateUI();
   if(typeof window.syncHeaderRealmPill === 'function') window.syncHeaderRealmPill();
@@ -13839,6 +14134,553 @@ async function testCodeartsConnection(btn){
   }
 }
 
+/* ---- 小浣熊 (Raccoon) 第四出口 ---- */
+window.RACCOON_OVERVIEW = null;
+
+async function loadRaccoonOverview(force){
+  const box = document.getElementById("raccoonAccounts");
+  try{
+    const r = await getJSON("/raccoon/overview");
+    window.RACCOON_OVERVIEW = r;
+    await loadProxySlots();
+    renderRaccoonCards(r);
+    renderRaccoonAccounts(r);
+    window.updateUI();
+  }catch(e){
+    if(box){
+      box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--bad)">'
+        + escapeHtml(e.message || "读取小浣熊失败")
+        + '<div style="margin-top:8px;color:var(--dim);font-size:12px">检查「设置 → 小浣熊 (Raccoon) 接入」启用状态或添加账号。</div></div>';
+    }
+    window.updateUI();
+  }
+}
+
+function renderRaccoonCards(r){
+  const box = document.getElementById("raccoonCards");
+  if(!box) return;
+  const st = r.stats || {};
+  const healthy = (st.healthy != null) ? st.healthy : "—";
+  const total = (st.total != null) ? st.total : 0;
+  const credits = (st.credits != null) ? st.credits : null;
+  box.innerHTML =
+    card("健康账号", healthy + "/" + total, "由本进程直接管理")
+    + card("积分", fmtCredits(credits), "小浣熊总积分")
+    + card("模型", (r.models || []).length, "小浣熊目录")
+    + card("冷却", (st.cooling != null) ? st.cooling : 0, "到点自动恢复")
+    + card("已停用", (st.disabled != null) ? st.disabled : 0, "手动/上游");
+}
+
+function raccoonSlotSelectHtml(a){
+  const current = a.proxy_slot || '';
+  const opts = ['<option value=""' + (current ? '' : ' selected') + '>直连</option>'];
+  const known = PROXY_SLOTS.some(s => s.id === current);
+  if(current && !known){
+    opts.push('<option value="" selected>已删除的槽位（直连）</option>');
+  }
+  opts.push.apply(opts, PROXY_SLOTS.map(s =>
+    '<option value="' + esc(s.id) + '"' + (s.id === current ? ' selected' : '') + '>'
+    + esc(s.label || s.name || s.id) + (s.enabled === false ? '（停用）' : '') + '</option>'));
+  const uidAttr = esc(String(a.uid || '').replace(/[^\w.@-]/g, ''));
+  return '<select class="slot-select" onchange="raccoonSetProxy(&quot;' + uidAttr + '&quot;, this.value, this)">'
+    + opts.join('') + '</select>';
+}
+
+async function raccoonSetProxy(uid, slotId, el){
+  if(el) el.disabled = true;
+  try{
+    await postJSON('/raccoon/accounts/proxy', {uid: uid, slot_id: slotId});
+    toast('出口已更新', 'ok');
+    await loadRaccoonOverview(true);
+  }catch(e){
+    toast('出口更新失败: ' + e.message, 'bad');
+  }finally{
+    if(el) el.disabled = false;
+  }
+}
+
+function renderRaccoonAccounts(r){
+  const box = document.getElementById("raccoonAccounts");
+  const count = document.getElementById("raccoonAcctCount");
+  const accounts = r.accounts || [];
+  if(count) count.textContent = accounts.length ? (" · " + accounts.length) : "";
+  if(!box) return;
+  if(!accounts.length){
+    box.innerHTML = '<div style="padding:24px;text-align:center;color:var(--dim)">还没有小浣熊账号。点「+ 添加账号 / 导入」开始。</div>';
+    return;
+  }
+  let html = '<div class="table-wrap"><table><thead><tr>'
+    + '<th>账号</th><th>状态</th><th>Token / 设备</th><th>出口</th><th>积分</th><th>并发</th><th>签到</th><th>操作</th>'
+    + '</tr></thead><tbody>';
+  accounts.forEach(function(a){
+    const uid = escapeHtml(a.uid || "");
+    const uidSafe = esc(String(a.uid || "").replace(/[^\w.@-]/g, ""));
+    const name = escapeHtml(a.nickname || a.user_name || a.uid || "");
+    const note = a.note
+      ? '<div style="font-size:11px;color:var(--dim)">' + escapeHtml(a.note) + '</div>'
+      : '';
+    let status = '<span class="badge ok mini">正常</span>';
+    if(a.disabled) status = '<span class="badge bad mini">已停用</span>';
+    else if(a.needs_relogin) status = '<span class="badge bad mini">需重新登录</span>';
+    else if(a.cooling) status = '<span class="badge warn mini">冷却中</span>';
+    if(a.session_capped) status += ' <span class="badge warn mini" title="IAM 30天会话上限">会话到顶</span>';
+    const token = escapeHtml((a.token_remaining || "—") + (a.expires_at ? " · " + a.expires_at : ""));
+    const devLine = a.device_bound === 'bound'
+      ? '<div style="font-size:11px;color:var(--accent2)">可信设备已绑定</div>'
+      : (a.device_bound === 'unbound'
+        ? '<div style="font-size:11px;color:var(--warn)">未绑定设备（每日300分需绑定）</div>'
+        : '');
+    const credits = (a.credits && a.credits.remain != null)
+      ? (fmtCredits(a.credits.remain)
+         + ((a.credits.daily || a.credits.reward)
+            ? '<div style="font-size:11px;color:var(--dim)">日 ' + fmtCredits(a.credits.daily || 0)
+              + (a.credits.reward ? ' / 奖 ' + fmtCredits(a.credits.reward) : '')
+              + '</div>'
+            : ''))
+      : "—";
+    const conc = (a.active_concurrent != null ? a.active_concurrent : 0)
+      + "/" + (a.max_concurrent != null ? a.max_concurrent : "—");
+    let checkin = "—";
+    if(a.checkin && a.checkin.ok) checkin = "已签到";
+    else if(a.checkin && a.checkin.message) checkin = escapeHtml(a.checkin.message);
+    const actions = [];
+    if(a.disabled){
+      actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'enable\',\'' + uidSafe + '\')">启用</button>');
+    }else{
+      actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'disable\',\'' + uidSafe + '\')">停用</button>');
+    }
+    actions.push('<button class="sec mini" onclick="raccoonRelogin(\'' + uidSafe + '\')">重新登录</button>');
+    actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'clear-cooldown\',\'' + uidSafe + '\')">清冷却</button>');
+    actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'test\',\'' + uidSafe + '\')">测试</button>');
+    actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'bind-device\',\'' + uidSafe + '\')">绑设备</button>');
+    actions.push('<button class="sec mini" onclick="raccoonCreditsDetail(\'' + uidSafe + '\')">明细积分</button>');
+    actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'tasks\',\'' + uidSafe + '\',' + (!a.tasks_enabled) + ')">' + (a.tasks_enabled ? '停任务' : '开任务') + '</button>');
+    actions.push('<button class="sec mini" onclick="raccoonEditNote(\'' + uidSafe + '\')">备注</button>');
+    actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'checkin\',\'' + uidSafe + '\')">签到</button>');
+    actions.push('<button class="sec mini" onclick="raccoonAccountAction(\'delete\',\'' + uidSafe + '\')">删除</button>');
+    html += '<tr><td><b>' + name + '</b>' + note + '<div class="mono" style="color:var(--dim);font-size:11px">' + uid + '</div></td>'
+      + '<td>' + status + (a.reason ? '<div style="font-size:11px;color:var(--dim)">' + escapeHtml(a.reason) + '</div>' : '') + '</td>'
+      + '<td class="mono" style="font-size:11px">' + token + devLine + '</td>'
+      + '<td>' + raccoonSlotSelectHtml(a) + '</td>'
+      + '<td>' + credits + '</td>'
+      + '<td>' + conc + '</td><td>' + checkin + '</td>'
+      + '<td style="white-space:nowrap">' + actions.join(" ") + '</td></tr>';
+  });
+  html += '</tbody></table></div>';
+  box.innerHTML = html;
+}
+
+let _raccoonCreditsSeq = 0;
+
+function raccoonCreditsDetail(uid){
+  const m = document.getElementById("raccoonCreditsModal");
+  const body = document.getElementById("raccoonCreditsBody");
+  const who = document.getElementById("raccoonCreditsWho");
+  if(!m || !body) return;
+  const seq = ++_raccoonCreditsSeq;
+  const title = document.getElementById("raccoonCreditsTitle");
+  if(title) title.textContent = "小浣熊积分明细";
+  if(who){ who.textContent = ""; who.title = uid || ""; }
+  body.innerHTML = '<div class="empty">正在读取积分明细…</div>';
+  m.classList.add("show");
+  postJSON("/raccoon/accounts/credits", {uid: uid}).then(function(r){
+    if(seq !== _raccoonCreditsSeq) return;
+    const t = document.getElementById("raccoonCreditsTitle");
+    if(t){
+      const label = (r && (r.nickname || (r.uid || "").slice(0, 8))) || uid || "";
+      t.textContent = (label ? label + " · " : "") + "小浣熊积分明细";
+    }
+    renderRaccoonCredits(r || {});
+  }).catch(function(e){
+    if(seq !== _raccoonCreditsSeq) return;
+    body.innerHTML = '<div class="empty">读取失败：' + esc((e && e.message) || "未知错误") + '</div>';
+  });
+}
+
+function closeRaccoonCredits(){
+  ++_raccoonCreditsSeq;
+  const m = document.getElementById("raccoonCreditsModal");
+  if(m) m.classList.remove("show");
+}
+
+function renderRaccoonCredits(r){
+  const body = document.getElementById("raccoonCreditsBody");
+  if(!body) return;
+  const bal = r.balance || {};
+  const wallet = r.wallet || [];
+  const sources = r.sources || [];
+  let html = '<table class="data-cards" style="margin-bottom:14px"><tbody>'
+    + '<tr><td style="width:120px;color:var(--dim)">账号</td><td>' + esc(r.nickname || "")
+    + ' <span class="mono" style="color:var(--dim);font-size:11px">' + esc(r.uid || "") + '</span></td></tr>'
+    + '<tr><td style="color:var(--dim)">可信设备状态</td><td>' + esc(r.device_bound || "未知") + '</td></tr>'
+    + '<tr><td style="color:var(--dim)">总积分 / 今日 / 近7天</td><td class="mono">'
+    + fmtCredits(bal.remain) + ' 剩余 · 今日消耗 ' + fmtCredits(r.spent_today) + ' · 近7天消耗 ' + fmtCredits(r.spent_7d)
+    + '</td></tr></tbody></table>';
+  if(wallet.length){
+    html += '<h4 style="margin:0 0 6px">积分钱包明细</h4>'
+      + '<table class="data-cards" style="margin-bottom:14px"><thead><tr><th>类别</th><th style="text-align:right">剩余</th><th>到期</th></tr></thead><tbody>';
+    wallet.forEach(function(w){
+      const exp = w.expire ? new Date(w.expire * 1000).toLocaleString() : '—';
+      html += '<tr><td>' + esc(w.name) + '</td><td class="mono" style="text-align:right">' + fmtCredits(w.remain) + '</td><td class="mono">' + esc(exp) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+  }
+  if(sources.length){
+    html += '<h4 style="margin:0 0 6px">近期入账来源</h4>'
+      + '<table class="data-cards"><thead><tr><th>来源</th><th style="text-align:right">累计积分</th><th style="text-align:right">次数</th><th>最近入账</th></tr></thead><tbody>';
+    sources.forEach(function(s){
+      html += '<tr><td>' + esc(s.name || s.key) + '</td><td class="mono" style="text-align:right">' + fmtCredits(s.points)
+        + '</td><td class="mono" style="text-align:right">' + esc(s.count || 0)
+        + '</td><td class="mono">' + esc(s.last_at || "—") + '</td></tr>';
+    });
+    html += '</tbody></table>';
+  }
+  body.innerHTML = html;
+}
+
+async function raccoonAccountAction(action, uid, extra){
+  if(action === "delete"){
+    if(!confirm("删除小浣熊账号 " + uid + "？\n\n会删除凭据并移出账号池，不可恢复。")) return;
+  }
+  const payload = {uid: uid};
+  if(action === "tasks") payload.enabled = !!extra;
+  if(action === "note") payload.note = String(extra == null ? "" : extra);
+  try{
+    const r = await postJSON("/raccoon/accounts/" + action, payload);
+    if((action === "test" || action === "bind-device") && r && r.ok === false){
+      toast("操作失败: " + (r.message || "未知错误"), "bad");
+      return;
+    }
+    toast((r && r.message) || "操作成功", "ok");
+    await loadRaccoonOverview(true);
+  }catch(e){
+    toast("操作失败: " + e.message, "bad");
+  }
+}
+
+function raccoonRelogin(uid){
+  openRaccoonLoginModal();
+  setTimeout(function(){
+    setRaccoonLoginStatus("请用账号 " + uid + " 完成授权或导入新凭证；同 UID 会更新现有账号。", null);
+  }, 50);
+}
+
+function raccoonEditNote(uid){
+  const acct = ((window.RACCOON_OVERVIEW || {}).accounts || [])
+    .find(a => a.uid === uid) || {};
+  const note = prompt("备注", acct.note || "");
+  if(note === null) return;
+  raccoonAccountAction("note", uid, note);
+}
+
+async function refreshRaccoonCredits(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/credits/refresh", {});
+    toast((r && r.message) || "已刷新积分", "ok");
+    await loadRaccoonOverview(true);
+  }catch(e){
+    toast("刷新积分失败: " + e.message, "bad");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function raccoonCheckinAll(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/accounts/checkin", {});
+    toast((r && r.message) || "已发起签到", "ok");
+    await loadRaccoonOverview(true);
+  }catch(e){
+    toast("签到失败: " + e.message, "bad");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function raccoonKeepalive(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/keepalive", {});
+    toast((r && r.message) || "已发起保活", "ok");
+    await loadRaccoonOverview(true);
+  }catch(e){
+    toast("保活失败: " + e.message, "bad");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+let RACCOON_OAUTH_SESSION = "";
+let RACCOON_OAUTH_TIMER = null;
+
+function setRaccoonLoginStatus(msg, ok){
+  const el = document.getElementById("raccoonLoginStatus");
+  if(!el) return;
+  el.textContent = msg || "";
+  el.style.color = (ok === true) ? "var(--accent2)" : (ok === false ? "var(--bad)" : "var(--dim)");
+}
+
+function openRaccoonLoginModal(){
+  const modal = document.getElementById("raccoonLoginModal");
+  if(modal) modal.classList.add("show");
+  const url = document.getElementById("raccoonOauthUrl");
+  if(url) url.textContent = "";
+  const cb = document.getElementById("raccoonOauthCallback");
+  if(cb) cb.value = "";
+  const paste = document.getElementById("raccoonPasteInput");
+  if(paste) paste.value = "";
+  setRaccoonLoginStatus("", null);
+  startRaccoonOAuth();
+}
+
+function closeRaccoonLoginModal(){
+  if(RACCOON_OAUTH_TIMER){ clearInterval(RACCOON_OAUTH_TIMER); RACCOON_OAUTH_TIMER = null; }
+  RACCOON_OAUTH_SESSION = "";
+  const modal = document.getElementById("raccoonLoginModal");
+  if(modal) modal.classList.remove("show");
+}
+
+async function startRaccoonOAuth(){
+  try{
+    const r = await postJSON("/raccoon/accounts/oauth/start", {});
+    RACCOON_OAUTH_SESSION = r.session_id || "";
+    const url = document.getElementById("raccoonOauthUrl");
+    if(url) url.textContent = r.auth_url || "";
+    setRaccoonLoginStatus("已生成授权链接，等待浏览器完成授权…", null);
+    if(r.auth_url) window.open(r.auth_url, "_blank", "noopener,noreferrer");
+    if(RACCOON_OAUTH_TIMER) clearInterval(RACCOON_OAUTH_TIMER);
+    RACCOON_OAUTH_TIMER = setInterval(function(){ pollRaccoonOAuth(true); }, 2500);
+  }catch(e){
+    setRaccoonLoginStatus("发起失败: " + e.message, false);
+  }
+}
+
+async function pollRaccoonOAuth(silent){
+  if(!RACCOON_OAUTH_SESSION) return;
+  try{
+    const r = await postJSON("/raccoon/accounts/oauth/poll", {session_id: RACCOON_OAUTH_SESSION});
+    if(r.status === "pending"){
+      setRaccoonLoginStatus(r.message || "等待浏览器完成授权…", null);
+      return;
+    }
+    if(r.status === "done" && r.ok){
+      setRaccoonLoginStatus("✓ " + (r.message || "登录成功"), true);
+      if(RACCOON_OAUTH_TIMER){ clearInterval(RACCOON_OAUTH_TIMER); RACCOON_OAUTH_TIMER = null; }
+      RACCOON_OAUTH_SESSION = "";
+      await loadRaccoonOverview(true);
+      setTimeout(closeRaccoonLoginModal, 900);
+      return;
+    }
+    setRaccoonLoginStatus("✗ " + (r.message || "授权失败"), false);
+    if(RACCOON_OAUTH_TIMER){ clearInterval(RACCOON_OAUTH_TIMER); RACCOON_OAUTH_TIMER = null; }
+  }catch(e){
+    if(!silent) setRaccoonLoginStatus("查询失败: " + e.message, false);
+  }
+}
+
+async function importRaccoonCallback(btn){
+  const input = document.getElementById("raccoonOauthCallback");
+  const callbackUrl = input ? input.value.trim() : "";
+  if(!callbackUrl){
+    setRaccoonLoginStatus("请先粘贴完整回调 URL", false);
+    return;
+  }
+  if(btn) btn.disabled = true;
+  try{
+    const payload = RACCOON_OAUTH_SESSION
+      ? {session_id: RACCOON_OAUTH_SESSION, callback_url: callbackUrl}
+      : {callback_url: callbackUrl};
+    const url = RACCOON_OAUTH_SESSION ? "/raccoon/accounts/oauth/callback" : "/raccoon/accounts/import";
+    const r = await postJSON(url, payload);
+    if(input) input.value = "";
+    setRaccoonLoginStatus((r && r.message) || "回调已处理", !r || r.ok !== false);
+    if(r && r.ok){
+      await loadRaccoonOverview(true);
+      setTimeout(closeRaccoonLoginModal, 800);
+    }else if(RACCOON_OAUTH_SESSION){
+      setTimeout(function(){ pollRaccoonOAuth(true); }, 500);
+    }
+  }catch(e){
+    setRaccoonLoginStatus("中转失败: " + e.message, false);
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+function openRaccoonAuthUrl(){
+  const el = document.getElementById("raccoonOauthUrl");
+  const url = el ? el.textContent.trim() : "";
+  if(url) window.open(url, "_blank", "noopener,noreferrer");
+}
+
+async function scanRaccoonDesktop(btn){
+  const box = document.getElementById("raccoonDesktopCandidates");
+  if(btn) btn.disabled = true;
+  try{
+    const r = await getJSON("/raccoon/desktop/scan");
+    const list = (r && r.candidates) || [];
+    if(!box) return;
+    if(!list.length){
+      box.innerHTML = '<span style="color:var(--warn)">未在本机常见目录发现 Office Raccoon auth.json。</span>';
+      return;
+    }
+    box.innerHTML = list.map(function(c){
+      const err = c.error ? (' <span style="color:var(--bad)">(' + escapeHtml(c.error) + ')</span>') : '';
+      return '<div style="padding:4px 0;border-bottom:1px dashed var(--line)">'
+        + '<b>' + escapeHtml(c.nickname || c.uid || '未知账号') + '</b>'
+        + ' <span class="mono" style="font-size:11px;color:var(--dim)">' + escapeHtml(c.token_masked || '') + '</span>'
+        + (c.is_iam ? ' <span class="badge s mini">IAM</span>' : '')
+        + (c.has_refresh ? ' <span class="badge ok mini">可续期</span>' : '')
+        + err
+        + '<div class="mono" style="font-size:11px;color:var(--dim);word-break:break-all">' + escapeHtml(c.path || '') + '</div>'
+        + '</div>';
+    }).join('');
+  }catch(e){
+    if(box) box.textContent = "扫描失败: " + e.message;
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function importRaccoonDesktop(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/desktop/import", {});
+    setRaccoonLoginStatus((r && r.message) || "桌面端凭据导入完成", true);
+    await loadRaccoonOverview(true);
+    setTimeout(closeRaccoonLoginModal, 900);
+  }catch(e){
+    setRaccoonLoginStatus("桌面端导入失败: " + e.message, false);
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function importRaccoonPaste(btn){
+  const el = document.getElementById("raccoonPasteInput");
+  const text = el ? el.value.trim() : "";
+  if(!text){
+    setRaccoonLoginStatus("请先粘贴凭据内容", false);
+    return;
+  }
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/accounts/import", {input: text});
+    if(el) el.value = "";
+    setRaccoonLoginStatus((r && r.message) || "导入成功", true);
+    await loadRaccoonOverview(true);
+    setTimeout(closeRaccoonLoginModal, 900);
+  }catch(e){
+    setRaccoonLoginStatus("导入失败: " + e.message, false);
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+function renderRaccoonSettings(cfg){
+  if(!cfg) return;
+  const setCheck = (id, val) => { const el = document.getElementById(id); if(el) el.checked = val === true; };
+  setCheck("setRaccoonEnabled", cfg.enabled);
+  setCheck("setRaccoonAutoCheckin", cfg.credits_auto_claim);
+  setCheck("setRaccoonImagesEnabled", cfg.images_enabled !== false);
+  setCheck("setRaccoonIncludeHidden", cfg.include_upstream_hidden !== false);
+  setCheck("setRaccoonStripTemp", cfg.strip_temperature !== false);
+  const num = (id, value, fallback) => {
+    const el = document.getElementById(id);
+    if(!el) return;
+    el.value = (value === 0 || value) ? value : fallback;
+  };
+  num("setRaccoonMaxConcurrent", cfg.max_concurrent, 5);
+  num("setRaccoonTimeout", cfg.timeout_seconds, 30);
+  num("setRaccoonStreamTimeout", cfg.stream_timeout_seconds, 600);
+  num("setRaccoonImageTimeout", cfg.image_timeout_seconds, 300);
+  num("setRaccoonModelsTtl", cfg.models_ttl_seconds, 600);
+  num("setRaccoonMinOutputTokens", cfg.min_output_tokens, 2048);
+  num("setRaccoonSoftCooldown", cfg.soft_cooldown_seconds, 60);
+  num("setRaccoonErrCooldown", cfg.err_cooldown_seconds, 600);
+  num("setRaccoonErrThreshold", cfg.err_threshold, 3);
+  num("setRaccoonCreditCooldown", cfg.credit_cooldown_seconds, 43200);
+  num("setRaccoonAuthCooldown", cfg.auth_cooldown_seconds, 60);
+  num("setRaccoonAuthCooldownMax", cfg.auth_cooldown_max_seconds, 1800);
+  const cv = document.getElementById("setRaccoonClientVersion");
+  if(cv) cv.value = cfg.client_version || "v1.1.0";
+  const cb = document.getElementById("setRaccoonCallbackBase");
+  if(cb) cb.value = cfg.callback_base || "";
+  const dirs = document.getElementById("setRaccoonClientDirs");
+  if(dirs) dirs.value = Array.isArray(cfg.client_dirs) ? cfg.client_dirs.join(", ") : "";
+  const state = document.getElementById("setRaccoonState");
+  if(state){
+    state.textContent = cfg.configured ? "(已启用)" : "(未启用)";
+    state.style.color = cfg.configured ? "var(--accent2)" : "var(--dim)";
+  }
+  const hint = document.getElementById("setRaccoonHint");
+  if(hint){
+    hint.textContent = (cfg.accounts || 0) + " 个账号，"
+      + (cfg.healthy || 0) + " 个健康；账号在「账号」页的小浣熊视图管理。";
+  }
+}
+
+async function saveRaccoonSettings(btn){
+  const val = id => { const el = document.getElementById(id); return el ? el.value : ""; };
+  const num = (id, fallback) => {
+    const raw = val(id);
+    if(raw === "" || raw === null || raw === undefined) return fallback;
+    const parsed = Number(raw);
+    return isFinite(parsed) ? parsed : fallback;
+  };
+  const dirsRaw = String(val("setRaccoonClientDirs") || "");
+  const clientDirs = dirsRaw.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
+  const payload = {
+    enabled: !!(document.getElementById("setRaccoonEnabled") || {}).checked,
+    credits_auto_claim: !!(document.getElementById("setRaccoonAutoCheckin") || {}).checked,
+    images_enabled: !!(document.getElementById("setRaccoonImagesEnabled") || {}).checked,
+    include_upstream_hidden: !!(document.getElementById("setRaccoonIncludeHidden") || {}).checked,
+    strip_temperature: !!(document.getElementById("setRaccoonStripTemp") || {}).checked,
+    max_concurrent: parseInt(val("setRaccoonMaxConcurrent"), 10) || 5,
+    timeout_seconds: parseFloat(val("setRaccoonTimeout")) || 30,
+    stream_timeout_seconds: parseFloat(val("setRaccoonStreamTimeout")) || 600,
+    image_timeout_seconds: parseFloat(val("setRaccoonImageTimeout")) || 300,
+    models_ttl_seconds: parseFloat(val("setRaccoonModelsTtl")) || 600,
+    min_output_tokens: num("setRaccoonMinOutputTokens", 2048),
+    client_version: String(val("setRaccoonClientVersion") || "v1.1.0").trim() || "v1.1.0",
+    callback_base: String(val("setRaccoonCallbackBase") || "").trim(),
+    client_dirs: clientDirs,
+    soft_cooldown_seconds: num("setRaccoonSoftCooldown", 60),
+    err_cooldown_seconds: num("setRaccoonErrCooldown", 600),
+    err_threshold: num("setRaccoonErrThreshold", 3),
+    credit_cooldown_seconds: num("setRaccoonCreditCooldown", 43200),
+    auth_cooldown_seconds: num("setRaccoonAuthCooldown", 60),
+    auth_cooldown_max_seconds: num("setRaccoonAuthCooldownMax", 1800),
+  };
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/settings/save", {raccoon: payload});
+    if(r && r.warning) toast(r.warning, "warn");
+    else toast("小浣熊设置已保存", "ok");
+    if(r && r.raccoon) renderRaccoonSettings(r.raccoon);
+    await refreshActiveRealm();
+    window.updateUI();
+  }catch(e){
+    toast("保存失败: " + e.message, "bad");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function testRaccoonConnection(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/test", {});
+    toast("小浣熊连接正常（" + ((r.models != null) ? r.models : 0) + " 个模型）", "ok");
+  }catch(e){
+    toast("小浣熊连接失败: " + e.message, "bad");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
 async function refreshActiveRealm(){
   // Refresh which exit the gateway is switched to. Deliberately does NOT touch
   // VIEW_REALM: the view is the user's choice, and an account action taken from
@@ -13860,7 +14702,7 @@ async function initRealm(){
   await refreshActiveRealm();
   window.VIEW_REALM = window.ACTIVE_GATEWAY_REALM;
   const viewFromUrl = new URLSearchParams(window.location.search).get('view');
-  if(viewFromUrl && ['intl', 'cn', 'codearts'].includes(viewFromUrl)) window.VIEW_REALM = viewFromUrl;
+  if(viewFromUrl && (['intl', 'cn', 'codearts'].includes(viewFromUrl) || viewFromUrl === 'raccoon')) window.VIEW_REALM = viewFromUrl;
   // 直接打开用量页时也默认看全部出口；除非 URL 明确给了一个单出口视图。
   if(currentMainTab === 'analytics' && !viewFromUrl) window.VIEW_REALM = 'all';
   if(currentMainTab === 'analytics' && viewFromUrl === 'all') window.VIEW_REALM = 'all';
@@ -13869,6 +14711,7 @@ async function initRealm(){
   if(limitFromUrl && [10, 20, 50, 100].includes(parseInt(limitFromUrl, 10))) RECENT_LIMIT = parseInt(limitFromUrl, 10);
   window.updateUI();
   if(window.VIEW_REALM === 'codearts') loadCodeartsOverview(true);
+  if(window.VIEW_REALM === 'raccoon') loadRaccoonOverview(true);
 }
 
 async function refreshModelCatalog(btn){
@@ -13885,6 +14728,21 @@ async function refreshModelCatalog(btn){
       await loadModels();
     }catch(e){
       toast('CodeArts 模型目录刷新失败：' + e.message, 'bad');
+    }finally{
+      if(btn){ btn.disabled = false; btn.textContent = prevText; }
+    }
+    return;
+  }
+  if(window.VIEW_REALM === 'raccoon'){
+    if(btn) btn.disabled = true;
+    const prevText = btn ? btn.textContent : '';
+    if(btn) btn.textContent = '刷新中...';
+    try{
+      const r = await postJSON('/raccoon/models/refresh', {});
+      toast('小浣熊模型目录：' + ((r && r.models) || 0) + ' 个模型', 'ok');
+      await loadModels();
+    }catch(e){
+      toast('小浣熊模型目录刷新失败：' + e.message, 'bad');
     }finally{
       if(btn){ btn.disabled = false; btn.textContent = prevText; }
     }
@@ -17367,11 +18225,12 @@ let ACTIVITY_LOADING = false;
 const ACTIVITY_TASK_LABEL = {checkin: '国内版签到', daily_chat: '国际版每日活跃'};
 function activityTaskLabel(r){
   if(r && r.task === 'checkin' && r.realm === 'codearts') return 'CodeArts 签到';
+  if(r && r.task === 'checkin' && r.realm === 'raccoon') return '小浣熊签到';
   return ACTIVITY_TASK_LABEL[r.task] || r.task || '—';
 }
 const ACTIVITY_TRIGGER_LABEL = {scheduler: '定时', manual: '手动', account_add: '添加账号',
                                 account_import: '导入', unknown: '未知'};
-const ACTIVITY_REALM_LABEL = {cn: '国内版', intl: '国际版', codearts: 'CodeArts'};
+const ACTIVITY_REALM_LABEL = {cn: '国内版', intl: '国际版', codearts: 'CodeArts', raccoon: '小浣熊'};
 
 function activityValue(id){
   const el = document.getElementById(id);
@@ -22137,15 +22996,19 @@ async function loadSettings(showToast, opts){
       const codeartsEstimate = data.codearts_pricing_estimate === true;
       const codeartsEstimateInput = document.getElementById('setCodeartsPricingEstimate');
       if(codeartsEstimateInput) codeartsEstimateInput.checked = codeartsEstimate;
+      const raccoonEstimate = data.raccoon_pricing_estimate === true;
+      const raccoonEstimateInput = document.getElementById('setRaccoonPricingEstimate');
+      if(raccoonEstimateInput) raccoonEstimateInput.checked = raccoonEstimate;
       const statsAliases = data.stats_model_aliases && typeof data.stats_model_aliases === 'object'
         ? data.stats_model_aliases : {};
       renderStatsModelAliases(statsAliases);
       const usageModelState = document.getElementById('setUsageModelSettingsState');
       if(usageModelState){
         const count = Object.keys(statsAliases).length;
-        usageModelState.textContent = (codeartsEstimate ? '(估价已启用' : '(估价未启用')
+        const estOn = codeartsEstimate || raccoonEstimate;
+        usageModelState.textContent = (estOn ? '(估价已启用' : '(估价未启用')
           + (count ? ' · ' + count + ' 条归并)' : ' · 无归并)');
-        usageModelState.style.color = (codeartsEstimate || count) ? 'var(--accent2)' : 'var(--dim)';
+        usageModelState.style.color = (estOn || count) ? 'var(--accent2)' : 'var(--dim)';
       }
       const modelAliasesEnabledState = document.getElementById('setModelAliasesEnabledState');
       if(modelAliasesEnabledState){
@@ -22599,6 +23462,7 @@ async function loadSettings(showToast, opts){
     renderKeyRows();
     renderApiKeyExamples();
     renderCodeartsSettings(data.codearts);
+    renderRaccoonSettings(data.raccoon);
     updateUI();
     const set = (id, value) => { const el = document.getElementById(id); if(el) el.textContent = value || '-'; };
     set('setProject', data.project);
@@ -23117,7 +23981,7 @@ async function saveAnthropicMessages(btn){
 }
 
 window.UNIFIED_MODELS = {};
-function _umRowHtml(name, cn, intl, ca){
+function _umRowHtml(name, cn, intl, ca, rac){
   const inp = (cls,v,ph)=>'<input class="'+cls+'" value="'+escapeHtml(v)+'"'
     +(ph?' placeholder="'+escapeHtml(ph)+'"':'')
     +' style="width:100%;box-sizing:border-box">';
@@ -23126,14 +23990,15 @@ function _umRowHtml(name, cn, intl, ca){
     + '<td style="padding:4px 8px;text-align:left">'+inp('um-cn',cn,'deepseek-v4.1-flash')+'</td>'
     + '<td style="padding:4px 8px;text-align:left">'+inp('um-intl',intl,'可选')+'</td>'
     + '<td style="padding:4px 8px;text-align:left">'+inp('um-codearts',ca,'deepseek-v4.1-flash-1017')+'</td>'
+    + '<td style="padding:4px 8px;text-align:left">'+inp('um-raccoon',rac,'可选')+'</td>'
     + '<td style="padding:4px 8px;text-align:center"><button class="danger mini" onclick="this.closest(\'tr\').remove()" style="padding:4px 8px">删除</button></td>'
     + '</tr>';
 }
-function addUnifiedModelRow(name, cn, intl, ca){
+function addUnifiedModelRow(name, cn, intl, ca, rac){
   const box=document.getElementById('unifiedModelsRows');
   if(!box) return;
   const wrap=document.createElement('tbody');
-  wrap.innerHTML=_umRowHtml(name,cn,intl,ca);
+  wrap.innerHTML=_umRowHtml(name,cn,intl,ca,rac||'');
   box.appendChild(wrap.firstChild);
 }
 function renderUnifiedModels(table){
@@ -23142,8 +24007,8 @@ function renderUnifiedModels(table){
   box.innerHTML='';
   const t=(table&&typeof table==='object')?table:{};
   const keys=Object.keys(t);
-  if(!keys.length){ addUnifiedModelRow('','','',''); return; }
-  keys.forEach(function(k){ const m=t[k]||{}; addUnifiedModelRow(k,m.cn||'',m.intl||'',m.codearts||''); });
+  if(!keys.length){ addUnifiedModelRow('','','','',''); return; }
+  keys.forEach(function(k){ const m=t[k]||{}; addUnifiedModelRow(k,m.cn||'',m.intl||'',m.codearts||'',m.raccoon||''); });
 }
 async function saveUnifiedModels(btn){
   const rows=Array.prototype.slice.call(document.querySelectorAll('#unifiedModelsRows .unified-row'));
@@ -23152,9 +24017,10 @@ async function saveUnifiedModels(btn){
     const name=((r.querySelector('.um-name').value)||'').trim().toLowerCase();
     if(!name) continue;
     const m={};
-    const pairs=[['.um-cn','cn'],['.um-intl','intl'],['.um-codearts','codearts']];
+    const pairs=[['.um-cn','cn'],['.um-intl','intl'],['.um-codearts','codearts'],['.um-raccoon','raccoon']];
     for(const pr of pairs){
-      const v=((r.querySelector(pr[0]).value)||'').trim();
+      const el=r.querySelector(pr[0]);
+      const v=((el&&el.value)||'').trim();
       if(v) m[pr[1]]=v;
     }
     if(Object.keys(m).length) table[name]=m;
@@ -23212,13 +24078,16 @@ async function saveUsageModelSettings(btn){
   }
   const estimateBox=document.getElementById('setCodeartsPricingEstimate');
   const estimate=!!(estimateBox&&estimateBox.checked);
+  const racEstimateBox=document.getElementById('setRaccoonPricingEstimate');
+  const racEstimate=!!(racEstimateBox&&racEstimateBox.checked);
   if(btn) btn.disabled=true;
   try{
     await postJSON('/settings/save', {
       codearts_pricing_estimate: estimate,
-      stats_model_aliases: aliases
+      stats_model_aliases: aliases,
+      raccoon_pricing_estimate: racEstimate
     });
-    toast('统计归并与 CodeArts 估价已保存', 'ok');
+    toast('统计归并与估价设置已保存', 'ok');
     loadSettings();
   }catch(e){ toast('保存失败: '+e.message, 'bad'); }
   finally{ if(btn) btn.disabled=false; }
@@ -25045,7 +25914,8 @@ function renderDeletedKeyRows(){
   const rows = DELETED_KEY_ROWS.map(k => {
     const realmLbl = (k.realm === 'intl') ? '固定国际版出口'
       : ((k.realm === 'cn') ? '固定国内版出口'
-        : ((k.realm === 'codearts') ? '固定 CodeArts 出口' : '跟随面板切换'));
+        : ((k.realm === 'codearts') ? '固定 CodeArts 出口'
+          : ((k.realm === 'raccoon') ? '固定小浣熊出口' : '跟随面板切换')));
     return '<div class="tw-api-deleted-row">'
       + '<span class="font-semibold text-ink">' + esc(k.name || '未命名') + '</span>'
       + '<span>' + esc(realmLbl) + '</span>'
@@ -25070,6 +25940,7 @@ function keyRealmBadge(realm, px){
   if(realm === 'intl') return '<span class="realm-badge-intl" style="' + size + '">固定国际版出口</span>';
   if(realm === 'cn') return '<span class="realm-badge-cn" style="' + size + '">固定国内版出口</span>';
   if(realm === 'codearts') return '<span class="realm-badge-codearts" style="' + size + '">固定 CodeArts 出口</span>';
+  if(realm === 'raccoon') return '<span class="realm-badge-raccoon" style="' + size + '">固定小浣熊出口</span>';
   return '<span class="badge s" style="' + size + '">跟随面板切换</span>';
 }
 
@@ -25084,9 +25955,12 @@ function renderKeyRows(){
   }
   box.innerHTML = API_KEY_ROWS.map((row, i) => {
     if(row._editing){
-      const realmChoices = REALM_CHOICES.concat(
+      let realmChoices = REALM_CHOICES.concat(
         (window.REALM_OPTIONS || []).includes('codearts')
           ? [['codearts', '固定 CodeArts 出口']] : []);
+      if((window.REALM_OPTIONS || []).includes('raccoon') || row.realm === 'raccoon'){
+        realmChoices = realmChoices.concat([['raccoon', '固定小浣熊出口']]);
+      }
       const options = realmChoices.map(([val, lbl]) =>
         '<option value="' + val + '"' + ((row.realm || '') === val ? ' selected' : '') + '>' + lbl + '</option>'
       ).join('');
@@ -25329,8 +26203,11 @@ async function loadKeyModelCatalog(row){
   };
   const codeartsOn = bound === 'codearts'
     || (window.REALM_OPTIONS || []).indexOf('codearts') >= 0;
+  const raccoonOn = bound === 'raccoon'
+    || (window.REALM_OPTIONS || []).indexOf('raccoon') >= 0;
   const realms = bound ? [bound] : ['intl', 'cn'];
   if(!bound && codeartsOn) realms.push('codearts');
+  if(!bound && raccoonOn) realms.push('raccoon');
   // 分区目录是主口径；单个分区失败只丢它自己，不把整个 picker 弄空。
   for(const realm of realms){
     try {
@@ -25348,7 +26225,7 @@ async function loadKeyModelCatalog(row){
 }
 async function loadKeyExtraModelCatalog(row){
   const bound = String((row && row.realm) || '');
-  if(bound === 'codearts') return [];
+  if(bound === 'codearts' || bound === 'raccoon') return [];
   const cacheKey = bound || 'all';
   const cache = (window.KEY_EXTRA_MODEL_CATALOG_CACHE = window.KEY_EXTRA_MODEL_CATALOG_CACHE || {});
   if(Array.isArray(cache[cacheKey]) && cache[cacheKey].length) return cache[cacheKey];
@@ -25421,6 +26298,8 @@ async function renderKeyPickers(i){
         let tag = '';
         if(m && m._realm === 'codearts'){
           tag = '<span class="realm-badge-codearts" style="font-size:10px;padding:0 5px;margin-left:4px">CodeArts</span>';
+        } else if(m && m._realm === 'raccoon'){
+          tag = '<span class="realm-badge-raccoon" style="font-size:10px;padding:0 5px;margin-left:4px">小浣熊</span>';
         } else if(kind === 'image'){
           tag = '<span class="badge s" style="font-size:10px;padding:0 5px;margin-left:4px">生图</span>';
         } else if(kind === 'video'){
@@ -25468,9 +26347,15 @@ async function renderKeyPickers(i){
     // follows / is bound to the CodeArts exit can never select its accounts.
     const codeartsOn = row.realm === 'codearts'
       || (window.REALM_OPTIONS || []).indexOf('codearts') >= 0;
+    const raccoonOn = row.realm === 'raccoon'
+      || (window.REALM_OPTIONS || []).indexOf('raccoon') >= 0;
     if(codeartsOn && !window.CODEARTS_OVERVIEW && typeof getJSON === 'function'){
       try { window.CODEARTS_OVERVIEW = await getJSON('/codearts/overview'); }
       catch(e) { /* a CodeArts read failure must not blank the WorkBuddy list */ }
+    }
+    if(raccoonOn && !window.RACCOON_OVERVIEW && typeof getJSON === 'function'){
+      try { window.RACCOON_OVERVIEW = await getJSON('/raccoon/overview'); }
+      catch(e) { /* a Raccoon read failure must not blank the WorkBuddy list */ }
     }
     const accts = [];
     const seenUids = new Set();
@@ -25491,6 +26376,20 @@ async function renderKeyPickers(i){
           note: a.note || '',
           realm: 'codearts',
           group: 'CodeArts'
+        });
+      });
+    }
+    if(raccoonOn){
+      (((window.RACCOON_OVERVIEW || {}).accounts) || []).forEach(a => {
+        const uid = String((a && a.uid) || '');
+        if(!uid || seenUids.has(uid)) return;
+        seenUids.add(uid);
+        accts.push({
+          uid: uid,
+          nickname: a.nickname || a.user_name || uid,
+          note: a.note || '',
+          realm: 'raccoon',
+          group: 'Raccoon'
         });
       });
     }
@@ -30735,6 +31634,13 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       caBtn.hidden = !caVisible;
       caBtn.style.display = caVisible ? '' : 'none';
     }
+    var racBtn = document.getElementById('nextGatewayRealmRaccoon');
+    var racCard = document.getElementById('tabRaccoon');
+    if(racBtn){
+      var racVisible = !!(racCard && getComputedStyle(racCard).display !== 'none');
+      racBtn.hidden = !racVisible;
+      racBtn.style.display = racVisible ? '' : 'none';
+    }
     var agentsOff = false;
     try { agentsOff = (typeof AGENTS_AVAILABLE !== 'undefined' && !AGENTS_AVAILABLE); } catch(e){}
     Array.prototype.forEach.call(document.querySelectorAll('[data-next-tab="agents"]'), function(el){
@@ -31091,6 +31997,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     intl: '国际版',
     cn: '国内版',
     codearts: 'CodeArts',
+    raccoon: '小浣熊',
     all: '全部'
   };
   var picker = null;
@@ -31140,6 +32047,14 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     return !style || style.display !== 'none';
   }
 
+  function raccoonVisible(){
+    var tab = document.getElementById('tabRaccoon');
+    if(!tab) return false;
+    if(tab.hidden) return false;
+    var style = window.getComputedStyle ? window.getComputedStyle(tab) : null;
+    return !style || style.display !== 'none';
+  }
+
   function closeMenu(){
     if(!picker || !menu || !toggle) return;
     picker.classList.remove('is-open');
@@ -31166,10 +32081,12 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     if(name) name.textContent = REALM_LABELS[key];
 
     var codeartsOn = codeartsVisible();
+    var raccoonOn = raccoonVisible();
     var tab = currentTab();
     menuItems().forEach(function(item){
       var itemRealm = item.getAttribute('data-realm');
       if(itemRealm === 'codearts') item.hidden = !codeartsOn;
+      if(itemRealm === 'raccoon') item.hidden = !raccoonOn;
       if(itemRealm === 'all') item.hidden = (tab !== 'analytics');
       var active = itemRealm === realmKey();
       item.setAttribute('aria-checked', active ? 'true' : 'false');
@@ -31186,7 +32103,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     );
     toggle.setAttribute('aria-label',
       '当前查看版本：' + REALM_LABELS[key] + (switchable ? '，点击切换' : '，当前页面为全局视图'));
-    if(!codeartsOn && realmKey() === 'codearts'){
+    if((!codeartsOn && realmKey() === 'codearts') || (!raccoonOn && realmKey() === 'raccoon')){
       picker.classList.add('next-realm-muted');
     }
   }

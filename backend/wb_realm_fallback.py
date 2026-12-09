@@ -15,9 +15,9 @@ import time
 
 from wb_gateway_runtime import gateway_module, resolve_accounts_dir as _accounts_dir
 
-MAX_CHAIN_ENTRIES = 8
+MAX_CHAIN_ENTRIES = 12
 MAX_CHAIN_LEN = 200
-_REALMS = ("intl", "cn", "codearts")
+_REALMS = ("intl", "cn", "codearts", "raccoon")
 _SUFFIX_RE = re.compile(r"-\d{3,5}$")
 _lock = threading.Lock()
 _cache = {"key": None, "value": {}, "at": 0.0}
@@ -128,7 +128,7 @@ def _proxy():
 
 
 def serves(realm, model, allowed=None, allow_unknown=False):
-    """只读检查目标出口；明确映射可越过尚未加载的 CodeArts 目录。"""
+    """只读检查目标出口；明确映射可越过尚未加载的 CodeArts/Raccoon 目录。"""
     proxy = _proxy()
     if realm == "codearts":
         codearts = proxy.wb_codearts
@@ -144,6 +144,23 @@ def serves(realm, model, allowed=None, allow_unknown=False):
                 and account.healthy()
                 # 未配置映射的同名猜测必须有目录证明；运营者明确配置的
                 # 对等模型则只需健康、未被该模型负缓存排除。
+                and (allow_unknown or account.models)
+                and account.has_model(model) and account.model_usable(model)
+                for account in accounts)
+        except Exception:
+            return False
+    if realm == "raccoon":
+        raccoon = proxy.wb_raccoon
+        try:
+            config = raccoon.load_config(proxy.ACCOUNTS_DIR)
+            if not raccoon.configured_config(config):
+                return False
+            pool = raccoon.pool_for(config["accounts_dir"], trigger_auto=False)
+            with pool._lock:
+                accounts = list(pool.accounts)
+            return any(
+                (allowed is None or account.uid in allowed)
+                and account.healthy()
                 and (allow_unknown or account.models)
                 and account.has_model(model) and account.model_usable(model)
                 for account in accounts)
@@ -311,11 +328,13 @@ def retryable(exc):
     """换个出口可能就好了的失败；其余（参数错、证书错、内容被拒）不换。"""
     proxy = _proxy()
     codearts = proxy.wb_codearts
+    raccoon = proxy.wb_raccoon
     if isinstance(exc, proxy.RateLimited):
         return True
-    if isinstance(exc, (codearts.CodeArtsBusy, codearts.CodeArtsUnavailable)):
+    if isinstance(exc, (codearts.CodeArtsBusy, codearts.CodeArtsUnavailable,
+                        raccoon.RaccoonBusy, raccoon.RaccoonUnavailable)):
         return True
-    if isinstance(exc, codearts.CodeArtsUpstreamError):
+    if isinstance(exc, (codearts.CodeArtsUpstreamError, raccoon.RaccoonUpstreamError)):
         status = int(getattr(exc, "status", 0) or 0)
         return status == 429 or str(getattr(exc, "code", "") or "") == "CREDIT_EXHAUSTED"
     return isinstance(exc, RuntimeError) and str(exc).startswith("no usable account")
@@ -333,6 +352,19 @@ def _open_codearts(payload, session_key, allowed):
         config, body, session_key, allowed_accounts=allowed)
     effort = str(body.get("reasoning_effort") or "").strip().lower()
     return stream, account, effort
+
+
+def _open_raccoon(payload, session_key, allowed):
+    proxy = _proxy()
+    raccoon = proxy.wb_raccoon
+    config = raccoon.load_config(proxy.ACCOUNTS_DIR)
+    if not raccoon.configured_config(config):
+        raise raccoon.RaccoonBadRequest(
+            "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。")
+    body, turn_title = raccoon.build_chat_body(payload, config)
+    stream, account, _used = raccoon.open_chat(
+        config, body, session_key, allowed_accounts=allowed, turn_title=turn_title)
+    return stream, account, ""
 
 
 def open_cross_upstream(payload, session_key=None, target_realm=None,
@@ -354,6 +386,12 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                 return stream, account, effort, "codearts"
             stream, account, effort = _open_codearts(payload, session_key, allowed_accounts)
             return stream, account, effort, "codearts"
+        if realm == "raccoon":
+            if primary_opener is not None:
+                stream, account, _billed, effort = primary_opener()
+                return stream, account, effort, "raccoon"
+            stream, account, effort = _open_raccoon(payload, session_key, allowed_accounts)
+            return stream, account, effort, "raccoon"
         fallback_kwargs = dict(kwargs)
         if allowed_accounts is not None:
             fallback_kwargs["allowed_accounts"] = allowed_accounts
@@ -380,10 +418,12 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
             continue
         body = payload if model == requested else dict(payload, model=model)
         try:
-            if target == "codearts" and index == 0 and primary_opener is not None:
+            if target in ("codearts", "raccoon") and index == 0 and primary_opener is not None:
                 stream, account, _billed, effort = primary_opener()
             elif target == "codearts":
                 stream, account, effort = _open_codearts(body, session_key, allowed_accounts)
+            elif target == "raccoon":
+                stream, account, effort = _open_raccoon(body, session_key, allowed_accounts)
             else:
                 attempt_kwargs = dict(kwargs)
                 if allowed_accounts is not None:
@@ -395,7 +435,7 @@ def open_cross_upstream(payload, session_key=None, target_realm=None,
                     body, session_key=session_key, target_realm=target,
                     allow_realm_fallback=(legacy_first if index == 0 else False),
                     **attempt_kwargs)
-            served = ("codearts" if target == "codearts"
+            served = (target if target in ("codearts", "raccoon")
                       else str(getattr(account, "realm", "") or target))
             if index:
                 log("[realm-fallback] %s 限流，已改走 %s（%s → %s）"

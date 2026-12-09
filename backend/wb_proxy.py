@@ -90,6 +90,7 @@ import wb_atrest
 import wb_catalog
 import wb_client_aliases
 import wb_codearts
+import wb_raccoon
 import wb_realm_fallback
 import wb_egress
 import wb_ipintel
@@ -1534,7 +1535,7 @@ CORS_PATH_PREFIXES = ("/v1", "/chat", "/completions", "/models", "/responses")
 # /v1/usage reports account-level spend and is gated by the panel session.
 MANAGEMENT_PATH_PREFIXES = ("/v1/usage", "/usage", "/accounts", "/settings",
                             "/tasks", "/scheduler", "/panel", "/logs",
-                            "/codearts")
+                            "/codearts", "/raccoon")
 def cors_origin_allowed(path):
     """True when the OpenAI-style API path should advertise CORS."""
     path = (path or "").split("?")[0]
@@ -2155,7 +2156,8 @@ def record_usage(model, usage, stream=None, elapsed_ms=None, ttft_ms=None, gen_m
             "media" if kind in ("image", "video") else "audio")
     else:
         row["cost_policy"] = ("codearts:unpriced" if realm == "codearts"
-                              else wb_pricing.current_policy_id(model))
+                              else ("raccoon:unpriced" if realm == "raccoon"
+                                    else wb_pricing.current_policy_id(model)))
     # Only when the request had one: the panel shows a chip for rows that carry
     # the field, and a model without reasoning controls has nothing to report.
     if effort:
@@ -2374,7 +2376,8 @@ def record_error(model, status, message, elapsed_ms=None, account=None,
     else:
         row["cost_policy"] = (
             "codearts:unpriced" if realm == "codearts"
-            else wb_pricing.current_policy_id(model))
+            else ("raccoon:unpriced" if realm == "raccoon"
+                  else wb_pricing.current_policy_id(model)))
     _persist_usage(row, "error persist failed")
     dur = f" {elapsed_ms:.0f}ms" if elapsed_ms is not None else ""
     # 账号与终态也带上看板日志。上面那段本来就把 account 写进了 JSONL，但日志
@@ -2434,10 +2437,14 @@ def _stats_settings():
     aliases = wb_settings.stats_model_aliases(ACCOUNTS_DIR, settings=data)
     estimate = bool(pricing_on and wb_settings.codearts_pricing_estimate_enabled(
         ACCOUNTS_DIR, settings=data))
+    raccoon_estimate = bool(pricing_on and wb_settings.raccoon_pricing_estimate_enabled(
+        ACCOUNTS_DIR, settings=data))
     payload = json.dumps({"aliases": aliases, "pricing": pricing_on,
-                          "estimate": estimate}, ensure_ascii=True,
+                          "estimate": estimate,
+                          "raccoon_estimate": raccoon_estimate}, ensure_ascii=True,
                          sort_keys=True, separators=(",", ":"))
     return {"pricing_on": pricing_on, "aliases": aliases, "estimate": estimate,
+            "raccoon_estimate": raccoon_estimate,
             "key": hashlib.sha256(payload.encode("ascii")).hexdigest()}
 
 
@@ -5732,6 +5739,9 @@ def _cost_from_memo(entry):
 def _row_cost(row, pricing, pricing_on):
     """Price one row using the exact alias/estimate/tables captured by its scan."""
     estimate = _pricing_estimate(pricing)
+    if isinstance(row, dict) and row.get("cost_policy") == "raccoon:unpriced":
+        estimate = bool(pricing_on and wb_settings.raccoon_pricing_estimate_enabled(
+            ACCOUNTS_DIR))
     tables = pricing[:4] if pricing is not None else None
     if pricing is None or not row:
         return wb_pricing.cost_for_row(row, details=False, enabled=pricing_on,
@@ -7969,14 +7979,21 @@ def _realm_selectable(realm):
             return wb_settings.codearts_configured(ACCOUNTS_DIR)
         except Exception:
             return False
+    if realm == "raccoon":
+        try:
+            return wb_settings.raccoon_configured(ACCOUNTS_DIR)
+        except Exception:
+            return False
     return False
 
 
 def realm_options():
-    """看板/`/realm` 的出口选项。CodeArts 未配置时不出现在列表里。"""
+    """看板/`/realm` 的出口选项。CodeArts/Raccoon 未配置时不出现在列表里。"""
     options = ["intl", "cn"]
     if _realm_selectable("codearts"):
         options.append("codearts")
+    if _realm_selectable("raccoon"):
+        options.append("raccoon")
     return options
 
 
@@ -7992,6 +8009,15 @@ def reconcile_codearts_realm():
     return False
 
 
+def reconcile_raccoon_realm():
+    """Raccoon 被关闭后，把默认出口从 raccoon 收敛回 intl。"""
+    if CURRENT_REALM == "raccoon" and not _realm_selectable("raccoon"):
+        save_persisted_realm("intl")
+        log("raccoon realm disabled; default exit reset to intl")
+        return True
+    return False
+
+
 def load_persisted_realm():
     global CURRENT_REALM
     path = realm_state_file()
@@ -8000,10 +8026,10 @@ def load_persisted_realm():
             with open(path, "r", encoding="utf-8") as fh:
                 d = json.load(fh)
                 r = d.get("realm")
-                if r in ("intl", "cn", "codearts"):
-                    if r == "codearts" and not _realm_selectable(r):
-                        log("persisted realm 'codearts' is not configured; "
-                            "falling back to intl")
+                if r in ("intl", "cn", "codearts", "raccoon"):
+                    if r in ("codearts", "raccoon") and not _realm_selectable(r):
+                        log("persisted realm '%s' is not configured; "
+                            "falling back to intl" % r)
                         return CURRENT_REALM
                     CURRENT_REALM = r
                     return CURRENT_REALM
@@ -8012,8 +8038,8 @@ def load_persisted_realm():
     return CURRENT_REALM
 def save_persisted_realm(realm):
     global CURRENT_REALM
-    if realm in ("intl", "cn", "codearts"):
-        if realm == "codearts" and not _realm_selectable(realm):
+    if realm in ("intl", "cn", "codearts", "raccoon"):
+        if realm in ("codearts", "raccoon") and not _realm_selectable(realm):
             return CURRENT_REALM
         CURRENT_REALM = realm
         try:
@@ -8076,6 +8102,11 @@ def credit_balance_summary(realm=None, allowed_accounts=None):
         if wb_codearts.configured(ACCOUNTS_DIR):
             pool = wb_codearts.pool_for(ACCOUNTS_DIR, trigger_auto=False)
             accounts = [account for account in pool.accounts if not account.disabled]
+    elif realm == "raccoon":
+        accounts = []
+        if wb_raccoon.configured(ACCOUNTS_DIR):
+            pool = wb_raccoon.pool_for(ACCOUNTS_DIR, trigger_auto=False)
+            accounts = [account for account in pool.accounts if not account.disabled]
     else:
         accounts = [
             account for account in (POOL.accounts if POOL else [])
@@ -8093,6 +8124,10 @@ def credit_balance_summary(realm=None, allowed_accounts=None):
             info = account.info or {}
             credits = ((info.get("credits") or {}).get("total") or {})
             updated_at = info.get("fetched_at")
+        elif realm == "raccoon":
+            raw_c = account.auth.get("credit")
+            credits = {"remain": raw_c} if raw_c is not None else {}
+            updated_at = account.auth.get("updated_at")
         else:
             credits = account.credits if isinstance(account.credits, dict) else {}
             updated_at = credits.get("updated_at")
@@ -13521,6 +13556,7 @@ def runtime_settings_view():
         "unified_models": wb_settings.unified_models(ACCOUNTS_DIR),
         "unified_models_enabled": wb_settings.unified_models_enabled(ACCOUNTS_DIR),
         "codearts_pricing_estimate": wb_settings.codearts_pricing_estimate_enabled(ACCOUNTS_DIR),
+        "raccoon_pricing_estimate": wb_settings.raccoon_pricing_estimate_enabled(ACCOUNTS_DIR),
         "stats_model_aliases": wb_settings.stats_model_aliases(ACCOUNTS_DIR),
         # 客户端直连用的两张表：claude-* 前缀映射、推理档位别名。返回生效值
         # （环境变量与内置默认已合并），面板只需展示与覆盖。
@@ -13534,6 +13570,7 @@ def runtime_settings_view():
         "identity": wb_settings.identity_config(ACCOUNTS_DIR),
         "identity_version_defaults": wb_identity.default_versions(),
         "codearts": wb_codearts.masked_config(ACCOUNTS_DIR),
+        "raccoon": wb_raccoon.masked_config(ACCOUNTS_DIR),
         "daily_activity": wb_settings.daily_activity_enabled(ACCOUNTS_DIR),
         "daily_chat_web": wb_settings.daily_chat_web(ACCOUNTS_DIR),
         "daily_chat_web_timeout":
@@ -13653,7 +13690,7 @@ def runtime_settings_view():
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
         "settings_parse_error": wb_settings.settings_load_error(ACCOUNTS_DIR),
-"version": "2.4.5",
+"version": "2.5.0",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -24276,7 +24313,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.4.5"
+    server_version = "wb-proxy/2.5.0"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -24936,6 +24973,8 @@ class Handler(BaseHTTPRequestHandler):
             # deepseek-v4-pro-0813…），按模型名猜出口在这里必然误判。出口已经
             # 由 Key/面板显式选定，直接放行。
             return ""
+        if realm == "raccoon":
+            return ""
         owner = exclusive_realm(model)
         if not owner or owner == realm:
             return ""
@@ -25001,7 +25040,8 @@ class Handler(BaseHTTPRequestHandler):
         bound = self._key_realm()
         if bound:
             return bound
-        header = self.headers.get("X-Realm")
+        headers = getattr(self, "headers", None)
+        header = headers.get("X-Realm") if hasattr(headers, "get") else None
         if header:
             return header
         try:
@@ -25120,6 +25160,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/agents"):
             return True
         if path.startswith("/codearts"):
+            return True
+        if path.startswith("/raccoon"):
             return True
         return False
     def _strip_pinned_prefix_only(self):
@@ -25241,6 +25283,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/oauth/callback":
             # 华为云 OAuth 浏览器回调：不带面板会话，靠 ticket_id/secret 匹配会话。
             return self._get_codearts_oauth_callback(query)
+        if path == "/auth/callback":
+            # 小浣熊 OAuth 浏览器环回回调：不带面板会话，靠 state 匹配会话。
+            return self._get_raccoon_oauth_callback(query)
         if self._is_panel_route(path) and not self._panel_ok():
             return self._error(401, "panel password required", "invalid_request_error")
         if path == MCP_PATH:
@@ -25267,6 +25312,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._get_codearts_overview()
         if path == "/codearts/accounts":
             return self._get_codearts_accounts()
+        if path == "/raccoon/overview":
+            return self._get_raccoon_overview()
+        if path == "/raccoon/accounts":
+            return self._get_raccoon_accounts()
+        if path == "/raccoon/desktop/scan":
+            return self._get_raccoon_desktop_scan()
         if path == "/v1/balance-summary":
             return self._get_v1_balance_summary()
         if path in ("/v1/models", "/models"):
@@ -25822,12 +25873,44 @@ class Handler(BaseHTTPRequestHandler):
         }
         return self._json(200, payload)
 
+    def _get_raccoon_models(self):
+        """小浣熊出口的模型目录：实时拉 /model_catalog，失败回退兜底。"""
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        if not wb_raccoon.configured_config(cfg):
+            return self._error(
+                503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                "invalid_request_error")
+        try:
+            data = wb_raccoon.model_entries(cfg)
+        except wb_raccoon.RaccoonAuthError as exc:
+            return self._error(502, str(exc), "invalid_request_error")
+        except wb_raccoon.RaccoonError as exc:
+            return self._error(502, str(exc), "invalid_request_error")
+        try:
+            unified = wb_settings.effective_unified_models(ACCOUNTS_DIR)
+        except Exception:
+            unified = {}
+        if unified:
+            data = advertise_unified_models(data, unified, "raccoon")
+        if wb_settings.filter_models_by_key(ACCOUNTS_DIR) and self.key_entry:
+            data = [m for m in data
+                    if wb_settings.key_allows_model(self.key_entry, m.get("id"))]
+        payload = {
+            "object": "list",
+            "data": data,
+            "realm": "raccoon",
+            "catalog": wb_raccoon.models_meta(cfg),
+        }
+        return self._json(200, payload)
+
     def _get_v1_models(self):
         if not self._authorized():
             return
         req_realm = self._request_realm() or CURRENT_REALM
         if req_realm == "codearts":
             return self._get_codearts_models()
+        if req_realm == "raccoon":
+            return self._get_raccoon_models()
         try:
             entries = fetch_models(realm=req_realm)
         except Exception as exc:
@@ -26337,7 +26420,7 @@ class Handler(BaseHTTPRequestHandler):
         realm = (query.get("realm") or [CURRENT_REALM])[0]
         period, since, until = range_query(query)
         try:
-            if realm not in ("intl", "cn", "codearts"):
+            if realm not in ("intl", "cn", "codearts", "raccoon"):
                 raise ValueError
             if period is None:
                 days = int((query.get("days") or ["14"])[0])
@@ -26377,7 +26460,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(400, "Invalid usage range", "invalid_request_error")
         closed = period == "custom" and until is not None and until <= time.time()
         req_realm = (query.get("realm") or [None])[0] or self.headers.get("X-Realm") or "all"
-        if req_realm not in ("intl", "cn", "codearts", "all"):
+        if req_realm not in ("intl", "cn", "codearts", "raccoon", "all"):
             req_realm = "all"
         return self._json_panel(200, USAGE_BOARD.request(
             (period, since, until, req_realm, _pricing_stats_key(_pricing_inputs())),
@@ -26670,7 +26753,7 @@ class Handler(BaseHTTPRequestHandler):
         # Snapshot the persisted exit for the first paint and for the ETag.
         # The view selector follows its own state, including ?view= overrides.
         realm = CURRENT_REALM
-        realm_label = {"codearts": "CodeArts", "cn": "国内版"}.get(realm)
+        realm_label = {"codearts": "CodeArts", "cn": "国内版", "raccoon": "小浣熊"}.get(realm)
         etag = None
         try:
             st = os.stat(DASHBOARD_HTML)
@@ -27108,8 +27191,8 @@ class Handler(BaseHTTPRequestHandler):
                     "properties": {
                         "realm": {
                             "type": "string",
-                            "enum": ["cn", "intl", "codearts", "all"],
-                            "description": "出口：cn/intl/codearts/all；不给则按 Key 绑定或默认出口",
+                            "enum": ["cn", "intl", "codearts", "raccoon", "all"],
+                            "description": "出口：cn/intl/codearts/raccoon/all；不给则按 Key 绑定或默认出口",
                         },
                     },
                 },
@@ -27127,8 +27210,8 @@ class Handler(BaseHTTPRequestHandler):
                         },
                         "realm": {
                             "type": "string",
-                            "enum": ["cn", "intl", "codearts", "all"],
-                            "description": "出口：cn/intl/codearts/all；不给则按 Key 绑定或默认出口",
+                            "enum": ["cn", "intl", "codearts", "raccoon", "all"],
+                            "description": "出口：cn/intl/codearts/raccoon/all；不给则按 Key 绑定或默认出口",
                         },
                     },
                 },
@@ -27195,7 +27278,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _mcp_resolve_preflight_realm(self, arguments):
         """Resolve realm for read-only MCP preflight tools while enforcing Key binding."""
-        valid = ("cn", "intl", "codearts", "all")
+        valid = ("cn", "intl", "codearts", "raccoon", "all")
         raw_realm = arguments.get("realm")
         bound = ""
         try:
@@ -27204,10 +27287,10 @@ class Handler(BaseHTTPRequestHandler):
             bound = ""
         if raw_realm is not None:
             if not isinstance(raw_realm, str):
-                raise wb_mcp.ToolError("realm 必须是字符串（cn/intl/codearts/all）")
+                raise wb_mcp.ToolError("realm 必须是字符串（cn/intl/codearts/raccoon/all）")
             req_realm = raw_realm.strip().lower()
             if req_realm not in valid:
-                raise wb_mcp.ToolError("realm 只能是 cn、intl、codearts 或 all")
+                raise wb_mcp.ToolError("realm 只能是 cn、intl、codearts、raccoon 或 all")
             if bound and req_realm != bound:
                 raise wb_mcp.ToolError(
                     "当前 API Key 已绑定到 %s 出口，不能查询 %s 出口" % (bound, req_realm)
@@ -28228,12 +28311,67 @@ class Handler(BaseHTTPRequestHandler):
             account=account.uid, outcome="completed", key=self._key_id(),
             realm=realm, kind=kind)
 
+    def _handle_raccoon_media_post(self, path, payload):
+        """`/v1/images/generations` 与 `/v1/images/edits` 的小浣熊出口分支。"""
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        if not wb_raccoon.configured_config(cfg):
+            return self._error(
+                400, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                "invalid_request_error")
+        model_name = str((payload or {}).get("model") or "").strip()
+        if model_name:
+            blocked = self._key_model_error(model_name)
+            if blocked:
+                return self._error(400, blocked, "invalid_request_error")
+        is_edit = path in ("/v1/images/edits", "/images/edits")
+        started_at = time.time()
+        try:
+            if is_edit:
+                res, acct = wb_raccoon.edit_image(
+                    cfg, payload, allowed_accounts=self._key_allowed_accounts())
+            else:
+                res, acct = wb_raccoon.generate_image(
+                    cfg, payload, allowed_accounts=self._key_allowed_accounts())
+        except wb_raccoon.RaccoonBadRequest as exc:
+            record_error(model_name or wb_raccoon.IMAGE_MODEL_ID, 400,
+                         str(exc)[:200],
+                         elapsed_ms=int((time.time() - started_at) * 1000),
+                         realm="raccoon", key=self._key_id(), kind="image")
+            return self._error(400, str(exc), "invalid_request_error")
+        except wb_raccoon.RaccoonError as exc:
+            status = 429 if getattr(exc, "status", None) == 429 else 502
+            err_type = "rate_limit_error" if status == 429 else "server_error"
+            record_error(model_name or wb_raccoon.IMAGE_MODEL_ID, status,
+                         str(exc)[:200],
+                         elapsed_ms=int((time.time() - started_at) * 1000),
+                         realm="raccoon", key=self._key_id(), kind="image")
+            return self._error(status, str(exc), err_type)
+        usage = res.get("usage") if isinstance(res.get("usage"), dict) else {}
+        record_usage(
+            wb_raccoon.IMAGE_MODEL_ID, usage,
+            requested_model=model_name or wb_raccoon.IMAGE_MODEL_ID,
+            stream=False,
+            elapsed_ms=(time.time() - started_at) * 1000.0,
+            account=acct.uid, outcome="completed", key=self._key_id(),
+            realm="raccoon", kind="image")
+        return self._json(200, res)
+
     def _handle_media_post(self, path, payload):
         """媒体 POST 的入口：开关 → 参数 → 限流 → 并发槽 → 选号 → 发请求 → 记账。"""
         if not wb_pool_scope.entry_allows(wb_pool_scope.SCOPE_MEDIA):
             return self._error(
                 403, "这个入口只服务文本模型；图片 / 视频请走媒体号池的入口",
                 "pool_boundary")
+        if path in ("/v1/images/generations", "/images/generations",
+                    "/v1/images/edits", "/images/edits"):
+            explicit_realm = self._request_realm()
+            req_realm = explicit_realm or CURRENT_REALM
+            req_model = str((payload or {}).get("model") or "").strip().lower()
+            if req_realm == "raccoon" or (
+                    not explicit_realm
+                    and wb_raccoon.configured(ACCOUNTS_DIR)
+                    and req_model == wb_raccoon.IMAGE_MODEL_ID):
+                return self._handle_raccoon_media_post(path, payload)
         if path in ("/v1/videos", "/videos"):
             # 生视频是异步任务，流程与生图完全不同（提交 / 轮询 / 下载），单独一条。
             return self._media_video_submit(payload)
@@ -28824,11 +28962,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     realm = str(stored.get("realm") or "").strip().lower()
                 if realm not in wb_settings.REALMS:
-                    return self._error(400, "realm must be intl, cn, codearts or empty",
+                    return self._error(400, "realm must be intl, cn, codearts, raccoon or empty",
                                        "invalid_request_error")
                 if realm == "codearts" and not _realm_selectable("codearts"):
                     return self._error(
                         400, "codearts realm is not configured; enable it in settings first",
+                        "invalid_request_error")
+                if realm == "raccoon" and not _realm_selectable("raccoon"):
+                    return self._error(
+                        400, "raccoon realm is not configured; enable it in settings first",
                         "invalid_request_error")
                 # An older cached panel does not know this field at all, so a
                 # row that omits it keeps whatever is stored instead of
@@ -29140,6 +29282,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "invalid_request_error")
             reply["codearts_pricing_estimate"] = \
                 wb_settings.set_codearts_pricing_estimate_enabled(ACCOUNTS_DIR, raw)
+        if "raccoon_pricing_estimate" in payload:
+            raw = payload.get("raccoon_pricing_estimate")
+            if not isinstance(raw, bool):
+                return self._error(400, "raccoon_pricing_estimate must be true or false",
+                                   "invalid_request_error")
+            reply["raccoon_pricing_estimate"] = \
+                wb_settings.set_raccoon_pricing_estimate_enabled(ACCOUNTS_DIR, raw)
         if "stats_model_aliases" in payload:
             raw = payload.get("stats_model_aliases")
             if not isinstance(raw, dict):
@@ -29725,6 +29874,27 @@ class Handler(BaseHTTPRequestHandler):
             if reconcile_codearts_realm():
                 reply["warning"] = ("CodeArts 出口已停用，默认出口已切回国际版；"
                                     "绑定 CodeArts 的 Key 需要改绑后才能继续使用。")
+        if "raccoon" in payload:
+            raw = payload.get("raccoon")
+            if not isinstance(raw, dict):
+                return self._error(400, "raccoon must be an object",
+                                   "invalid_request_error")
+            before = wb_raccoon.load_config(ACCOUNTS_DIR)
+            try:
+                wb_raccoon.save_config(ACCOUNTS_DIR, raw)
+            except ValueError as exc:
+                return self._error(400, str(exc), "invalid_request_error")
+            after = wb_raccoon.load_config(ACCOUNTS_DIR)
+            if (before.get("enabled") != after.get("enabled")
+                    or before.get("models_ttl_seconds") != after.get("models_ttl_seconds")
+                    or before.get("include_upstream_hidden") != after.get("include_upstream_hidden")
+                    or before.get("images_enabled") != after.get("images_enabled")):
+                wb_raccoon.invalidate_models()
+            wb_raccoon.invalidate_overview()
+            reply["raccoon"] = wb_raccoon.masked_config(ACCOUNTS_DIR)
+            if reconcile_raccoon_realm():
+                reply["warning"] = ("小浣熊出口已停用，默认出口已切回国际版；"
+                                    "绑定小浣熊的 Key 需要改绑后才能继续使用。")
         if "model_fallback" in payload:
             raw = payload.get("model_fallback")
             try:
@@ -29796,6 +29966,13 @@ class Handler(BaseHTTPRequestHandler):
                         "removed slots" % dropped_ca)
             except Exception as exc:
                 log("proxy slots: CodeArts rebind failed: %s" % exc)
+            try:
+                dropped_rc = wb_raccoon.drop_missing_bindings(ACCOUNTS_DIR, saved)
+                if dropped_rc:
+                    log("proxy slots: unbound %d Raccoon account(s) from "
+                        "removed slots" % dropped_rc)
+            except Exception as exc:
+                log("proxy slots: Raccoon rebind failed: %s" % exc)
             log("proxy slots saved: %d slot(s)" % len(saved))
             return self._json(200, {"slots": proxy_slots_view()})
         if path == "/proxy/slots/test":
@@ -30560,10 +30737,157 @@ class Handler(BaseHTTPRequestHandler):
         except wb_codearts.CodeArtsError as exc:
             return self._codearts_admin_error(exc)
 
+    def _get_raccoon_oauth_callback(self, query):
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        try:
+            status, html = wb_raccoon.oauth_callback_get(cfg, query)
+        except Exception as exc:
+            status, html = 400, "<h3>登录失败：%s</h3>" % exc
+        raw = ("<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;"
+               "padding:32px;line-height:1.7\">" + html + "</body>").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _get_raccoon_overview(self):
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        if not wb_raccoon.configured_config(cfg):
+            return self._error(
+                503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                "invalid_request_error")
+        try:
+            data = wb_raccoon.overview(cfg)
+        except wb_raccoon.RaccoonError as exc:
+            return self._error(502, str(exc), "invalid_request_error")
+        out = dict(data)
+        health = wb_raccoon.health(cfg)
+        out["online"] = health["ok"]
+        out["health"] = health
+        out["base_url"] = wb_raccoon.ORIGIN
+        return self._json(200, out)
+
+    def _get_raccoon_accounts(self):
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        if not wb_raccoon.configured_config(cfg):
+            return self._error(
+                503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                "invalid_request_error")
+        try:
+            data = wb_raccoon.overview(cfg)
+        except wb_raccoon.RaccoonError as exc:
+            return self._error(502, str(exc), "invalid_request_error")
+        return self._json(200, {
+            "provider": "raccoon",
+            "accounts": data.get("accounts") or [],
+            "stats": data.get("stats") or {},
+            "models": data.get("models") or [],
+            "base_url": wb_raccoon.ORIGIN,
+        })
+
+    def _get_raccoon_desktop_scan(self):
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        return self._json(200, wb_raccoon.desktop_scan(cfg))
+
+    def _raccoon_admin_error(self, exc):
+        if isinstance(exc, wb_raccoon.RaccoonNotFound):
+            return self._error(404, str(exc), "invalid_request_error")
+        if isinstance(exc, wb_raccoon.RaccoonBadRequest):
+            return self._error(400, str(exc), "invalid_request_error")
+        if isinstance(exc, wb_raccoon.RaccoonAuthError):
+            return self._error(401, str(exc), "invalid_request_error")
+        return self._error(502, str(exc), "invalid_request_error")
+
+    def _handle_raccoon(self, path, payload):
+        """`/raccoon/*` 管理代理：只接受面板会话。"""
+        if not self._panel_ok():
+            return self._error(401, "panel password required",
+                               "invalid_request_error")
+        if not isinstance(payload, dict):
+            return self._error(400, "expected a JSON object",
+                               "invalid_request_error")
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        uid = str(payload.get("uid") or "").strip()
+        try:
+            if path == "/raccoon/test":
+                health = wb_raccoon.health(cfg, force=True)
+                data = wb_raccoon.overview(cfg, force=True)
+                return self._json(200, {
+                    "ok": True,
+                    "health": health,
+                    "stats": data.get("stats") or {},
+                    "models": len(data.get("models") or []),
+                })
+            if path == "/raccoon/desktop/import":
+                return self._json(200, wb_raccoon.desktop_import(
+                    cfg, payload.get("paths")))
+            if path == "/raccoon/accounts/import":
+                return self._json(200, wb_raccoon.import_credentials(
+                    cfg, payload))
+            if not wb_raccoon.configured_config(cfg):
+                return self._error(
+                    503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                    "invalid_request_error")
+            if path == "/raccoon/accounts/oauth/start":
+                try:
+                    port = int(self.server.server_address[1])
+                except Exception:
+                    port = 8788
+                return self._json(200, wb_raccoon.oauth_start(cfg, port))
+            if path == "/raccoon/accounts/oauth/poll":
+                return self._json(200, wb_raccoon.oauth_poll(
+                    cfg, payload.get("session_id")))
+            if path == "/raccoon/accounts/oauth/callback":
+                return self._json(200, wb_raccoon.oauth_callback(
+                    cfg, payload.get("session_id"),
+                    payload.get("callback_url")))
+            if path == "/raccoon/keepalive":
+                return self._json(200, wb_raccoon.keepalive(cfg))
+            if path == "/raccoon/models/refresh":
+                return self._json(200, wb_raccoon.refresh_models(cfg))
+            if path == "/raccoon/credits/refresh":
+                return self._json(200, wb_raccoon.refresh_credits(cfg))
+            if path == "/raccoon/accounts/checkin":
+                return self._json(200, wb_raccoon.checkin(cfg, uid))
+            if not uid:
+                return self._error(400, "uid required", "invalid_request_error")
+            if path == "/raccoon/accounts/credits":
+                return self._json(200, wb_raccoon.credit_detail(cfg, uid))
+            if path == "/raccoon/accounts/bind-device":
+                return self._json(200, wb_raccoon.bind_device(cfg, uid))
+            if path == "/raccoon/accounts/proxy":
+                return self._json(200, wb_raccoon.set_proxy_slot(
+                    cfg, uid, payload.get("slot_id")))
+            if path == "/raccoon/accounts/note":
+                return self._json(200, wb_raccoon.set_note(
+                    cfg, uid, payload.get("note")))
+            if path == "/raccoon/accounts/tasks":
+                return self._json(200, wb_raccoon.set_tasks_enabled(
+                    cfg, uid, payload.get("enabled", True)))
+            if path == "/raccoon/accounts/test":
+                return self._json(200, wb_raccoon.test_account(cfg, uid))
+            if path == "/raccoon/accounts/enable":
+                return self._json(200, wb_raccoon.enable(cfg, uid))
+            if path == "/raccoon/accounts/disable":
+                return self._json(200, wb_raccoon.disable(
+                    cfg, uid, payload.get("reason") or ""))
+            if path == "/raccoon/accounts/delete":
+                return self._json(200, wb_raccoon.remove(cfg, uid))
+            if path == "/raccoon/accounts/clear-cooldown":
+                return self._json(200, wb_raccoon.clear_cooldown(cfg, uid))
+            return self._error(404, "unknown raccoon endpoint",
+                               "invalid_request_error")
+        except wb_raccoon.RaccoonError as exc:
+            return self._raccoon_admin_error(exc)
+
     def _handle_accounts(self, path, payload):
         """Account-management endpoints (dashboard uses these)."""
         if path.startswith("/codearts"):
             return self._handle_codearts(path, payload)
+        if path.startswith("/raccoon"):
+            return self._handle_raccoon(path, payload)
         if path == "/realm":
             # 默认出口切换不依赖账号池：池子不可用时仍然要能把出口改回来。
             return self._route_realm(payload)
@@ -31107,12 +31431,16 @@ class Handler(BaseHTTPRequestHandler):
                                     "panel session, not an API key",
                                "invalid_request_error")
         new_realm = payload.get("realm")
-        if new_realm not in ("intl", "cn", "codearts"):
-            return self._error(400, "realm must be intl, cn or codearts",
+        if new_realm not in ("intl", "cn", "codearts", "raccoon"):
+            return self._error(400, "realm must be intl, cn, codearts or raccoon",
                                "invalid_request_error")
         if new_realm == "codearts" and not _realm_selectable("codearts"):
             return self._error(
                 400, "codearts realm is not configured; enable it in settings first",
+                "invalid_request_error")
+        if new_realm == "raccoon" and not _realm_selectable("raccoon"):
+            return self._error(
+                400, "raccoon realm is not configured; enable it in settings first",
                 "invalid_request_error")
         save_persisted_realm(new_realm)
         return self._json(200, {"ok": True, "current": CURRENT_REALM, "persisted": True})
@@ -31786,7 +32114,7 @@ class Handler(BaseHTTPRequestHandler):
         all_tools.extend(additional_tools_from_input(payload))
         custom_names = custom_tool_names(all_tools)
         chat_req = responses_to_chat(payload, compaction=compaction)
-        if req_realm != 'codearts':
+        if req_realm not in ("codearts", "raccoon"):
             _normalize_client_effort(self, chat_req)
         ns_map = chat_req.pop("_namespace_map", None)
         # Echo these back on the response object; see chat_to_response.
@@ -31823,6 +32151,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(400, key_blocked, "invalid_request_error")
             if req_realm == "codearts":
                 return self._handle_codearts_responses(
+                    chat_req, session_key, model, want_stream, compaction,
+                    custom_names, request_meta, ns_map, fp, t_start)
+            if req_realm == "raccoon":
+                return self._handle_raccoon_responses(
                     chat_req, session_key, model, want_stream, compaction,
                     custom_names, request_meta, ns_map, fp, t_start)
             upstream, account, effort, served_realm = wb_realm_fallback.open_cross_upstream(
@@ -32179,7 +32511,7 @@ class Handler(BaseHTTPRequestHandler):
             chat_req = messages_to_chat(payload)
         except ValueError as exc:
             return self._anthropic_error(400, str(exc), "invalid_request_error")
-        if req_realm != 'codearts':
+        if req_realm not in ("codearts", "raccoon"):
             _normalize_client_effort(self, chat_req)
         model = chat_req.get("model") or "unknown"
         want_stream = bool(chat_req.get("stream"))
@@ -32214,6 +32546,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._anthropic_error(400, key_blocked, "invalid_request_error")
             if req_realm == "codearts":
                 return self._handle_codearts_messages(
+                    chat_req, session_key, model, want_stream, fp, t_start)
+            if req_realm == "raccoon":
+                return self._handle_raccoon_messages(
                     chat_req, session_key, model, want_stream, fp, t_start)
             if web_meta and web_meta.get("multi"):
                 return self._messages_web_loop(
@@ -32628,6 +32963,7 @@ class Handler(BaseHTTPRequestHandler):
             or path.startswith("/scheduler")
             or path.startswith("/logs")
             or path.startswith("/codearts")
+            or path.startswith("/raccoon")
         )
         # 媒体路由（生图 / 改图 / 生视频）与 chat 并列：同一个 API Key 门，但不占
         # chat 的并发槽，也不进 chat 的模型别名与 body 改写。不在这行放行，它们
@@ -32858,6 +33194,11 @@ class Handler(BaseHTTPRequestHandler):
             # CodeArts 不走 WorkBuddy 的 build_upstream_body / 账号池：请求体、
             # 超时、错误映射都由 wb_codearts 负责，回程复用下面的处理器。
             return self._handle_codearts_chat(payload, session_key, req_realm)
+        if req_realm == "raccoon":
+            blocked = self._banned_model_error(payload.get("model")) or self._key_model_error(payload.get("model"))
+            if blocked:
+                return self._error(400, blocked, "invalid_request_error")
+            return self._handle_raccoon_chat(payload, session_key, req_realm)
         _normalize_client_effort(self, payload)
         forwarded = build_upstream_body(payload)
         given = client_effort_of(payload) or payload.get("reasoning") \
@@ -32950,7 +33291,7 @@ class Handler(BaseHTTPRequestHandler):
                     upstream, model, fp, account, t_start, effort=effort,
                     # 回退到 CodeArts 之后没有「同号重连」这回事：realm 变了，
                     # 不能拿 CodeArts 的流去跟 WorkBuddy 的账号配对。
-                    reopen=None if served_realm == "codearts" else reopen_stream,
+                    reopen=None if served_realm in ("codearts", "raccoon") else reopen_stream,
                     realm=served_realm)
             return self._chat_nonstream_response(
                 upstream, model, fp, account, t_start, effort=effort,
@@ -33131,6 +33472,152 @@ class Handler(BaseHTTPRequestHandler):
             if status == 503:
                 message += " - add or enable one at the dashboard (/)"
             return self._anthropic_error(status, message, "api_error")
+        with upstream:
+            if want_stream:
+                return self._messages_stream_response(
+                    upstream, model, fp, account, t_start, base_body=chat_req,
+                    session_key=session_key, realm=served_realm, effort=effort)
+            return self._messages_nonstream_response(
+                upstream, model, fp, account, t_start, base_body=chat_req,
+                session_key=session_key, realm=served_realm, effort=effort)
+
+    def _open_raccoon_chat(self, payload, session_key):
+        cfg = wb_raccoon.load_config(ACCOUNTS_DIR)
+        if not wb_raccoon.configured_config(cfg):
+            raise wb_raccoon.RaccoonBadRequest(
+                "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。")
+        body, turn_title = wb_raccoon.build_chat_body(payload, cfg)
+        stream, account, model = wb_raccoon.open_chat(
+            cfg, body, session_key, allowed_accounts=self._key_allowed_accounts(),
+            turn_title=turn_title)
+        return stream, account, model, ""
+
+    def _raccoon_error(self, model, exc, t_start, realm):
+        elapsed = int((time.time() - t_start) * 1000)
+        err_type = "invalid_request_error"
+        reset_at = None
+        if isinstance(exc, wb_raccoon.RaccoonBadRequest):
+            status = 400
+        elif isinstance(exc, wb_raccoon.RaccoonAuthError):
+            status = 502
+        elif isinstance(exc, (wb_raccoon.RaccoonNotFound, wb_raccoon.RaccoonConflict)):
+            status = 409
+        elif isinstance(exc, wb_raccoon.RaccoonBusy):
+            status, err_type = 429, "rate_limit_error"
+            reset_at = time.time() + 2
+        elif isinstance(exc, wb_raccoon.RaccoonError) and exc.status == 429:
+            status, err_type = 429, "rate_limit_error"
+        elif isinstance(exc, wb_raccoon.RaccoonError) and exc.status in (400, 422):
+            status = 400
+        else:
+            status = 502
+        record_error(model, status, str(exc)[:200], elapsed_ms=elapsed,
+                     realm=realm, key=self._key_id())
+        return self._error(status, str(exc), err_type, reset_at=reset_at)
+
+    def _handle_raccoon_chat(self, payload, session_key, realm):
+        model = payload.get("model") or wb_raccoon.DEFAULT_MODEL
+        want_stream = bool(payload.get("stream"))
+        t_start = time.time()
+        fp = prompt_fingerprint(payload.get("messages"))
+        try:
+            upstream, account, effort, served_realm = (
+                wb_realm_fallback.open_cross_upstream(
+                    payload, session_key=session_key, target_realm="raccoon",
+                    allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                    allowed_accounts=self._key_allowed_accounts(),
+                    primary_opener=lambda: self._open_raccoon_chat(payload, session_key)))
+        except wb_raccoon.RaccoonError as exc:
+            return self._raccoon_error(model, exc, t_start, realm)
+        except RateLimited as exc:
+            return self._rate_limited(exc)
+        except Exception as exc:
+            return upstream_failure_response(self, model, exc, t_start,
+                                             self._key_id())
+        log("raccoon chat: model=%s stream=%s msgs=%d realm=%s key=%s"
+            % (model, want_stream, len(payload.get("messages") or []),
+               served_realm, key_label(self._key_id()) or "-"))
+        with upstream:
+            if want_stream:
+                return self._chat_stream_response(
+                    upstream, model, fp, account, t_start, effort=effort,
+                    realm=served_realm)
+            return self._chat_nonstream_response(
+                upstream, model, fp, account, t_start, effort=effort,
+                realm=served_realm)
+
+    def _handle_raccoon_responses(self, chat_req, session_key, model, want_stream,
+                                  compaction, custom_names, request_meta, ns_map,
+                                  fp, t_start):
+        try:
+            upstream, account, effort, served_realm = (
+                wb_realm_fallback.open_cross_upstream(
+                    chat_req, session_key=session_key, target_realm="raccoon",
+                    allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                    allowed_accounts=self._key_allowed_accounts(),
+                    primary_opener=lambda: self._open_raccoon_chat(chat_req, session_key)))
+        except wb_raccoon.RaccoonError as exc:
+            return self._raccoon_error(model, exc, t_start, "raccoon")
+        except RateLimited as exc:
+            return self._rate_limited(exc)
+        except Exception as exc:
+            return upstream_failure_response(self, model, exc, t_start,
+                                             self._key_id())
+        with upstream:
+            if compaction:
+                return self._responses_compaction_response(
+                    upstream, model, fp, account, t_start, want_stream,
+                    session_key=session_key, realm=served_realm)
+            if want_stream:
+                return self._responses_stream_response(
+                    upstream, model, custom_names, request_meta, fp, account,
+                    t_start, ns_map, base_body=chat_req, session_key=session_key,
+                    realm=served_realm, effort=effort)
+            return self._responses_nonstream_response(
+                upstream, model, custom_names, request_meta, fp, account,
+                t_start, ns_map, base_body=chat_req, session_key=session_key,
+                realm=served_realm, effort=effort, allow_web_tools=False)
+
+    def _raccoon_anthropic_error(self, model, exc, t_start, realm):
+        reset_at = None
+        if isinstance(exc, wb_raccoon.RaccoonBadRequest):
+            status, etype = 400, "invalid_request_error"
+        elif isinstance(exc, (wb_raccoon.RaccoonNotFound, wb_raccoon.RaccoonConflict)):
+            status, etype = 409, "invalid_request_error"
+        elif isinstance(exc, wb_raccoon.RaccoonBusy):
+            status, etype = 429, "rate_limit_error"
+            reset_at = time.time() + 2
+        elif isinstance(exc, wb_raccoon.RaccoonError) and exc.status == 429:
+            status, etype = 429, "rate_limit_error"
+        elif isinstance(exc, wb_raccoon.RaccoonError) and exc.status in (400, 422):
+            status, etype = 400, "invalid_request_error"
+        else:
+            status, etype = 502, "api_error"
+        record_error(model, status, str(exc)[:200],
+                     elapsed_ms=int((time.time() - t_start) * 1000),
+                     realm=realm, key=self._key_id())
+        return self._anthropic_error(status, str(exc), etype, reset_at=reset_at)
+
+    def _handle_raccoon_messages(self, chat_req, session_key, model, want_stream,
+                                 fp, t_start):
+        try:
+            upstream, account, effort, served_realm = (
+                wb_realm_fallback.open_cross_upstream(
+                    chat_req, session_key=session_key, target_realm="raccoon",
+                    allow_realm_fallback=wb_realm_fallback.allow_fallback_for(self),
+                    allowed_accounts=self._key_allowed_accounts(),
+                    primary_opener=lambda: self._open_raccoon_chat(chat_req, session_key)))
+        except wb_raccoon.RaccoonError as exc:
+            return self._raccoon_anthropic_error(model, exc, t_start, "raccoon")
+        except RateLimited as exc:
+            return self._anthropic_rate_limited(exc)
+        except Exception as exc:
+            message = str(exc)
+            record_error(model, 502, message,
+                         elapsed_ms=int((time.time() - t_start) * 1000),
+                         account=getattr(exc, "account_uid", None),
+                         key=self._key_id(), realm="raccoon")
+            return self._anthropic_error(502, message, "api_error")
         with upstream:
             if want_stream:
                 return self._messages_stream_response(

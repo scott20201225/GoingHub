@@ -3,6 +3,7 @@
 
 Run with: python tests/_test_logstore_idle_cache.py
 """
+import datetime
 import os
 import sys
 import tempfile
@@ -27,10 +28,11 @@ class LogStoreIdleCacheTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _entry(self, idx):
+        now = datetime.datetime.now()
         return {
             "id": idx,
-            "ts": "2026-12-01T09:00:00",
-            "time": "09:00:00",
+            "ts": now.strftime("%Y-%m-%dT%H:%M:%S"),
+            "time": now.strftime("%H:%M:%S"),
             "level": "INFO",
             "tag": "system",
             "msg": f"line-{idx}",

@@ -73,6 +73,7 @@ PRICING_VARIANT_INHERIT_KEY = "pricing_variant_inherit"
 # and only an explicit false turns the feature off.
 PRICING_ENABLED_KEY = "pricing_enabled"
 CODEARTS_PRICING_ESTIMATE_KEY = "codearts_pricing_estimate"
+RACCOON_PRICING_ESTIMATE_KEY = "raccoon_pricing_estimate"
 STATS_MODEL_ALIASES_KEY = "stats_model_aliases"
 REALM_FALLBACK_CHAIN_KEY = "realm_fallback_chain"
 REALM_FALLBACK_KEY_REALM = "realm_fallback_key_realm"
@@ -568,7 +569,23 @@ def ensure_launcher_key(accounts_dir):
 # Each key can be bound to one upstream realm, so several clients can hit
 # different exits at the same time instead of sharing the global switch.
 
-REALMS = ("", "intl", "cn", "codearts")
+REALMS = ("", "intl", "cn", "codearts", "raccoon")
+
+
+def raccoon_config(accounts_dir):
+    """小浣熊配置的薄包装，避免 wb_settings ↔ wb_raccoon 的模块级循环。"""
+    import wb_raccoon
+    return wb_raccoon.load_config(accounts_dir)
+
+
+def set_raccoon_config(accounts_dir, patch):
+    import wb_raccoon
+    return wb_raccoon.save_config(accounts_dir, patch)
+
+
+def raccoon_configured(accounts_dir):
+    import wb_raccoon
+    return wb_raccoon.configured(accounts_dir)
 
 
 def codearts_config(accounts_dir):
@@ -1641,7 +1658,7 @@ UNIFIED_MODELS_ENABLED_KEY = "unified_models_enabled"
 MAX_UNIFIED_MODELS = 200
 MAX_UNIFIED_MODEL_LEN = 200
 #: 允许出现在 unified_models.<name> 下的出口键；未知出口会被清理掉。
-_UNIFIED_REALMS = frozenset(("cn", "intl", "codearts"))
+_UNIFIED_REALMS = frozenset(("cn", "intl", "codearts", "raccoon"))
 
 
 def _clean_unified_models(raw):
@@ -2107,6 +2124,22 @@ def set_codearts_pricing_estimate_enabled(accounts_dir, enabled):
     with _lock:
         data = load(accounts_dir)
         data[CODEARTS_PRICING_ESTIMATE_KEY] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+def raccoon_pricing_estimate_enabled(accounts_dir, *, settings=None):
+    """小浣熊行是否按同名策略估价（默认关闭；没有策略不估）。"""
+    data = load(accounts_dir) if settings is None else settings
+    return data.get(RACCOON_PRICING_ESTIMATE_KEY) is True
+
+
+def set_raccoon_pricing_estimate_enabled(accounts_dir, enabled):
+    """Persist the Raccoon estimate switch. Returns the stored boolean."""
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data[RACCOON_PRICING_ESTIMATE_KEY] = enabled
         save(accounts_dir, data)
     return enabled
 

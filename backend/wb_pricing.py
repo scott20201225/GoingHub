@@ -1421,6 +1421,13 @@ def codearts_estimate_enabled(accounts_dir=None):
     return bool(directory and wb_settings.codearts_pricing_estimate_enabled(directory))
 
 
+def raccoon_estimate_enabled(accounts_dir=None):
+    """Standalone price lookup's switch for Raccoon exit."""
+    import wb_settings
+    directory = accounts_dir or _settings_dir_override or os.environ.get("ACCOUNTS_DIR")
+    return bool(directory and wb_settings.raccoon_pricing_estimate_enabled(directory))
+
+
 def pricing_enabled(accounts_dir=None, *, settings=None):
     """价估算总开关是否打开。默认打开；读不到设置按打开处理。"""
     import wb_settings
@@ -2489,15 +2496,20 @@ def cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None)
     timeline = None if tables is None else tables[2]
     policies = None if tables is None else tables[1]
     policy, backfilled = None, False
-    if pid == "codearts:unpriced":
-        # 原始模型优先，只有已知的快照后缀才尝试基名。不使用统计别名或出厂快照猜价。
-        if codearts_estimate_enabled() if estimate is None else estimate:
+    if pid in ("codearts:unpriced", "raccoon:unpriced"):
+        unpriced_id = pid
+        if pid == "codearts:unpriced":
+            enabled = codearts_estimate_enabled() if estimate is None else estimate
+        else:
+            enabled = raccoon_estimate_enabled() if estimate is None else estimate
+        if enabled:
             name = str(model or "").strip()
             candidates = [name] if name else []
-            for suffix in _CODEARTS_SNAPSHOT_SUFFIXES:
-                if name.endswith(suffix) and len(name) > len(suffix):
-                    candidates.append(name[:-len(suffix)])
-                    break
+            if pid == "codearts:unpriced":
+                for suffix in _CODEARTS_SNAPSHOT_SUFFIXES:
+                    if name.endswith(suffix) and len(name) > len(suffix):
+                        candidates.append(name[:-len(suffix)])
+                        break
             if candidates and policies is None:
                 policies = load_policies()
             for candidate in candidates:
@@ -2511,7 +2523,7 @@ def cost_for_row(row, details=True, enabled=None, *, estimate=None, tables=None)
                     break
         if policy is None:
             cost = {"cny": 0.0, "known": False, "band": None,
-                    "source": "codearts:unpriced", "source_at": None,
+                    "source": unpriced_id, "source_at": None,
                     "backfilled": False}
             if details:
                 cost.update(_no_details())
@@ -2831,3 +2843,8 @@ def codearts_estimate_generation(accounts_dir=None):
         return (info.st_mtime_ns, info.st_size)
     except OSError:
         return (None, None)
+
+
+def raccoon_estimate_generation(accounts_dir=None):
+    """Settings stamp for the Raccoon estimate switch."""
+    return codearts_estimate_generation(accounts_dir)
