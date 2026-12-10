@@ -172,6 +172,8 @@ try:
         ("POST /raccoon/accounts/note", "POST", "/raccoon/accounts/note", {"uid": "10086", "note": "n1"}),
         ("POST /raccoon/accounts/disable", "POST", "/raccoon/accounts/disable", {"uid": "10086"}),
         ("POST /raccoon/accounts/enable", "POST", "/raccoon/accounts/enable", {"uid": "10086"}),
+        ("POST /raccoon/accounts/set-all disable", "POST", "/raccoon/accounts/set-all", {"enabled": False, "uids": ["10086"]}),
+        ("POST /raccoon/accounts/set-all enable", "POST", "/raccoon/accounts/set-all", {"enabled": True, "uids": ["10086"]}),
         ("POST /raccoon/keepalive", "POST", "/raccoon/keepalive", {}),
     ]:
         st_ep, obj_ep = call_json(method, ep, body, token=PANEL_TOK)
@@ -219,6 +221,27 @@ try:
         "stream": False,
     }, {"Authorization": "Bearer hub-rac-key-1234"})
     check("/v1/responses ok", st == 200 and "我是小浣熊" in resp_raw, (st, resp_raw[:200]))
+
+    st, resp_tools_raw, _ = call_raw("POST", "/v1/responses", {
+        "model": "raccoon-8c4485",
+        "input": "use tool",
+        "stream": False,
+        "tools": [
+            {
+                "type": "function",
+                "name": "read_file",
+                "description": "Read file",
+                "parameters": {"type": "object", "properties": {}},
+            },
+            {"type": "web_search"},
+        ],
+    }, {"Authorization": "Bearer hub-rac-key-1234"})
+    up_tools = (state.last_body or {}).get("tools") or []
+    check("/v1/responses normalizes flat tools for raccoon",
+          st == 200 and len(up_tools) == 1
+          and isinstance(up_tools[0].get("function"), dict)
+          and up_tools[0]["function"].get("name") == "read_file",
+          (st, up_tools, resp_tools_raw[:200]))
 
     st, ant_raw, _ = call_raw("POST", "/v1/messages", {
         "model": "raccoon-8c4485",

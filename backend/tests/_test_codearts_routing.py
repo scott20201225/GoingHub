@@ -186,6 +186,20 @@ try:
     check("messages stream status", status == 200, (status, raw[:300]))
     check("messages stream text", "你好" in raw, raw[:300])
 
+    print("== per-model reasoning rule ==")
+    wb_settings.set_model_reasoning_efforts(
+        ACCOUNTS, {"glm-5.2": {"effort": "high", "override": True}})
+    for path, request in (
+        ("/v1/chat/completions", dict(chat, reasoningEffort="low")),
+        ("/v1/responses", dict(responses_req, reasoning={"effort": "low"})),
+        ("/v1/messages", dict(messages_req, thinking={"type": "disabled"})),
+    ):
+        status, raw = post(path, request, "hub-key-1234")
+        check(path + " sends configured effort",
+              status == 200 and state.last_body.get("reasoning_effort") == "high",
+              (status, state.last_body.get("reasoning_effort")))
+    wb_settings.set_model_reasoning_efforts(ACCOUNTS, {"glm-5.2": {"effort": ""}})
+
     print("== usage attribution ==")
     rows = []
     with open(os.path.join(USAGE, "usage.jsonl"), encoding="utf-8") as fh:
@@ -194,6 +208,9 @@ try:
             if line:
                 rows.append(json.loads(line))
     check("usage rows written", len(rows) >= 6, len(rows))
+    check("usage records the applied rule on all three protocols",
+          [row.get("reasoning_effort") for row in rows[-3:]] == ["high"] * 3,
+          [row.get("reasoning_effort") for row in rows[-3:]])
     check("all realm codearts", all(r.get("realm") == "codearts" for r in rows),
           [r.get("realm") for r in rows])
     check("all account codearts",

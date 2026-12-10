@@ -6,6 +6,7 @@ rejects the whole request instead of choosing one. The mapping is on by default
 and only rewrites the value; the setting turns it off for a byte-faithful
 passthrough.
 """
+import json
 import os
 import sys
 import tempfile
@@ -19,6 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import wb_proxy
 import wb_settings
+import wb_codearts
+import wb_raccoon
 
 SPECS = {
     "levels": {
@@ -191,6 +194,149 @@ class ExplicitEffortTests(unittest.TestCase):
         self.assertNotIn("thinking", body)
         other = wb_proxy.build_upstream_body({"model": "glm-5.3", "messages": msgs})
         self.assertNotIn("reasoning_effort", other)
+
+
+class ModelReasoningRuleTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="model-effort-")
+        self.addCleanup(directory.cleanup)
+        self.accounts_dir = directory.name
+        patch = mock.patch.object(wb_proxy, "ACCOUNTS_DIR", self.accounts_dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def rule(self, model, effort, override=False):
+        return wb_settings.set_model_reasoning_efforts(
+            self.accounts_dir, {model: {"effort": effort, "override": override}})
+
+    def body(self, model, **params):
+        payload = {"model": model, "messages": [{"role": "user", "content": "hi"}]}
+        return wb_proxy.build_upstream_body(dict(payload, **params))
+
+    def test_model_rules_are_cleaned_merged_and_backed_up(self):
+        self.assertEqual(wb_settings.model_reasoning_efforts(self.accounts_dir), {})
+        self.assertEqual(self.rule(" MODEL ", " HIGH "),
+                         {"model": {"effort": "high", "override": False}})
+        self.rule("other", "low")
+        self.assertEqual(set(self.rule("MODEL", "")), {"other"})
+        path = wb_settings.settings_path(self.accounts_dir)
+        with open(path + ".bak", encoding="utf-8") as backup:
+            self.assertIn("model", json.load(backup)["model_reasoning_efforts"])
+        for raw in ([], {"a": {}}, {"a": {"effort": "off"}},
+                    {"a": {"effort": "high", "override": "false"}},
+                    {"a": {"effort": "high"}, "A": {"effort": "low"}}):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                wb_settings.set_model_reasoning_efforts(self.accounts_dir, raw)
+        self.assertEqual(set(wb_settings.model_reasoning_efforts(self.accounts_dir)), {"other"})
+        with open(path, "w", encoding="utf-8") as settings:
+            settings.write("{broken")
+        with self.assertRaises(wb_settings.SettingsCorrupt):
+            self.rule("model", "high")
+
+    def test_default_and_forced_priority(self):
+        self.rule("model", "high")
+        self.assertEqual(self.body("model")["reasoning_effort"], "high")
+        for params in ({"reasoning_effort": "low"}, {"reasoningEffort": "low"},
+                       {"thinking": {"type": "disabled"}}, {"enable_thinking": False}):
+            body = self.body("model", **params)
+            for key, value in params.items():
+                self.assertEqual(body[key], value)
+            self.assertNotEqual(body.get("reasoning_effort"), "high")
+        self.rule("model", "high", True)
+        body = self.body("model", reasoning_effort="low", reasoningEffort="medium",
+                         thinking={"type": "disabled"}, enable_thinking=False)
+        self.assertEqual(wb_proxy.upstream_effort_of(body, "model"), "high")
+        self.assertTrue({"reasoningEffort", "thinking", "enable_thinking"}.isdisjoint(body))
+
+    def test_deepseek_backfill_and_budget_use_final_effort(self):
+        model = "deepseek-v4.1-flash"
+        messages = [{"role": "assistant", "content": "prior"},
+                    {"role": "user", "content": "hi"}]
+        self.rule(model, "none")
+        with mock.patch.object(wb_proxy, "backfill_reasoning_content",
+                               wraps=wb_proxy.backfill_reasoning_content) as backfill:
+            body = self.body(model, messages=messages)
+            backfill.assert_not_called()
+        self.assertEqual(body["thinking"], {"type": "disabled"})
+        self.assertEqual(wb_proxy.upstream_effort_of(body, model), "none")
+        self.rule(model, "max")
+        with mock.patch.object(wb_proxy, "min_output_budget_enabled", return_value=True):
+            body = self.body(model, messages=messages, max_tokens=64)
+        self.assertEqual(body["reasoning_effort"], "max")
+        self.assertGreater(body["max_tokens"], 64)
+        self.assertIn("reasoning_content", body["messages"][1])
+
+    def test_always_thinking_workbuddy_models(self):
+        with mock.patch.object(wb_proxy, "model_reasoning_meta", side_effect=reasoning_for):
+            for model in ("levels", "glm-5.1"):
+                self.rule(model, "none", True)
+                body = self.body(model)
+                self.assertNotEqual(body["reasoning_effort"], "none")
+                self.assertNotIn("thinking", body)
+
+    def test_responses_and_messages_converted_requests(self):
+        model = "model"
+        cases = (
+            (wb_proxy.responses_to_chat, {"model": model, "input": "hi"},
+             {"reasoning": {"effort": "low"}}),
+            (wb_proxy.messages_to_chat,
+             {"model": model, "messages": [{"role": "user", "content": "hi"}]},
+             {"output_config": {"effort": "low"}}),
+        )
+        for convert, request, explicit in cases:
+            with self.subTest(protocol=convert.__name__):
+                self.rule(model, "high")
+                self.assertEqual(wb_proxy.build_upstream_body(convert(request))
+                                 ["reasoning_effort"], "high")
+                self.assertEqual(wb_proxy.build_upstream_body(convert(dict(request, **explicit)))
+                                 ["reasoning_effort"], "low")
+                self.rule(model, "high", True)
+                self.assertEqual(wb_proxy.build_upstream_body(convert(dict(request, **explicit)))
+                                 ["reasoning_effort"], "high")
+
+    def test_codearts_uses_gateway_settings_and_native_levels(self):
+        model = "glm-5.3-flash"
+        request = {"model": model, "messages": [{"role": "user", "content": "hi"}]}
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ACCOUNTS_DIR", None)
+            self.rule(model, "none")
+            self.assertEqual(wb_codearts.build_chat_body(request)["reasoning_effort"], "low")
+            self.assertEqual(wb_codearts.build_chat_body(dict(request, reasoningEffort="max"))
+                             ["reasoning_effort"], "max")
+            with self.assertRaises(wb_codearts.CodeArtsBadRequest):
+                wb_codearts.build_chat_body(dict(request, reasoning_effort="medium"))
+            self.rule(model, "medium", True)
+            self.assertEqual(wb_codearts.build_chat_body(dict(request, reasoning_effort="max"))
+                             ["reasoning_effort"], "low")
+
+    def test_raccoon_applies_model_rule_and_strips_private_markers(self):
+        model = "raccoon-8c4485"
+        request = {"model": model, "messages": [{"role": "user", "content": "hi"}]}
+        cfg = {"accounts_dir": self.accounts_dir, "strip_temperature": True, "min_output_tokens": 2048}
+        self.rule(model, "high")
+        body, _ = wb_raccoon.build_chat_body(request, cfg)
+        self.assertEqual(body["reasoning_effort"], "high")
+        body_explicit, _ = wb_raccoon.build_chat_body(
+            dict(request, reasoning_effort="low", _explicit_reasoning=True), cfg)
+        self.assertEqual(body_explicit["reasoning_effort"], "low")
+        self.assertNotIn("_explicit_reasoning", body_explicit)
+        self.rule(model, "max", True)
+        body_forced, _ = wb_raccoon.build_chat_body(dict(request, reasoning_effort="low"), cfg)
+        self.assertEqual(body_forced["reasoning_effort"], "max")
+
+    def test_unconfigured_bodies_are_byte_identical(self):
+        request = {"model": "deepseek-v4.1-flash", "reasoningEffort": "high",
+                   "messages": [{"role": "user", "content": "hi"}]}
+        for build in (wb_proxy.build_upstream_body, wb_codearts.build_chat_body):
+            with mock.patch.object(wb_settings, "apply_model_reasoning_effort", return_value=None):
+                baseline = json.dumps(build(request)).encode("utf-8")
+            self.assertEqual(json.dumps(build(request)).encode("utf-8"), baseline)
+            self.rule("another-model", "max", True)
+            self.assertEqual(json.dumps(build(request)).encode("utf-8"), baseline)
+        rac_cfg = {"accounts_dir": self.accounts_dir, "strip_temperature": True, "min_output_tokens": 2048}
+        with mock.patch.object(wb_settings, "apply_model_reasoning_effort", return_value=None):
+            rac_baseline = json.dumps(wb_raccoon.build_chat_body(request, rac_cfg)[0]).encode("utf-8")
+        self.assertEqual(json.dumps(wb_raccoon.build_chat_body(request, rac_cfg)[0]).encode("utf-8"), rac_baseline)
 
 
 if __name__ == "__main__":

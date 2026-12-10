@@ -75,6 +75,9 @@ PRICING_ENABLED_KEY = "pricing_enabled"
 CODEARTS_PRICING_ESTIMATE_KEY = "codearts_pricing_estimate"
 RACCOON_PRICING_ESTIMATE_KEY = "raccoon_pricing_estimate"
 STATS_MODEL_ALIASES_KEY = "stats_model_aliases"
+MODEL_REASONING_EFFORTS_KEY = "model_reasoning_efforts"
+MODEL_REASONING_LEVELS = frozenset(("none", "minimal", "low", "medium",
+                                   "high", "xhigh", "max"))
 REALM_FALLBACK_CHAIN_KEY = "realm_fallback_chain"
 REALM_FALLBACK_KEY_REALM = "realm_fallback_key_realm"
 # Whether the panel's account section is collapsed. Missing, or anything that is
@@ -2128,6 +2131,86 @@ def set_codearts_pricing_estimate_enabled(accounts_dir, enabled):
     return enabled
 
 
+def _clean_model_reasoning_rule(model, rule):
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError("model_reasoning_efforts keys must be nonempty model IDs")
+    if not isinstance(rule, dict) or set(rule) - {"effort", "override"}:
+        raise ValueError("model reasoning rules must contain effort and optional override")
+    effort = rule.get("effort")
+    override = rule.get("override", False)
+    if not isinstance(effort, str) or not isinstance(override, bool):
+        raise ValueError("model reasoning effort must be a string and override a boolean")
+    effort = effort.strip().lower()
+    if effort and effort not in MODEL_REASONING_LEVELS:
+        raise ValueError("unsupported model reasoning effort: " + effort)
+    return model.strip().lower(), {"effort": effort, "override": override}
+
+
+def model_reasoning_efforts(accounts_dir):
+    """Read usable model rules, ignoring malformed entries in hand-edited settings."""
+    raw = load(accounts_dir).get(MODEL_REASONING_EFFORTS_KEY)
+    rules = {}
+    if isinstance(raw, dict):
+        for model, rule in raw.items():
+            try:
+                model, rule = _clean_model_reasoning_rule(model, rule)
+            except ValueError:
+                continue
+            if rule["effort"]:
+                rules[model] = rule
+    return rules
+
+
+def set_model_reasoning_efforts(accounts_dir, raw):
+    """Atomically merge a patch, deleting entries whose effort is empty."""
+    if not isinstance(raw, dict):
+        raise ValueError("model_reasoning_efforts must be an object")
+    patch = {}
+    for model, rule in raw.items():
+        model, rule = _clean_model_reasoning_rule(model, rule)
+        if model in patch:
+            raise ValueError("duplicate model reasoning rule: " + model)
+        patch[model] = rule
+    with _lock:
+        data = load(accounts_dir)
+        rules = model_reasoning_efforts(accounts_dir)
+        for model, rule in patch.items():
+            if rule["effort"]:
+                rules[model] = rule
+            else:
+                rules.pop(model, None)
+        data[MODEL_REASONING_EFFORTS_KEY] = rules
+        save(accounts_dir, data)
+    return rules
+
+
+def has_explicit_reasoning(payload):
+    thinking = payload.get("thinking")
+    return (any(key in payload for key in
+                ("reasoning_effort", "reasoningEffort", "enable_thinking"))
+            or (isinstance(thinking, dict) and "type" in thinking))
+
+
+def apply_model_reasoning_effort(payload, model, *, accounts_dir):
+    """Return the applied rule's effort, or None if the payload was untouched."""
+    if not accounts_dir or not model:
+        return None
+    rule = model_reasoning_efforts(accounts_dir).get(str(model).strip().lower())
+    if not rule:
+        return None
+    if not rule["override"] and (
+            has_explicit_reasoning(payload) or payload.get("_explicit_reasoning")):
+        return None
+    effort = rule["effort"]
+    if rule["override"]:
+        for key in ("reasoningEffort", "thinking", "enable_thinking"):
+            payload.pop(key, None)
+    payload["reasoning_effort"] = effort
+    if effort == "none":
+        payload["thinking"] = {"type": "disabled"}
+    return effort
+
+
 def raccoon_pricing_estimate_enabled(accounts_dir, *, settings=None):
     """小浣熊行是否按同名策略估价（默认关闭；没有策略不估）。"""
     data = load(accounts_dir) if settings is None else settings
@@ -2306,6 +2389,17 @@ def set_max_payload_mb(accounts_dir, value):
 USAGE_DEFAULTS = {
     "hour_keep_hours": 48,
     "day_keep_days": 32,
+    "recent_max_rows": 1000,
+    "retention_days": 0,
+    "retention_max_rows": 0,
+}
+
+USAGE_MINIMUMS = {
+    "hour_keep_hours": 1,
+    "day_keep_days": 1,
+    "recent_max_rows": 0,
+    "retention_days": 0,
+    "retention_max_rows": 0,
 }
 
 # 上限只是防手滑：面板输入框贴错位数会把 checkpoint 撑到几百 MB，而它每推进
@@ -2314,32 +2408,36 @@ USAGE_DEFAULTS = {
 USAGE_LIMITS = {
     "hour_keep_hours": 24 * 14,
     "day_keep_days": 366,
+    "recent_max_rows": 100000,
+    "retention_days": 3650,
+    "retention_max_rows": 2000000,
 }
 
 def validate_usage_patch(raw):
-    """Strict validation for a panel-saved aggregate-retention patch."""
+    """Strict validation for a panel-saved usage/retention patch."""
     out = {}
     for key, value in (raw or {}).items():
         if key not in USAGE_DEFAULTS:
             raise ValueError("unknown usage setting %r" % key)
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError("%s must be a whole number" % key)
-        if value < 1:
-            raise ValueError("%s cannot be less than 1" % key)
+        minimum = USAGE_MINIMUMS[key]
+        if value < minimum:
+            raise ValueError("%s cannot be less than %d" % (key, minimum))
         if value > USAGE_LIMITS[key]:
             raise ValueError("%s cannot be more than %d" % (key, USAGE_LIMITS[key]))
         out[key] = value
     return out
 
 def usage_config(accounts_dir):
-    """聚合保留窗口（小时层 / 日桶）。面板没设过就是内置默认值。"""
+    """用量聚合保留窗口、列表显示上限与明细保留策略。"""
     stored = load(accounts_dir).get("usage")
     stored = stored if isinstance(stored, dict) else {}
     out = {}
     for key, default in USAGE_DEFAULTS.items():
         value = stored.get(key, default)
         if (isinstance(value, bool) or not isinstance(value, int)
-                or value < 1 or value > USAGE_LIMITS[key]):
+                or value < USAGE_MINIMUMS[key] or value > USAGE_LIMITS[key]):
             value = default
         out[key] = value
     return out
@@ -3590,6 +3688,106 @@ def complete_cn_rewards(accounts_dir, date, tasks, pending):
         data[CN_REWARDS_RANDOM_KEY] = dict(state, done=sorted(done),
                                            pending=sorted(pending))
         save(accounts_dir, data)
+
+
+CHECKIN_DELAY_MIN_KEY = "checkin_delay_min"
+CHECKIN_DELAY_MAX_KEY = "checkin_delay_max"
+CHECKIN_JITTER_MINUTES_KEY = "checkin_jitter_minutes"
+CHECKIN_DELAY_MIN_DEFAULT = 3.0
+CHECKIN_DELAY_MAX_DEFAULT = 8.0
+CHECKIN_DELAY_MIN_CAP = 300.0
+CHECKIN_DELAY_MAX_CAP = 600.0
+CHECKIN_JITTER_MAX = 59
+
+
+def _parse_delay_float(raw, cap):
+    if isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if val != val or abs(val) == float("inf") or val < 0.0 or val > cap:
+        return None
+    return round(val, 2)
+
+
+def checkin_delay_range(accounts_dir):
+    """账号间批量/定时签到随机延时区间（秒），默认 (3.0, 8.0)；0 = 不延时。"""
+    data = load(accounts_dir)
+    lo = _parse_delay_float(data.get(CHECKIN_DELAY_MIN_KEY), CHECKIN_DELAY_MIN_CAP)
+    hi = _parse_delay_float(data.get(CHECKIN_DELAY_MAX_KEY), CHECKIN_DELAY_MAX_CAP)
+    if lo is None:
+        lo = CHECKIN_DELAY_MIN_DEFAULT
+    if hi is None:
+        hi = max(CHECKIN_DELAY_MAX_DEFAULT, lo)
+    if hi < lo:
+        hi = lo
+    return (lo, hi)
+
+
+def set_checkin_delay_range(accounts_dir, min_sec, max_sec):
+    lo = _parse_delay_float(min_sec, CHECKIN_DELAY_MIN_CAP)
+    if lo is None:
+        raise ValueError(
+            "checkin_delay_min must be a number between 0 and %g" % CHECKIN_DELAY_MIN_CAP)
+    hi = _parse_delay_float(max_sec, CHECKIN_DELAY_MAX_CAP)
+    if hi is None:
+        raise ValueError(
+            "checkin_delay_max must be a number between 0 and %g" % CHECKIN_DELAY_MAX_CAP)
+    if hi < lo:
+        raise ValueError("checkin_delay_max must be >= checkin_delay_min")
+    with _lock:
+        data = load(accounts_dir)
+        data[CHECKIN_DELAY_MIN_KEY] = lo
+        data[CHECKIN_DELAY_MAX_KEY] = hi
+        save(accounts_dir, data)
+    return (lo, hi)
+
+
+def sample_checkin_delay(accounts_dir):
+    lo, hi = checkin_delay_range(accounts_dir)
+    if hi <= 0.0:
+        return 0.0
+    if hi <= lo:
+        return lo
+    return random.uniform(lo, hi)
+
+
+def checkin_jitter_minutes(accounts_dir):
+    """整点排程错峰随机分钟窗口（0..59），默认 0 = 整点 0 分准时触发。"""
+    raw = load(accounts_dir).get(CHECKIN_JITTER_MINUTES_KEY)
+    if isinstance(raw, bool) or raw is None:
+        return 0
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    if isinstance(raw, float) and raw != float(val):
+        return 0
+    if val < 0 or val > CHECKIN_JITTER_MAX:
+        return 0
+    return val
+
+
+def set_checkin_jitter_minutes(accounts_dir, minutes):
+    if isinstance(minutes, bool):
+        raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
+    try:
+        val = int(minutes)
+    except (TypeError, ValueError):
+        raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
+    if isinstance(minutes, float) and minutes != float(val):
+        raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
+    if isinstance(minutes, str) and minutes.strip() != str(val):
+        raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
+    if val < 0 or val > CHECKIN_JITTER_MAX:
+        raise ValueError("checkin_jitter_minutes must be an integer between 0 and %d" % CHECKIN_JITTER_MAX)
+    with _lock:
+        data = load(accounts_dir)
+        data[CHECKIN_JITTER_MINUTES_KEY] = val
+        save(accounts_dir, data)
+    return val
 
 
 def _clean_models(value):

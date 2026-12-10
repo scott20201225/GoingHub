@@ -372,8 +372,10 @@ class CnRewardsRandomSlotTests(unittest.TestCase):
                 self.assertFalse(scheduler._execute_cn_rewards(self.at(9)))
                 self.assertTrue(scheduler._execute_cn_rewards(self.at(21)))
                 self.assertFalse(scheduler._execute_cn_rewards(self.at(21, 1)))
-                self.assertEqual(trips.call_args_list,
-                                 [mock.call(trip), mock.call(idle), mock.call(trip, claim_only=True)])
+                self.assertCountEqual(trips.call_args_list[:2],
+                                      [mock.call(trip), mock.call(idle)])
+                self.assertEqual(trips.call_args_list[2:],
+                                 [mock.call(trip, claim_only=True)])
                 self.assertEqual((trip.checkins, idle.checkins, intl.daily, trip.refreshes), (1, 1, 0, 0))
                 self.assertEqual((bonus.call_count, boxes.call_count), (2, 1))
                 self.assertTrue(scheduler._catchup_pending)

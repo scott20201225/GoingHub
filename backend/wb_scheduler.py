@@ -140,6 +140,8 @@ class Scheduler:
         # 22:00 一次，对华为 token 来说太稀；这里只刷新快过期的账号。
         self._last_codearts_keepalive = 0.0
         self._last_raccoon_keepalive = 0.0
+        self.checkin_jitter_minutes = 0
+        self._hour_jitter_map = {}
         # 启动后第一次巡检要补跑当天还没活跃的国际版账号：进程在时段内停过
         # （或调度线程被卡住）时，旧实现只能等下一个时段，最多再等 12 小时。
         self._catchup_pending = True
@@ -241,9 +243,12 @@ class Scheduler:
                     except Exception as exc:
                         self.log(f"网页活跃排程执行异常: {exc}")
                     time.sleep(35)
-                # 到达设定的整点前 1 分钟内触发
-                if cur_min == 0 and cur_hour in self.all_hours:
-                    reason = f"整点排程命中 ({cur_hour}:00)"
+                # 到达设定的错峰触发分钟（默认 jitter=0 即整点 0 分）
+                day_key = time.strftime("%Y-%m-%d", now)
+                target_min = self._hour_trigger_minute(day_key, cur_hour)
+                if cur_min == target_min and cur_hour in self.all_hours:
+                    reason = (f"整点排程命中 ({cur_hour:02d}:00)" if target_min == 0
+                              else f"错峰排程命中 ({cur_hour:02d}:{target_min:02d})")
                     try:
                         self._execute_cycle(reason)
                     except Exception as exc:
@@ -351,6 +356,32 @@ class Scheduler:
             return slot
         return ""
 
+    def _checkin_delay(self):
+        directory = getattr(self.pool, "dir", "") or ""
+        if directory:
+            try:
+                return wb_settings.sample_checkin_delay(directory)
+            except Exception:
+                pass
+        return random.uniform(
+            wb_settings.CHECKIN_DELAY_MIN_DEFAULT,
+            wb_settings.CHECKIN_DELAY_MAX_DEFAULT,
+        )
+
+    def _hour_trigger_minute(self, day_key, hour):
+        jitter = int(getattr(self, "checkin_jitter_minutes", 0) or 0)
+        if jitter <= 0:
+            return 0
+        if jitter > wb_settings.CHECKIN_JITTER_MAX:
+            jitter = wb_settings.CHECKIN_JITTER_MAX
+        for key in list(self._hour_jitter_map):
+            if key[0] != day_key:
+                self._hour_jitter_map.pop(key, None)
+        cache_key = (day_key, int(hour))
+        if cache_key not in self._hour_jitter_map:
+            self._hour_jitter_map[cache_key] = random.randint(0, jitter)
+        return self._hour_jitter_map[cache_key]
+
     def _reload_schedule(self):
         """Re-read the configurable hours; keep the current grid on failure.
 
@@ -379,6 +410,13 @@ class Scheduler:
                 wb_settings.daily_chat_times(directory))
         except Exception:
             pass
+        try:
+            jitter = wb_settings.checkin_jitter_minutes(directory)
+        except Exception:
+            jitter = self.checkin_jitter_minutes
+        if jitter != self.checkin_jitter_minutes:
+            self._hour_jitter_map.clear()
+        self.checkin_jitter_minutes = jitter
         checkin = [] if "checkin" in random_tasks else hours["checkin"]
         travel = [] if "travel" in random_tasks else hours["travel"]
         changed = (checkin != self.checkin_hours or travel != self.travel_hours
@@ -536,10 +574,14 @@ class Scheduler:
         elif activity_on:
             self._daily_activity_notice = False
 
+        accounts = list(accounts)
+        random.shuffle(accounts)
         for idx, acc in enumerate(accounts):
             if idx > 0:
-                # 账号间随机错峰防并发风控（2~5秒浮动延时，issue #394）
-                time.sleep(random.uniform(2.0, 5.0))
+                # 账号间随机错峰防并发风控（默认 3~8 秒浮动延时，可在设置调整）
+                delay = self._checkin_delay()
+                if delay > 0:
+                    time.sleep(delay)
             uid8 = acc.uid[:8] if acc.uid else "?"
             # 上游账号级封禁（403 / code 11140）中的账号一律跳过：无人值守
             # 的巡检/打卡再去「试探」一次，只会让同一台设备上的其他账号连坐。
@@ -593,6 +635,18 @@ class Scheduler:
                     if acc.can_checkin():
                         self.log(f"检测到国内版账号 [{uid8}] 今日尚未签到，执行自动签到...")
                         res = acc.checkin(trigger="scheduler")
+                        # 失败只重试一次：上游“请求处理中，请勿重复操作”、瞬时 DNS /
+                        # 429 很常见，立刻放弃会把本来能成功的账号记成失败；但绝不无限
+                        # 重试，避免把定时批次变成对上游的持续轰炸（PR #94）。
+                        if not res.get("ok") and not getattr(acc, "account_banned", False):
+                            err_text = str(res.get("error") or res.get("msg") or "")
+                            if any(k in err_text for k in (
+                                    "请求处理中", "稍后重试", "Temporary failure",
+                                    "HTTP 429", "timeout", "超时")):
+                                self.log(f"账号 [{uid8}] 签到首次未成功（{err_text[:60]}），"
+                                         f"5~10s 后重试一次")
+                                time.sleep(random.uniform(5.0, 10.0))
+                                res = acc.checkin(trigger="scheduler")
                         if res.get("ok"):
                             checkin_count += 1
                             self.log(f"✓ 账号 [{uid8}] 自动签到成功: {res.get('msg')}")
@@ -766,8 +820,11 @@ class Scheduler:
             return 0
 
         checked = 0
+        attempted = 0
         now = time.time()
-        for acct in list(pool.accounts):
+        accts = list(pool.accounts)
+        random.shuffle(accts)
+        for acct in accts:
             uid8 = (acct.uid or "?")[:8]
             if acct.disabled or not getattr(acct, "tasks_enabled", True):
                 continue
@@ -776,6 +833,11 @@ class Scheduler:
                 continue
             if acct.checked_in_today(now):
                 continue
+            if attempted > 0:
+                delay = self._checkin_delay()
+                if delay > 0:
+                    time.sleep(delay)
+            attempted += 1
             try:
                 res = wb_codearts.checkin(cfg, acct.uid)
             except Exception as exc:
@@ -788,7 +850,6 @@ class Scheduler:
             else:
                 self.log(f"! CodeArts 账号 [{uid8}] 自动签到未成功: "
                          f"{res.get('message') or ''}")
-            time.sleep(1.0)
         return checked
 
     def _raccoon_keepalive_pending(self, run_keepalive):
@@ -866,8 +927,11 @@ class Scheduler:
             self.log(f"小浣熊自动签到读取账号失败: {exc}")
             return 0
         checked = 0
+        attempted = 0
         now = time.time()
-        for acct in list(pool.accounts):
+        accts = list(pool.accounts)
+        random.shuffle(accts)
+        for acct in accts:
             uid8 = (acct.uid or "?")[:8]
             if acct.disabled or not getattr(acct, "tasks_enabled", True):
                 continue
@@ -876,6 +940,11 @@ class Scheduler:
                 continue
             if acct.checked_in_today(now):
                 continue
+            if attempted > 0:
+                delay = self._checkin_delay()
+                if delay > 0:
+                    time.sleep(delay)
+            attempted += 1
             try:
                 res = wb_raccoon.checkin(cfg, acct.uid)
             except Exception as exc:
@@ -888,7 +957,6 @@ class Scheduler:
             else:
                 self.log(f"! 小浣熊账号 [{uid8}] 自动签到未成功: "
                          f"{res.get('message') or ''}")
-            time.sleep(1.0)
         return checked
 
     def _daily_activity_on(self):

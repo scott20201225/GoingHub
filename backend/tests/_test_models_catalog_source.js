@@ -32,7 +32,7 @@ dom.installDom({
 });
 
 const api = new Function(script + `
-  ; return { renderAvailableModels, renderModelsSourceLine };`)();
+  ; return { renderAvailableModels, renderModelsSourceLine, saveModelReasoningControl };`)();
 
 let checks = 0;
 const check = (label, cond, extra) => {
@@ -201,4 +201,58 @@ check('the external name input offers no candidate list',
 check('the external name is not restricted by pattern/readonly',
       !/pattern=|readonly/.test(rows['hy3']['对外名称']), rows['hy3']['对外名称']);
 
-console.log('models catalog source-line assertions passed (' + checks + ' checks)');
+async function testModelReasoningControls(){
+  const models = [
+    {id: 'Adjustable', reasoning_efforts: ['low', 'high', 'none'], reasoning_can_disable: true},
+    {id: 'always', reasoning_efforts: ['low', 'high', 'none'], reasoning_can_disable: false},
+    {id: 'fixed', reasoning_fixed_effort: 'medium', reasoning_can_disable: true},
+    {id: 'single', reasoning_efforts: ['high']},
+  ];
+  window.MODEL_REASONING_EFFORTS = {};
+  const controls = rowsById(render(models));
+  check('adjustable model can follow client or disable reasoning',
+        /<select/.test(controls.Adjustable['思考档位'])
+        && controls.Adjustable['思考档位'].includes('value="none"')
+        && controls.Adjustable['思考档位'].includes('跟随客户端'));
+  check('always-thinking model has a picker without none',
+        /<select/.test(controls.always['思考档位'])
+        && !controls.always['思考档位'].includes('value="none"'));
+  check('fixed and single efforts stay read-only',
+        !/<select/.test(controls.fixed['思考档位'] + controls.single['思考档位']));
+  check('follow client has no override switch',
+        !controls.Adjustable['思考档位'].includes('强制覆盖'));
+
+  const posts = [];
+  global.fetch = window.fetch = async (url, options) => {
+    const patch = JSON.parse(options.body);
+    posts.push([url, options.method, patch]);
+    const rule = patch.model_reasoning_efforts.adjustable;
+    const model_reasoning_efforts = rule.effort ? {adjustable: rule} : {};
+    return {ok: true, status: 200, text: async () => JSON.stringify({model_reasoning_efforts})};
+  };
+  const select = {value: 'high'};
+  const checkbox = {checked: false};
+  const row = {dataset: {modelEffortId: 'adjustable'},
+    querySelector: selector => selector === 'select' ? select : checkbox};
+  select.closest = checkbox.closest = () => row;
+  await api.saveModelReasoningControl(select);
+  check('saving an effort refreshes the override switch',
+        rowsById(tbody.innerHTML).Adjustable['思考档位'].includes('强制覆盖'));
+  checkbox.checked = true;
+  await api.saveModelReasoningControl(checkbox);
+  select.value = '';
+  await api.saveModelReasoningControl(select);
+  assert.deepStrictEqual(posts, [
+    ['/settings/save', 'POST', {model_reasoning_efforts: {adjustable: {effort: 'high', override: false}}}],
+    ['/settings/save', 'POST', {model_reasoning_efforts: {adjustable: {effort: 'high', override: true}}}],
+    ['/settings/save', 'POST', {model_reasoning_efforts: {adjustable: {effort: '', override: false}}}],
+  ]);
+  assert.deepStrictEqual(window.MODEL_REASONING_EFFORTS, {});
+}
+
+testModelReasoningControls().then(() => {
+  console.log('models catalog source-line assertions passed (' + checks + ' checks)');
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

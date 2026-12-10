@@ -22,6 +22,7 @@ import http.client
 import io
 import json
 import os
+import random
 import re
 import secrets
 import socket
@@ -1746,6 +1747,7 @@ def model_entries(config):
         efforts = REASONING_EFFORTS.get(str(item["id"]).lower())
         if efforts:
             entry["reasoning_efforts"] = list(efforts)
+            entry["reasoning_can_disable"] = "none" in efforts
             entry["supports_reasoning"] = True
             capabilities = entry.setdefault(
                 "capabilities", {"vision": False, "tool_calls": True})
@@ -1904,6 +1906,7 @@ def build_chat_body(payload, session_key=None):
     """把客户端载荷收敛成 CodeArts `/api/v2/chat/completions` 的请求体。"""
     if not isinstance(payload, dict):
         raise CodeArtsBadRequest("request body must be a JSON object")
+    import wb_gateway_runtime
     from wb_proxy import (cleanup_orphan_tool_calls, merge_adjacent_tool_calls,
                           normalize_roles, normalize_tools,
                           repack_tool_result_blocks, strip_replay_boundaries)
@@ -1917,15 +1920,19 @@ def build_chat_body(payload, session_key=None):
         "stop", "frequency_penalty", "presence_penalty", "seed",
         "response_format", "top_k", "parallel_tool_calls",
     }
+    model = str(payload.get("model") or "GLM-5.2")
+    payload = dict(payload)
+    configured_effort = wb_settings.apply_model_reasoning_effort(
+        payload, model, accounts_dir=wb_gateway_runtime.resolve_accounts_dir())
     body = {str(k): v for k, v in payload.items() if str(k) in allowed}
-    body["model"] = str(payload.get("model") or "GLM-5.2")
+    body["model"] = model
     effort_text = _requested_effort(payload)
     allowed_efforts = REASONING_EFFORTS.get(body["model"].lower())
     if effort_text:
         if allowed_efforts and effort_text not in allowed_efforts:
-            if effort_text == "none" and "none" not in allowed_efforts:
-                # Always-thinking models cannot disable reasoning; use their
-                # first accepted level instead of failing the whole request.
+            if configured_effort or effort_text == "none":
+                # Site rules can target another outlet's levels. Use the
+                # first native level, as for an always-thinking model's opt-out.
                 effort_text = allowed_efforts[0]
             else:
                 raise CodeArtsBadRequest(
@@ -3840,13 +3847,21 @@ def drop_missing_bindings(accounts_dir, slots):
 def keepalive(config):
     pool = pool_for(config["accounts_dir"])
     refreshed = 0
-    for acct in list(pool.accounts):
-        if acct.disabled:
-            continue
+    candidates = [
+        acct for acct in list(pool.accounts)
+        if not acct.disabled and (acct.expiring_soon() or acct.expired())
+    ]
+    random.shuffle(candidates)
+    attempted = 0
+    for acct in candidates:
+        if attempted > 0:
+            delay = wb_settings.sample_checkin_delay(config["accounts_dir"])
+            if delay > 0:
+                time.sleep(delay)
+        attempted += 1
         try:
-            if acct.expiring_soon() or acct.expired():
-                _ensure_token(acct)
-                refreshed += 1
+            _ensure_token(acct)
+            refreshed += 1
         except CodeArtsError:
             pass
     return {"ok": True, "refreshed": refreshed,
@@ -3986,9 +4001,22 @@ def _checkin(config, uid=""):
         _ensure_token(acct)
         return checkin_account(acct)
     results = []
+    pending = []
+    now = time.time()
     for acct in list(pool.accounts):
         if acct.disabled:
             continue
+        if acct.checked_in_today(now):
+            results.append({"uid": acct.uid, "ok": True, "already": True,
+                            "credits": 0, "message": "今日已签到（已跳过）"})
+        else:
+            pending.append(acct)
+    random.shuffle(pending)
+    for idx, acct in enumerate(pending):
+        if idx > 0:
+            delay = wb_settings.sample_checkin_delay(config["accounts_dir"])
+            if delay > 0:
+                time.sleep(delay)
         try:
             _ensure_token(acct)
             results.append({"uid": acct.uid, **checkin_account(acct)})

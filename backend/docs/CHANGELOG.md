@@ -1,3 +1,49 @@
+## v2.5.3
+
+- **小浣熊账号页全量管理能力对齐国内版/国际版**：
+  - [`wb_raccoon.py`](../wb_raccoon.py) 新增持久化字段 `group`、`weight`（`1..100`）、`reserve_credits`、`disabled_models`，并将保留积分停派（`reserve_hit()`）、模型级禁用（`disabled_models`）与加权分发（`weight`，完整保留会话粘性 Sticky Affinity）接入 `RaccoonPool` 选号主路径。
+  - [`wb_proxy.py`](../wb_proxy.py) 新增 `/raccoon/accounts/set-all`（支持按选中 `uids` 或按 `group` 批量启用/停用）、`/raccoon/accounts/export` 以及 `/raccoon/accounts/{group,weight,reserve-credits,disabled-models,delete-batch,test-all,auto-assign-slots}` 等管理接口，并在签到/积分刷新/保活接口支持按 `uids` 批量操作。
+  - [`dashboard.html`](../dashboard.html) 小浣熊账号页补齐积分堆叠/临期徽章/明细查询、双行操作栏、全选/勾选批量启停与删除、可折叠标题栏、搜索/状态/分组/错误筛选栏、分页与表头排序、用量列（接入 `/usage/by-account`）、权重/保留积分/禁模/分组与自动分配代理槽位、停用账号概览表及英/繁双语翻译（[`tests/_test_raccoon_native.py`](../tests/_test_raccoon_native.py)、[`tests/_test_raccoon_ui.js`](../tests/_test_raccoon_ui.js)）。
+- **总览请求列表上限与明细保留归档策略（防大数据量卡顿）**：
+  - **请求列表上限**：[`wb_settings.py`](../wb_settings.py)、[`wb_proxy.py`](../wb_proxy.py)、[`dashboard.html`](../dashboard.html) 新增 `usage.recent_max_rows`（默认 `1000`，`0` 为不限，上限 `100000`），限制 `/usage/recent` 分页查询范围并在请求页提供切换选择器与上限提示；非请求子页自动跳过冗余 `/usage/recent` 轮询，并对筛选下拉项数设置上限与签名缓存，大幅降低渲染与 DOM 压力。
+  - **明细自动归档修剪（保留汇总账本）**：[`wb_usage_io.py`](../wb_usage_io.py)、[`wb_proxy.py`](../wb_proxy.py) 新增 `usage.retention_days` 与 `usage.retention_max_rows`（默认均为 `0` 不裁剪），通过原子两阶段 O(1) 内存 `prune_usage_log()` 在修剪过期/超量原始明细前将其按小时聚合写入 `usage.jsonl.pruned.gz`，所有总览统计、趋势图、按账号用量与每日报表均无缝合算历史汇总；新增 `GET /usage/retention`、`POST /usage/prune`、每 6 小时自动归档任务与设置页「用量明细保留策略」卡片（[`tests/_test_usage_retention.py`](../tests/_test_usage_retention.py)）。
+- **全量测试**：**375 个套件：284 个 Python + 91 个 JS，375 passed, 0 failed, 0 skipped**。
+
+## v2.5.2
+
+- **小浣熊动态分布调度与 429 阶梯退避（保留会话粘性）**：
+  - [`wb_raccoon.py`](../wb_raccoon.py) 将小浣熊单账号默认并发从 `5` 下调为 `2`，新增 `soft_cooldown_max_seconds`（默认 `600s`）并在设置页开放配置。
+  - 在完整保留会话粘性（Sticky Affinity）的前提下，将池内选号改为按「并发负载比 + 零积分沉底 + 近 10 分钟 429 次数防乒乓 + 按剩余积分动态加权的 1 分钟请求密度（RPM）」综合排序；首次 429 优先仅冷却当前模型，连续触发后升级为整号指数退避冷却（±15% 随机抖动），并在 429 换号前加入短随机退避（`_rate_retry_backoff`）。
+  - 顺带修复降并发后暴露的两个并发槽位问题：`_post_image()` 成功返回时补齐 `pool.release(acct)`，以及为 `RaccoonStream.close()` 增加幂等保护防止非流式场景二次扣减并发；[`dashboard.html`](../dashboard.html) 账号表同步展示 `模型冷却(N)` 徽章与 `1m: X次` 密度提示（[`tests/_test_raccoon_native.py`](../tests/_test_raccoon_native.py)、[`tests/_test_raccoon_ui.js`](../tests/_test_raccoon_ui.js)）。
+- **小浣熊与新版账号页体验修复**：
+  - [`dashboard.html`](../dashboard.html) 新版 UI 账号页顶部新增快捷切渠控件（`#nextAccountsRealmSwitch`），与网关页保持双向同步（[`tests/_test_accounts_realm_switch.js`](../tests/_test_accounts_realm_switch.js)）。
+  - 拆分小浣熊「`+ 添加账号 (OAuth)`」与独立「`导入账号`」按钮，支持多选 `.json` 文件、嵌套结构与批量数组导入，不再误触发 OAuth 浏览器授权窗口。
+  - 修正 [`wb_raccoon.py`](../wb_raccoon.py) 对上游 `/model_catalog` 的短名（`description`）与简介（`display_description`）字段映射以及 `default_model` 标记，并完善 `/v1/responses` 扁平 `tools` 与 `tool_choice` 归一化，修复传入上游报 HTTP 400 的问题（[`tests/_test_raccoon_routing.py`](../tests/_test_raccoon_routing.py)）。
+- **签到瞬时重试与无状态 500 延迟刷新（[PR #94](https://github.com/niyouqianma/workbuddy2api-hub/pull/94)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)）**：
+  - [`wb_scheduler.py`](../wb_scheduler.py) 对国内版定时签到遇到瞬时错误（`请求处理中` / `稍后重试` / `Temporary failure` / `HTTP 429` / `timeout` / `超时`）增加 `5~10s` 单次退避重试，同时继续保留面板可配的账号间错峰延时（[`tests/_test_scheduler_checkin_retry.py`](../tests/_test_scheduler_checkin_retry.py)）。
+  - [`wb_proxy.py`](../wb_proxy.py) 对无业务码 HTTP 500（`exc.code == 500 and code is None`）不计账号失败与冷却、换号继续并去重调度 60s 后后台 OAuth 刷新（跳过 API Key / 缺 RT / 已吊销账号，[`tests/_test_upstream_500_no_charge.py`](../tests/_test_upstream_500_no_charge.py)、[`tests/_test_egress_backoff.py`](../tests/_test_egress_backoff.py)）。
+- **移除已下线 `hy3` 与每日活跃回退增强（[#97](https://github.com/niyouqianma/workbuddy2api-hub/issues/97)）**：
+  - 从 [`wb_catalog.py`](../wb_catalog.py) 静态目录与 [`wb_proxy.py`](../wb_proxy.py) UI 排序移除已下线 `hy3`，收紧 `free_model_candidates()` 在高层目录产出候选后停止向下回落；在 [`wb_accounts.py`](../wb_accounts.py) 桌面腿与网页腿建会话（`_web_conversation_create`）统一支持 `code 11102` / `"service info not found"` 自动切下一个可用模型（[`tests/_test_hy3_retired.py`](../tests/_test_hy3_retired.py)）。
+- **修复 Windows 版本回退误报备份不完整（[#96](https://github.com/niyouqianma/workbuddy2api-hub/issues/96)）**：
+  - [`wb_update_portable.py`](../wb_update_portable.py) `backup_complete()` 放行合法 0 字节 `__init__.py` 包标记文件（如 `wb_webgateway/protocols/__init__.py`），恢复现有与后续 Windows 备份的回退按钮可用状态（[`tests/_test_update_rollback.py`](../tests/_test_update_rollback.py)）。
+- **全量测试**：**374 个套件：283 个 Python + 91 个 JS，374 passed, 0 failed, 0 skipped**。
+
+## v2.5.1
+
+- **批量/定时签到随机延时、账号乱序、整点错峰与 401 刷新诊断持久化（[#92](https://github.com/niyouqianma/workbuddy2api-hub/issues/92)）**：
+  - [`wb_settings.py`](../wb_settings.py)、[`wb_scheduler.py`](../wb_scheduler.py)、[`wb_proxy.py`](../wb_proxy.py)、[`wb_codearts.py`](../wb_codearts.py)、[`wb_raccoon.py`](../wb_raccoon.py) 新增账号间签到随机延时（`checkin_delay_min` / `checkin_delay_max`，默认 `3.0~8.0` 秒）与每日整点随机错峰窗口（`checkin_jitter_minutes`，默认 `0`），并在看板「任务」页提供保存入口。
+  - 批量手动签到（`/accounts/checkin`）、定时调度周期以及 CodeArts / 小浣熊签到与 `keepalive()` 对待处理账号先随机打散再采样延时；单账号手动签到保持即时执行不等待。
+  - [`wb_accounts.py`](../wb_accounts.py) `_refresh_locked()` 在遭遇 HTTP 401 或 refresh token 吊销时写入持久化诊断字段 `lastAuthError` / `lastAuthErrorAt` 及 `lastErrorDetail`（刷新恢复后自动清除），同时严守 `RUNTIME_ONLY_FIELDS` 不复活过期瞬时标签（[`tests/_test_checkin_stagger.py`](../tests/_test_checkin_stagger.py)、[`tests/_test_schedule_hours.py`](../tests/_test_schedule_hours.py)）。
+- **按模型配置思考强度与强制覆盖（[PR #93](https://github.com/niyouqianma/workbuddy2api-hub/pull/93)，感谢 [@Miloscovo](https://github.com/Miloscovo)）**：
+  - [`wb_settings.py`](../wb_settings.py) 新增 `model_reasoning_efforts` 设置项、`apply_model_reasoning_effort()` 与 `/settings/save` 校验合并，支持为每个模型设置默认思考档位或「强制覆盖」客户端参数。
+  - 接入 [`wb_proxy.py`](../wb_proxy.py)（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`）、[`wb_codearts.py`](../wb_codearts.py) 与第四出口 [`wb_raccoon.py`](../wb_raccoon.py)，未配置规则时请求体保持逐字节一致。
+  - [`dashboard.html`](../dashboard.html) 模型目录「思考档位」列新增下拉选择器与「强制覆盖」复选框（含英文与正體中文翻译），并扩充 [`tests/_test_reasoning_effort_map.py`](../tests/_test_reasoning_effort_map.py)、[`tests/_test_codearts_routing.py`](../tests/_test_codearts_routing.py) 与 [`tests/_test_models_catalog_source.js`](../tests/_test_models_catalog_source.js)。
+- **传统布局界面精细调整与顶栏「视图」下拉（[PR #91](https://github.com/niyouqianma/workbuddy2api-hub/pull/91)，感谢 [@Charlesmingquan](https://github.com/Charlesmingquan)）**：
+  - 传统布局顶栏新增「视图」下拉（`#headerViewPill`），移除账号页旧横向按钮（`#accountsRealmSwitch`），完整包含国际版 / 国内版 / CodeArts / 小浣熊四个视图并与出口卡片实时同步；将传统布局账号表自适应列宽规则限定在 `html:not([data-ui="next"])` 作用域下，保证新版布局桌面端横向滚动粘性列宽不受影响。
+  - 签到与活跃记录时间区间（`#activityRange`）支持写入 `localStorage` 本地记忆；「刷新积分」按钮改为并发上限 3 的单账号异步请求与先返回先重绘。
+  - 更新 [`tests/_test_accounts_realm_switch.js`](../tests/_test_accounts_realm_switch.js)、[`tests/_test_codearts_switch.js`](../tests/_test_codearts_switch.js)、[`tests/_test_raccoon_ui.js`](../tests/_test_raccoon_ui.js)，新增 [`tests/_test_activity_range_local.js`](../tests/_test_activity_range_local.js) 与 [`tests/_test_fetch_credits_async.js`](../tests/_test_fetch_credits_async.js)。
+- **全量测试**：**371 个套件：280 个 Python + 91 个 JS，371 passed, 0 failed, 0 skipped**（含 Playwright Chromium 布局实测与隔离端口 `8799` 端到端冒烟验证）。
+
 ## v2.5.0
 
 - **商汤小浣熊（Raccoon）原生第四出口（默认关闭，`realm="raccoon"`）**：
