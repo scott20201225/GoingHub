@@ -686,6 +686,41 @@ class RaccoonNativeTests(unittest.TestCase):
             self.assertEqual(re_a2.weight, 8)
             self.assertEqual(re_a2.disabled_models, ["raccoon-work"])
 
+    def test_12_admin_auth_error_returns_502_not_401(self):
+        import http.client
+        from unittest import mock
+        import wb_proxy as P
+
+        cfg = R.save_config(self.accounts_dir, {
+            "enabled": True,
+            "credits_auto_claim": False,
+        })
+        self.assertTrue(cfg["enabled"])
+        with mock.patch.object(P, "ACCOUNTS_DIR", self.accounts_dir), \
+             mock.patch.object(P.Handler, "_panel_ok", return_value=True), \
+             mock.patch.object(R, "checkin", side_effect=R.RaccoonAuthError("upstream token expired")):
+            srv = P.ThreadingHTTPServer(("127.0.0.1", 0), P.Handler)
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            self.addCleanup(th.join, 2)
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+
+            conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+            conn.request(
+                "POST",
+                "/raccoon/accounts/checkin",
+                body=json.dumps({"uid": "10086"}),
+                headers={"Content-Type": "application/json"},
+            )
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            conn.close()
+
+            self.assertEqual(resp.status, 502)
+            self.assertNotEqual(resp.status, 401)
+            self.assertIn("upstream token expired", data["error"]["message"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

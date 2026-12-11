@@ -14123,7 +14123,7 @@ def runtime_settings_view():
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
         "settings_parse_error": wb_settings.settings_load_error(ACCOUNTS_DIR),
-"version": "2.5.3",
+"version": "2.5.4",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -24809,7 +24809,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.5.3"
+    server_version = "wb-proxy/2.5.4"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -31386,7 +31386,9 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(exc, wb_raccoon.RaccoonBadRequest):
             return self._error(400, str(exc), "invalid_request_error")
         if isinstance(exc, wb_raccoon.RaccoonAuthError):
-            return self._error(401, str(exc), "invalid_request_error")
+            # HTTP 401 is reserved for panel auth; returning 401 for an upstream
+            # Raccoon token failure would make postJSON() call panelSessionLost().
+            return self._error(502, str(exc), "invalid_request_error")
         return self._error(502, str(exc), "invalid_request_error")
 
     def _handle_raccoon(self, path, payload):
