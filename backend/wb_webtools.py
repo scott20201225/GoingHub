@@ -70,6 +70,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import wb_socks5
+
 WEB_SEARCH_NAME = "web_search"
 WEB_FETCH_NAME = "web_fetch"
 
@@ -335,8 +337,9 @@ def _open_url(url, timeout=HTTP_TIMEOUT, max_bytes=MAX_BODY_BYTES, accept=None):
     handlers = [_SafeRedirectHandler()]
     proxy = _egress_proxy()
     if proxy:
-        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-    opener = urllib.request.build_opener(*handlers)
+        opener = wb_socks5.build_opener(proxy, extra_handlers=handlers)
+    else:
+        opener = urllib.request.build_opener(*handlers)
     _throttle()
     with opener.open(req, timeout=timeout) as resp:
         raw = resp.read(max_bytes + 1)

@@ -13,6 +13,7 @@ output → None（输出上限没有「高估安全侧」，不编造、省略�
 """
 
 import json
+import wb_ledger
 import os
 import threading
 import time
@@ -115,7 +116,7 @@ def load_index(directory, force=False):
             return _index
     data = {}
     try:
-        with open(cache_path(directory), encoding="utf-8") as fh:
+        with wb_ledger.data_file(cache_path(directory), encoding="utf-8") as fh:
             payload = json.load(fh)
         if isinstance(payload, dict):
             for key, value in payload.items():
@@ -135,10 +136,9 @@ def save_index(directory, index):
     tmp = path + ".tmp"
     try:
         os.makedirs(directory, exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as fh:
+        with wb_ledger.rewrite(path, tmp) as fh:
             json.dump({key: list(value) for key, value in index.items()},
                       fh, ensure_ascii=False)
-        os.replace(tmp, path)
         return True
     except OSError:
         return False

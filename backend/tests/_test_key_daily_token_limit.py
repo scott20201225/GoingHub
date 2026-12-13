@@ -72,12 +72,13 @@ with open(os.path.join(ACCOUNTS, "acct1.json"), "w", encoding="utf-8") as fh:
 # 用量日志：两行各 60 万 token。第一行故意不带 account（400 失败行的形状），
 # 它只能靠 key 维度被算进来。
 USAGE_LOG = os.path.join(USAGE_DIR, "usage.jsonl")
+# Both records must belong to today even during the first minute after midnight.
 now = int(time.time())
 with open(USAGE_LOG, "w", encoding="utf-8") as fh:
-    fh.write(json.dumps({"at": now - 60, "key": KEY_ID, "key_name": KEY_NAME,
+    fh.write(json.dumps({"at": now, "key": KEY_ID, "key_name": KEY_NAME,
                          "total_tokens": 600000, "model": "deepseek-v4.1-flash",
                          "outcome": "error", "status": 400}) + "\n")
-    fh.write(json.dumps({"at": now - 30, "key": KEY_ID, "key_name": KEY_NAME,
+    fh.write(json.dumps({"at": now, "key": KEY_ID, "key_name": KEY_NAME,
                          "account": "acct-daily-1", "total_tokens": 600000,
                          "model": "deepseek-v4.1-flash", "credit": 1.5,
                          "outcome": "ok", "status": 200}) + "\n")

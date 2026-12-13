@@ -3,6 +3,8 @@
 
 Run with: python tests/_test_checkin_stagger.py
 """
+import email.message
+import io
 import json
 import os
 import sys
@@ -91,19 +93,33 @@ class SchedulerStaggerTests(unittest.TestCase):
     def test_run_cycle_shuffles_and_sleeps_with_configured_delay(self):
         with tempfile.TemporaryDirectory() as d:
             wb_settings.set_checkin_delay_range(d, 4.0, 4.0)
+            refresh_calls = []
 
             class _FakeAcc(object):
-                def __init__(self, uid):
+                def __init__(self, uid, *, expires_at, banned=False):
                     self.uid = uid
                     self.realm = "intl"
-                    self.expires_at = time.time() + 99999
-                    self.is_api_key = True
+                    self.expires_at = expires_at
+                    self.is_api_key = False
+                    self.refresh_token = "rt-" + uid
+                    self.refresh_revoked = False
+                    self.auth_failed_401 = False
+                    self.account_banned = banned
+                    self.last_error = ""
                 def task_active(self):
                     return True
                 def can_daily_chat(self):
                     return False
+                def refresh(self):
+                    refresh_calls.append(self.uid)
+                    return True
 
-            accs = [_FakeAcc("u1"), _FakeAcc("u2"), _FakeAcc("u3")]
+            accs = [
+                _FakeAcc("u-due-1", expires_at=time.time() + 60),
+                _FakeAcc("u-healthy", expires_at=time.time() + 999999),
+                _FakeAcc("u-banned", expires_at=time.time() + 60, banned=True),
+                _FakeAcc("u-due-2", expires_at=time.time() + 60),
+            ]
             pool = type("P", (), {"dir": d, "accounts": accs})()
             sched = wb_scheduler.Scheduler(pool)
             sched.log = lambda *a, **kw: None
@@ -116,10 +132,11 @@ class SchedulerStaggerTests(unittest.TestCase):
                     mock.patch.object(sched, "_run_raccoon_checkin", return_value=0), \
                     mock.patch.object(sched, "_run_codearts_keepalive", return_value=0), \
                     mock.patch.object(sched, "_run_raccoon_keepalive", return_value=0):
-                sched._run_cycle("test")
+                sched._run_cycle("test", force=True)
 
             self.assertGreaterEqual(shuf.call_count, 1)
-            self.assertEqual(sleeps, [4.0, 4.0])
+            self.assertEqual(sorted(refresh_calls), ["u-due-1", "u-due-2"])
+            self.assertEqual(sleeps, [4.0])
 
     def test_codearts_and_raccoon_scheduler_checkin_delay(self):
         with tempfile.TemporaryDirectory() as d:
@@ -241,6 +258,54 @@ class ManualBatchCheckinTests(unittest.TestCase):
             self.assertEqual(calls, [("u-already", "manual")])
             self.assertEqual(sleeps, [])
 
+    def test_manual_batch_refresh_shuffles_and_delays_only_upstream_accounts(self):
+        st, _ = self._call("POST", "/settings/save", {
+            "checkin_delay_min": 5,
+            "checkin_delay_max": 5,
+        })
+        self.assertEqual(st, 200)
+
+        calls = []
+
+        class _RefreshAcc(object):
+            def __init__(self, uid, *, is_api_key=False):
+                self.uid = uid
+                self.is_api_key = is_api_key
+                self.refresh_token = "" if is_api_key else ("rt-" + uid)
+                self.last_error = ""
+                self.group = ""
+
+            def refresh(self):
+                calls.append(self.uid)
+                return not self.is_api_key
+
+            def save(self, _d):
+                pass
+
+        a1 = _RefreshAcc("u-r1")
+        a2 = _RefreshAcc("u-key", is_api_key=True)
+        a3 = _RefreshAcc("u-r2")
+        wb_proxy.POOL = type("FakePool", (), {
+            "accounts": [a1, a2, a3],
+            "get": lambda self, uid: {"u-r1": a1, "u-key": a2, "u-r2": a3}.get(uid),
+        })()
+
+        sleeps = []
+        with mock.patch.object(wb_proxy.time, "sleep", side_effect=lambda s: sleeps.append(s)), \
+                mock.patch.object(wb_proxy.random, "shuffle", wraps=wb_proxy.random.shuffle) as shuf:
+            st_b, res_b = self._call("POST", "/accounts/refresh", {})
+            self.assertEqual(st_b, 200)
+            self.assertEqual(len(res_b["results"]), 3)
+            self.assertGreaterEqual(shuf.call_count, 1)
+            self.assertEqual(sleeps, [5.0])
+
+            calls.clear()
+            sleeps.clear()
+            st_s, _ = self._call("POST", "/accounts/refresh", {"uid": "u-r1"})
+            self.assertEqual(st_s, 200)
+            self.assertEqual(calls, ["u-r1"])
+            self.assertEqual(sleeps, [])
+
 
 class KeepaliveStaggerAndAuthDiagTests(unittest.TestCase):
     def test_codearts_and_raccoon_keepalive_shuffle_and_delay(self):
@@ -331,6 +396,86 @@ class KeepaliveStaggerAndAuthDiagTests(unittest.TestCase):
             reloaded2 = wb_accounts.AccountPool(d).load()[0]
             self.assertIsNone(reloaded2.public()["lastAuthError"])
             self.assertIsNone(reloaded2.public()["lastAuthErrorAt"])
+
+    def _make_http_error(self, code, msg, body_text, www_authenticate=""):
+        hdrs = email.message.Message()
+        if www_authenticate:
+            hdrs["WWW-Authenticate"] = www_authenticate
+        return urllib.error.HTTPError(
+            "https://copilot.tencent.com/v2/plugin/auth/token/refresh",
+            code,
+            msg,
+            hdrs,
+            io.BytesIO(body_text.encode("utf-8")),
+        )
+
+    def test_refresh_http_401_preserves_www_authenticate_and_body(self):
+        with tempfile.TemporaryDirectory() as d:
+            acct = wb_accounts.Account({
+                "uid": "u-http401-hdr",
+                "realm": "cn",
+                "accessToken": "tok-old",
+                "refreshToken": "rt-old",
+            })
+            acct.save(d)
+            err = self._make_http_error(
+                401,
+                "Unauthorized",
+                '{"error":"session_revoked","error_description":"kicked"}',
+                www_authenticate='Bearer realm="copilot", error="invalid_token"',
+            )
+            with mock.patch.object(wb_accounts, "http_json", side_effect=err):
+                self.assertFalse(acct.refresh())
+            self.assertTrue(acct.auth_failed_401)
+            reloaded = wb_accounts.AccountPool(d).load()[0]
+            auth_err = reloaded.public()["lastAuthError"]
+            self.assertIn("www-authenticate:", auth_err)
+            self.assertIn("invalid_token", auth_err)
+            self.assertIn("session_revoked", auth_err)
+
+    def test_refresh_http_401_detects_invalid_grant_in_body(self):
+        with tempfile.TemporaryDirectory() as d:
+            acct = wb_accounts.Account({
+                "uid": "u-http401-ig",
+                "realm": "cn",
+                "accessToken": "tok-old",
+                "refreshToken": "rt-old",
+            })
+            acct.save(d)
+            err = self._make_http_error(
+                401,
+                "Unauthorized",
+                '{"error":"invalid_grant","error_description":"refresh token revoked"}',
+            )
+            with mock.patch.object(wb_accounts, "http_json", side_effect=err):
+                self.assertFalse(acct.refresh())
+            self.assertTrue(acct.refresh_revoked)
+            self.assertTrue(acct.auth_failed_401)
+            reloaded = wb_accounts.AccountPool(d).load()[0]
+            self.assertTrue(reloaded.refresh_revoked)
+            self.assertIn("invalid_grant", reloaded.public()["lastAuthError"])
+
+    def test_refresh_bare_html_401_without_challenge_does_not_mark_expired(self):
+        with tempfile.TemporaryDirectory() as d:
+            acct = wb_accounts.Account({
+                "uid": "u-http401-html",
+                "realm": "cn",
+                "accessToken": "tok-old",
+                "refreshToken": "rt-old",
+            })
+            acct.save(d)
+            err = self._make_http_error(
+                401,
+                "Unauthorized",
+                "<html><body>401 Unauthorized openresty</body></html>",
+            )
+            with mock.patch.object(wb_accounts, "http_json", side_effect=err):
+                self.assertFalse(acct.refresh())
+            self.assertFalse(acct.token_expired)
+            self.assertFalse(acct.auth_failed_401)
+            self.assertIn("openresty", acct.last_error)
+            reloaded = wb_accounts.AccountPool(d).load()[0]
+            self.assertIsNone(reloaded.public()["lastAuthError"])
 
 
 if __name__ == "__main__":

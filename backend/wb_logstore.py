@@ -349,6 +349,11 @@ class LogStore:
                             "INSERT OR REPLACE INTO logs"
                             " (id, ts, time, level, tag, msg)"
                             " VALUES (?, ?, ?, ?, ?, ?)", payload)
+                        # Appends queued before the initial MAX(id) read could
+                        # not update the cache while its value was unknown.
+                        with self._lock:
+                            if self._cached_max_id is None or payload[0] > self._cached_max_id:
+                                self._cached_max_id = payload[0]
                         dirty = True
                     elif kind == "query":
                         self._finish(fut, self._query(conn, **payload))
@@ -398,21 +403,21 @@ class LogStore:
             needle = search.lower()
             args.extend([needle, needle])
         clause = (" WHERE " + " AND ".join(where)) if where else ""
-        total = conn.execute("SELECT COUNT(*) FROM logs" + clause, args).fetchone()[0]
-        columns = ", ".join(_COLUMNS)
-        if limit and limit > 0 and not since_id:
-            rows = conn.execute(
-                "SELECT %s FROM logs%s ORDER BY id DESC LIMIT ?" % (columns, clause),
-                args + [int(limit)]).fetchall()
-            rows.reverse()
-        elif limit and limit > 0:
-            rows = conn.execute(
-                "SELECT %s FROM logs%s ORDER BY id ASC LIMIT ?" % (columns, clause),
-                args + [int(limit)]).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT %s FROM logs%s ORDER BY id" % (columns, clause), args).fetchall()
-        items = [dict(zip(_COLUMNS, row)) for row in rows]
+        bounded = limit and limit > 0
+        newest_first = bounded and not since_id
+        sql = "SELECT %s FROM logs%s ORDER BY id" % (", ".join(_COLUMNS), clause)
+        if newest_first:
+            sql += " DESC"
+        if bounded:
+            sql += " LIMIT ?"
+        cursor = conn.execute(sql, args + [int(limit)] if bounded else args)
+        items = [dict(zip(_COLUMNS, row)) for row in cursor]
+        if newest_first:
+            items.reverse()
+        # A short page or an unlimited export already gives the exact count.
+        total = len(items)
+        if bounded and total == int(limit):
+            total = conn.execute("SELECT COUNT(*) FROM logs" + clause, args).fetchone()[0]
         max_id = items[-1]["id"] if items else (since_id or 0)
         return {"total": total, "logs": items, "max_id": max_id}
 
@@ -455,15 +460,20 @@ class LogStore:
         if rows_cap:
             total = conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
             if total > rows_cap:
-                conn.execute(
-                    "DELETE FROM logs WHERE id NOT IN "
-                    "(SELECT id FROM logs ORDER BY id DESC LIMIT ?)",
-                    (int(rows_cap),))
+                self._delete_oldest(conn, total - int(rows_cap))
         conn.commit()
         if conn.total_changes != before:
             with self._lock:
                 self._gen += 1
                 self._stats_cache = None
+
+    @staticmethod
+    def _delete_oldest(conn, count):
+        # IDs can have gaps after age-based pruning. Locate the cutoff by
+        # position and delete a range without building a temporary ID list.
+        conn.execute(
+            "DELETE FROM logs WHERE id <= "
+            "(SELECT id FROM logs ORDER BY id LIMIT 1 OFFSET ?)", (count - 1,))
 
     def _trim_bytes(self, conn, cap):
         """Delete oldest-first, then rebuild, until the file is under `cap`.
@@ -488,9 +498,7 @@ class LogStore:
             drop = total - keep
             if drop <= 0:
                 break
-            conn.execute(
-                "DELETE FROM logs WHERE id IN "
-                "(SELECT id FROM logs ORDER BY id ASC LIMIT ?)", (int(drop),))
+            self._delete_oldest(conn, drop)
             conn.commit()
             with self._lock:
                 self._gen += 1

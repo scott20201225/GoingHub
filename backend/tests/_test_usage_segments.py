@@ -21,6 +21,8 @@ with tempfile.TemporaryDirectory(prefix="usage-segments-import-") as startup:
 
 import wb_usage_io as ledger
 import wb_data_backup as backup
+import wb_ledger
+from concurrent.futures import ThreadPoolExecutor
 from wb_usage_board import UsageBoard
 
 
@@ -279,6 +281,128 @@ class DataBackupTests(unittest.TestCase):
 
     def stage(self, payload):
         return backup.stage(self.target, io.BytesIO(payload), len(payload))
+
+    def test_board_rollups_boundaries_restart_late_events_and_prune(self):
+        root = self.source["usage"]
+        wb_ledger.convert(root)
+        db = wb_ledger.Ledger(root, proxy.row_realm)
+        start = 1728000000
+        rows = []
+        def append(at, realm, outcome="completed"):
+            row = dict(at=at, realm=realm, model="test", account="demo", key="test",
+                       outcome=outcome, total_tokens=5, credit=.25)
+            rows.append(row)
+            db.append((json.dumps(row) + "\n").encode())
+        def snapshot():
+            return proxy.wb_board_rollups.snapshot(proxy, db, threading.Event(), lambda *x: None)
+        with patch.object(wb_ledger, "CURRENT", db), patch.object(proxy, "USAGE_DB", db), \
+                patch.object(proxy, "USAGE_LOG", db.path), patch.object(proxy, "ACCOUNTS_DIR", str(self.source["accounts"])):
+            for i in range(150):
+                append(start+3600*i, "intl" if i%2 else "cn")
+            append(start+55, "intl", "failed")
+            append(start+100, "cn", "client_aborted")
+            with snapshot() as view:
+                self.assertEqual(view.lifetime("all")["summary"]["requests"], 150)
+            with patch.object(proxy, "_fold_usage_analytics", side_effect=AssertionError("rescan")):
+                with snapshot() as view:
+                    self.assertEqual(view.lifetime("cn")["summary"]["requests"], 75)
+            append(start+56, "intl")
+            with snapshot() as view:
+                for realm in ("intl", "all", "cn"):
+                    for lo, hi in [(start+55,start+56), (start,start+3600), (start+4,start+280000),
+                                   (None,start+100), (start+56,None), (start+3600,start+3600)]:
+                        total, window = view.analytics(realm, lo, hi)
+                        expected = proxy._new_analytics_maps()
+                        for row in rows:
+                            if (lo is None or row["at"] >= lo) and (hi is None or row["at"] <= hi):
+                                proxy._fold_usage_analytics(row, realm, expected, proxy._ANALYTICS_WINDOW,
+                                                            view.pricing[0], pricing=view.pricing)
+                        self.assertEqual(proxy._merge_analytics_halves(total, window),
+                                         proxy._merge_analytics_halves(total, expected))
+                        if lo is not None and hi is not None:
+                            for step in (60,3600,86400):
+                                self.assertEqual(view.series(lo,hi,step,realm)["series"],
+                                    proxy._usage_timeseries_scan(None if realm=="all" else realm,
+                                                                 lo,hi,step)["series"])
+            self.assertNotIn("usage/"+proxy.wb_board_rollups.NAME,
+                             zipfile.ZipFile(io.BytesIO(self.archive())).namelist())
+            proxy.prune_usage_history(keep_days=0, keep_rows=5)
+            with snapshot() as view:
+                self.assertEqual(view.lifetime("all")["summary"]["requests"],151)
+
+    def test_restore_choice_and_native_snapshot(self):
+        (self.source["accounts"] / "quota_scan.json").write_bytes(b'{"scans":[]}')
+        source = self.source["usage"] / "usage.jsonl"
+        source.write_bytes(b'{"credit":2,"total_tokens":5}\n')
+        (self.source["usage"] / "limit-events.jsonl").write_bytes(b'{"at":2}\n')
+        payload = self.archive()
+        for convert in (False, True):
+            status = self.stage(payload)
+            self.assertEqual(status["storage"], "legacy")
+            backup.choose(self.target, status["id"], True, convert)
+            self.assertEqual(backup.apply_pending(self.target), "restored")
+            root = self.target["usage"]
+            self.assertEqual((root / "usage.jsonl").exists(), not convert)
+            self.assertEqual((root / wb_ledger.NAME).exists(), convert)
+        db = wb_ledger.Ledger(root, proxy.row_realm, self.target["accounts"])
+        self.assertFalse((root / "limit-events.jsonl").exists())
+        with patch.object(wb_ledger, "CURRENT", db):
+            scans = self.target["accounts"] / "quota_scan.json"
+            self.assertFalse(scans.exists())
+            with wb_ledger.data_file(scans) as f:
+                self.assertEqual(json.load(f), {"scans":[]})
+            with wb_ledger.data_file(root / "limit-events.jsonl", "rb") as f:
+                self.assertEqual(f.read(), b'{"at":2}\n')
+            with db.open("rb", None) as snapshot:
+                with ThreadPoolExecutor(5) as pool:
+                    sizes = list(pool.map(lambda i: ledger.append_line(db.path, json.dumps(
+                        dict(at=i+1, total_tokens=3, realm="intl", credit=1))), range(50)))
+                self.assertTrue(all(sizes))
+                self.assertEqual(snapshot.read(), source.read_bytes())
+                self.assertFalse(Path(db.path).exists())
+                result = io.BytesIO()
+                backup.write_zip(self.target, result)
+        self.assertEqual(db.status()["rows"], 51)
+        with zipfile.ZipFile(result) as archive:
+            self.assertIn("usage/ledger.sqlite3", archive.namelist())
+            self.assertNotIn("usage/usage.jsonl", archive.namelist())
+        status = self.stage(result.getvalue())
+        self.assertEqual(status["storage"], "sqlite")
+        with self.assertRaises(backup.BackupError):
+            backup.choose(self.target, status["id"], True, True)
+        backup.choose(self.target, status["id"], True)
+        self.assertEqual(backup.apply_pending(self.target), "restored")
+        self.assertEqual(wb_ledger.validate(db.file)["tokens"], 155)
+        with patch.object(wb_ledger, "CURRENT", db), patch.object(proxy, "USAGE_LOG", db.path):
+            for keep in (20, 5):
+                proxy.prune_usage_history(keep_days=0, keep_rows=keep)
+                self.assertEqual(db.status()["rows"], keep)
+                self.assertEqual(wb_ledger.validate(db.file)["tokens"], 155)
+
+    def test_failed_conversion_does_not_replace_live_data(self):
+        marker = self.target["usage"] / "usage.jsonl"
+        marker.write_bytes(b'{"at":1}\n')
+        (self.source["usage"] / "usage.jsonl").write_bytes(b'{"at":2}\ninvalid\n')
+        status = self.stage(self.archive())
+        backup.choose(self.target, status["id"], True, True)
+        self.assertEqual(backup.apply_pending(self.target), "failed")
+        self.assertEqual(marker.read_bytes(), b'{"at":1}\n')
+        self.assertFalse((marker.parent / wb_ledger.NAME).exists())
+
+    def test_invalid_native_snapshot_does_not_replace_live_data(self):
+        wb_ledger.convert(self.source["usage"])
+        cx = sqlite3.connect(self.source["usage"] / wb_ledger.NAME)
+        try:
+            cx.execute("UPDATE metadata SET state='{}'")
+            cx.commit()
+        finally:
+            cx.close()
+        marker = self.target["accounts"] / "settings.json"
+        marker.write_bytes(b'{}')
+        status = self.stage(self.archive())
+        backup.choose(self.target, status["id"], True)
+        self.assertEqual(backup.apply_pending(self.target), "failed")
+        self.assertTrue(marker.exists())
 
     def test_round_trip_includes_sealed_ledger_settings_bridge_and_wal(self):
         accounts = self.source["accounts"]

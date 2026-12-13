@@ -429,10 +429,10 @@ try:
     print("[7] usage rows are recorded for the messages route")
     usage_log = os.path.join(os.environ["WB_PROXY_USAGE_DIR"], "usage.jsonl")
     rows = []
-    if os.path.exists(usage_log):
-        with open(usage_log, encoding="utf-8") as fh:
+    if P.wb_usage_io.log_key(usage_log)[0]:
+        with P.wb_usage_io.open_log(usage_log, "r", encoding="utf-8") as fh:
             rows = [json.loads(line) for line in fh if line.strip()]
-    check("usage.jsonl has rows", len(rows) >= 2, len(rows))
+    check("usage ledger has rows", len(rows) >= 2, len(rows))
     check("rows carry the model",
           any(r.get("model") == "deepseek-v4.1-flash-sg" for r in rows), rows[-2:])
     stream_rows = [r for r in rows if r.get("stream") and r.get("outcome") == "completed"]

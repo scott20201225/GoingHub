@@ -299,8 +299,8 @@ try:
     log = os.path.join(USAGE_DIR, "usage.jsonl")
     rows = []
     for _ in range(40):
-        if os.path.exists(log):
-            with open(log, encoding="utf-8") as fh:
+        if P.wb_usage_io.log_key(log)[0]:
+            with P.wb_usage_io.open_log(log, "r", encoding="utf-8") as fh:
                 rows = [json.loads(line) for line in fh if line.strip()]
             if rows:
                 break

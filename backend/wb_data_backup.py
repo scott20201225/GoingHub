@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 import os
+import wb_ledger
 from pathlib import Path
 import re
 import secrets
@@ -21,6 +22,7 @@ GROUPS = ("accounts", "usage", "subbridge-data")
 CONTROL = ".wb-data-backup"
 MANIFEST = "manifest.json"
 FORMAT = "workbuddy2api-data-v1"
+NATIVE = "workbuddy2api-data-v2"
 MAX_BYTES = 32 * 1024 ** 3
 MAX_FILES = 50_000
 MAX_DIRECTORY_BYTES = 16 * 1024 * 1024
@@ -79,6 +81,7 @@ def _read_state(data):
             ("ready", "pending", "applying", "restored", "cancelled", "failed")
             or not re.fullmatch(r"[0-9a-f]{24}", str(state.get("id", "")))):
         raise BackupError("Backup recovery state is invalid.")
+    state.setdefault("storage", "legacy")
     return state
 
 
@@ -97,7 +100,7 @@ def _write_state(data, state):
 
 
 def _public(state):
-    return {key: state[key] for key in ("phase", "id", "files", "bytes", "groups") if key in state}
+    return {key: state[key] for key in ("phase", "id", "files", "bytes", "groups", "storage", "convert_sqlite") if key in state}
 
 
 def status(data):
@@ -123,7 +126,8 @@ def _skip(group, parts):
     if any(part.casefold() == CONTROL or part.endswith((".tmp", ".lock")) for part in parts):
         return True
     if group == "usage":
-        return (first == "usage.jsonl.segments" or first.startswith("usage-aggregate-cache")
+        return (first.startswith("ledger.sqlite3-") or first.startswith("usage.sqlite3") or first == "usage.jsonl.bak-pre-sqlite.zip"
+                or first == "usage.jsonl.segments" or first.startswith("usage-aggregate-cache")
                 or first in ("usage-summary.json", "usage-recent-index.json",
                              "logs.sqlite3-wal", "logs.sqlite3-shm", "logs.sqlite3-journal"))
     return False
@@ -174,7 +178,8 @@ def write_zip(data, output):
     try:
         groups = [group for group in GROUPS if group != "subbridge-data" or data[group].is_dir()]
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
-            archive.writestr(MANIFEST, json.dumps({"format": FORMAT, "groups": groups}))
+            native = (data["usage"] / wb_ledger.NAME).is_file()
+            archive.writestr(MANIFEST, json.dumps({"format": NATIVE if native else FORMAT, "groups": groups}))
             total, count = 0, 0
             for group in groups:
                 root = data[group]
@@ -182,7 +187,10 @@ def write_zip(data, output):
                     continue
                 ledger = root / "usage.jsonl"
                 files = _files(root, group)
-                if group == "usage":
+                if group == "usage" and native:
+                    files = ((path, name) for path, name in files
+                             if path.name not in (*wb_ledger.AUX, "usage.jsonl", "usage.jsonl.pruned.gz"))
+                if group == "usage" and not native:
                     files = ((path, name) for path, name in files if path != ledger)
                     for ledger_path in (ledger, root / "usage.jsonl.segments"):
                         if _exists(ledger_path) and _link(ledger_path.lstat()):
@@ -215,10 +223,10 @@ def write_zip(data, output):
 
 @contextmanager
 def _snapshot(path, name):
-    if name == "usage/logs.sqlite3":
+    if name in ("usage/logs.sqlite3", "usage/" + wb_ledger.NAME):
         # SQLite's online backup includes committed WAL rows in a standalone DB.
         with tempfile.TemporaryDirectory(prefix="db-", dir=_private_dir(path.parent / CONTROL)) as temp:
-            destination = Path(temp) / "logs.sqlite3"
+            destination = Path(temp) / path.name
             source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
             try:
                 target = sqlite3.connect(str(destination))
@@ -259,7 +267,7 @@ def _inspect(archive):
     if len(manifests) != 1 or manifests[0].file_size > 65536:
         raise BackupError("Backup manifest is missing or invalid.")
     meta = json.loads(archive.read(manifests[0]))
-    if not isinstance(meta, dict) or meta.get("format") != FORMAT:
+    if not isinstance(meta, dict) or meta.get("format") not in (FORMAT, NATIVE):
         raise BackupError("Unsupported backup format.")
     groups = meta.get("groups")
     if (not isinstance(groups, list) or groups not in (list(GROUPS), list(GROUPS[:2]))):
@@ -279,6 +287,10 @@ def _inspect(archive):
                 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
             raise BackupError("Backup contains an unsupported file.")
         name = item.filename.casefold()
+        if parts[0] == "usage" and parts[1].casefold() in (
+                wb_ledger.NAME, "logs.sqlite3", "usage.jsonl", "usage.jsonl.pruned.gz", *wb_ledger.AUX):
+            if len(parts) != 2 or name != item.filename:
+                raise BackupError("Invalid storage path.")
         ancestors = ["/".join(parts[:i]) for i in range(1, len(parts))]
         if name in names or name in parents:
             raise BackupError("Backup contains conflicting file paths.")
@@ -291,6 +303,12 @@ def _inspect(archive):
         if total > MAX_BYTES:
             raise BackupError("Uncompressed backup exceeds maximum size.")
         members.append((item, parts))
+    native = meta["format"] == NATIVE
+    if native != ("usage/" + wb_ledger.NAME in names):
+        raise BackupError("Backup storage format mismatch.")
+    if native and any("usage/" + key in names for key in
+                      (*wb_ledger.AUX, "usage.jsonl", "usage.jsonl.pruned.gz")):
+        raise BackupError("Mixed SQLite and legacy storage.")
     return groups, members, total
 
 
@@ -320,7 +338,8 @@ def stage(data, source, size):
                     with archive.open(item) as member:
                         while member.read(CHUNK):
                             pass
-            state = {"phase": "ready", "id": backup_id, "files": len(members),
+            storage = "sqlite" if any(i.filename == "usage/" + wb_ledger.NAME for i, _ in members) else "legacy"
+            state = {"storage": storage, "phase": "ready", "id": backup_id, "files": len(members),
                      "bytes": total, "groups": groups, "roots": _root_ids(data, groups)}
             _write_state(data, state)
         except (zipfile.BadZipFile, NotImplementedError, RuntimeError, UnicodeError,
@@ -343,11 +362,17 @@ def _root_ids(data, groups):
     return {group: str(data[group]) for group in groups}
 
 
-def choose(data, backup_id, confirm):
+def choose(data, backup_id, confirm, convert_sqlite=None):
     with _LOCK:
         state = _read_state(data)
         if state["phase"] not in ("ready", "pending") or state.get("id") != backup_id:
             raise BackupError("The imported backup is no longer available.")
+        if confirm and state["phase"] != "ready":
+            raise BackupError("Restore is already scheduled.")
+        if confirm and convert_sqlite is not None:
+            if not isinstance(convert_sqlite, bool) or state.get("storage") != "legacy":
+                raise BackupError("Invalid storage choice.")
+            state["convert_sqlite"] = convert_sqlite
         state["phase"] = "pending" if confirm else "cancelled"
         _write_state(data, state)
         if not confirm:
@@ -421,6 +446,27 @@ def apply_pending(data):
                         _copy(source, dest, item.file_size)
                         if source.read(1):
                             raise BackupError("Backup member size does not match its manifest.")
+            usage = transactions["usage"] / "staged"
+            native = usage / wb_ledger.NAME
+            if native.exists():
+                wb_ledger.validate(native)
+            elif state.get("convert_sqlite"):
+                accounts = transactions["accounts"] / "staged"
+                wb_ledger.convert(usage, accounts=accounts, progress=lambda msg: print(msg, flush=True))
+                for file in wb_ledger.runtime_files(accounts):
+                    file.unlink()
+                for name in (*wb_ledger.AUX, "usage.jsonl", "usage.jsonl.pruned.gz", "usage-index-fresh.json"):
+                    old = usage / name
+                    if old.is_file():
+                        old.unlink()  # Only private staged copies of the validated input.
+            if native.exists() or "convert_sqlite" in state:
+                config = transactions["accounts"] / "staged" / "settings.json"
+                values = json.loads(config.read_text(encoding="utf-8-sig")) if config.exists() else {}
+                if not isinstance(values, dict):
+                    raise ValueError("Invalid settings")
+                if values.get("usage_db_enabled") is not native.exists():
+                    values["usage_db_enabled"] = native.exists()
+                    config.write_text(json.dumps(values, ensure_ascii=False, indent=2), encoding="utf8")
             state["plan"] = {}
             for group, txn in transactions.items():
                 state["plan"][group] = {
@@ -438,7 +484,8 @@ def apply_pending(data):
                     os.replace(txn / "staged" / name, root / name)
             state["phase"] = "restored"
             _write_state(data, state)
-        except (OSError, ValueError, zipfile.BadZipFile):
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError,
+                RecursionError, EOFError, sqlite3.Error, zipfile.BadZipFile):
             # Read the durable phase: a failed write of the final state still
             # means applying, while failed extraction never touched live data.
             durable = _read_state(data)

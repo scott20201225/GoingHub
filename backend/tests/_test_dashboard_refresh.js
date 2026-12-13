@@ -27,9 +27,10 @@ async function testAnalyticsPolling() {
   const noop = () => {};
   const factory = new Function('state', 'api', '$', 'renderKpis', 'renderSeriesMeta',
     'drawSeries', 'drawSparks', 'renderDim', 'renderPerfFold', 'buildHeatGrid',
-    'fromLocalInputValue', 'prevSummary', html.slice(start, end) + '\nreturn loadRange;');
-  const load = factory(state, api, () => ({style: {}, value: ''}),
-    noop, noop, noop, noop, noop, noop, noop, () => 123, null);
+    'fromLocalInputValue', 'prevSummary', 'window', 'requestAnimationFrame', 'PANEL_READY',
+    'document', 'currentMainTab', 'creditTrendPanel', html.slice(start, end) + '\nreturn loadRange;');
+  const load = factory(state, api, () => ({style: {}, value: '', setAttribute:noop}),
+    noop, noop, noop, noop, noop, noop, noop, () => 123, null, {}, cb=>cb(), true, {hidden:false}, "analytics", null);
   const first = load(true);
   await load(true);
   assert.strictEqual(calls.length, 1, 'polling must not start a duplicate request');
@@ -44,6 +45,36 @@ async function testAnalyticsPolling() {
   assert.strictEqual(calls.length, 3, 'closed periods stop polling');
   await load(false, true);
   assert.match(calls[3], /[?&]refresh=1/);
+  const deliveries = [];
+  const requests = [];
+  const delayed = url => new Promise(resolve=>requests.push({url, resolve}));
+  const run = factory(state, delayed, () => ({style:{},setAttribute:noop}),
+    ()=>deliveries.push(state.analytics.id), noop,noop,noop,noop,noop,noop,
+    ()=>123,null,{},cb=>cb(),true,{hidden:false},'analytics',null);
+  const result = id => ({revision:id,core:{analytics:{id},series:{}}});
+  state.range='week';
+  const slow=run(false);
+  state.range='today';
+  const fast=run(false);
+  requests[1].resolve(result('today'));
+  await fast;
+  requests[0].resolve(result('week'));
+  await slow;
+  assert.deepStrictEqual(deliveries,['today']);
+  state.range='month';
+  const next=run(false);
+  requests[2].resolve({pending:true});
+  await next;
+  await new Promise(resolve=>setTimeout(resolve,120));
+  assert.strictEqual(requests.length,4,'pending must retry before the 5s timer');
+  requests[3].resolve(result('month'));
+  await new Promise(resolve=>setImmediate(resolve));
+  state.range='today';
+  const cached=run(false);
+  assert.deepStrictEqual(deliveries,['today','month','today']);
+  assert.match(requests[4].url,/rev=today/);
+  requests[4].resolve({revision:'today'});
+  await cached;
 }
 testAnalyticsPolling().catch(err => { console.error(err); process.exitCode = 1; });
 

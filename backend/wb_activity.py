@@ -14,6 +14,7 @@ Token 保活、猫猫旅行、成长任务混在同一条流里，回答不了�
 import datetime
 import json
 import os
+import wb_ledger
 import re
 import sys
 import threading
@@ -204,7 +205,7 @@ def record(uid, nickname, realm, task, trigger, ok, message, usage_dir=None):
     try:
         with _lock:
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            with open(path, "a", encoding="utf-8") as fh:
+            with wb_ledger.data_file(path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             if _compaction_due(path):
                 _compact_locked(path)
@@ -235,7 +236,7 @@ def _read_rows(path):
     """按写入顺序读出全部记录；坏行跳过，不让一条截断的行毁掉整个文件。"""
     rows = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        with wb_ledger.data_file(path, encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -274,7 +275,7 @@ def _lines_backward(path, chunk=_BACKWARD_CHUNK):
     部残行照常产出（与逐行读的口径一致）。
     """
     try:
-        with open(path, "rb") as fh:
+        with wb_ledger.data_file(path, "rb") as fh:
             fh.seek(0, os.SEEK_END)
             pos = fh.tell()
             buf = b""
@@ -399,7 +400,7 @@ def _compaction_due(path):
     if time.time() - _last_compact >= COMPACT_INTERVAL_SECONDS:
         return True
     try:
-        return os.path.getsize(path) > COMPACT_TRIGGER_BYTES
+        return wb_ledger.stat(path).st_size > COMPACT_TRIGGER_BYTES
     except OSError:
         return False
 
@@ -432,10 +433,9 @@ def _compact_locked(path, max_records=None, max_age_days=None):
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
+        with wb_ledger.rewrite(path, tmp) as fh:
             for row in keep:
                 fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-        os.replace(tmp, path)
     except Exception as exc:
         _log("整理失败: %s" % exc)
         return (len(rows), 0)

@@ -21,6 +21,7 @@
 """
 
 import json
+import wb_ledger
 import os
 import threading
 import time
@@ -112,7 +113,7 @@ def _load(accounts_dir, now=None):
         # utf-8-sig：这个文件是给人看、也可能被人手改的，记事本一类编辑器
         # 会写 BOM，而 json.load 遇到 BOM 直接抛异常——那会让所有窗口记录
         # 静默消失，探针再也不触发。自己写出去的是无 BOM 的 UTF-8。
-        with open(_state_path(accounts_dir), encoding="utf-8-sig") as fh:
+        with wb_ledger.data_file(_state_path(accounts_dir), encoding="utf-8-sig") as fh:
             raw = json.load(fh)
         stored = raw.get("windows") if isinstance(raw, dict) else raw
         if isinstance(stored, list):
@@ -142,9 +143,8 @@ def _save(accounts_dir):
     tmp = path + ".tmp"
     try:
         os.makedirs(accounts_dir, exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as fh:
+        with wb_ledger.rewrite(path, tmp) as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
         return True
     except Exception:
         return False

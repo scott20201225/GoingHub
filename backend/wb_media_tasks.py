@@ -35,6 +35,7 @@ task id 属于提交它的那个账号，换号轮询只会得到一个 404。�
 import hashlib
 import hmac
 import json
+import wb_ledger
 import os
 import queue
 import re
@@ -642,9 +643,8 @@ class MediaTaskStore(object):
             payload = {"saved_at": int(self._clock()),
                        "tasks": [self._tasks[i] for i in self._order if i in self._tasks]}
             tmp = self.state_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
+            with wb_ledger.rewrite(self.state_path, tmp, newline="\n") as handle:
                 json.dump(payload, handle, ensure_ascii=False)
-            os.replace(tmp, self.state_path)
         except Exception as exc:
             # 落盘失败不该让一次已经花钱的提交变成错误：内存里仍然是对的。
             self._log("media tasks: 落盘失败 %s" % (exc,))
@@ -652,7 +652,7 @@ class MediaTaskStore(object):
     def _load(self):
         """读回上次的任务表；**进行中的一律标 lost**（见模块 docstring）。"""
         try:
-            with open(self.state_path, encoding="utf-8") as handle:
+            with wb_ledger.data_file(self.state_path, encoding="utf-8") as handle:
                 payload = json.load(handle)
         except Exception:
             return

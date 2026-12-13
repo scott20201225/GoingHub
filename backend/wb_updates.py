@@ -29,6 +29,7 @@ import urllib.error
 import urllib.request
 
 import wb_settings
+import wb_socks5
 
 # 默认指向当前维护仓库。自建 fork 的 systemd 服务可通过 WB_UPDATE_REPO 指定
 # 自己的 Release 源；该值只允许 owner/repo 形状，避免把更新请求导向任意主机。
@@ -167,8 +168,7 @@ def _opener(proxy=""):
             urllib.request.ProxyHandler(urllib.request.getproxies() or {}))
     if not proxy:
         return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener(
-        urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return wb_socks5.build_opener(proxy)
 
 
 def _open(request, timeout, proxy=""):

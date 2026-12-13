@@ -175,6 +175,50 @@ check(/MODELS_DATA/.test(allPick) && !/querySelectorAll\('#modelsTable input\.mo
 // 请求列表筛选：关键词 + 结果 / 账号 / 模型 / Key 四个服务端过滤。
 check(/const RECENT_FILTERS = \{query: '', outcome: '', account: '', model: '', key: ''\}/.test(script),
   '缺少请求列表筛选状态');
+// Search is local, stable and capped even for a large account pool.
+{
+  const source = html.match(/function quickMatches\(items, query\)\{[\s\S]*?\n\}/)[0];
+  const find = new Function(source+'\nreturn quickMatches;')();
+  const list = ['beta-a','Alpha','A','apple'].map(label => ({label,keywords:'group one'}));
+  assert.deepStrictEqual(find(list,'a').map(x => x.label),['A','Alpha','apple','beta-a']);
+  assert.deepStrictEqual(find(list,'GROUP alp').map(x => x.label),['Alpha']);
+  assert.strictEqual(find(list,'missing').length,0);
+  assert.strictEqual(find(Array(100).fill(list[0]),'a').length,40);
+}
+// Only aggregate the severity and module. Never reproduce the message.
+{
+  const source = html.match(/function groupLogAlerts\(entries\)\{[\s\S]*?\n\}/)[0];
+  const group = new Function(source+'\nreturn groupLogAlerts;')();
+  const groups = group([{level:'INFO',tag:'a'}, {level:'WARN',tag:'a'},
+    {level:'ERROR',tag:'a',msg:'private'}, {level:'ERROR',tag:'a'}]);
+  assert.deepStrictEqual(groups,[{level:'ERROR',tag:'a',count:2},{level:'WARN',tag:'a',count:1}]);
+}
+// The overview uses the gateway's aligned buckets, including quiet intervals.
+{
+  const fn = html.match(/function pulseBuckets\(data\)\{[\s\S]*?\n\}/)[0];
+  const bucketize = new Function(fn + '\nreturn pulseBuckets;')();
+  const scope = {since:100, until:7400, bucket_seconds:3600};
+  const bins = bucketize({...scope, series:[{at:100,requests:2},{at:7300,total_tokens:48,errors:1}]});
+  check(bins.length === 3 && bins[1].requests === 0 && bins[0].requests === 2, '从网关日界线起补齐无请求时段');
+  check(bins[2].errors === 1 && bins[2].total_tokens === 48, '最后一个不完整时段保留独立指标');
+  check(bucketize({...scope,series:[]}).every(b => b.requests === 0), '空序列不伪造请求');
+  assert.throws(() => bucketize({...scope,bucket_seconds:0,series:[]}));
+}
+// Latency summaries only use valid samples from the displayed page.
+{
+  const cells = {recentTimings:{}, recentMedian:{}, recentP95:{}};
+  const source = script.slice(script.indexOf('function renderRecentTimings('), script.indexOf('function renderRecentView('));
+  const render = new Function('document', source + '\nreturn renderRecentTimings;')({
+    getElementById: id => cells[id],
+  });
+  render([{ttft_ms:null, elapsed_ms:0}]);
+  check(cells.recentTimings.hidden, '没有有效样本时隐藏耗时摘要');
+  render(Array.from({length:20}, (_,i) => ({ttft_ms:i*100+50, elapsed_ms:2000-i*100})));
+  check(!cells.recentTimings.hidden && cells.recentMedian.textContent === '1.00 s'
+    && cells.recentP95.textContent === '1.90 s', '偶数中位数与最近秩 P95');
+  render([{ttft_ms:150}, {ttft_ms:0}]);
+  check(cells.recentMedian.textContent === '150 ms' && cells.recentP95.textContent === '—', '两项耗时独立处理缺失值');
+}
 check(/function renderRecentView\(\)/.test(script), '缺少请求列表筛选渲染');
 check(/function clearRecentFilters\(\)/.test(script), '缺少请求列表筛选清除');
 
@@ -283,5 +327,43 @@ const insight = script.slice(script.indexOf('function renderConsoleInsights('),
                             script.indexOf('/* ------------------------------- dashboard'));
 check(!/getJSON\(|api\(|fetch\(/.test(insight),
   '概览图只能读已加载的数据，不该自己发请求');
+
+// 用量索引的状态轮询独立于设置表单，避免覆盖尚未保存的开关。
+const usageIndex = script.slice(script.indexOf('function usageIndexBytes('),
+                                script.indexOf('async function saveUsageDb('));
+check(usageIndex.includes("getJSON('/settings/usage-index', POLL_READ)"),
+  '用量索引轮询应使用支持缓存校验的独立状态接口');
+check(!usageIndex.includes('.checked =') && !usageIndex.includes('loadSettings('),
+  '轮询不能重写设置');
+check(usageIndex.includes('IntersectionObserver') && usageIndex.includes('!document.hidden'),
+  '离开可见区域或切换标签页时暂停轮询');
+const fmtIndexBytes = new Function(usageIndex.slice(0, usageIndex.indexOf('function renderUsageIndex(')) +
+  ';return usageIndexBytes;')();
+check(fmtIndexBytes(0) === '—' && fmtIndexBytes(2048) === '2.0 KiB' &&
+  fmtIndexBytes(1572864) === '1.5 MiB', '用量存储空间单位换算');
+
+const conversionView = new Function(usageIndex.slice(usageIndex.indexOf('function conversionView('),
+  usageIndex.indexOf('const showUsageIndex =')) + ';return conversionView;')();
+check(conversionView({phase:'backup', done:256, size:1024}).percent === 25,
+  '按已处理字节计算当前阶段进度');
+check(conversionView({phase:'index', done:100, size:100}).percent < 100 &&
+  conversionView({phase:'verify', done:100, size:100}).percent === null,
+  '未提交前不能提前提示完成');
+check(conversionView({phase:'complete', skipped:0}).percent === 100 &&
+  conversionView({phase:'complete', skipped:2}).warning, '提交后显示完成及跳过提醒');
+check(['retry','offline'].every(phase => {
+  const state = conversionView({phase});
+  return state.warning && !state.complete && state.percent === null;
+}), '网络中断、转换失败与已完成状态必须区分');
+
+const upgradeDialog = html.slice(html.indexOf('<dialog id="usageUpgrade"'),
+                                 html.indexOf('</dialog>', html.indexOf('<dialog id="usageUpgrade"')));
+check(upgradeDialog.includes('id="usageLater" autofocus') &&
+      upgradeDialog.includes('decideUsageUpgrade(true)') &&
+      upgradeDialog.includes('decideUsageUpgrade(false)'), '升级要允许暂缓，启用或保留 JSONL');
+check(script.includes('opts.deferSecondary && data.usage_upgrade_bytes > 0 && PANEL_READY'),
+      '升级提示只在已登录并有旧账本的启动流程出现');
+check(script.includes("postJSON('/settings/save', {usage_db_upgrade:enable})"),
+      '升级的明确选择需持久化到服务端');
 
 console.log('console shell assertions passed (' + checks + ' checks)');

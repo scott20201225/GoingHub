@@ -9,6 +9,7 @@ import copy
 import hmac
 import json
 import os
+import wb_ledger
 import secrets
 import threading
 import time
@@ -342,9 +343,9 @@ class AuthorizationRequests(object):
 
 def _compact_call_log(path):
     try:
-        if os.path.getsize(path) <= CALL_LOG_MAX_BYTES:
+        if wb_ledger.stat(path).st_size <= CALL_LOG_MAX_BYTES:
             return
-        with open(path, encoding="utf-8", errors="replace") as fh:
+        with wb_ledger.data_file(path, encoding="utf-8", errors="replace") as fh:
             tail = list(deque(fh, maxlen=CALL_LOG_MAX_RECORDS))
     except (FileNotFoundError, OSError):
         return
@@ -361,11 +362,8 @@ def _compact_call_log(path):
 
     tmp = path + ".tmp"
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
+        with wb_ledger.rewrite(path, tmp) as fh:
             fh.writelines(selected)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-        os.chmod(path, 0o600)
     except OSError:
         try:
             os.remove(tmp)
@@ -383,7 +381,7 @@ def record_call(usage_dir, row):
     clean.setdefault("iso", time.strftime("%Y-%m-%dT%H:%M:%S"))
     os.makedirs(usage_dir, exist_ok=True)
     with _CALL_LOCK:
-        with open(_call_log_path(usage_dir), "a", encoding="utf-8") as fh:
+        with wb_ledger.data_file(_call_log_path(usage_dir), "a", encoding="utf-8") as fh:
             fh.write(json.dumps(clean, ensure_ascii=False, separators=(",", ":")) + "\n")
         _compact_call_log(_call_log_path(usage_dir))
 
@@ -399,7 +397,7 @@ def _lines_backward(path, chunk=_BACKWARD_CHUNK):
     根本不会被读出来。空行跳过；没有换行的尾部残行照常产出。
     """
     try:
-        with open(path, "rb") as fh:
+        with wb_ledger.data_file(path, "rb") as fh:
             fh.seek(0, os.SEEK_END)
             pos = fh.tell()
             buf = b""

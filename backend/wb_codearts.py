@@ -33,6 +33,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import wb_socks5
+
 import wb_settings
 import wb_time
 import wb_codearts_crypto as crypto
@@ -1183,9 +1185,7 @@ def _opener(proxy=""):
     with _OPENER_LOCK:
         opener = _OPENER_CACHE.get(proxy)
         if opener is None:
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-            )
+            opener = wb_socks5.build_opener(proxy)
             _OPENER_CACHE[proxy] = opener
         return opener
 

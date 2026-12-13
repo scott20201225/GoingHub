@@ -23,6 +23,8 @@ import threading
 import time
 import urllib.parse
 
+import wb_socks5
+
 PROTOCOL_VERSION = 1
 
 #: 打卡只需要 agent 自己把话说完，不需要客户端提供文件系统/终端能力。
@@ -101,6 +103,15 @@ class AcpChannel(object):
         cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
         conn = cls(parsed.hostname, port, timeout=self.timeout)
         if self.proxy:
+            socks_info = wb_socks5.parse_socks5_url(self.proxy)
+            if socks_info is not None:
+                socks_cls = (wb_socks5.Socks5HTTPSConnection
+                             if parsed.scheme == "https"
+                             else wb_socks5.Socks5HTTPConnection)
+                return socks_cls(
+                    parsed.hostname, port, timeout=self.timeout,
+                    proxy_info=socks_info,
+                )
             # 账号配了代理时走 CONNECT，和 urlopen 那条路径保持一致。
             # 凭据必须显式塞进 CONNECT：urllib 的 ProxyHandler 会替我们加
             # Proxy-Authorization，裸 http.client + set_tunnel 不会，缺了它

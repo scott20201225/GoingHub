@@ -39,7 +39,7 @@ class UsageBoard:
             self.condition.notify_all()
 
     def request(self, key, revision, matrix_revision, *, preview_revision=None,
-                closed=False, force=False):
+                closed=False, force=False, wait=0):
         now = time.monotonic()
         with self.condition:
             entry = self.entries.get(key)
@@ -60,7 +60,11 @@ class UsageBoard:
                          or (not closed and now - entry["checked"] >= 4))):
                 entry["pending"] = True
                 entry["force"] = force
-                self.condition.notify()
+                self.condition.notify_all()
+            if wait and entry["core"] is None:
+                self.condition.wait_for(lambda: entry["core"] is not None or self.stop.is_set()
+                                        or not (entry["pending"] or entry["running"]),
+                                        timeout=wait)
             processed, total = self.progress
             reply = {
                 "pending": entry["pending"] or entry["running"],
@@ -94,7 +98,7 @@ class UsageBoard:
         while not self.stop.is_set():
             now = time.monotonic()
             with self.condition:
-                job = next(((key, item) for key, item in self.entries.items()
+                job = next(((key, item) for key, item in reversed(self.entries.items())
                             if item["pending"]), None)
                 if job is None:
                     self.condition.wait(timeout=1)
@@ -117,7 +121,19 @@ class UsageBoard:
                           or day != item.get("day") or now - item["matrix_at"] >= 30)
                 if (item["core"] is None or item["force"] or matrix
                         or stamp != item.get("stamp")):
-                    core, performance = self.build(key, matrix, self.stop, self._set_progress)
+                    def publish(value):
+                        with self.condition:
+                            if self.entries.get(key) is item and value != item["core"]:
+                                self.version += 1
+                                item.update(core=value, revision=str(self.version), preview=None,
+                                            updated_at=time.time())
+                                self.condition.notify_all()
+
+                    def progress(offset, total):
+                        self._set_progress(offset, total)
+
+                    progress.publish = publish
+                    core, performance = self.build(key, matrix, self.stop, progress)
                     if self.stop.is_set():
                         return
                     with self.condition:
@@ -139,3 +155,4 @@ class UsageBoard:
             finally:
                 with self.condition:
                     item.update(running=False, checked=time.monotonic())
+                    self.condition.notify_all()

@@ -30,6 +30,7 @@ import urllib.request
 import uuid
 
 import wb_settings
+import wb_socks5
 import wb_time
 
 # ---------------------------------------------------------------------------
@@ -1523,9 +1524,7 @@ def _opener(proxy=""):
     with _OPENER_LOCK:
         opener = _OPENER_CACHE.get(proxy)
         if opener is None:
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-            )
+            opener = wb_socks5.build_opener(proxy)
             _OPENER_CACHE[proxy] = opener
         return opener
 

@@ -32,6 +32,7 @@ import io
 import json
 import math
 import os
+import wb_ledger
 import re
 import shutil
 import tempfile
@@ -145,6 +146,9 @@ def _layout(path):
 
 
 def log_key(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        return ledger.key()
     entries = _layout(path)
     if not entries:
         return (0, 0, 0)
@@ -153,6 +157,10 @@ def log_key(path):
 
 
 def active_stamp(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        size, dev, ino = ledger.key()
+        return dev, ino, size, size, ino
     try:
         st = os.stat(path)
         return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
@@ -161,6 +169,9 @@ def active_stamp(path):
 
 
 def sealed_segments(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        return ()
     return _archives(path)
 
 
@@ -311,10 +322,16 @@ class _SegmentReader(io.RawIOBase):
 
 
 def has_archive(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        return False
     return os.path.isdir(path + ".segments")
 
 
 def open_log(path, mode="rb", encoding=None):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        return ledger.open(mode, encoding)
     entries = _layout(path)
     if not entries:
         raise FileNotFoundError(path)
@@ -545,6 +562,9 @@ def append_line(path, text, error_hook=None):
     """
     payload = (text.rstrip("\n") + "\n").encode("utf-8")
     try:
+        ledger = wb_ledger.store(path)
+        if ledger:
+            return ledger.append(payload)
         directory = os.path.dirname(path)
         if directory:
             os.makedirs(directory, exist_ok=True)
@@ -581,10 +601,17 @@ def pruned_path(path):
 
 
 def pruned_stamp(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        return ledger.pruned_stamp()
     return active_stamp(pruned_path(path))
 
 
 def iter_pruned_rows(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        yield from ledger.archived()
+        return
     target = pruned_path(path)
     try:
         with gzip.open(target, "rt", encoding="utf-8") as handle:
@@ -632,6 +659,9 @@ def write_pruned_rows(path, rows):
 
 
 def usage_disk_bytes(path):
+    ledger = wb_ledger.store(path)
+    if ledger:
+        return ledger.disk()
     active_bytes = 0
     try:
         active_bytes = os.stat(path).st_size

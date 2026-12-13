@@ -576,12 +576,18 @@ class Scheduler:
 
         accounts = list(accounts)
         random.shuffle(accounts)
-        for idx, acc in enumerate(accounts):
-            if idx > 0:
-                # 账号间随机错峰防并发风控（默认 3~8 秒浮动延时，可在设置调整）
+        did_prev_upstream = False
+
+        def _pause_if_needed(already_touched):
+            if not already_touched and did_prev_upstream:
+                # 账号间随机错峰防并发风控（默认 3~8 秒浮动延时，仅在相邻真实上游动作间触发）
                 delay = self._checkin_delay()
                 if delay > 0:
                     time.sleep(delay)
+            return True
+
+        for acc in accounts:
+            acct_touched = False
             uid8 = acc.uid[:8] if acc.uid else "?"
             # 上游账号级封禁（403 / code 11140）中的账号一律跳过：无人值守
             # 的巡检/打卡再去「试探」一次，只会让同一台设备上的其他账号连坐。
@@ -623,6 +629,7 @@ class Scheduler:
                         else:
                             detail = "到期时间未知"
                         self.log(f"账号 [{uid8}] Token {detail}，执行主动保活刷新...")
+                        acct_touched = _pause_if_needed(acct_touched)
                         if acc.refresh():
                             refreshed_count += 1
                             self.log(f"✓ 账号 [{uid8}] Token 自动保活刷新成功")
@@ -634,6 +641,7 @@ class Scheduler:
                 if run_checkin:
                     if acc.can_checkin():
                         self.log(f"检测到国内版账号 [{uid8}] 今日尚未签到，执行自动签到...")
+                        acct_touched = _pause_if_needed(acct_touched)
                         res = acc.checkin(trigger="scheduler")
                         # 失败只重试一次：上游“请求处理中，请勿重复操作”、瞬时 DNS /
                         # 429 很常见，立刻放弃会把本来能成功的账号记成失败；但绝不无限
@@ -656,6 +664,7 @@ class Scheduler:
 
                     if acc.can_report_activity():
                         self.log(f"检测到国内版账号 [{uid8}] 今日尚未活跃上报，执行对话活跃上报...")
+                        acct_touched = _pause_if_needed(acct_touched)
                         res = acc.report_activity()
                         if res.get("ok"):
                             report_count += 1
@@ -665,6 +674,7 @@ class Scheduler:
                         time.sleep(1.0)
 
                 if run_claim:
+                    acct_touched = _pause_if_needed(acct_touched)
                     result = do_cat_travel(acc, claim_only=True)
                     action = result.get("action")
                     if action in ("claim", "idle", "skip"):
@@ -677,6 +687,7 @@ class Scheduler:
 
                 if run_travel:
                     # 检查猫猫旅行与 Buddy 盲盒
+                    acct_touched = _pause_if_needed(acct_touched)
                     tr = do_cat_travel(acc)
                     if "travel" in cn_rewards and tr.get("action") in ("depart", "traveling"):
                         pending.add(acc.uid)
@@ -713,6 +724,7 @@ class Scheduler:
                 if run_cat:
                     # 01:00 夜猫子专属任务: black_cat 只在 23:00-08:00 上报计数,
                     # 之前这个整点只是空转通用巡检, 从未真正上报过夜猫事件。
+                    acct_touched = _pause_if_needed(acct_touched)
                     night = wb_tasks.run_night_growth(acc)
                     for line in night.get("logs", []):
                         self.log(f"🌙 {line}")
@@ -722,6 +734,9 @@ class Scheduler:
             if acc.realm == "intl" and task_active and run_daily_chat:
                 if acc.can_daily_chat():
                     daily_chat_targets.append(acc)
+
+            if acct_touched:
+                did_prev_upstream = True
 
         if daily_chat_targets:
             daily_chat_count = self._run_daily_chat_batch(daily_chat_targets)

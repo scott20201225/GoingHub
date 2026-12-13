@@ -43,6 +43,7 @@ import bisect
 import hashlib
 import json
 import os
+import wb_ledger
 import re
 import threading
 import time
@@ -1806,7 +1807,7 @@ def _file_key(path, *, fresh=False):
             return hit[1]
     try:
         # 一次 stat 同时取 mtime 和 size，比 getmtime + getsize 少一次系统调用。
-        info = os.stat(path)
+        info = wb_ledger.stat(path)
         key = (path, info.st_mtime_ns, info.st_size, info.st_ino)
     except OSError:
         key = None
@@ -1823,7 +1824,7 @@ def _file_key(path, *, fresh=False):
 def _read_jsonl(path):
     rows = []
     try:
-        with open(path, encoding="utf-8") as fh:
+        with wb_ledger.data_file(path, encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if not line:
@@ -2212,7 +2213,7 @@ def record_policies(doc, at=None, merge=False):
         if fresh:
             path = policies_path()
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            with open(path, "a", encoding="utf-8") as fh:
+            with wb_ledger.data_file(path, "a", encoding="utf-8") as fh:
                 for row in fresh:
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             _policies_cache.update({"key": None, "data": None})
@@ -2221,7 +2222,7 @@ def record_policies(doc, at=None, merge=False):
         if assignment and assignment != previous:
             path = timeline_path()
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-            with open(path, "a", encoding="utf-8") as fh:
+            with wb_ledger.data_file(path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"at": stamp, "policies": assignment},
                                     ensure_ascii=False) + "\n")
             _timeline_cache.update({"key": None, "data": None})
@@ -2282,11 +2283,10 @@ def prune_policies(protect=()):
     path = policies_path()
     tmp = path + ".tmp"
     with _policy_lock:
-        with open(tmp, "w", encoding="utf-8") as fh:
+        with wb_ledger.rewrite(path, tmp) as fh:
             for pid, policy in policies.items():
                 if pid in keep:
                     fh.write(json.dumps(policy, ensure_ascii=False) + "\n")
-        os.replace(tmp, path)
         _policies_cache.update({"key": None, "data": None})
         _forget_file_key(path)
     return removed

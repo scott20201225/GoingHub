@@ -5,6 +5,7 @@ Run with: python tests/_test_logstore_idle_cache.py
 """
 import datetime
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -37,6 +38,52 @@ class LogStoreIdleCacheTests(unittest.TestCase):
             "tag": "system",
             "msg": f"line-{idx}",
         }
+
+    def test_append_before_initial_max_id_read(self):
+        self.store.close()
+        # Hold the reentrant lock until append has run, so the worker cannot
+        # publish its initial database maximum before this entry is queued.
+        with self.store._lock:
+            self.store.configure(True)
+            self.store.append(self._entry(42))
+        self.assertEqual(self.store.query()["max_id"], 42)
+        self.assertEqual(self.store.query(since_id=41)["max_id"], 42)
+
+    def test_filtered_pages_and_short_page_count(self):
+        for idx in (2, 5, 9, 15, 22):
+            self.store.append(self._entry(idx))
+        page = self.store.query(limit=2, tag="SYSTEM")
+        self.assertEqual([x["id"] for x in page["logs"]], [15, 22])
+        self.assertEqual((page["total"], page["max_id"]), (5, 22))
+        page = self.store.query(limit=2, since_id=5, level="info")
+        self.assertEqual([x["id"] for x in page["logs"]], [9, 15])
+        self.assertEqual((page["total"], page["max_id"]), (3, 15))
+        self.store.close()
+        conn = sqlite3.connect(self.db_path)
+        try:
+            queries = []
+            conn.set_trace_callback(queries.append)
+            page = self.store._query(conn, limit=2, search="LINE-15")
+            self.assertEqual((page["total"], page["max_id"]), (1, 15))
+            self.assertEqual(self.store._query(conn, limit=0)["total"], 5)
+            self.assertFalse(any("COUNT(" in sql.upper() for sql in queries))
+        finally:
+            conn.close()
+
+    def test_trim_preserves_newest_with_gaps(self):
+        store = wb_logstore.LogStore(":memory:")
+        store.configure(False, max_rows=3)
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.executescript(wb_logstore._SCHEMA)
+            for idx in (2, 8, 12, 30, 41):
+                conn.execute("INSERT INTO logs VALUES (:id,:ts,:time,:level,:tag,:msg)",
+                             self._entry(idx))
+            store._trim(conn)
+            store._trim(conn)
+            self.assertEqual([x["id"] for x in store._query(conn)["logs"]], [12, 30, 41])
+        finally:
+            conn.close()
 
     def test_stats_cached_until_append_or_clear(self):
         self.store.append(self._entry(1))

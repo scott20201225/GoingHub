@@ -1,3 +1,53 @@
+## v2.6.1
+
+- **纯 Python 标准库 SOCKS5 代理隧道支持**（[#99](https://github.com/niyouqianma/workbuddy2api-hub/issues/99)）：
+  - 新增 [`wb_socks5.py`](../wb_socks5.py)，零第三方依赖完整实现 RFC 1928/1929 SOCKS5 与 `socks5h://` 远端 DNS 解析，支持无认证与用户名/密码认证及 IPv4/IPv6；已接入全出口账号代理测试与请求链路并纳入便携包清单。
+- **Token 刷新 401 诊断保留与批量刷新节流**（[#92](https://github.com/niyouqianma/workbuddy2api-hub/issues/92) / [#89](https://github.com/niyouqianma/workbuddy2api-hub/issues/89)）：
+  - [`wb_accounts.py`](../wb_accounts.py) 在 `Account._refresh_locked()` 遇到 `HTTPError` 时完整提取上游响应体与 `WWW-Authenticate` 响应头写入 `lastAuthError` / `lastErrorDetail`，准确识别 JSON 体内的 `invalid_grant` 吊销状态并过滤无挑战头的裸 HTML 401 误杀。
+  - [`wb_proxy.py`](../wb_proxy.py) 为手动批量 `/accounts/refresh` 补齐账号乱序与随机间隔延时（按原序返回结果，单账号刷新仍即时响应）。
+  - [`wb_scheduler.py`](../wb_scheduler.py) 定时巡检改为仅在相邻真实上游动作间延时，跳过无操作账号的空等。
+- **正文响应超时与无正文两段重试**（PR #103）：
+  - 新增 `upstream.body_timeout_seconds` 配置与无正文自动两段重试，看板展示 `auto_retry` 徽章，修复详情弹窗模型展示并适配 SQLite 主账本。
+- **媒体任务保留积分硬下限**（PR #106）：
+  - `media_budget_ok()` 按 `余额 - 本次预估 >= 保留积分` 判定，防止单次高消耗媒体任务打穿保留线。
+- **互备模型命中显示对外名**（PR #104）：
+  - 最近请求列表与详情弹窗展示 `unified_name` 徽章。
+- **账号列表排序跨自动刷新持久化**（PR #101）：
+  - 后台轮询自动刷新保留用户选择的表头排序，并保持分页模式防护。
+- **全量测试**：**383 个套件：289 个 Python + 94 个 JS，383 passed, 0 failed, 0 skipped**。
+
+## v2.6.0
+
+### 用量统计与性能
+
+- 修复「所有出口」下积分换算返回 HTTP 400 的问题。相同模型跨出口按日合计 Token、积分和样本数后计算比率。
+
+- 用量页按时间范围和出口分别缓存，切换时先更新指标，图表和明细分帧绘制。后台计算中会快速检查结果，完成后恢复正常轮询。重复切换优先显示近期结果，同时向服务端核对版本。
+- SQLite 主存储新增可重建的 `usage/usage-aggregate-cache-board.sqlite3`。网关在后台按小时、天、模型、账号和 API Key 汇总，查询时补齐最新记录。自定义区间通过时间索引查询首尾不足一小时的记录，热力图独立复用。首次升级和恢复后需一次性建立汇总，后续重启复用。数据库不可用时沿用原统计路径。
+- 全量备份不携带派生缓存。账号、配置和用量目录无需改名。
+
+### SQLite 存储与备份
+
+- 新安装默认使用 `usage/ledger.sqlite3`。请求、Token、积分、归档汇总、活动记录、限流事件、定价历史、模型窗口、额度扫描、模型探测及媒体任务状态直接入库，停止追加 JSONL。运行日志启用落库时使用独立的 `logs.sqlite3`。账号和配置保留 JSON。请持久化整个用量目录和账号目录。
+- 升级前先导出全量备份，停掉共用目录的其他写入进程，预留数据库及临时空间。已开启 SQLite 索引的实例在重启时转换，未选择的旧实例登录后可决定是否转换。也可以在「设置 → 系统与维护 → 用量存储」启用并重启。启动日志显示进度。原始文件转存到 `usage/.wb-data-backup/before-sqlite`，其中包含敏感历史，请妥善保管。已有主库时以主库为准。回退旧程序需要恢复升级前备份，之后新增的记录不会自动回写到旧备份。
+- 全量备份 v2 通过 SQLite 在线快照导出主库，恢复时直接校验数据库。旧版 v1 上传后可选择「恢复并转换」「仅按旧格式恢复」或「暂不恢复」。安排后重启生效，先在临时目录导入并校验，失败保留原数据。旧程序无法直接读取 v2。
+
+### 控制台
+
+- 新版侧栏支持折叠。按 Ctrl+K 或 ⌘K 可搜索页面、当前版本的 WorkBuddy 账号、已加载的模型和设置标题。用方向键选择，按回车打开。
+- 桌面账号列表可在「显示列」中选择常用列、全部列或单独开关七个字段。折叠状态与列偏好保存在当前浏览器，手机卡片不受影响。
+
+- 总览显示网关全部出口的实时负载。RPM、TPM 按本进程启动后成功落盘的已完成请求统计，覆盖当前秒与之前 59 秒。聊天并发显示当前占用的聊天名额与上限，不包括排队和媒体任务。隐私截图只显示打开时的三项汇总，不会修改原始日志、导出或其他页面。
+- 点击请求时间查看耗时与 Token 明细。日志页按级别和模块汇总当前缓冲区中的错误与警告，点击分组替换筛选条件。
+
+- 新版总览增加今天、本周、本月的用量趋势，按网关时间展示已完成请求、Token 和未完成请求。国际版和国内版另显示账号概况，已停用账号单独计数。
+- 在 WorkBuddy 账号列表点击昵称查看详情和最近五条请求，按 Esc 或点击关闭返回。详情展示打开时的快照。
+
+- 请求列表新增「简洁视图」，手机默认开启，桌面与手机分别记住选择。首字中位数与总耗时 P95 仅统计当前页筛选后的有效样本。
+- 总览显示可用积分占已知总积分的比例。账号工具栏自动换行，批量操作可展开，手机筛选改为双列。页脚日志路径默认折叠。
+
+- 开启日志落库后，修复启动时写入的日志可能在增量刷新中漏显的问题。减少搜索结果不足一页时的重复扫描，加快超限日志清理。
+
 ## v2.5.4
 
 - **修复小浣熊管理接口透传上游 `401` 导致误退出 Web 控制台登录**：
@@ -1324,6 +1374,7 @@ Windows 便携包补一个可选的前台窗口启动入口：默认仍是静默
 
 ## 未发布
 
+- **保留积分改成硬下限**（#95 验收 2）：`media_budget_ok()` 原先只比「余额 < 本次预估」，保留线只由 `reserve_blocked()` 按「当前余额」把关，于是余额 150、保留 100 的账号接一条预估 128 分的 kling 视频照样放行，一次就把余额打到 22，正好踩穿「归零后领不到每日额度」那个坑。现在派发前按「余额 − 本次预估 ≥ 保留线」判断：正好落在保留线上仍放行，保留积分为 0 时行为与改动前一致，免费模型不受保留线影响（验收 5），余额未知照旧不拦。两条派发路径都把模型传进 `media_budget_ok()`，免费模型豁免才生效。新增 `tests/_test_media_reserve_floor.py`（10 项）。 / Reserved credits become a hard floor (acceptance 2 of #95): `media_budget_ok()` only compared the balance against the estimated cost, while the reserve line was enforced by `reserve_blocked()` against the current balance alone, so an account with 150 credits and a 100 reserve still accepted a 128-credit kling video and dropped to 22 in one shot — exactly the case that loses the daily claim once an account reaches zero. Dispatch now requires `balance - estimate >= reserve`: landing exactly on the line still passes, a reserve of 0 keeps the previous behaviour, free models are unaffected (acceptance 5), and an unknown balance is still not blocked. Both dispatch paths pass the model into `media_budget_ok()` so the free-model exemption applies. Adds `tests/_test_media_reserve_floor.py` (10 cases).
 - **一键测试不再把 Clash fake-IP 误判为本机断网**：Clash Verge / sing-box 开启 fake-IP 后，所有域名都解析到 `198.18.0.0/15`，而 Python 的 `ipaddress` 把这段 IANA benchmarking 地址算作 `is_private`；连通性探针在 TCP 握手前就拒绝，面板于是弹「本机网络不通：解析到非公网地址 198.18.0.11」，可真实请求链路并不做这个检查（实测到 fake-IP 的 TCP+TLS 可达，证书正确）。现在 `_is_public_addr()` 单独放行 fake-IP 段，环回 / RFC1918 / 链路本地 / 保留段仍照旧拒绝，并新增回归用例钉住「放行后继续走 TCP 握手」。实测 fake-IP 环境下 cn/intl 探针均 ok，一键测试 5/5 账号通过。 / One-click test no longer mistakes Clash fake-IP for a dead local network: with Clash Verge / sing-box fake-IP enabled every hostname resolves into `198.18.0.0/15`, which Python's `ipaddress` classifies as `is_private` (IANA benchmarking range); the connectivity probe refused it before the TCP handshake, so the panel reported "local network down" even though real requests were fine (TCP+TLS to the fake IP is reachable with a valid certificate). `_is_public_addr()` now allowlists the fake-IP range while loopback / RFC1918 / link-local / reserved addresses stay rejected, with a regression test asserting the address proceeds to the TCP handshake. Verified under fake-IP: both cn/intl probes ok and 5/5 accounts passed the one-click test.
 - **面板密码加密异常明确报错**（#658）：解释器缺少 `hashlib.pbkdf2_hmac` 支持时（如 Windows SAC 拦截便携运行时 DLL），不再将计算异常吞成「密码错误」返回 401，而是明确返回 500 与环境排查指引；启动自检与 `/health`、`/panel/status` 暴露 `crypto_ok` 状态并在面板提示。新增 `tests/_test_panel_crypto_unavailable.py`。
 - **智能体一键配置 (Agent Config)**：参照 EasyCLIProxyAPI 的 agents 机制，支持对本机 Claude Code、Codex CLI、OpenCode、DSH、Crush 客户端的一键检测、配置写入与安全备份还原；内置纯标准库文本级 YAML/TOML/JSON 编辑器与两阶段事务回滚保护。

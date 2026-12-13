@@ -10,6 +10,7 @@ output_clamp / max_output_tokens_clamped（仅标注，不覆盖模型规格值�
 """
 
 import json
+import wb_ledger
 import os
 import threading
 import time
@@ -38,7 +39,7 @@ def load_probes(directory, force=False):
             return dict(_cache["data"])
     data = {}
     try:
-        with open(probe_path(directory), encoding="utf-8") as fh:
+        with wb_ledger.data_file(probe_path(directory), encoding="utf-8") as fh:
             payload = json.load(fh)
         if isinstance(payload, dict):
             data = payload
@@ -53,7 +54,7 @@ def save_probe(directory, model, result):
     path = probe_path(directory)
     with _lock:
         try:
-            with open(path, encoding="utf-8") as fh:
+            with wb_ledger.data_file(path, encoding="utf-8") as fh:
                 data = json.load(fh)
             if not isinstance(data, dict):
                 data = {}
@@ -63,9 +64,8 @@ def save_probe(directory, model, result):
         try:
             os.makedirs(directory, exist_ok=True)
             tmp = path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
+            with wb_ledger.rewrite(path, tmp) as fh:
                 json.dump(data, fh, ensure_ascii=False, indent=2)
-            os.replace(tmp, path)
         except OSError:
             return None
         _cache.update({"at": time.time(), "dir": directory, "data": data})

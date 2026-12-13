@@ -453,6 +453,20 @@ class AggregateMatchesPerRowCostingTests(AggregateHarness):
         cn = P.model_credit_trend("cn", 30)
         self.assertAlmostEqual(cn["models"][0]["points"][0]["credits_per_100m_tokens"], 2000)
 
+        from unittest.mock import Mock
+        handler = Mock()
+        handler._authorized.return_value = True
+        P.Handler._get_model_credit_trend(handler, {"realm": ["all"], "range": ["d30"]})
+        handler._error.assert_not_called()
+        status, result = handler._json_panel.call_args.args
+        self.assertEqual(status, 200)
+        combined, = result["models"][0]["points"]
+        self.assertEqual((combined["tokens"], combined["credits"], combined["samples"]),
+                         (6_100_000, 32, 3))
+        self.assertAlmostEqual(combined["credits_per_100m_tokens"], 32 / 6_100_000 * 100_000_000)
+        P.Handler._get_model_credit_trend(handler, {"realm": ["invalid"], "range": ["week"]})
+        self.assertEqual(handler._error.call_args.args[0], 400)
+
         with open(self.log_path, "a", encoding="utf-8") as handle:
             row = dict(_row(today, MODEL_A, ACCT_A, 900, 100, credit=2), total_tokens=0)
             handle.write(json.dumps(row) + "\n")

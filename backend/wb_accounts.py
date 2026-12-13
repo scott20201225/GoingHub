@@ -21,6 +21,7 @@ import wb_atrest
 import wb_catalog
 import wb_identity
 import wb_settings
+import wb_socks5
 import wb_tiers
 import wb_upstream_pool
 import wb_webagent
@@ -290,9 +291,9 @@ def opener_for_proxy(proxy):
     with _OPENER_LOCK:
         opener = _OPENER_CACHE.get(proxy)
         if opener is None:
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({"http": proxy, "https": proxy})
-            )
+            ctx = (wb_upstream_pool.shared_ssl_context()
+                   if wb_socks5.is_socks5_proxy(proxy) else None)
+            opener = wb_socks5.build_opener(proxy, context=ctx)
             _OPENER_CACHE[proxy] = opener
         return opener
 
@@ -826,7 +827,9 @@ def next_local_4am(now=None):
                          4, 0, 0, 0, 0, -1))
     if stamp <= now:
         stamp += 86400
-    return stamp
+    # 14018 的余额保护必须至少覆盖一分钟：否则 03:59:xx 命中时只停几秒，
+    # 账号立刻又被派发出去继续撞同一个积分耗尽错误。正常时段仍等到 04:00。
+    return max(stamp, now + 61.0)
 
 
 # Account-level failure governance. A repeatedly soft-limited credential
@@ -2578,7 +2581,7 @@ class Account(object):
             payload = http_json(url, data=b"{}", method="POST", headers=headers, timeout=30,
                                 proxy=self.proxy)
         except Exception as exc:
-            err_msg = str(exc)
+            err_msg = _format_http_error(exc, limit=300)
             if is_refresh_revoked_error(err_msg):
                 self.refresh_revoked = True
                 self.token_expired = True
@@ -2594,7 +2597,7 @@ class Account(object):
                         self.save(os.path.dirname(self.path))
                     except Exception:
                         pass
-            elif "401" in err_msg or "Authorization" in err_msg or "Unauthorized" in err_msg:
+            elif _auth_failure_text(err_msg):
                 self.token_expired = True
                 self.auth_failed_401 = True
                 self.last_auth_error = err_msg[:500]
@@ -2606,7 +2609,7 @@ class Account(object):
                     except Exception:
                         pass
             else:
-                self._set_last_error("refresh failed: %s" % exc)
+                self._set_last_error("refresh failed: %s" % err_msg, detail=err_msg)
             return False
         data = (payload.get("data") or {})
         data = data.get("data") or data
@@ -4459,6 +4462,24 @@ def http_error_message(exc, detail, limit=None):
     if not challenge:
         return "HTTP %s: %s" % (code, body)
     return "HTTP %s (%s%s): %s" % (code, AUTH_CHALLENGE_MARK, challenge, body)
+
+
+def _format_http_error(exc, limit=300):
+    """Extract WWW-Authenticate header and response body from an HTTPError."""
+    if isinstance(exc, urllib.error.HTTPError):
+        body = ""
+        try:
+            raw = exc.read()
+            if isinstance(raw, bytes):
+                body = raw.decode("utf-8", errors="replace").strip()
+            elif raw:
+                body = str(raw).strip()
+        except Exception:
+            body = ""
+        if not body:
+            body = str(getattr(exc, "reason", "") or "").strip()
+        return http_error_message(exc, body, limit=limit)
+    return str(exc)
 
 
 def _auth_failure_text(text):

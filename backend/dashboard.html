@@ -2518,6 +2518,64 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   var ATTRS = ['title', 'placeholder', 'aria-label', 'data-label', 'alt'];
   var SKIP = {SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1};
   var DICT = {
+    "恢复旧版备份时同时转换为 SQLite？": "Convert this older backup to SQLite during restore?",
+    "重启后将替换当前数据，登录时可能需要备份中的面板密码。转换会先在临时目录校验，失败时保留当前数据。": "Restarting will replace current data. You may need the panel password from the backup. Conversion is verified in a temporary directory before replacement.",
+    "选择转换后，历史请求、Token 和积分将存入 SQLite，后续不再写入 JSONL。账号和系统配置保留 JSON 格式。": "Historical requests, tokens and credits will move to SQLite. New usage will only be written there. Accounts and settings stay in JSON.",
+    "暂不恢复": "Decide later",
+    "仅按旧格式恢复": "Restore legacy format",
+    "恢复并转换": "Restore and convert",
+    "已安排恢复并转换，重启时可在启动日志查看进度。": "Restore and conversion scheduled. Check startup logs for progress after restart.",
+    "重启时转换历史请求、Token 和积分，后续只写入 SQLite。": "Restart to migrate historical usage and write new records only to SQLite.",
+    "原文件将保留为回退副本，请预留数据库所需空间。": "Original files are kept for rollback. Allow space for the database.",
+    "此选择对整个网关生效。转换前请先导出全量备份。": "This applies to the entire gateway. Export a full backup before converting.",
+    "SQLite 模式下用量直接入库，停止写入 JSONL。旧版数据可在重启时转换。": "SQLite stores usage directly without writing JSONL. Legacy records can be migrated at restart.",
+    "SQLite 用量转换": "SQLite usage conversion",
+    "正在准备转换": "Preparing conversion",
+    "正在校验备份": "Checking backup",
+    "正在导入归档汇总": "Importing archived totals",
+    "正在导入历史记录": "Importing history",
+    "转换完成": "Conversion complete",
+    "已导入请求": "Requests imported",
+    "转换完成，部分记录已跳过": "Completed with skipped records",
+    "转换暂停，等待重试": "Conversion paused. Retrying soon.",
+    "连接中断，正在重新获取进度": "Connection interrupted. Reconnecting…",
+    "后台运行中，可继续使用面板。": "Running in the background. You can keep using the dashboard.",
+    "历史用量已核对，新增用量只写入 SQLite。": "Usage verified. New records go directly to SQLite.",
+    "原始记录已保留，请在用量存储中检查跳过数量。": "Original records retained. Review the skipped count under Usage storage.",
+    "收起提醒": "Minimize",
+    "展开进度": "Show progress",
+    "关闭提醒": "Dismiss",
+    "用量存储升级": "Usage storage upgrade",
+    "将全部用量记录转为 SQLite？": "Convert all usage records to SQLite?",
+    "已有用量记录": "Existing usage data",
+    "保留原文件": "Keep originals",
+    "继续使用 JSONL": "Stay with JSONL",
+    "转换并启用": "Convert and enable",
+    "下次再说": "Decide later",
+    "正在保存选择…": "Saving your choice…",
+    "未能保存选择，请重试。": "Could not save your choice. Please try again.",
+    "已开始后台转换，可在设置的「用量存储」中查看进度。": "Conversion started. Track progress under Usage storage in Settings.",
+    "已保留 JSONL，今后不再提示。": "Kept JSONL. This prompt will no longer appear.",
+    "其他页面已保存选择，已更新当前状态。": "A choice was saved in another tab. Status refreshed.",
+    "数据库占用": "Index size",
+    "首次备份": "Initial backup",
+    "最近检查": "Last check",
+    "正在备份": "Backing up",
+    "正在建立索引": "Building index",
+    "正在核对用量": "Verifying totals",
+    "待同步": "Pending",
+    "状态暂不可用": "Status unavailable",
+    "暂时使用 JSONL，服务会自动重试。": "Using JSONL temporarily. The service will retry automatically.",
+    "请检查用量目录的可用空间和写入权限。": "Check free space and write permissions in the usage directory.",
+    "请查看运行日志，检查数据库文件是否可用。": "Check the runtime logs and database file.",
+    "用量存储": "Usage storage",
+    "启用 SQLite": "Enable SQLite",
+    "已保存，请重启服务": "Saved. Restart the service to apply.",
+    "重启后生效": "Restart required",
+    "同步中": "Syncing",
+    "已回退到 JSONL": "Using JSONL fallback",
+    "已入库": "Indexed",
+    "已跳过": "Skipped",
     "查看版本": "View realm",
     "查看全部请求与筛选": "View all requests and filters",
     "勾选用于一键配置写入客户端。保存后重新一键配置并重启客户端。": "Selection controls which models are written to clients. Save, apply the client configuration again, and restart the client.",
@@ -2998,6 +3056,58 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '全部状态': 'All states',
     '需关注': 'Needs attention',
     '本地停用': 'Disabled locally',
+    '用量趋势': 'Usage trend',
+    '完成请求': 'Completed',
+    '未完成请求': 'Incomplete',
+    '按网关时间': 'Gateway time',
+    '账号概况': 'Account overview',
+    '查看账号': 'View accounts',
+    '账号详情': 'Account details',
+    '最近五条请求': 'Last five requests',
+    '累计请求': 'Total requests',
+    '累计 Token': 'Total tokens',
+    '暂无记录': 'No records',
+    '加载中…': 'Loading…',
+    '今天': 'Today',
+    '剩余积分': 'Remaining credits',
+    '缓存 Token': 'Cached tokens',
+    '重试': 'Retry',
+    '网关实时负载': 'Live gateway load',
+    '全部出口 · 最近 60 秒': 'All routes · last 60 s',
+    '聊天并发': 'Active chats',
+    '隐私截图': 'Private snapshot',
+    '仅展示汇总数据': 'Summary only',
+    '请求详情': 'Request details',
+    '点击时间查看请求详情': 'Select the time for request details',
+    '生成耗时': 'Generation time',
+    '输出速度': 'Output speed',
+    '错误与警告汇总': 'Errors and warnings',
+    '按当前缓冲区的级别和模块分组，点击筛选': 'Grouped by severity and module in the current buffer. Select to filter.',
+    '网关进程启动后记录的已完成请求与 Token，聊天并发为当前占用与上限': 'Completed requests and tokens recorded since gateway startup. Chats show current usage and limit.',
+    '总览': 'Overview',
+    '模型目录': 'Model catalog',
+    '智能体': 'Agents',
+    '日志': 'Logs',
+    '折叠侧栏': 'Collapse sidebar',
+    '展开侧栏': 'Expand sidebar',
+    '快捷搜索': 'Quick search',
+    '搜索页面、账号、模型或设置': 'Find pages, accounts, models or settings',
+    '没有匹配结果': 'No results',
+    '页面': 'Pages',
+    '显示列': 'Columns',
+    '账号显示列': 'Account columns',
+    '常用列': 'Essentials',
+    '全部列': 'All columns',
+    '仅影响桌面端显示': 'Desktop display only',
+    '切换': 'Navigate',
+    '打开': 'Open',
+    '简洁视图': 'Compact view',
+    '批量操作': 'Bulk actions',
+    '当前页耗时': 'Page latency',
+    '首字中位数': 'Median TTFT',
+    '总耗时 P95': 'P95 duration',
+    '日志路径': 'Log path',
+    '仅统计当前页筛选后有有效耗时的请求': 'Filtered requests on this page with valid timings only',
     '清除筛选': 'Clear filters',
     '当前页全部记录': 'All records on this page',
     '当前页没有符合筛选条件的请求': 'No request on this page matches the filter',
@@ -4439,6 +4549,142 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '小浣熊禁用总览': 'Raccoon disabled overview'
   };
   var HANT_PHRASES = {
+    "恢复旧版备份时同时转换为 SQLite？": "還原舊版備份時同時轉換為 SQLite？",
+    "重启后将替换当前数据，登录时可能需要备份中的面板密码。转换会先在临时目录校验，失败时保留当前数据。": "重啟後將替換目前資料，登入時可能需要備份中的面板密碼。轉換會先在暫存目錄驗證，失敗時保留目前資料。",
+    "选择转换后，历史请求、Token 和积分将存入 SQLite，后续不再写入 JSONL。账号和系统配置保留 JSON 格式。": "選擇轉換後，歷史請求、Token 和積分將存入 SQLite，後續不再寫入 JSONL。帳號和系統設定保留 JSON 格式。",
+    "暂不恢复": "暫不還原",
+    "仅按旧格式恢复": "僅按舊格式還原",
+    "恢复并转换": "還原並轉換",
+    "已安排恢复并转换，重启时可在启动日志查看进度。": "已安排還原並轉換，重啟時可在啟動日誌查看進度。",
+    "重启时转换历史请求、Token 和积分，后续只写入 SQLite。": "重啟時轉換歷史請求、Token 和積分，後續只寫入 SQLite。",
+    "原文件将保留为回退副本，请预留数据库所需空间。": "原始檔案將保留為回復副本，請預留資料庫所需空間。",
+    "此选择对整个网关生效。转换前请先导出全量备份。": "此選擇對整個閘道生效。轉換前請先匯出完整備份。",
+    "SQLite 模式下用量直接入库，停止写入 JSONL。旧版数据可在重启时转换。": "SQLite 模式下用量直接入庫，停止寫入 JSONL。舊版資料可在重啟時轉換。",
+    "SQLite 用量转换": "SQLite 用量轉換",
+    "正在准备转换": "正在準備轉換",
+    "正在校验备份": "正在驗證備份",
+    "正在导入归档汇总": "正在匯入封存彙總",
+    "正在导入历史记录": "正在匯入歷史紀錄",
+    "转换完成": "轉換完成",
+    "已导入请求": "已匯入請求",
+    "转换完成，部分记录已跳过": "轉換完成，部分紀錄已跳過",
+    "转换暂停，等待重试": "轉換暫停，等待重試",
+    "连接中断，正在重新获取进度": "連線中斷，正在重新取得進度",
+    "后台运行中，可继续使用面板。": "背景執行中，可繼續使用面板。",
+    "历史用量已核对，新增用量只写入 SQLite。": "歷史用量已核對，新增用量只寫入 SQLite。",
+    "原始记录已保留，请在用量存储中检查跳过数量。": "原始紀錄已保留，請在用量存储中檢查跳過數量。",
+    "收起提醒": "收合提醒",
+    "展开进度": "展開進度",
+    "关闭提醒": "關閉提醒",
+    "用量存储升级": "用量儲存升級",
+    "将全部用量记录转为 SQLite？": "將全部用量紀錄轉為 SQLite？",
+    "已有用量记录": "現有用量紀錄",
+    "保留原文件": "保留原始檔案",
+    "继续使用 JSONL": "繼續使用 JSONL",
+    "转换并启用": "轉換並啟用",
+    "下次再说": "下次再說",
+    "正在保存选择…": "正在儲存選擇…",
+    "未能保存选择，请重试。": "無法儲存選擇，請重試。",
+    "已开始后台转换，可在设置的「用量存储」中查看进度。": "已開始背景轉換，可在設定的「用量存储」中查看進度。",
+    "已保留 JSONL，今后不再提示。": "已保留 JSONL，今後不再提示。",
+    "其他页面已保存选择，已更新当前状态。": "其他頁面已儲存選擇，已更新目前狀態。",
+    "数据库占用": "索引佔用",
+    "首次备份": "首次備份",
+    "最近检查": "最近檢查",
+    "正在备份": "正在備份",
+    "正在建立索引": "正在建立索引",
+    "正在核对用量": "正在核對用量",
+    "待同步": "待同步",
+    "状态暂不可用": "狀態暫時無法取得",
+    "暂时使用 JSONL，服务会自动重试。": "暫時使用 JSONL，服務會自動重試。",
+    "请检查用量目录的可用空间和写入权限。": "請檢查用量目錄的可用空間和寫入權限。",
+    "请查看运行日志，检查数据库文件是否可用。": "請查看執行日誌，檢查資料庫檔案是否可用。",
+    "用量存储": "用量存储",
+    "启用 SQLite": "啟用 SQLite",
+    "已保存，请重启服务": "已儲存，請重新啟動服務",
+    "重启后生效": "重新啟動後生效",
+    "同步中": "同步中",
+    "已回退到 JSONL": "已回退到 JSONL",
+    "已入库": "已入库",
+    "已跳过": "已跳過",
+    "总览": "總覽",
+    "模型目录": "模型目錄",
+    "智能体": "智慧體",
+    "日志": "日誌",
+    "折叠侧栏": "摺疊側欄",
+    "展开侧栏": "展開側欄",
+    "快捷搜索": "快速搜尋",
+    "搜索页面、账号、模型或设置": "搜尋頁面、帳號、模型或設定",
+    "没有匹配结果": "沒有相符結果",
+    "显示列": "顯示欄位",
+    "账号显示列": "帳號顯示欄位",
+    "常用列": "常用欄位",
+    "全部列": "全部欄位",
+    "档位": "方案",
+    "标签": "標籤",
+    "活动": "活動",
+    "出口": "出口",
+    "权重": "權重",
+    "保留积分": "保留積分",
+    "用量": "用量",
+    "仅影响桌面端显示": "僅影響桌面版顯示",
+    "切换": "切換",
+    "打开": "開啟",
+
+    "网关实时负载": "閘道即時負載",
+    "全部出口 · 最近 60 秒": "全部出口 · 最近 60 秒",
+    "聊天并发": "聊天並行數",
+    "隐私截图": "隱私截圖",
+    "仅展示汇总数据": "僅顯示彙總資料",
+    "请求详情": "請求詳情",
+    "点击时间查看请求详情": "點選時間查看請求詳情",
+    "生成耗时": "生成耗時",
+    "输出速度": "輸出速度",
+    "错误与警告汇总": "錯誤與警告彙總",
+    "按当前缓冲区的级别和模块分组，点击筛选": "依目前緩衝區的等級與模組分組，點選篩選",
+    "网关进程启动后记录的已完成请求与 Token，聊天并发为当前占用与上限": "閘道啟動後記錄的已完成請求與 Token，聊天並行數為目前佔用與上限",
+    "结果": "結果",
+    "首字": "首字",
+    "耗时": "耗時",
+    "时间": "時間",
+    "模型": "模型",
+    "输入": "輸入",
+    "输出": "輸出",
+    "思考": "思考",
+    "推理强度": "推理強度",
+    "完成": "完成",
+
+    "用量趋势": "用量趨勢",
+    "完成请求": "完成請求",
+    "未完成请求": "未完成請求",
+    "按网关时间": "依閘道時間",
+    "账号概况": "帳號概況",
+    "查看账号": "查看帳號",
+    "账号详情": "帳號詳情",
+    "最近五条请求": "最近五筆請求",
+    "累计请求": "累計請求",
+    "累计 Token": "累計 Token",
+    "读取失败": "讀取失敗",
+    "暂无记录": "暫無紀錄",
+    "需关注": "需關注",
+    "未完成": "未完成",
+    "加载中…": "載入中…",
+    "本月": "本月",
+    "今天": "今天",
+    "已停用": "已停用",
+    "剩余积分": "剩餘積分",
+    "缓存 Token": "快取 Token",
+    "关闭": "關閉",
+    "重试": "重試",
+
+    "简洁视图": "精簡檢視",
+    "批量操作": "批次操作",
+    "当前页耗时": "目前頁面耗時",
+    "首字中位数": "首字中位數",
+    "总耗时 P95": "總耗時 P95",
+    "日志路径": "日誌路徑",
+    "仅统计当前页筛选后有有效耗时的请求": "僅統計目前頁面篩選後有有效耗時的請求",
+
     '视图': '檢視',
     "思考档位": "思考檔位",
     "跟随客户端": "跟隨用戶端",
@@ -6030,6 +6276,89 @@ html[data-ui="next"] .next-icon-btn svg{width:18px;height:18px;flex-shrink:0}
 html[data-ui="next"] .next-menu-btn{display:none}
 html[data-ui="next"] .theme-style-group,
 html[data-ui="next"] .theme-style-group + .theme-sep{display:none!important}
+#conversionNotice {
+  position:fixed; z-index:550; right:20px; bottom:22px; width:min(364px,calc(100vw - 32px));
+  box-sizing:border-box; padding:16px 18px; background:var(--panel); color:var(--fg);
+  border:1px solid var(--line); border-radius:15px; box-shadow:0 8px 36px rgba(15,23,42,.16);
+  font-size:13px; font-variant-numeric:tabular-nums; --notice-color:var(--accent);
+}
+#conversionNotice[hidden], #conversionNotice [hidden], #conversionNotice.minimized .conversion-detail { display:none!important; }
+#conversionNotice[data-tone="ok"] { --notice-color:var(--accent2); }
+#conversionNotice[data-tone="warn"] { --notice-color:var(--warn); }
+#conversionNotice .conversion-row { display:flex; align-items:center; gap:9px; }
+#conversionNotice .conversion-row strong { font-weight:600; font-size:14px; }
+#conversionNotice .conversion-row svg { color:var(--notice-color); flex:none; }
+#conversionNotice button {
+  margin-left:auto; padding:4px 7px; min-height:28px; border-radius:7px; color:var(--dim);
+  font-size:12px; background:var(--panel2); border:1px solid var(--line); box-shadow:none; flex:none;
+}
+#conversionNotice button:hover { color:var(--accent); border-color:var(--accent); }
+#conversionNotice #conversionStage { font-weight:500; }
+#conversionNotice #conversionPercent { margin-left:auto; color:var(--notice-color); }
+#conversionNotice .conversion-stage-row { margin-top:12px; }
+#conversionNotice.minimized { padding:10px 14px; }
+#conversionNotice.minimized .conversion-stage-row { margin-top:4px; }
+#conversionBar { display:block; width:100%; height:6px; margin-top:10px; border:none; border-radius:12px;
+  appearance:none; background:var(--line); color:var(--notice-color); accent-color:var(--notice-color); overflow:hidden; }
+#conversionBar::-webkit-progress-bar { background:var(--line); }
+#conversionBar::-webkit-progress-value { border-radius:12px; background:var(--notice-color); transition:width .3s; }
+#conversionBar::-moz-progress-bar { border-radius:12px; background:var(--notice-color); }
+#conversionBar:indeterminate { appearance:auto; }
+#conversionNotice .conversion-detail { color:var(--dim); font-size:12px; line-height:1.6; margin-top:9px; }
+#conversionCounts { display:flex; flex-wrap:wrap; gap:4px; color:var(--fg); }
+#conversionCounts b { margin-right:7px; }
+@media(max-width:820px){
+  #conversionNotice { right:12px; bottom:calc(78px + env(safe-area-inset-bottom)); width:min(364px,calc(100vw - 24px)); }
+}
+:is(#usageUpgrade,#legacyRestore) {
+  padding:24px; width:min(492px,calc(100vw - 28px)); box-sizing:border-box;
+  max-height:calc(100dvh - 36px); overflow:auto; color:var(--fg);
+  background:var(--panel); border:1px solid var(--line); border-radius:18px;
+  box-shadow:0 18px 80px rgba(10,20,46,.22); font-size:14px; line-height:1.65;
+}
+:is(#usageUpgrade,#legacyRestore)::backdrop { background:rgba(16,24,40,.48); backdrop-filter:blur(3px); }
+:is(#usageUpgrade,#legacyRestore) .upgrade-kicker { display:flex;align-items:center;gap:8px;color:var(--accent);font-size:13px;font-weight:600; }
+:is(#usageUpgrade,#legacyRestore) h2 { margin:12px 0 8px; font-size:21px; letter-spacing:0; line-height:1.35; }
+:is(#usageUpgrade,#legacyRestore) p { margin:0; color:var(--dim); }
+:is(#usageUpgrade,#legacyRestore) .upgrade-summary {
+  padding:14px 16px; margin:18px 0 12px; border-radius:12px; background:var(--panel2);
+  border:1px solid var(--line); font-size:13px;
+}
+:is(#usageUpgrade,#legacyRestore) .upgrade-summary > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+:is(#usageUpgrade,#legacyRestore) .upgrade-summary b { font-variant-numeric:tabular-nums; }
+:is(#usageUpgrade,#legacyRestore) .upgrade-keep { margin-left:auto; padding:1px 8px; border-radius:6px; font-size:12px; background:var(--accent-soft); color:var(--accent); }
+:is(#usageUpgrade,#legacyRestore) .upgrade-scope { font-size:12px; }
+:is(#usageUpgrade,#legacyRestore) .upgrade-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:22px; }
+:is(#usageUpgrade,#legacyRestore) .upgrade-actions button { font-size:13px; min-height:38px; padding:8px 13px; }
+:is(#usageUpgrade,#legacyRestore) #usageLater { margin-right:auto; background:transparent; border:0; box-shadow:none; color:var(--dim); }
+:is(#usageUpgrade,#legacyRestore) button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+:is(#usageUpgrade,#legacyRestore) #usageLater:hover { color:var(--fg); background:var(--panel2); }
+:is(#usageUpgrade,#legacyRestore) #usageUpgradeMsg { color:var(--bad); font-size:13px; }
+:is(#usageUpgrade,#legacyRestore) #usageUpgradeMsg:empty { display:none; }
+:is(#usageUpgrade,#legacyRestore)[aria-busy="true"] #usageUpgradeMsg { color:var(--dim); }
+@media(max-width:520px){
+  :is(#usageUpgrade,#legacyRestore) { padding:20px; }
+  :is(#usageUpgrade,#legacyRestore) h2 { font-size:19px; }
+  :is(#usageUpgrade,#legacyRestore) .upgrade-actions { flex-direction:column-reverse; margin-top:16px; }
+  :is(#usageUpgrade,#legacyRestore) .upgrade-actions button { width:100%; }
+}
+#usageDbDetails { margin-top: 14px; font-variant-numeric: tabular-nums; }
+#usageDbDetails[hidden], #usageDbDetails [hidden] { display: none !important; }
+#usageDbActions[hidden], #usageDbDetails .usage-db-metrics > [hidden] { display:none; }
+#usageDbDetails .usage-db-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(116px, 100%), 1fr));
+  gap: 14px 12px; padding: 14px 0 0; border-top: 1px solid var(--line);
+}
+#usageDbDetails .usage-db-metrics span { font-size: 12px; color: var(--dim); }
+#usageDbDetails .usage-db-metrics b {
+  display: block; margin-top: 4px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere;
+}
+#usageDbProgress { font-size: 13px; padding-bottom: 12px; }
+#usageDbPercent { float: right; }
+#usageDbBar { display:block; width:100%; height:7px; margin-top:7px; accent-color:var(--accent2); }
+#usageDbWarning { color: var(--warn); margin-top: 12px; font-size: 13px; }
+#usageDbState[data-mode="ready"] { color: var(--accent2); }
+#usageDbState[data-mode="fallback"], #usageDbSkipped[data-warn="1"] { color: var(--warn); }
 html[data-ui="next"] #settingsCatBar{display:none!important}
 html[data-ui="next"] #nextContent{flex:1;min-width:0;min-height:0}
 html[data-ui="next"] #nextContent > main{
@@ -9531,6 +9860,220 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
 @layer properties{@supports (((-webkit-hyphens:none)) and (not (margin-trim:block))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))){*,:before,:after,::backdrop{--tw-leading:initial;--tw-font-weight:initial;--tw-border-style:solid;--tw-shadow:0 0 #0000;--tw-shadow-color:initial;--tw-shadow-alpha:100%;--tw-inset-shadow:0 0 #0000;--tw-inset-shadow-color:initial;--tw-inset-shadow-alpha:100%;--tw-ring-color:initial;--tw-ring-shadow:0 0 #0000;--tw-inset-ring-color:initial;--tw-inset-ring-shadow:0 0 #0000;--tw-ring-inset:initial;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-offset-shadow:0 0 #0000;--tw-tracking:initial}}}@layer theme{:root,:host{--font-sans:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;--font-mono:ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;--color-white:#fff;--spacing:.25rem;--font-weight-medium:500;--font-weight-semibold:600;--font-weight-bold:700;--leading-tight:1.25;--shadow-sm:0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a;--shadow-md:0 4px 6px -1px #0000001a, 0 2px 4px -2px #0000001a;--default-transition-duration:.15s;--default-transition-timing-function:cubic-bezier(.4, 0, .2, 1);--color-panel:var(--panel);--color-panel-2:var(--panel2);--color-line:var(--line);--color-line-hover:var(--line-hover);--color-ink:var(--fg);--color-ink-2:var(--fg2);--color-muted:var(--dim);--color-muted-light:var(--dim-light);--color-accent:var(--accent);--color-accent-hover:var(--accent-hover);--color-accent-soft:var(--accent-soft);--color-danger:var(--bad);--color-warn:var(--warn);--radius-card:var(--radius-card);--radius-control:var(--radius-control);--radius-pill:var(--radius-pill)}}@layer utilities;:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-page-head{margin-bottom:calc(var(--spacing) * 4);justify-content:space-between;align-items:flex-start;gap:calc(var(--spacing) * 3);display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-page-title{--tw-leading:calc(var(--spacing) * 7);font-size:17px;line-height:calc(var(--spacing) * 7);--tw-font-weight:var(--font-weight-semibold);font-weight:var(--font-weight-semibold);color:var(--color-ink);font-family:var(--serif);letter-spacing:.02em;margin:0}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-page-desc{margin-top:var(--spacing);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-section-head{margin-bottom:calc(var(--spacing) * 3.5);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 2.5);flex-wrap:wrap;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-section-head.tw-block{display:block}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-section-title{margin:0}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-subtitle{--tw-font-weight:var(--font-weight-bold);font-size:14px;font-weight:var(--font-weight-bold);color:var(--color-ink);margin:0}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-help{margin-top:var(--spacing);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-help-tight{--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-warn-help{margin-top:var(--spacing);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-warn)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-label{margin-bottom:var(--spacing);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field{flex-direction:column;flex:1;min-width:150px;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-sm{flex:none;min-width:130px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-md{flex:none;min-width:160px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-lg{flex:none;min-width:200px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-xl{flex:none;min-width:220px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-form-row{align-items:flex-end;gap:calc(var(--spacing) * 2.5);flex-wrap:wrap;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-form-actions{align-items:center;gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control{min-height:calc(var(--spacing) * 8);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel);width:100%;padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2);color:var(--color-ink);transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to;transition-timing-function:var(--tw-ease,var(--default-transition-timing-function));transition-duration:var(--tw-duration,var(--default-transition-duration));--tw-outline-style:none;outline-style:none;font-size:12px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control:focus{border-color:var(--color-accent);--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--color-accent)}@supports (color:color-mix(in lab, red, red)){:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control:focus{--tw-ring-color:color-mix(in oklab, var(--color-accent) 15%, transparent)}}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control-compact{min-height:calc(var(--spacing) * 8);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);width:100%;padding-inline:calc(var(--spacing) * 2.5);padding-block:calc(var(--spacing) * 1.5);color:var(--color-ink);transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to;transition-timing-function:var(--tw-ease,var(--default-transition-timing-function));transition-duration:var(--tw-duration,var(--default-transition-duration));--tw-outline-style:none;outline-style:none;font-size:12px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control-compact:focus{border-color:var(--color-accent);--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--color-accent)}@supports (color:color-mix(in lab, red, red)){:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control-compact:focus{--tw-ring-color:color-mix(in oklab, var(--color-accent) 15%, transparent)}}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-control:not(textarea):not(select){display:block}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-check-row{min-height:calc(var(--spacing) * 8);align-items:center;gap:calc(var(--spacing) * 2);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-ink);display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-check{width:calc(var(--spacing) * 4);height:calc(var(--spacing) * 4);flex-shrink:0}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-check-tall{min-height:58px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-audio-check{min-width:150px;color:var(--color-ink)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-min{min-width:130px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-field-wide{min-width:150px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-button-offset{margin-top:calc(var(--spacing) * 5);height:38px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-block{display:block}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-inline-actions{align-items:center;gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-actions-tight{justify-content:flex-end;align-items:center;gap:calc(var(--spacing) * 1.5);flex-wrap:nowrap;flex-shrink:0;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-section-lead{flex:none;min-width:120px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-separator{border-top-style:var(--tw-border-style);border-top-width:1px;border-color:var(--color-line);padding-top:calc(var(--spacing) * 4)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-muted-block{border-radius:var(--radius-control);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2.5);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-detail-block{border-radius:var(--radius-control);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 3.5);padding-block:calc(var(--spacing) * 3);--tw-leading:calc(var(--spacing) * 7);font-size:12px;line-height:calc(var(--spacing) * 7);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-muted-text{color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-inline-note{color:var(--color-muted);font-size:12px;font-style:normal}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-task-cards{margin-bottom:calc(var(--spacing) * 3);grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-log-box{margin-top:calc(var(--spacing) * 3.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);max-height:220px;padding-inline:calc(var(--spacing) * 3.5);padding-block:calc(var(--spacing) * 3);font-family:var(--font-mono);--tw-leading:calc(var(--spacing) * 6);font-size:12px;line-height:calc(var(--spacing) * 6);color:var(--color-ink-2);overflow-y:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-grid-auto{gap:calc(var(--spacing) * 3);grid-template-columns:repeat(auto-fit,minmax(180px,1fr));display:grid}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-toolbar{align-items:center;gap:calc(var(--spacing) * 2);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-pagination{margin-top:calc(var(--spacing) * 3.5);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 2);border-top-style:var(--tw-border-style);border-top-width:1px;border-color:var(--color-line);padding-top:calc(var(--spacing) * 3);color:var(--color-muted);flex-wrap:wrap;font-size:12px;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mb-2{margin-bottom:calc(var(--spacing) * 2)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mb-4{margin-bottom:calc(var(--spacing) * 4)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-2{margin-top:calc(var(--spacing) * 2)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-4{margin-top:calc(var(--spacing) * 4)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-1\.5{margin-top:calc(var(--spacing) * 1.5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mb-1\.5{margin-bottom:calc(var(--spacing) * 1.5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mb-3{margin-bottom:calc(var(--spacing) * 3)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-auto{margin-top:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-hidden{display:none}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-cursor-default{cursor:default}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-meta{--tw-leading:calc(var(--spacing) * 5);font-size:11px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-strong{--tw-font-weight:var(--font-weight-semibold);font-weight:var(--font-weight-semibold);color:var(--color-ink)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-card-metrics{justify-content:space-between;align-items:flex-end;gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-card-metrics .credit-summary{align-items:baseline;gap:var(--spacing);flex-wrap:wrap;min-width:0;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-credit-value{--tw-leading:1;--tw-font-weight:var(--font-weight-bold);font-size:22px;line-height:1;font-weight:var(--font-weight-bold);--tw-tracking:-.03em;letter-spacing:-.03em}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-credit-positive{color:var(--accent2)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-credit-accent{color:var(--accent)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-card-kicker-row{margin-bottom:var(--spacing);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 2);display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-kicker{--tw-font-weight:var(--font-weight-bold);font-size:11px;font-weight:var(--font-weight-bold);--tw-tracking:.05em;letter-spacing:.05em;color:var(--color-muted);text-transform:uppercase}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-card-realm{margin-block:calc(var(--spacing) * .5);margin-bottom:calc(var(--spacing) * 2);align-items:center;gap:calc(var(--spacing) * 2);display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-active-realm{--tw-leading:var(--leading-tight);font-size:20px;line-height:var(--leading-tight);--tw-font-weight:var(--font-weight-bold);font-weight:var(--font-weight-bold);--tw-tracking:-.02em;letter-spacing:-.02em;color:var(--accent)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-insight-note{margin-top:calc(var(--spacing) * 2.5);border-top-style:var(--tw-border-style);border-top-width:1px;border-color:var(--color-line);padding-top:calc(var(--spacing) * 2.5);--tw-leading:calc(var(--spacing) * 5);font-size:11px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-realm-tag{--tw-font-weight:var(--font-weight-medium);font-weight:var(--font-weight-medium);color:var(--color-muted);font-style:normal}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-status-warn{--tw-font-weight:var(--font-weight-medium);font-size:11px;font-weight:var(--font-weight-medium);color:var(--color-warn)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-hint-block{margin-top:0;margin-bottom:calc(var(--spacing) * 2.5);--tw-leading:calc(var(--spacing) * 6);font-size:12px;line-height:calc(var(--spacing) * 6);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-segment{gap:calc(var(--spacing) * .5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding:calc(var(--spacing) * .5);display:inline-flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-page-buttons{align-items:center;gap:calc(var(--spacing) * .5);display:inline-flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-scroll{overflow-x:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-table-shell{border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);overflow:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-pre{border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding:calc(var(--spacing) * 3);font-family:var(--font-mono);--tw-leading:calc(var(--spacing) * 5);font-size:11px;line-height:calc(var(--spacing) * 5);white-space:pre;color:var(--color-ink-2);margin:0;overflow:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-check-row-compact{gap:var(--spacing);--tw-leading:calc(var(--spacing) * 5);min-height:0;font-size:12px;line-height:calc(var(--spacing) * 5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-stack{gap:calc(var(--spacing) * 2.5);flex-direction:column;font-size:13px;display:flex}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-stack-tight{gap:calc(var(--spacing) * 1.5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-grid{gap:calc(var(--spacing) * 3);grid-template-columns:repeat(auto-fit,minmax(200px,1fr));display:grid}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-text{--tw-leading:calc(var(--spacing) * 5);font-size:13px;line-height:calc(var(--spacing) * 5);color:var(--color-ink)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-textarea{resize:vertical;min-height:92px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-input-90{flex:none;width:90px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-input-70{flex:none;width:70px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-picker{margin-top:calc(var(--spacing) * 1.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding:calc(var(--spacing) * 2)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-picker-list{column-gap:calc(var(--spacing) * 2);row-gap:calc(var(--spacing) * .5);grid-template-columns:repeat(auto-fill,minmax(200px,1fr));max-height:220px;display:grid;overflow:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-list{border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);max-height:46vh;padding-inline:calc(var(--spacing) * 2.5);padding-block:var(--spacing);overflow:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-summary{--tw-leading:calc(var(--spacing) * 7);font-size:12px;line-height:calc(var(--spacing) * 7);color:var(--color-muted)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-account-list{gap:calc(var(--spacing) * 1.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);max-height:180px;padding:calc(var(--spacing) * 2);color:var(--color-muted);flex-direction:column;font-size:12px;display:flex;overflow:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-h3{margin-top:calc(var(--spacing) * 3.5);margin-bottom:0;font-size:14px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-table{border-collapse:collapse;width:100%;min-width:640px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-table-head{border-bottom:1px solid var(--border-strong,var(--border))}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-th{padding-inline:calc(var(--spacing) * 2);padding-block:calc(var(--spacing) * 1.5);text-align:left;color:var(--color-muted);font-size:12px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-add{padding-inline:calc(var(--spacing) * 2.5);padding-block:var(--spacing)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-input-150{flex:none;width:150px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-text-center{text-align:center}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-0\.5{margin-top:calc(var(--spacing) * .5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-my-1\.5{margin-block:calc(var(--spacing) * 1.5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-alert{margin-top:calc(var(--spacing) * 2);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-warn);background-color:var(--color-panel);padding-inline:calc(var(--spacing) * 3.5);padding-block:calc(var(--spacing) * 2.5);color:var(--color-warn);font-size:13px}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-settings-model-list{column-gap:calc(var(--spacing) * 3.5);row-gap:calc(var(--spacing) * 1.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);max-height:220px;padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2.5);flex-wrap:wrap;display:flex;overflow:auto}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-2\.5{margin-top:calc(var(--spacing) * 2.5)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mt-3{margin-top:calc(var(--spacing) * 3)}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-mb-2\.5{margin-bottom:calc(var(--spacing) * 2.5)}@media (max-width:760px){:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-page-head,:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-section-head{align-items:stretch}:is(#pageOverview,#pageGateway,#pageAccounts,#pageTasks,#pageMedia,#pageAnalytics,#pageSettings,#pageAgents,#pageLogs) .tw-section-head>.tw-section-lead{flex:100%;min-width:0;max-width:100%}}#pageApi .tw-api-surface{border-radius:var(--radius-card);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel)}#pageApi .tw-api-section{min-width:0;padding-inline:calc(var(--spacing) * 5);margin:0;padding-block:18px}#pageApi .tw-api-heading{justify-content:space-between;align-items:flex-start;gap:calc(var(--spacing) * 3);flex-wrap:wrap;display:flex}#pageApi .tw-api-title{--tw-leading:calc(var(--spacing) * 6);font-size:15px;line-height:calc(var(--spacing) * 6);--tw-font-weight:var(--font-weight-bold);font-weight:var(--font-weight-bold);color:var(--color-ink);margin:0}#pageApi .tw-api-copy{margin-top:var(--spacing);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}#pageApi .tw-api-kicker{margin-bottom:var(--spacing);--tw-font-weight:var(--font-weight-bold);font-size:10px;font-weight:var(--font-weight-bold);--tw-tracking:.12em;letter-spacing:.12em;color:var(--color-muted);text-transform:uppercase}#pageApi .tw-api-meta{--tw-leading:calc(var(--spacing) * 5);font-size:11px;line-height:calc(var(--spacing) * 5);color:var(--color-muted)}#pageApi .tw-api-mt-2{margin-top:calc(var(--spacing) * 2)}#pageApi .tw-api-my-1-5{margin-block:calc(var(--spacing) * 1.5)}#pageApi .tw-api-break-all{word-break:break-all}#pageApi .tw-api-ink{color:var(--color-ink)}#pageApi .tw-api-muted-light{color:var(--color-muted-light)}#pageApi .tw-api-mt-2-flex{margin-top:calc(var(--spacing) * 2);gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}#pageApi .tw-api-endpoint-list{margin-top:calc(var(--spacing) * 2.5);gap:var(--spacing);--tw-leading:calc(var(--spacing) * 7);line-height:calc(var(--spacing) * 7);display:grid}#pageApi .tw-api-note{margin-top:calc(var(--spacing) * 2);color:var(--color-muted);font-size:11px}#pageApi .tw-api-code{border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 1.5);padding-block:calc(var(--spacing) * .5);font-family:var(--font-mono);color:var(--color-ink-2);font-size:11px}#pageApi .tw-api-key-card{margin-bottom:calc(var(--spacing) * 3);border-radius:var(--radius-card);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel);padding-inline:calc(var(--spacing) * 4);padding-block:calc(var(--spacing) * 3.5);--tw-shadow:var(--shadow);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to;transition-timing-function:var(--tw-ease,var(--default-transition-timing-function));transition-duration:var(--tw-duration,var(--default-transition-duration))}#pageApi .tw-api-key-card:hover{border-color:var(--color-line-hover)}#pageApi .tw-api-key-card.disabled{background-color:var(--color-panel-2);opacity:.75}#pageApi .tw-api-key-card.is-editing{border-color:var(--color-accent);background-color:var(--color-panel);box-shadow:0 0 0 1px var(--accent), var(--shadow-md)}#pageApi .tw-api-button{min-height:calc(var(--spacing) * 8);justify-content:center;align-items:center;gap:calc(var(--spacing) * 1.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-accent);background-color:var(--color-accent);padding-inline:calc(var(--spacing) * 3.5);padding-block:calc(var(--spacing) * 1.5);--tw-leading:calc(var(--spacing) * 5);font-size:12px;line-height:calc(var(--spacing) * 5);--tw-font-weight:var(--font-weight-semibold);font-weight:var(--font-weight-semibold);color:var(--color-white);--tw-shadow:var(--shadow-sm);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to;transition-timing-function:var(--tw-ease,var(--default-transition-timing-function));transition-duration:var(--tw-duration,var(--default-transition-duration));display:inline-flex}@media (hover:hover){#pageApi .tw-api-button:hover{border-color:var(--color-accent-hover);background-color:var(--color-accent-hover)}}#pageApi .tw-api-button:focus-visible{--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--color-accent);--tw-ring-offset-width:2px;--tw-ring-offset-shadow:var(--tw-ring-inset, ) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-outline-style:none;outline-style:none}#pageApi .tw-api-button:disabled{cursor:not-allowed;opacity:.45}#pageApi .tw-api-button-secondary{border-color:var(--color-line);background-color:var(--color-panel);color:var(--color-ink)}@media (hover:hover){#pageApi .tw-api-button-secondary:hover{border-color:var(--color-line-hover);background-color:var(--color-panel-2)}}#pageApi .tw-api-button-small{min-height:calc(var(--spacing) * 7);padding-inline:calc(var(--spacing) * 2.5);padding-block:var(--spacing);font-size:11px}#pageApi .tw-api-button-danger{border-color:var(--color-danger);background-color:var(--color-panel);color:var(--color-danger)}@media (hover:hover){#pageApi .tw-api-button-danger:hover{border-color:var(--color-danger);background-color:var(--color-danger);color:var(--color-white)}}#pageApi .tw-api-input{min-height:calc(var(--spacing) * 8);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel);padding-inline:calc(var(--spacing) * 2.5);padding-block:calc(var(--spacing) * 1.5);color:var(--color-ink);transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to;transition-timing-function:var(--tw-ease,var(--default-transition-timing-function));transition-duration:var(--tw-duration,var(--default-transition-duration));--tw-outline-style:none;outline-style:none;font-size:12px}#pageApi .tw-api-input:focus{border-color:var(--color-accent);--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--color-accent)}@supports (color:color-mix(in lab, red, red)){#pageApi .tw-api-input:focus{--tw-ring-color:color-mix(in oklab, var(--color-accent) 15%, transparent)}}#pageApi .tw-api-input-fill{width:100%}#pageApi .tw-api-input-flex{flex:1;min-width:0}#pageApi .tw-api-search{flex:1;min-width:160px}#pageApi .tw-api-nowrap{white-space:nowrap}#pageApi .tw-api-table{border-collapse:collapse;width:100%;font-size:12px}#pageApi .tw-api-table thead th{border-bottom-style:var(--tw-border-style);border-bottom-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2);text-align:left;--tw-font-weight:var(--font-weight-bold);font-size:10px;font-weight:var(--font-weight-bold);--tw-tracking:.04em;letter-spacing:.04em;color:var(--color-muted)}#pageApi .tw-api-table tbody td{border-bottom-style:var(--tw-border-style);border-bottom-width:1px;border-color:var(--color-line);padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2.5);vertical-align:middle}#pageApi .tw-api-table tbody tr:last-child td{border-bottom-style:var(--tw-border-style);border-bottom-width:0}#pageApi .tw-api-table tbody tr:hover td{background-color:var(--color-panel-2)}#pageApi .tw-api-scroll{border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);overflow-x:auto}#pageApi .tw-api-table-actions{text-align:right;white-space:nowrap}#pageApi .tw-api-toolbar{align-items:flex-end;gap:calc(var(--spacing) * 2.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);--tw-border-style:dashed;border-style:dashed;border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding:calc(var(--spacing) * 2.5);flex-wrap:wrap;display:flex}#pageApi .tw-api-field{gap:var(--spacing);min-width:180px;color:var(--color-muted);flex-direction:column;flex:1;font-size:11px;display:flex}#pageApi .tw-api-field-label{margin-bottom:var(--spacing);--tw-font-weight:var(--font-weight-medium);font-size:12px;font-weight:var(--font-weight-medium);color:var(--color-muted)}#pageApi .tw-api-label-row{margin-bottom:var(--spacing);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 2);display:flex}#pageApi .tw-api-check-label{margin-top:calc(var(--spacing) * 1.5);cursor:pointer;align-items:flex-start;gap:calc(var(--spacing) * 1.5);--tw-leading:calc(var(--spacing) * 5);font-size:11.5px;line-height:calc(var(--spacing) * 5);color:var(--color-muted);display:flex}#pageApi .tw-api-block-muted{color:var(--color-muted-light);display:block}#pageApi .tw-api-span-full{grid-column:1/-1}#pageApi .tw-api-details{margin-top:calc(var(--spacing) * 3.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2.5)}#pageApi .tw-api-details>summary{cursor:pointer;--tw-font-weight:var(--font-weight-semibold);font-size:12px;font-weight:var(--font-weight-semibold);color:var(--color-ink)}#pageApi .tw-api-deleted-row{gap:calc(var(--spacing) * 3.5);border-top-style:var(--tw-border-style);border-top-width:1px;border-color:var(--color-line);padding-block:calc(var(--spacing) * 1.5);color:var(--color-muted);flex-wrap:wrap;font-size:12px;display:flex}#pageApi .tw-api-deleted-details{margin-top:calc(var(--spacing) * 3.5)}#pageApi .tw-api-deleted-summary{cursor:pointer;--tw-font-weight:var(--font-weight-semibold);font-size:12px;font-weight:var(--font-weight-semibold);color:var(--color-muted)}#pageApi .tw-api-deleted-body{margin-top:var(--spacing)}#pageApi .tw-api-deleted-note{margin-top:calc(var(--spacing) * 2);color:var(--color-muted);font-size:11px}#pageApi .tw-api-edit-header{margin-bottom:calc(var(--spacing) * 3);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 3);display:flex}#pageApi .tw-api-edit-title{--tw-font-weight:var(--font-weight-bold);font-size:14px;font-weight:var(--font-weight-bold);color:var(--color-ink)}#pageApi .tw-api-edit-grid{margin-bottom:calc(var(--spacing) * 3.5);gap:calc(var(--spacing) * 3);grid-template-columns:repeat(auto-fit,minmax(200px,1fr));display:grid}#pageApi .tw-api-picker{margin-top:var(--spacing);border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);padding:calc(var(--spacing) * 2)}#pageApi .tw-api-hidden{display:none}#pageApi .tw-api-picker-toolbar{margin-bottom:calc(var(--spacing) * 1.5);gap:calc(var(--spacing) * 1.5);flex-wrap:wrap;display:flex}#pageApi .tw-api-picker-list{column-gap:calc(var(--spacing) * 2);row-gap:calc(var(--spacing) * .5);max-height:220px;display:grid;overflow:auto}#pageApi .tw-api-model-list{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}#pageApi .tw-api-account-list{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}#pageApi .tw-api-warning-note{margin-top:var(--spacing);color:var(--color-warn);font-size:11px}#pageApi .tw-api-form-actions{justify-content:flex-end;gap:calc(var(--spacing) * 2);display:flex}#pageApi .tw-api-key-badges{margin-bottom:calc(var(--spacing) * 1.5);align-items:center;gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}#pageApi .tw-api-key-title{--tw-font-weight:var(--font-weight-bold);font-size:15px;font-weight:var(--font-weight-bold);color:var(--color-ink)}#pageApi .tw-api-key-meta-row{align-items:center;gap:calc(var(--spacing) * 4);color:var(--color-muted);flex-wrap:wrap;font-size:12px;display:flex}#pageApi .tw-api-key-value{--tw-font-weight:var(--font-weight-medium);font-weight:var(--font-weight-medium);color:var(--color-ink)}#pageApi .tw-api-key-actions{align-items:center;gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}#pageApi .tw-api-pagination{margin-top:calc(var(--spacing) * 3.5);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 2);border-top-style:var(--tw-border-style);border-top-width:1px;border-color:var(--color-line);padding-top:calc(var(--spacing) * 3);color:var(--color-muted);flex-wrap:wrap;font-size:12px;display:flex}#pageApi .tw-api-pagination-controls{align-items:center;gap:calc(var(--spacing) * 1.5);display:inline-flex}#pageApi .tw-api-page-buttons{align-items:center;gap:var(--spacing);display:inline-flex}#pageApi .tw-api-page-ellipsis{padding-inline:var(--spacing);color:var(--color-muted)}#pageApi .tw-api-page-number{min-width:26px;padding-inline:calc(var(--spacing) * 1.5);padding-block:var(--spacing);font-size:11px}#pageApi .tw-api-doc-layout{align-items:flex-start;gap:calc(var(--spacing) * 4);grid-template-columns:220px minmax(0,1fr);min-width:0;display:grid}#pageApi .tw-api-doc-rail{top:var(--page-nav-top,84px);gap:var(--spacing);border-radius:var(--radius-card);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel);min-width:0;padding:calc(var(--spacing) * 2);display:grid;position:sticky}#pageApi .tw-api-doc-rail-title{padding-inline:calc(var(--spacing) * 2);padding-top:calc(var(--spacing) * 1.5);padding-bottom:var(--spacing);--tw-font-weight:var(--font-weight-bold);font-size:9px;font-weight:var(--font-weight-bold);--tw-tracking:.1em;letter-spacing:.1em;color:var(--color-muted);text-transform:uppercase}#pageApi .tw-api-doc-link{min-height:calc(var(--spacing) * 8);align-items:center;gap:calc(var(--spacing) * 1.5);border-radius:var(--radius-control);border-style:var(--tw-border-style);width:100%;padding-inline:calc(var(--spacing) * 2);padding-block:calc(var(--spacing) * 1.5);text-align:left;font-family:var(--font-sans);color:var(--color-ink);transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke,--tw-gradient-from,--tw-gradient-via,--tw-gradient-to;transition-timing-function:var(--tw-ease,var(--default-transition-timing-function));transition-duration:var(--tw-duration,var(--default-transition-duration));background-color:#0000;border-width:1px;border-color:#0000;grid-template-columns:auto minmax(0,1fr);font-size:11px;display:grid}@media (hover:hover){#pageApi .tw-api-doc-link:hover{background-color:var(--color-panel-2)}}#pageApi .tw-api-doc-link:focus-visible{--tw-ring-shadow:var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color,currentcolor);box-shadow:var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);--tw-ring-color:var(--color-accent);--tw-outline-style:none;outline-style:none}#pageApi .tw-api-doc-link.active{border-color:var(--color-accent);background-color:var(--color-accent-soft)}#pageApi .tw-api-method{min-width:calc(var(--spacing) * 9);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);padding-inline:var(--spacing);padding-block:calc(var(--spacing) * .5);font-family:var(--font-mono);--tw-font-weight:var(--font-weight-bold);font-size:9px;font-weight:var(--font-weight-bold);color:var(--color-accent);border-radius:.25rem;justify-content:center;align-items:center;display:inline-flex}#pageApi .tw-api-doc-path{min-width:0;font-family:var(--font-mono);text-overflow:ellipsis;white-space:nowrap;color:var(--color-muted);font-size:10px;overflow:hidden}#pageApi .tw-api-doc-link.active .tw-api-doc-path{color:var(--color-ink)}#pageApi .tw-api-doc-body{border-radius:var(--radius-card);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel);min-width:0;padding:calc(var(--spacing) * 3.5)}#pageApi .tw-api-doc-section{margin-top:calc(var(--spacing) * 2.5);border-top-style:var(--tw-border-style);border-top-width:1px;border-color:var(--color-line);padding-top:calc(var(--spacing) * 2.5)}#pageApi .tw-api-doc-section:first-child{border-top-style:var(--tw-border-style);border-top-width:0;margin-top:0;padding-top:0}#pageApi .tw-api-doc-section>h3{margin:0;margin-bottom:calc(var(--spacing) * 1.5);--tw-font-weight:var(--font-weight-bold);font-size:12px;font-weight:var(--font-weight-bold);color:var(--color-ink)}#pageApi .tw-api-contract{border-radius:var(--radius-control);border-left-style:var(--tw-border-style);border-left-width:3px;border-color:var(--color-accent);background-color:var(--color-panel-2);padding-inline:calc(var(--spacing) * 3);padding-block:calc(var(--spacing) * 2.5);--tw-leading:calc(var(--spacing) * 6);font-size:11px;line-height:calc(var(--spacing) * 6);color:var(--color-muted)}#pageApi .tw-api-pre{border-radius:var(--radius-control);border-style:var(--tw-border-style);border-width:1px;border-color:var(--color-line);background-color:var(--color-panel-2);max-height:300px;padding:calc(var(--spacing) * 3);font-family:var(--font-mono);--tw-leading:calc(var(--spacing) * 6);font-size:10.5px;line-height:calc(var(--spacing) * 6);white-space:pre;color:var(--color-ink-2);tab-size:2;margin:0;overflow:auto}#pageApi .tw-api-example-head{margin-bottom:calc(var(--spacing) * 1.5);justify-content:space-between;align-items:center;gap:calc(var(--spacing) * 2);flex-wrap:wrap;display:flex}@media (max-width:760px){#pageApi .tw-api-doc-layout{grid-template-columns:minmax(0,1fr);gap:10px}#pageApi .tw-api-doc-rail{position:static}}@property --tw-leading{syntax:"*";inherits:false}@property --tw-font-weight{syntax:"*";inherits:false}@property --tw-border-style{syntax:"*";inherits:false;initial-value:solid}@property --tw-shadow{syntax:"*";inherits:false;initial-value:0 0 #0000}@property --tw-shadow-color{syntax:"*";inherits:false}@property --tw-shadow-alpha{syntax:"<percentage>";inherits:false;initial-value:100%}@property --tw-inset-shadow{syntax:"*";inherits:false;initial-value:0 0 #0000}@property --tw-inset-shadow-color{syntax:"*";inherits:false}@property --tw-inset-shadow-alpha{syntax:"<percentage>";inherits:false;initial-value:100%}@property --tw-ring-color{syntax:"*";inherits:false}@property --tw-ring-shadow{syntax:"*";inherits:false;initial-value:0 0 #0000}@property --tw-inset-ring-color{syntax:"*";inherits:false}@property --tw-inset-ring-shadow{syntax:"*";inherits:false;initial-value:0 0 #0000}@property --tw-ring-inset{syntax:"*";inherits:false}@property --tw-ring-offset-width{syntax:"<length>";inherits:false;initial-value:0}@property --tw-ring-offset-color{syntax:"*";inherits:false;initial-value:#fff}@property --tw-ring-offset-shadow{syntax:"*";inherits:false;initial-value:0 0 #0000}@property --tw-tracking{syntax:"*";inherits:false}
 /* TAILWIND:GENERATED:END */
 </style>
+<style>
+/* Keep the same request rows, filters, pagination and failure detail handlers. */
+#pageOverview .credit-share{height:5px;border-radius:6px;background:var(--line);margin-top:10px;overflow:hidden}
+#pageOverview .credit-share span{display:block;height:100%;background:var(--accent2);border-radius:inherit}
+#pageOverview .realm-card:has(.credit-share) .tw-card-metrics{margin-top:auto}
+#recentCompact[aria-pressed="true"]{background:var(--accent)!important;color:white!important;border-color:transparent!important}
+#recentTimings:not([hidden]){padding:9px 12px;border-radius:8px;background:var(--accent-soft);display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin:12px 0;font-size:12px;color:var(--dim)}
+#recentTimings b{font-variant-numeric:tabular-nums;color:var(--fg);margin-left:4px}
+#recentTimings strong{font-weight:600;color:var(--accent)}
+#recent.compact-requests tr > :is(:nth-child(3),:nth-child(5),:nth-child(6),:nth-child(n+10):nth-child(-n+14),:nth-child(16)){display:none!important}
+#recent.compact-requests table{min-width:0!important;width:100%}
+#recent.compact-requests td.c-model{white-space:normal;overflow-wrap:anywhere;font-weight:600}
+#recent.compact-requests tbody tr:hover{background:var(--panel2)}
+footer .log-path{display:inline-block;vertical-align:top;max-width:100%;overflow-wrap:anywhere}
+footer .log-path summary{cursor:pointer;color:var(--accent)}
+#accountsBody #accountToolbar{flex-wrap:wrap;overflow:visible;gap:6px}
+#accountsBody #accountToolbar .tb-group{flex-wrap:wrap;min-width:0;max-width:100%;gap:4px}
+#accountsBody #btnAcctMore{display:inline-flex;align-items:center;justify-content:center;width:auto;gap:6px}
+#accountsBody #acctAdvancedTools.is-collapsed{display:none}
+@media(min-width:641px){
+  #accountToolbar #acctAdvancedTools:not(.is-collapsed){display:flex;flex:1 0 100%;flex-wrap:wrap;gap:6px}
+  #accountToolbar .tb-quick{margin-left:auto}
+  #accountToolbar button{min-height:32px;padding:5px 9px}
+  #recent.compact-requests :is(td,th){font-size:13px!important;padding:11px 8px!important}
+  #accounts td:nth-child(6) > .badge{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+  #accounts .acct-actions-row{flex-wrap:wrap!important}
+  #accounts .acct-actions-col{min-width:0!important}
+}
+@media(max-width:640px){
+  #accountsBody .acct-filterbar,#recentRequestsSection .recent-filterbar{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  :is(.acct-filterbar,.recent-filterbar) .console-search{grid-column:1/-1}
+  #accountsBody .acct-filterbar > *,#recentRequestsSection .recent-filterbar > *{min-width:0!important;width:100%!important;max-width:100%}
+  #accountsBody #accountToolbar button{min-height:36px}
+  #accountsBody #accountToolbar .tb-quick{flex:1 0 100%;justify-content:space-between}
+  #recentTimings:not([hidden]){gap:6px 12px}
+  #recentTimings strong{flex-basis:100%}
+  #recent.compact-requests tbody tr{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px}
+  #recent.compact-requests tbody tr td{grid-column:auto;min-width:0;gap:4px;white-space:normal;align-items:center;font-size:12px!important;padding:0!important}
+  #recent.compact-requests tbody tr td:is(:nth-child(1),:nth-child(2),:nth-child(7))::before{content:none}
+  #recent.compact-requests td.c-model{grid-area:1/1!important;font-size:14px!important}
+  #recent.compact-requests tbody tr td:nth-child(7){grid-area:1/2;justify-content:flex-end}
+  #recent.compact-requests tbody tr td:is(:nth-child(4),:nth-child(9),:nth-child(17)){display:none!important}
+  #recent.compact-requests tbody tr td:nth-child(15){grid-column:1/-1}
+}
+</style>
+<style>
+#pulse{display:none}
+html[data-ui="next"] #pulse{display:grid;grid-template-columns:minmax(0,2fr) minmax(250px,1fr);gap:16px;margin:16px 0}
+#pulse:has(#pulseHealth[hidden]){grid-template-columns:minmax(0,1fr)}
+#pulse section{min-width:0;margin:0;padding:18px 20px}
+.pulse-head,.pulse-caption,.pulse-count,#accountSheet header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#pulse h2,#accountSheet h2{margin:0;font-size:16px}
+#pulseMetrics,.sheet-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+#pulseMetrics button,#accountSheet .sheet-kpis div{background:var(--panel2);padding:8px 12px;border-radius:10px;text-align:left;color:var(--dim);border:1px solid transparent;box-shadow:none;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+#pulseMetrics button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+#pulseMetrics b,.sheet-kpis b{display:block;margin-top:4px;font-size:18px;color:var(--fg);font-variant-numeric:tabular-nums}
+#pulsePlot{display:flex;align-items:stretch;height:94px;gap:2px;background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 33%);color:var(--dim);font-size:13px}
+#pulseAxis{display:flex;justify-content:space-between;color:var(--dim);font-size:11px;margin-top:4px;font-variant-numeric:tabular-nums}
+#pulsePlot .pulse-bar{flex:1;min-width:0;cursor:pointer;display:flex;align-items:flex-end;position:relative}
+.pulse-bar i{display:block;width:100%;border-radius:4px 4px 0 0;background:var(--accent);opacity:.72}
+.pulse-bar:is(:focus,:hover) i{opacity:1}
+.pulse-bar:is(:focus,:hover){background:var(--accent-soft)}
+.pulse-caption{color:var(--dim);margin-top:8px;font-size:12px}
+#pulseValue{font-variant-numeric:tabular-nums;color:var(--fg)}
+.pulse-track{display:flex;overflow:hidden;border-radius:8px;height:10px;margin:28px 0 16px;background:var(--line)}
+.pulse-count{padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}
+.pulse-count:last-child{border:0}
+.pulse-count span:before{content:"";display:inline-block;width:8px;height:8px;margin-right:9px;border-radius:50%;background:var(--mark)}
+#accounts button.pulse-name{background:none;color:var(--accent);padding:3px 0;box-shadow:none;border:none;font:inherit;font-weight:600;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#accounts button.pulse-name:hover{text-decoration:underline}
+#accountSheet{position:fixed;inset:0 0 0 auto;margin:0;width:min(460px,100%);max-width:100%;height:100%;max-height:100%;padding:24px;border:0;border-left:1px solid var(--line);background:var(--panel);color:var(--fg);box-sizing:border-box;overflow:auto}
+#accountSheet::backdrop{background:rgba(10,16,35,.36)}
+#accountSheet h3{margin:24px 0 8px;font-size:16px;overflow-wrap:anywhere}
+#accountSheet dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;font-size:13px}
+#accountSheet dt,#sheetRequests small{color:var(--dim)}
+#accountSheet dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#sheetRequests article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;border-top:1px solid var(--line);padding:14px 0;overflow-wrap:anywhere;font-size:13px}
+#sheetRequests article span{text-align:right}
+@media(max-width:960px){
+  html[data-ui="next"] #pulse{grid-template-columns:minmax(0,1fr);gap:10px}
+  #pulse section,#accountSheet{padding:14px}
+  #pulseMetrics button,#accountSheet .sheet-kpis div{padding:7px}
+  #pulseMetrics b,.sheet-kpis b{font-size:15px}
+  .pulse-track{margin:14px 0 8px}
+  .pulse-count{padding:6px 0}
+  #pulsePlot{height:74px}
+}
+</style>
+<style>
+#pulse #liveStrip{grid-column:1/-1;display:grid;grid-template-columns:1.4fr repeat(3,minmax(0,1fr)) auto;gap:14px;align-items:center}
+#liveStrip div:not(.live-title){border-left:1px solid var(--line);padding-left:16px}
+#liveStrip span,#liveStrip small,#logGroups small,#safeView small{font-size:12px;color:var(--dim)}
+#liveStrip b,#safeView b{display:block;font-size:19px;line-height:1.4;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#liveStrip .live-title h2:before{display:inline-block;content:"";width:8px;height:8px;background:var(--dim);border-radius:50%;margin-right:7px}
+#liveStrip.online .live-title h2:before{background:var(--accent2)}
+#recent button.request-link{border:0;background:none;box-shadow:none;color:var(--accent);font:inherit;white-space:inherit;overflow-wrap:anywhere;text-align:inherit;padding:3px 0}
+#recent button.request-link:hover{text-decoration:underline}
+#requestSheet,#safeView{box-sizing:border-box;background:var(--panel);color:var(--fg);padding:24px;border:none;margin:0;position:fixed;inset:0 0 0 auto;max-height:100%;height:100%;max-width:100%;overflow:auto}
+#requestSheet{width:min(465px,100%)}
+#requestSheet::backdrop{background:rgba(10,16,35,.36)}
+#requestSheet h2,#safeView h2{font-size:18px;margin:0}
+#requestSheet dl{display:grid;grid-template-columns:1fr 1.6fr;gap:0 14px;font-size:13px}
+#requestSheet :is(dt,dd){border-bottom:1px solid var(--line);padding:10px 0;margin:0;overflow-wrap:anywhere}
+#requestSheet dt{color:var(--dim)}
+#requestSheet dd{text-align:right;font-variant-numeric:tabular-nums}
+#safeView{width:100%;background:var(--panel2)}
+#safeView::backdrop{background:#101827}
+#safeView .safe-box{max-width:780px;margin:8vh auto;padding:24px;background:var(--panel);border-radius:16px;border:1px solid var(--line)}
+#safeView .safe-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:24px}
+#safeView .safe-stats div{background:var(--panel2);padding:16px;border-radius:12px}
+#safeView b{font-size:24px;margin-top:6px}
+#logGroups{margin:10px 0;padding:10px 14px;border:1px solid var(--line);background:var(--panel);border-radius:10px;font-size:13px}
+#logGroups summary{cursor:pointer;font-weight:600}
+#logGroupCount{color:var(--warn);margin-left:6px}
+#logGroupList{display:flex;flex-wrap:wrap;gap:8px;max-height:160px;overflow:auto;margin-top:8px}
+#logGroupList button{font-size:12px;overflow-wrap:anywhere;max-width:100%;white-space:normal}
+@media(max-width:760px){
+  #pulse #liveStrip{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 5px}
+  #liveStrip .live-title{grid-column:span 2}
+  #liveStrip #snapshotOpen{grid-row:1;grid-column:3;white-space:normal;padding:6px;font-size:12px}
+  #liveStrip div:not(.live-title){border:0;padding:0}
+  #liveStrip b{font-size:15px}
+  #safeView .safe-stats{grid-template-columns:1fr}
+  #safeView,#safeView .safe-box,#requestSheet{padding:14px}
+  #safeView .safe-box{margin:0 auto}
+}
+</style>
+<style>
+#nextSidebar #quickOpen{display:flex;gap:9px;align-items:center;padding:10px 12px;margin:0 0 16px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);border-radius:10px;box-shadow:none;font:inherit;font-size:13px}
+#quickOpen svg,#railToggle svg{width:17px;height:17px;flex-shrink:0}
+#quickOpen kbd,#quickDialog kbd{font:11px var(--mono,monospace);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:3px 6px;color:var(--dim)}
+#quickOpen kbd{margin-left:auto}
+#railToggle span:not([hidden]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#railToggle[aria-expanded=false] svg{transform:scaleX(-1)}
+#railToggle,#chooseCols{display:none}
+@media(min-width:861px){
+  html[data-ui="next"] #railToggle{display:inline-flex;flex-shrink:0}
+  html[data-ui="next"] #nextPageTitle{font-size:20px}
+  html[data-ui="next"] #nextPageDesc{font-size:12px}
+  html[data-ui="next"] #nextSidebar .next-nav-item{font-size:14px;min-height:40px;box-shadow:none;gap:12px}
+  html[data-ui="next"] #nextSidebar .next-nav-group-label{font-size:11px;letter-spacing:.06em}
+  html[data-ui="next"] #nextSidebar .next-side-link{font-size:12px;min-height:34px}
+  html[data-ui="next"] #nextSidebar .next-brand-text b{font-size:16px}
+  html[data-ui="next"] #nextSidebar .next-brand-text span{font-size:11px}
+  html[data-ui="next"].small-rail #nextSidebar{width:72px;flex:0 0 72px;padding-inline:10px}
+  .small-rail #nextSidebar :is(.next-brand-text,.next-nav-group-label,#quickOpen kbd){display:none!important}
+  .small-rail #nextSidebar :is(.next-brand,.next-nav-item,.next-side-status,.next-side-link,#quickOpen){justify-content:center;padding-inline:0!important;gap:0!important;font-size:0!important}
+  .small-rail #nextSidebar .next-nav-item span,.small-rail #quickOpen span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .small-rail #nextSidebar .next-side-link svg{width:16px;height:16px;flex-basis:16px}
+  html[data-ui="next"] #pageOverview #cards .card .v{font-size:26px;letter-spacing:-.02em}
+  html[data-ui="next"] #pageOverview #cards .card .k{font-size:13px}
+  html[data-ui="next"] #pageOverview .range-btn{font-size:12px!important;min-height:28px}
+  html[data-ui="next"] #pageOverview #recentCompact{font-size:12px!important;min-height:32px}
+  html[data-ui="next"] #accountsBody #accountToolbar button{font-size:12px!important;min-height:34px}
+  html[data-ui="next"] #accounts table.account-cards{font-size:13px}
+  html[data-ui="next"] #accounts table.account-cards th{font-size:11px!important}
+  #accounts tbody tr:hover td{background:var(--panel2)}
+  #accounts .acct-actions-row button{min-height:28px}
+}
+@media(min-width:641px){
+  html[data-ui="next"] #accountsBody #chooseCols{display:inline-flex;gap:4px}
+  #chooseCols.is-custom{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+  #accounts table.account-cards{min-width:var(--acct-table-width,1086px)!important}
+  #accounts table.account-cards col{width:auto}
+  #accounts table.account-cards col.acct-col-actions{width:252px}
+  #accounts table.account-cards col.acct-col-check{width:32px}
+  #accounts table.account-cards col.acct-col-version{width:62px}
+  #accounts table.account-cards col.acct-col-activity{width:80px}
+  #accounts table.account-cards col.acct-col-weight{width:50px}
+  #accounts table.account-cards col.acct-col-reserve{width:60px}
+  #accounts table.account-cards col.acct-col-tags{width:126px}
+  #accounts.hide-col-2 table.account-cards :is(th,td):nth-child(3){left:32px}
+  #accounts table.account-cards :is(td,th):nth-child(9){padding-inline:3px!important}
+  #accounts table.account-cards td:nth-child(2){white-space:normal!important;overflow-wrap:anywhere}
+  #accounts table.account-cards td:nth-child(7) .cs-trigger{min-width:0;padding-inline:4px}
+  #accounts table.account-cards td:nth-child(5) .badge{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+  #accounts table.account-cards .acct-usage-sub{white-space:normal}
+  #accounts table.account-cards .acct-name-row{justify-content:flex-start}
+  #accounts table.account-cards th:nth-child(3){text-align:left!important;padding-left:12px!important}
+  #accounts table.account-cards button.pulse-name{font-size:13px!important}
+  #accounts table.account-cards .acct-actions-row button{padding-inline:6px!important}
+  #accounts table.account-cards .acct-actions-row{align-items:center}
+  #accounts table.account-cards th{white-space:normal!important;overflow-wrap:anywhere}
+  #accounts table.account-cards :is(.badge,.note-chip){font-size:10.5px!important}
+  #accounts table.account-cards td:nth-child(6) .badge{padding-inline:4px!important}
+  #accounts table.account-cards td:nth-child(5) .badge{padding-inline:5px!important}
+  #accounts table.account-cards td:nth-child(3){padding-inline:10px!important}
+  #accounts table.account-cards .acct-actions-row{gap:4px}
+  #accounts table.account-cards .acct-actions-row button{font-size:11px!important}
+  #accounts.hide-col-2 :is(col,th,td:not([colspan])):nth-child(2){display:none!important}
+  #accounts.hide-col-4 :is(col,th,td:not([colspan])):nth-child(4){display:none!important}
+  #accounts.hide-col-6 :is(col,th,td:not([colspan])):nth-child(6){display:none!important}
+  #accounts.hide-col-7 :is(col,th,td:not([colspan])):nth-child(7){display:none!important}
+  #accounts.hide-col-8 :is(col,th,td:not([colspan])):nth-child(8){display:none!important}
+  #accounts.hide-col-9 :is(col,th,td:not([colspan])):nth-child(9){display:none!important}
+  #accounts.hide-col-11 :is(col,th,td:not([colspan])):nth-child(11){display:none!important}
+}
+#quickDialog,#columnDialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:0 24px 80px #11182733;border-radius:18px;width:min(560px,94vw);max-height:85dvh;padding:18px;margin:10vh auto auto;box-sizing:border-box}
+#columnDialog{width:min(420px,94vw)}
+#quickDialog::backdrop,#columnDialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
+#quickQuery{width:100%;padding:13px 14px;border:1px solid var(--line);color:var(--fg);background:var(--panel2);border-radius:10px;font-size:16px}
+#quickQuery:focus{outline:2px solid var(--accent);outline-offset:1px}
+#quickHits{max-height:49vh;overflow-y:auto;margin:12px 0;overscroll-behavior:contain}
+#quickHits [role=option]{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer;min-height:42px;font-size:14px;padding:9px 14px;border-radius:9px;overflow-wrap:anywhere}
+#quickHits [role=option][aria-selected=true]{background:var(--accent-soft);color:var(--accent)}
+#quickHits small{flex-shrink:0;font-size:12px;color:var(--dim)}
+#quickHints{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);flex-wrap:wrap}
+#quickHints button{margin-left:auto}
+#columnDialog h2{margin:0;font-size:17px}
+#columnChoices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+#columnChoices label{display:flex;align-items:center;gap:9px;font-size:14px;background:var(--panel2);padding:12px;border-radius:9px;cursor:pointer}
+#columnChoices input{width:16px;height:16px;accent-color:var(--accent)}
+#columnDialog small{display:block;color:var(--dim);margin-top:6px}
+</style>
 </head>
 <body>
 <header>
@@ -9653,6 +10196,59 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
     </div>
   </div>
 </header>
+<aside id="conversionNotice" hidden aria-labelledby="conversionTitle">
+  <div class="conversion-row">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+      <ellipse cx="12" cy="5" rx="8" ry="3.5"/>
+      <path d="M4 5v14c0 4.6 16 4.6 16 0V5M4 12c0 4.6 16 4.6 16 0"/>
+    </svg>
+    <strong id="conversionTitle">SQLite 用量转换</strong>
+    <button type="button" id="conversionToggle" aria-controls="conversionDetail" aria-expanded="true">收起提醒</button>
+  </div>
+  <div class="conversion-row conversion-stage-row">
+    <span id="conversionStage" role="status" aria-live="polite"></span>
+    <b id="conversionPercent"></b>
+  </div>
+  <progress id="conversionBar" max="100" aria-labelledby="conversionStage"></progress>
+  <div class="conversion-detail" id="conversionDetail">
+    <div id="conversionCounts"><span>已导入请求</span><b id="conversionRows"></b><span>已跳过</span><b id="conversionSkipped"></b></div>
+    <div id="conversionHint"></div>
+  </div>
+</aside>
+<dialog id="legacyRestore" aria-labelledby="legacyRestoreTitle" aria-describedby="legacyRestoreDesc">
+  <h2 id="legacyRestoreTitle">恢复旧版备份时同时转换为 SQLite？</h2>
+  <p id="legacyRestoreDesc">重启后将替换当前数据，登录时可能需要备份中的面板密码。转换会先在临时目录校验，失败时保留当前数据。</p>
+  <div class="upgrade-summary">
+    <p>选择转换后，历史请求、Token 和积分将存入 SQLite，后续不再写入 JSONL。账号和系统配置保留 JSON 格式。</p>
+  </div>
+  <div class="upgrade-actions">
+    <button type="button" class="sec" autofocus onclick="this.closest('dialog').close()">暂不恢复</button>
+    <button type="button" class="sec" onclick="chooseDataBackup(true,false)">仅按旧格式恢复</button>
+    <button type="button" onclick="chooseDataBackup(true,true)">恢复并转换</button>
+  </div>
+</dialog>
+<dialog id="usageUpgrade" aria-labelledby="usageUpgradeTitle" aria-describedby="usageUpgradeDesc usageUpgradeBackup">
+  <div class="upgrade-kicker">
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+      <ellipse cx="12" cy="5" rx="8" ry="3.5"/>
+      <path d="M4 5v14c0 4.6 16 4.6 16 0V5M4 12c0 4.6 16 4.6 16 0"/>
+    </svg>
+    <span>用量存储升级</span>
+  </div>
+  <h2 id="usageUpgradeTitle">将全部用量记录转为 SQLite？</h2>
+  <p id="usageUpgradeDesc">重启时转换历史请求、Token 和积分，后续只写入 SQLite。</p>
+  <div class="upgrade-summary">
+    <div><span>已有用量记录</span><b id="usageUpgradeSize"></b><span class="upgrade-keep">保留原文件</span></div>
+    <p id="usageUpgradeBackup">原文件将保留为回退副本，请预留数据库所需空间。</p>
+  </div>
+  <p class="upgrade-scope">此选择对整个网关生效。转换前请先导出全量备份。</p>
+  <div id="usageUpgradeMsg" role="status"></div>
+  <div class="upgrade-actions">
+    <button type="button" class="sec" id="usageLater" autofocus onclick="this.closest('dialog').close()">下次再说</button>
+    <button type="button" class="sec" id="usageKeep" onclick="decideUsageUpgrade(false)">继续使用 JSONL</button>
+    <button type="button" id="usageConvert" onclick="decideUsageUpgrade(true)">转换并启用</button>
+  </div>
+</dialog>
 <!-- 面板闸门默认可见（fail-closed）。看板骨架是静态标记，闸门若初始 display:none，
      首帧会先把整块看板画出来、等 /panel/status 回来才盖住：无痕窗口 / 首次访问每次
      都能看到「登录后的界面」闪一下。有会话令牌时由 <head> 里那段首帧判定先隐藏
@@ -9688,6 +10284,10 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
       <div class="next-brand-mark">W</div>
       <div class="next-brand-text"><b>WorkBuddy</b><span>gateway console</span></div>
     </div>
+    <button type="button" id="quickOpen" aria-haspopup="dialog" title="快捷搜索">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <span>快捷搜索</span><kbd>Ctrl K</kbd>
+    </button>
     <div class="next-nav-label">工作台</div>
     <nav class="next-nav" id="nextNav" data-grouped="1">
     <div class="next-nav-group">
@@ -9770,6 +10370,10 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
       <div class="next-topbar-left">
         <button type="button" id="nextMenuBtn" class="next-icon-btn next-menu-btn" onclick="nextOpenSidebar()" aria-label="打开导航">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <button type="button" id="railToggle" aria-expanded="true" aria-controls="nextSidebar" class="next-icon-btn" title="折叠侧栏">
+          <svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16m8-11-3 3 3 3"/></svg>
+          <span>折叠侧栏</span><span hidden>展开侧栏</span>
         </button>
         <div class="next-page-heading">
           <div id="nextPageTitle">总览</div>
@@ -9860,6 +10464,7 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
         </div>
         <span id="tabIntlKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
+      <div class="credit-share" hidden aria-hidden="true"><span id="shareIntl"></span></div>
     </div>
 
     <!-- 卡片 2: 国内版 (China) -->
@@ -9877,6 +10482,7 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
         </div>
         <span id="tabCnKeyBadge" class="badge warn mini">0 个 Key</span>
       </div>
+      <div class="credit-share" hidden aria-hidden="true"><span id="shareCn"></span></div>
     </div>
 
     <!-- 卡片 3: CodeArts (华为云) -->
@@ -9958,6 +10564,39 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
     <div class="cards" id="raccoonCards"></div>
   </div>
 
+  <div id="pulse">
+    <section id="liveStrip" title="网关进程启动后记录的已完成请求与 Token，聊天并发为当前占用与上限">
+      <div class="live-title"><h2>网关实时负载</h2><small>全部出口 · 最近 60 秒</small></div>
+      <div><span>RPM</span><b id="liveRpm">—</b></div>
+      <div><span>TPM</span><b id="liveTpm">—</b></div>
+      <div><span>聊天并发</span><b id="liveChats">—</b></div>
+      <button class="sec" id="snapshotOpen" aria-haspopup="dialog">隐私截图</button>
+    </section>
+    <section class="pulse-series">
+      <div class="pulse-head">
+        <h2>用量趋势</h2>
+        <div class="tw-segment" id="pulseRange">
+          <button class="range-btn active" data-window="today" aria-pressed="true">今天</button>
+          <button class="range-btn" data-window="week" aria-pressed="false">本周</button>
+          <button class="range-btn" data-window="month" aria-pressed="false">本月</button>
+        </div>
+      </div>
+      <div id="pulseMetrics">
+        <button data-metric="requests" aria-pressed="true"><span>完成请求</span><b>—</b></button>
+        <button data-metric="total_tokens" aria-pressed="false"><span>Token</span><b>—</b></button>
+        <button data-metric="errors" aria-pressed="false"><span>未完成请求</span><b>—</b></button>
+      </div>
+      <div id="pulsePlot"></div><div id="pulseAxis" aria-hidden="true"></div>
+      <div class="pulse-caption"><span>按网关时间</span><output id="pulseValue"></output></div>
+    </section>
+    <section id="pulseHealth">
+      <div class="pulse-head"><h2>账号概况</h2><button class="sec mini" onclick="nextGo('accounts')">查看账号</button></div>
+      <div class="pulse-track" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="pulse-count"><span>可用</span><b>—</b></div>
+      <div class="pulse-count"><span>需关注</span><b>—</b></div>
+      <div class="pulse-count"><span>已停用</span><b>—</b></div>
+    </section>
+  </div>
   <div class="console-insights" id="consoleInsights">
     <div class="console-insight">
       <div class="console-insight-head"><h2>请求 Token 分布</h2><span class="console-insight-note" id="consoleUsageNote">当前页请求</span></div>
@@ -9982,6 +10621,7 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
     <div class="tw-section-head">
       <h2 class="tw-section-title">请求列表<em id="recentRealmTag" class="tw-realm-tag"></em><em id="recentCount"></em></h2>
       <div class="tw-inline-actions">
+        <button type="button" id="recentCompact" class="sec mini" aria-controls="recent" aria-pressed="false">简洁视图</button>
         <span class="tw-help-tight">显示条数:</span>
         <div class="tw-segment">
           <button class="range-btn" id="btnRecentLimit10" onclick="setRecentLimit(10)">10</button>
@@ -10019,6 +10659,11 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
       </select>
       <span class="console-filter-count" id="recentFilterCount">当前页全部记录</span>
       <button type="button" class="sec mini" onclick="clearRecentFilters()">清除筛选</button>
+    </div>
+    <div id="recentTimings" hidden title="仅统计当前页筛选后有有效耗时的请求">
+      <strong>当前页耗时</strong>
+      <span><span>首字中位数</span> <b id="recentMedian"></b></span>
+      <span><span>总耗时 P95</span> <b id="recentP95"></b></span>
     </div>
     <div id="recent" class="table-wrap"></div>
     <div id="recentPagination" class="tw-pagination">
@@ -10275,6 +10920,7 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
         <option value="401">401 · 凭证失效</option>
         <option value="429">429 · 限流</option>
       </select>
+      <button id="chooseCols" class="sec mini" type="button" aria-haspopup="dialog">显示列</button>
       <span class="console-filter-count" id="accountFilterCount">全部账号</span>
       <button type="button" class="sec mini" onclick="clearAccountFilters()">清除筛选</button>
     </div>
@@ -10307,12 +10953,10 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
     <button class="sec" onclick="fetchCredits(this)" title="有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果的全部账号">刷新积分</button>
     <button class="sec" onclick="refreshAccounts(this)" title="逐个刷新上游访问凭证（相当于对每个账号点一次「刷新凭证」）；有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果的全部账号">刷新凭证</button>
     <button class="sec" onclick="testAccounts(this)" title="逐个真发一条最小请求，并同时检查本机到上游的网络：能分清「账号坏了」和「本机断网了」，测试通过还会清掉该账号的熔断/降权计数；有勾选时只测勾选的账号，没有勾选时测当前筛选结果的全部账号">测试</button>
-    <!-- 移动端把批量操作默认收起：一次铺开太多按钮，账号列表被推到首屏之外。
-         箭头按钮跟「测试」同排，点开才显示下面的批量操作组；桌面端始终展开
-         （.tb-advanced 用 display:contents 透明化，布局与以前一致）。 -->
+    <!-- 批量操作按需展开，避免工具栏横向溢出。 -->
     <button class="sec tb-more-toggle" id="btnAcctMore" aria-expanded="false"
             aria-controls="acctAdvancedTools" onclick="toggleAcctAdvanced(this)"
-            title="展开 / 收起批量操作"><span class="tb-more-chev" aria-hidden="true"></span></button>
+            title="展开 / 收起批量操作"><span>批量操作</span><span class="tb-more-chev" aria-hidden="true"></span></button>
     </div>
     <!-- 开启号池隔离后显示号池筛选和移动操作。 -->
     <div class="tb-group tb-pool" id="poolToolsGroup" hidden>
@@ -12536,6 +13180,46 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
       <section data-cat="limits" data-settings-group="stability">
         <div class="tw-section-head">
           <div>
+            <h2 class="tw-section-title">上游正文响应超时 <em id="setBodyTimeoutState"></em></h2>
+            <div class="tw-help">
+              流式请求：首包后相邻数据之间的最大空闲；非流式请求：拿到响应头后等待正文读完的总上限（秒）。超时后先<b>同账号、同模型</b>重试一次，仍超时再换账号、同模型重试。默认 300。
+            </div>
+            <div class="tw-help">
+              覆盖优先级：模型×思考强度 &gt; 模型 &gt; 思考强度 &gt; 全局。留空表示跟随上一级。
+            </div>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row">
+              <input id="setBodyTimeout" type="number" min="1" step="1" style="width:90px">
+              秒
+            </label>
+            <button onclick="saveBodyTimeout(this)">保存</button>
+          </div>
+        </div>
+        <div class="tw-settings-grid" style="margin-top:8px">
+          <div class="tw-field">
+            <div class="tw-field-label">按思考强度（秒，留空跟随全局）</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <label class="tw-check-row">low <input id="setBodyTimeoutLow" type="number" min="1" step="1" style="width:72px"></label>
+              <label class="tw-check-row">medium <input id="setBodyTimeoutMedium" type="number" min="1" step="1" style="width:72px"></label>
+              <label class="tw-check-row">high <input id="setBodyTimeoutHigh" type="number" min="1" step="1" style="width:72px"></label>
+              <label class="tw-check-row">max <input id="setBodyTimeoutMax" type="number" min="1" step="1" style="width:72px"></label>
+            </div>
+          </div>
+          <div class="tw-field tw-field-wide">
+            <div class="tw-field-label">按模型（每行 model=秒）</div>
+            <textarea id="setBodyTimeoutModels" class="tw-control tw-textarea" placeholder="hy4flash-free=300&#10;deepseek-v4.1-flash=180"></textarea>
+          </div>
+          <div class="tw-field tw-field-wide">
+            <div class="tw-field-label">模型×思考强度（每行 model|effort=秒）</div>
+            <textarea id="setBodyTimeoutCross" class="tw-control tw-textarea" placeholder="hy4flash-free|high=420&#10;deepseek-v4.1-flash|max=600"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <section data-cat="limits" data-settings-group="stability">
+        <div class="tw-section-head">
+          <div>
             <h2 class="tw-section-title">账号级并发上限 <em id="setAccountConcurrentState"></em></h2>
             <div class="tw-help">
               一个上游账号同时最多接几个请求。0 = 不限（默认，跟没这个功能一样）；1 = 一个账号同时只接一个；N = 一个账号最多同时接 N 个。
@@ -12576,6 +13260,40 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
               启用更稳的会话键
             </label>
             <button onclick="saveAffinityStableKey(this)">保存</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="usageDbSection" data-cat="system" data-settings-group="system">
+        <div class="tw-section-head">
+          <div>
+            <h2 class="tw-section-title">用量存储 <em id="usageDbState"></em></h2>
+            <div class="tw-help">SQLite 模式下用量直接入库，停止写入 JSONL。旧版数据可在重启时转换。</div>
+          </div>
+          <div class="tw-form-actions" id="usageDbActions">
+            <label class="tw-check-row">
+              <input id="usageDbEnabled" type="checkbox" class="tw-check">
+              启用 SQLite
+            </label>
+            <button onclick="saveUsageDb(this)" class="tw-button-offset">保存</button>
+          </div>
+        </div>
+        <div id="usageDbDetails" hidden>
+          <div id="usageDbProgress" hidden>
+            <span id="usageDbPhase" role="status"></span>
+            <strong id="usageDbPercent"></strong>
+            <progress id="usageDbBar" max="100" aria-labelledby="usageDbPhase"></progress>
+          </div>
+          <div class="usage-db-metrics">
+            <div><span>已入库</span><b id="usageDbRows"></b></div>
+            <div><span>已跳过</span><b id="usageDbSkipped"></b></div>
+            <div><span>数据库占用</span><b id="usageDbSize"></b></div>
+            <div><span>首次备份</span><b id="usageDbBackup"></b></div>
+            <div><span>最近检查</span><b id="usageDbChecked"></b></div>
+          </div>
+          <div id="usageDbWarning" role="status" hidden>
+            <span>暂时使用 JSONL，服务会自动重试。</span>
+            <span id="usageDbHint"></span>
           </div>
         </div>
       </section>
@@ -12973,6 +13691,11 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
       </div>
     </div>
 
+    <details id="logGroups">
+      <summary><span>错误与警告汇总</span> <b id="logGroupCount">0</b></summary>
+      <small>按当前缓冲区的级别和模块分组，点击筛选</small>
+      <div id="logGroupList"></div>
+    </details>
     <!-- 筛选控制工具栏 -->
     <div class="layout-action-group log-filter-controls">
       <div style="display:inline-flex;gap:3px;background:var(--panel2);padding:3px;border-radius:8px;border:1px solid var(--line)">
@@ -13012,7 +13735,7 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
     </div>
   </div>
 
-  <footer>每 5 秒自动刷新 · 数据来自本机反代 <span class="mono" id="logfile"></span></footer>
+  <footer>每 5 秒自动刷新 · 数据来自本机反代 <details class="log-path"><summary>日志路径</summary><span class="mono" id="logfile"></span></details></footer>
 </main>
 </div><!-- /console-shell -->
     </div><!-- /nextContent -->
@@ -13853,6 +14576,15 @@ function updateUI(){
   // 区域卡片：大字 = 可用积分（只算 isAcctActive——启用且未触发保留/限额
   // 护栏的账号，与旁边的 N/M 账号计数同一口径）；小字 = 总积分（全部账号
   // 含停用）。数字各挂各的节点，样式（大字/小字）由 HTML 决定。
+  // Available share of known total credits, not a remaining quota percentage.
+  function setCreditShare(id, available, total){
+    const fill = document.getElementById(id);
+    if(!fill || !fill.parentElement) return;
+    fill.parentElement.hidden = !(total > 0 && Number.isFinite(available));
+    if(!fill.parentElement.hidden) fill.style.width = Math.min(100, Math.max(0, 100 * available / total)) + '%';
+  }
+  setCreditShare('shareIntl', hasIntlAvail ? intlAvailCred : null, intlCred);
+  setCreditShare('shareCn', hasCnAvail ? cnAvailCred : null, cnCred);
   const elIntlCred = document.getElementById("tabIntlCredits");
   if(elIntlCred) elIntlCred.textContent = hasIntlCred ? fmt(intlCred) : "—";
   const elIntlAvail = document.getElementById("tabIntlAvailCred");
@@ -13940,6 +14672,7 @@ function updateUI(){
 // 出来，第一次 loadAccounts() 会画。
 function setViewRealm(r){
   window.VIEW_REALM = r;
+  if(window.refreshPulse) window.refreshPulse();
   if(typeof window.syncHeaderViewPill === 'function') window.syncHeaderViewPill();
   renderDisabled();
 }
@@ -17980,7 +18713,7 @@ function colKind(id, i, rows, nCols){
 }
 
 /* 按当前选中的列重排表体。返回各列的类型（给账号表分页记下全量口径用）。 */
-function applyTableSort(id, rootEl){
+function applyTableSort(id, rootEl, force){
   if(SORT_DENY_TABLES.has(id)) return;
   // rootEl：账号表分页时先在一个游离节点里把全部账号排好再切页（见 renderAccounts），
   // 那张表不在文档里，按 id 取不到。
@@ -18013,6 +18746,15 @@ function applyTableSort(id, rootEl){
   const fixedKinds = (id === 'accounts' && !rootEl) ? ACCT_FIXED_KINDS : null;
   const kinds = (fixedKinds && fixedKinds.length === ths.length)
     ? fixedKinds : ths.map((th, i) => colKind(id, i, body, ths.length));
+  // 账号表是 5 秒重绘的：以 localStorage 里用户点过的选择为准，
+  // 防止内存态被别的渲染路径改掉后，自动刷新把顺序变成另一列（如“活动逆序”）。
+  if(id === 'accounts'){
+    try{
+      const raw = localStorage.getItem(SORT_KEY_PREFIX + id);
+      const m = raw && /^(\d+):(asc|desc)$/.exec(raw);
+      if(m) SORT_STATE[id] = {col: Number(m[1]), dir: m[2]};
+    }catch(e){}
+  }
   const st = SORT_STATE[id] || null;
   ths.forEach((th, i) => {
     const kind = kinds[i];
@@ -18051,7 +18793,7 @@ function applyTableSort(id, rootEl){
         '<span class="' + cls + '" aria-hidden="true">' + want + '</span>');
     }
   });
-  if(fixedKinds || !st || !kinds[st.col]) return kinds;
+  if((fixedKinds && !force) || !st || !kinds[st.col]) return kinds;
   const kind = kinds[st.col];
   const dir = st.dir === 'asc' ? 1 : -1;
   const sorted = units.slice(pinN)
@@ -18087,7 +18829,7 @@ function applyAllTableSorts(){
   if(!document.querySelectorAll) return;
   Array.from(document.querySelectorAll('table')).forEach(t => {
     const id = sortTableId(t);
-    if(id) applyTableSort(id);
+    if(id) applyTableSort(id, null, id === 'accounts');
   });
 }
 
@@ -19195,7 +19937,7 @@ function accountRow(a){
     + '<td style="text-align:center" data-label="账号">'
     // 账号列保持极简：只展示昵称（与静态 API Key 标识 / 报错）；完整 UID、来源与设备码收进悬停提示。
     +   '<div class="acct-name-row">'
-    +     '<span class="acct-name" data-tip="' + esc(nameTip) + '">' + esc(a.nickname) + '</span>'
+    +     '<button type="button" class="acct-name pulse-name" aria-haspopup="dialog" data-account="' + esc(String(a.uid)) + '" data-tip="' + esc(nameTip) + '">' + esc(a.nickname || a.uid) + '</button>'
     // 静态 API Key 账号：没有登录身份，也没有签到/成长体系，标出来省得当成
     // 普通 OAuth 号去点「重新登录」。悬停给出脱敏后的凭证，方便对上是哪一把。
     +     (a.apiKey
@@ -19409,6 +20151,7 @@ function filteredAccountsForBulk(){
   // and every display filter. Selecting a filtered result must never reach
   // accounts the operator cannot currently see.
   let list = accountsInView();
+  if(window.refreshPulseHealth) window.refreshPulseHealth();
   if(POOL_FILTER !== 'all'){
     list = list.filter(a => String(a.poolScope || 'text') === POOL_FILTER);
   }
@@ -20312,9 +21055,7 @@ function toggleAcctSelAll(box){
   toast((on ? '已全选 ' : '已取消全选 ') + scope.length + ' 个筛选结果账号', 'ok');
 }
 
-// 移动端「批量操作」折叠开关。桌面端 .tb-advanced 是 display:contents，
-// 这里加的 is-collapsed 不生效（见 CSS），所以两端口径一致：状态只存在 DOM 上，
-// 不写 localStorage，刷新后回到「收起」。
+// 两端共用批量操作开关，刷新后收起。
 function toggleAcctAdvanced(btn){
   const box = document.getElementById('acctAdvancedTools');
   if(!box) return;
@@ -22169,6 +22910,7 @@ async function refreshInner(gen, polled){
     return;
   }
 
+  if(window.refreshPulse) window.refreshPulse();
   const t = usage;
   const metaEl = document.getElementById('meta');
   if(metaEl) metaEl.innerHTML = '';
@@ -22304,10 +23046,16 @@ async function refreshInner(gen, polled){
         const costKey = PRICING_ON ? costRowKey(r, i) : '';
         if(costKey) COST_TIP_ROWS.set(costKey, r);
         return '<tr>'
-        + '<td class="mono c-time" data-label="时间">' + esc((r.iso||'').replace('T',' ').slice(5)) + '</td>'
+        + '<td class="mono c-time" data-label="时间"><button class="request-link" aria-haspopup="dialog" title="点击时间查看请求详情" data-row="' + i + '">' + esc((r.iso||'').replace('T',' ').slice(5) || '请求详情') + '</button></td>'
         + '<td class="mono c-model" data-label="模型">' + esc(r.model)
+        +   (r.unified_name
+              ? ' <span class="badge mini" title="互备模型表（统一模型 / 出口映射）命中：对外名 ' + esc(r.unified_name) + ' → 实际模型 ' + esc(r.model) + '">对外名' + esc(r.unified_name) + '</span>'
+              : '')
         +   (r.fallback_from && r.fallback_from !== r.model
               ? ' <span class="badge mini warn" title="触发 6004 降级：原模型 ' + esc(r.requested_model || r.fallback_from) + ' → 实际服务 ' + esc(r.model) + '">降级自 ' + esc(r.requested_model || r.fallback_from) + '</span>'
+              : '')
+        +   (r.auto_retry
+              ? ' <span class="badge mini warn" title="上游流式中断（空闲超时，无正文），网关已自动换账号、同模型重试">上游中断自动重试</span>'
               : '')
         + '</td>'
         + '<td data-label="推理强度">' + (r.reasoning_effort ? ('<span class="badge-effort">' + esc(r.reasoning_effort) + '</span>') : '<span style="color:var(--dim)">—</span>') + '</td>'
@@ -22462,6 +23210,18 @@ function syncRecentFilterOptions(rows, accountsMap, meta){
     };
   }
 }
+function renderRecentTimings(rows){
+  const bar = document.getElementById('recentTimings');
+  if(!bar) return;
+  const samples = key => rows.map(r => r[key]).filter(n => Number.isFinite(n) && n > 0).sort((a,b) => a-b);
+  const first = samples('ttft_ms'), total = samples('elapsed_ms');
+  bar.hidden = !first.length && !total.length;
+  const mid = Math.floor(first.length / 2);
+  const median = first.length % 2 ? first[mid] : (first[mid-1] + first[mid]) / 2;
+  const format = n => !Number.isFinite(n) ? '—' : n < 1000 ? Math.round(n) + ' ms' : (n/1000).toFixed(2) + ' s';
+  document.getElementById('recentMedian').textContent = format(median);
+  document.getElementById('recentP95').textContent = format(total[Math.ceil(total.length * .95) - 1]);
+}
 function renderRecentView(){
   if(!RECENT_RENDER) return;
   const q = RECENT_FILTERS.query.trim().toLowerCase();
@@ -22482,6 +23242,7 @@ function renderRecentView(){
     }
     count.textContent = parts.join(' · ');
   }
+  renderRecentTimings(rows);
   const box = document.getElementById('recent');
   if(!rows.length){
     box.innerHTML = '<div class="console-filter-empty"><span>当前页没有符合筛选条件的请求</span><button type="button" class="sec mini" onclick="clearRecentFilters()">清除筛选</button></div>';
@@ -22507,7 +23268,7 @@ function openRecentFailDetail(idx){
   const code = Number(r.status) > 0 ? String(Number(r.status)) : '';
   const pairs = [
     ['时间', String(r.iso || '').replace('T', ' ') || '—'],
-    ['模型', (r.model || '—') + (r.fallback_from && r.fallback_from !== r.model ? ('（降级自 ' + (r.requested_model || r.fallback_from) + '）') : '')],
+    ['模型', (r.model || '—') + (r.unified_name ? ('（对外名 ' + r.unified_name + '）') : '') + (r.fallback_from && r.fallback_from !== r.model ? ('（降级自 ' + (r.requested_model || r.fallback_from) + '）') : '') + (r.auto_retry ? '（上游中断自动重试）' : '')],
     ['账号', (RECENT_RENDER.acctName(r.account) || '—') + (r.account ? '（' + String(r.account).slice(0, 8) + '…）' : '')],
     ['API Key', r.key_name || r.key || '—'],
     ['HTTP 状态', code || '—'],
@@ -22721,6 +23482,13 @@ function panelNeedsLogin(){
 }
 
 function panelSessionLost(){
+  if(window.stopUsageNotice) window.stopUsageNotice();
+  if(window.clearUsageBoard) window.clearUsageBoard();
+  const upgrade = document.getElementById('usageUpgrade');
+  if(upgrade && upgrade.hasAttribute('open')) upgrade.close();
+  if(window.closeQuickTools) window.closeQuickTools();
+  if(window.clearLiveUsage) window.clearLiveUsage();
+  if(window.clearPulse) window.clearPulse();
   // The session this tab holds is no longer valid - the gateway restarted,
   // or the token expired. Drop it and stop every poller: leaving them
   // running means each tick fails, re-opens the gate and logs another 401
@@ -22802,6 +23570,8 @@ async function submitPanelLogin(){
 }
 
 async function panelLogout(){
+  if(window.stopUsageNotice) window.stopUsageNotice();
+  if(window.clearUsageBoard) window.clearUsageBoard();
   try { await postJSON('/panel/logout', {}); } catch(e) {}
   PANEL_READY = false;
   PANEL_TIMERS.forEach(t => clearInterval(t));
@@ -22856,6 +23626,7 @@ async function startDashboard(){
   // <select> 的旧值恢复回 DOM。两边都清掉，状态与控件才一致。
   resetAccountFilters();
   // 设置与区域各自独立，并行拉取省掉一趟串行往返；两边都落定后再启动次要目录。
+  const tabAtLogin = currentMainTab;
   const settingsPromise = loadSettings(false, {deferSecondary: true});
   await initRealm();
   await settingsPromise;
@@ -22864,7 +23635,9 @@ async function startDashboard(){
   if(window.__NEXT_UI__) applyAccountsTabLayout(true);
   const initialTab = MAIN_TABS.includes(window.__MAIN_TAB__)
     ? window.__MAIN_TAB__ : (window.__NEXT_UI__ ? 'overview' : 'gateway');
-  if(initialTab === 'analytics') switchMainTab(initialTab);
+  if(currentMainTab === tabAtLogin){
+    if(initialTab === 'analytics') switchMainTab(initialTab);
+  }
   // 成长任务那条走上游、约 2 秒，只服务「任务与福利」页，而且它自己渲染。原来
   // 它在这一批 Promise.all 里，switchMainTab 因此被押到它后面——落在数据看板
   // 页签时，KPI 要等这两秒过去才开始发 /usage/analytics。这里只把它摘出来让它
@@ -22887,7 +23660,8 @@ async function startDashboard(){
   updateRecentLimitButtons();
   // The head script already resolved this before first paint; re-apply it
   // here so the data loaders for the active page actually run.
-  if(initialTab !== 'analytics') switchMainTab(initialTab);
+  // Startup requests may finish after the user has navigated elsewhere.
+  if(initialTab !== 'analytics' && currentMainTab === tabAtLogin) switchMainTab(initialTab);
   // 首屏把数据表接上排序：静态标记里就有的表不会被任何 loader 触发 render，
   // 轮询那条兜底要等 5 秒才轮到它。
   applyAllTableSorts();
@@ -24437,6 +25211,9 @@ function applyOutboundTlsStatus(tls){
 async function loadSettings(showToast, opts){
   try {
     const data = await getJSON('/settings');
+    if(opts && opts.deferSecondary && data.usage_upgrade_bytes > 0 && PANEL_READY){
+      offerUsageUpgrade(data.usage_upgrade_bytes);
+    }
     applyOutboundTlsStatus(data.outbound_tls);
     const pwdState = document.getElementById('setPwdState');
     if(pwdState){
@@ -24963,8 +25740,40 @@ async function loadSettings(showToast, opts){
         headerTimeoutState.textContent = headerTimeoutDefault ? '(默认 120 秒)' : '(' + headerTimeout + ' 秒)';
         headerTimeoutState.style.color = headerTimeoutDefault ? 'var(--dim)' : 'var(--accent2)';
       }
+      const upstreamCfg = data.upstream || {};
+      const bodyTimeout = upstreamCfg.body_timeout_seconds;
+      const bodyTimeoutInput = document.getElementById('setBodyTimeout');
+      if(bodyTimeoutInput){
+        bodyTimeoutInput.value = (typeof bodyTimeout === 'number') ? bodyTimeout : 300;
+      }
+      const bodyTimeoutState = document.getElementById('setBodyTimeoutState');
+      if(bodyTimeoutState){
+        const isDefault = (typeof bodyTimeout !== 'number') || bodyTimeout === 300;
+        bodyTimeoutState.textContent = isDefault ? '(默认 300 秒)' : '(' + bodyTimeout + ' 秒)';
+        bodyTimeoutState.style.color = isDefault ? 'var(--dim)' : 'var(--accent2)';
+      }
+      const byEffort = upstreamCfg.body_timeout_by_effort || {};
+      ['low','medium','high','max'].forEach(function(name){
+        const el = document.getElementById('setBodyTimeout' + name.charAt(0).toUpperCase() + name.slice(1));
+        if(el) el.value = (typeof byEffort[name] === 'number') ? byEffort[name] : '';
+      });
+      const modelsEl = document.getElementById('setBodyTimeoutModels');
+      if(modelsEl){
+        modelsEl.value = Object.keys(upstreamCfg.body_timeout_by_model || {})
+          .map(function(k){ return k + '=' + upstreamCfg.body_timeout_by_model[k]; }).join('\n');
+      }
+      const crossEl = document.getElementById('setBodyTimeoutCross');
+      if(crossEl){
+        crossEl.value = Object.keys(upstreamCfg.body_timeout_by_model_effort || {})
+          .map(function(k){ return k + '=' + upstreamCfg.body_timeout_by_model_effort[k]; }).join('\n');
+      }
       applyDeviceTokenStatus(data.device_token_status);
       applyDesktopChatCompat(data.desktop_chat_compat === true);
+      const usageBox = document.getElementById('usageDbEnabled');
+      if(usageBox){
+        usageBox.checked = data.usage_db_enabled === true;
+        showUsageIndex(data.usage_db || {state:'off'}, usageBox.checked);
+      }
       const logDbEnabled = data.log_db_enabled === true;
       const logDbEnabledInput = document.getElementById('setLogDbEnabled');
       if(logDbEnabledInput) logDbEnabledInput.checked = logDbEnabled;
@@ -26729,6 +27538,72 @@ async function saveHeaderTimeout(btn){
   }
 }
 
+/* 上游正文响应超时：全局 + effort / model / model|effort 覆盖。
+   只影响非流式请求的正文读取；流式仍走 idle 超时。 */
+function parseBodyTimeoutLines(text, cross){
+  const out = {};
+  (text || '').split(/\r?\n/).forEach(function(line){
+    const raw = line.trim();
+    if(!raw) return;
+    const eq = raw.indexOf('=');
+    if(eq <= 0) throw new Error('格式应为 key=秒：' + raw);
+    const key = raw.slice(0, eq).trim();
+    const val = Math.floor(Number(raw.slice(eq + 1).trim()));
+    if(!key) throw new Error('缺少键名：' + raw);
+    if(!isFinite(val) || val < 1 || val > 86400){
+      throw new Error('秒数应为 1–86400 的整数：' + raw);
+    }
+    if(cross && key.indexOf('|') <= 0){
+      throw new Error('交叉项格式应为 model|effort=秒：' + raw);
+    }
+    out[key] = val;
+  });
+  return out;
+}
+
+async function saveBodyTimeout(btn){
+  const el = document.getElementById('setBodyTimeout');
+  const globalValue = Math.floor(Number(el && el.value));
+  if(!isFinite(globalValue) || globalValue < 1 || globalValue > 86400){
+    toast('请输入 1–86400 的整数秒', 'bad');
+    return;
+  }
+  const byEffort = {};
+  for(const name of ['low','medium','high','max']){
+    const input = document.getElementById('setBodyTimeout' + name.charAt(0).toUpperCase() + name.slice(1));
+    const raw = input && input.value !== '' ? Math.floor(Number(input.value)) : null;
+    if(raw === null) continue;
+    if(!isFinite(raw) || raw < 1 || raw > 86400){
+      toast('思考强度 ' + name + ' 的秒数应为 1–86400', 'bad');
+      return;
+    }
+    byEffort[name] = raw;
+  }
+  let byModel, byCross;
+  try{
+    byModel = parseBodyTimeoutLines(document.getElementById('setBodyTimeoutModels').value, false);
+    byCross = parseBodyTimeoutLines(document.getElementById('setBodyTimeoutCross').value, true);
+  }catch(e){
+    toast(e.message, 'bad');
+    return;
+  }
+  if(btn) btn.disabled = true;
+  try{
+    await postJSON('/settings/save', {upstream: {
+      body_timeout_seconds: globalValue,
+      body_timeout_by_effort: byEffort,
+      body_timeout_by_model: byModel,
+      body_timeout_by_model_effort: byCross,
+    }});
+    toast('已保存：上游正文响应超时 ' + globalValue + ' 秒', 'ok');
+    loadSettings();
+  }catch(e){
+    toast('保存失败: ' + e.message, 'bad');
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
 /* ---- 设备 Token 与桌面 chat 兼容 ---- */
 function applyDeviceTokenStatus(status){
   status = status || {};
@@ -26864,6 +27739,253 @@ function fillCapInputMB(id, bytes){
   el.value = (bytes === null || bytes === undefined || bytes === '' || bytes <= 0)
     ? '' : String(Math.max(1, Math.round(bytes / 1048576)));
 }
+function offerUsageUpgrade(bytes){
+  const dialog = document.getElementById('usageUpgrade');
+  if(!dialog || dialog.open || typeof dialog.showModal !== 'function') return;
+  document.getElementById('usageUpgradeSize').textContent = usageIndexBytes(bytes);
+  document.getElementById('usageUpgradeMsg').textContent = '';
+  dialog.oncancel = event => {
+    if(dialog.getAttribute('aria-busy') === 'true') event.preventDefault();
+  };
+  dialog.showModal();
+}
+
+async function decideUsageUpgrade(enable){
+  const dialog = document.getElementById('usageUpgrade');
+  if(!PANEL_READY || !dialog.open || dialog.getAttribute('aria-busy') === 'true') return;
+  const msg = document.getElementById('usageUpgradeMsg');
+  const controls = dialog.querySelectorAll('button');
+  dialog.setAttribute('aria-busy','true');
+  controls.forEach(btn => { btn.disabled = true; });
+  msg.textContent = '正在保存选择…';
+  try {
+    const result = await postJSON('/settings/save', {usage_db_upgrade:enable});
+    if(!dialog.open || !PANEL_READY) return;
+    if(typeof result.usage_db_enabled !== 'boolean' || !result.usage_db) throw new Error();
+    const active = result.usage_db_enabled;
+    document.getElementById('usageDbEnabled').checked = active;
+    showUsageIndex(result.usage_db, active, enable && active);
+    dialog.close();
+    if(active !== enable) toast('其他页面已保存选择，已更新当前状态。', 'ok');
+    else if(!active) toast('已保留 JSONL，今后不再提示。', 'ok');
+    else if(result.usage_db.state === 'off') toast('已保存，请重启服务', 'ok');
+
+  } catch(e) {
+    msg.textContent = '未能保存选择，请重试。';
+  } finally {
+    dialog.removeAttribute('aria-busy');
+    controls.forEach(btn => { btn.disabled = false; });
+  }
+}
+
+function usageIndexBytes(bytes){
+  if(!bytes) return '—';
+  const unit = Math.min(3, Math.floor(Math.log2(bytes) / 10));
+  return (bytes / Math.pow(1024, unit)).toFixed(unit ? 1 : 0) + ' ' + ['B','KiB','MiB','GiB'][unit];
+}
+
+function renderUsageIndex(info, enabled){
+  const byId = id => document.getElementById('usageDb' + id);
+  const state = byId('State');
+  const mode = info.state;
+  const pending = enabled !== (mode !== 'off');
+  const labels = {off:'JSONL', syncing:'同步中', fallback:'已回退到 JSONL', ready:'SQLite'};
+  const actions = document.getElementById('usageDbActions');
+  if(actions) actions.hidden = !!info.primary;
+  state.dataset.mode = mode;
+  state.textContent = pending ? '重启后生效' : labels[mode];
+  byId('Details').hidden = mode === 'off';
+  if(mode === 'off') return;
+  byId('Rows').textContent = info.last_sync ? info.rows.toLocaleString() : '—';
+  byId('Skipped').textContent = info.last_sync ? info.skipped.toLocaleString() : '—';
+  byId('Skipped').dataset.warn = info.skipped ? '1' : '0';
+  byId('Size').textContent = usageIndexBytes(info.db_bytes);
+  if(byId('Backup').parentElement) byId('Backup').parentElement.hidden = !!info.primary;
+  byId('Backup').textContent = usageIndexBytes(info.backup_bytes);
+  if(byId('Checked').parentElement) byId('Checked').parentElement.hidden = !!info.primary;
+  byId('Checked').textContent = info.last_sync ?
+    new Date(info.last_sync * 1000).toLocaleTimeString([], {hour12:false}) : '—';
+  byId('Warning').hidden = mode !== 'fallback';
+  if(mode === 'fallback'){
+    byId('Hint').textContent = info.problem === 'OSError' || info.problem === 'PermissionError'
+      ? '请检查用量目录的可用空间和写入权限。' : '请查看运行日志，检查数据库文件是否可用。';
+  }
+  byId('Progress').hidden = mode !== 'syncing';
+  if(mode !== 'syncing') return;
+  const phase = {backup:'正在备份', check_backup:'正在校验备份', archive:'正在导入归档汇总',
+                 index:'正在建立索引', verify:'正在核对用量'};
+  byId('Phase').textContent = phase[info.phase] || (info.pending_bytes ? '待同步' : '同步中');
+  if(info.size && (info.phase === 'index' || info.phase === 'backup')){
+    const pct = Math.min(100, Math.floor(100 * info.done / info.size));
+    byId('Percent').textContent = pct + '%';
+    byId('Bar').value = pct;
+  } else {
+    byId('Percent').textContent = usageIndexBytes(info.pending_bytes);
+    byId('Bar').removeAttribute('value');
+  }
+}
+
+function conversionView(job){
+  const complete = job.phase === 'complete';
+  const retry = job.phase === 'retry';
+  const warning = retry || job.phase === 'offline' || (complete && job.skipped > 0);
+  const names = {
+    prepare:'正在准备转换', backup:'正在备份', check_backup:'正在校验备份',
+    archive:'正在导入归档汇总', index:'正在导入历史记录', verify:'正在核对用量',
+    retry:'转换暂停，等待重试', offline:'连接中断，正在重新获取进度',
+    complete:job.skipped ? '转换完成，部分记录已跳过' : '转换完成'
+  };
+  // Percentages describe the current byte-counted phase. Verification
+  // has no byte counter, so only the committed job can show a final 100%.
+  const measured = (job.phase === 'backup' || job.phase === 'index') && job.size > 0;
+  const percent = complete ? 100 : measured ? Math.min(99, Math.floor(job.done * 100 / job.size)) : null;
+  const hint = retry ? '暂时使用 JSONL，服务会自动重试。' :
+    complete ? (warning ? '原始记录已保留，请在用量存储中检查跳过数量。' : '历史用量已核对，新增用量只写入 SQLite。') :
+    job.phase === 'offline' ? '' : '后台运行中，可继续使用面板。';
+  return {complete, warning, percent, hint, name:names[job.phase] || names.prepare};
+}
+
+// A single poller serves both the settings card and the in-progress import.
+const showUsageIndex = (() => {
+  const storageKey = 'wb.usage.conversion';
+  let observer, visible = false, enabled = false, timer, revision = 0, active = false;
+  let watching = '', closeTimer, previous = '', phase = '';
+  const byId = name => document.getElementById('conversion' + name);
+  function remember(id){
+    watching = id;
+    try {
+      if(id) sessionStorage.setItem(storageKey, id);
+      else sessionStorage.removeItem(storageKey);
+    } catch(e){}
+  }
+  function hide(){
+    clearTimeout(closeTimer);
+    const node = byId('Notice');
+    if(node) node.hidden = true;
+    previous = phase = '';
+  }
+  window.stopUsageNotice = () => {
+    revision++;
+    clearTimeout(timer);
+    active = false;
+    if(watching || previous) hide();
+    watching = '';
+  };
+  function notice(job, accepted){
+    if(!job){
+      if(previous) hide();
+      if(watching) remember('');
+      return;
+    }
+    const view = conversionView(job);
+    if(!watching && !previous){
+      try { watching = sessionStorage.getItem(storageKey) || ''; } catch(e){}
+    }
+    if(view.complete && !accepted && watching !== job.id){
+      if(watching){ remember(''); hide(); }
+      return;
+    }
+    const node = byId('Notice'), toggle = byId('Toggle');
+    if(previous !== job.id || phase !== job.phase && (view.complete || view.warning)){
+      node.classList.remove('minimized');
+      clearTimeout(closeTimer);
+    }
+    if(phase !== job.phase || previous !== job.id) byId('Stage').textContent = view.name;
+    previous = job.id;
+    phase = job.phase;
+    if(view.complete) remember('');
+    else if(watching !== job.id) remember(job.id);
+    node.hidden = false;
+    node.dataset.tone = view.warning ? 'warn' : view.complete ? 'ok' : 'active';
+    const bar = byId('Bar');
+    bar.hidden = phase === 'retry' || phase === 'offline';
+    if(view.percent === null) bar.removeAttribute('value');
+    else bar.value = view.percent;
+    byId('Percent').textContent = view.percent === null ? '' : view.percent + '%';
+    byId('Counts').hidden = !['archive','index','verify','complete'].includes(phase);
+    byId('Rows').textContent = (job.requests || 0).toLocaleString();
+    byId('Skipped').textContent = (job.skipped || 0).toLocaleString();
+    byId('Hint').textContent = view.hint;
+    function label(){
+      const small = node.classList.contains('minimized');
+      toggle.textContent = view.complete ? '关闭提醒' : small ? '展开进度' : '收起提醒';
+      toggle.setAttribute('aria-expanded', String(!small));
+    }
+    label();
+    toggle.onclick = () => {
+      if(view.complete) hide();
+      else { node.classList.toggle('minimized'); label(); }
+    };
+    if(view.complete && !view.warning) timeDismissal();
+  }
+  function timeDismissal(){
+    clearTimeout(closeTimer);
+    if(!document.hidden && phase === 'complete' && byId('Notice').dataset.tone === 'ok'){
+      closeTimer = setTimeout(hide, 12000);
+    }
+  }
+  function schedule(delay){
+    clearTimeout(timer);
+    if((visible || watching) && active && PANEL_READY && !document.hidden)
+      timer = setTimeout(refresh, delay);
+  }
+  function update(info, accepted){
+    active = info.state !== 'off';
+    renderUsageIndex(info, enabled);
+    if(info.primary && info.conversion){
+      try{
+        const key = storageKey + '.completed';
+        accepted = localStorage.getItem(key) !== info.conversion.id;
+        if(accepted) localStorage.setItem(key, info.conversion.id);
+      }catch(e){}
+    }
+    notice(info.conversion, accepted);
+    schedule(watching ? (phase === 'retry' ? 4000 : 900) : info.state === 'syncing' ? 1500 : 10000);
+  }
+  async function refresh(){
+    const token = ++revision;
+    try {
+      const info = await getJSON('/settings/usage-index', POLL_READ);
+      if(token !== revision || !PANEL_READY) return;
+      update(info, false);
+    } catch(e) {
+      if(token !== revision || !PANEL_READY) return;
+      document.getElementById('usageDbState').textContent = '状态暂不可用';
+      if(watching) notice({id:watching,phase:'offline'}, false);
+      schedule(watching ? 3000 : 15000);
+    }
+  }
+  return function(info, configured, accepted=false){
+    revision++;
+    enabled = configured;
+    update(info, accepted);
+    if(!observer && typeof IntersectionObserver !== 'undefined'){
+      observer = new IntersectionObserver(entries => {
+        visible = entries[entries.length - 1].isIntersecting;
+        schedule(150);
+      });
+      observer.observe(document.getElementById('usageDbSection'));
+      document.addEventListener('visibilitychange', () => {
+        timeDismissal();
+        schedule(150);
+      });
+    }
+  };
+})();
+
+async function saveUsageDb(btn){
+  btn.disabled = true;
+  try {
+    await postJSON('/settings/save', {usage_db_enabled: document.getElementById('usageDbEnabled').checked});
+    toast('已保存，请重启服务', 'ok');
+    loadSettings();
+  } catch(e) {
+    toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function saveLogDb(btn){
   const enabledEl = document.getElementById('setLogDbEnabled');
   const rows = capInputValue('setLogDbMaxRows');
@@ -26993,7 +28115,7 @@ function showDataBackup(data, message){
   const phase = (pendingDataBackup || {}).phase;
   const label = {
     ready: '备份已校验，可安排恢复。',
-    pending: '已安排恢复，重启网关后生效。',
+    pending: pendingDataBackup?.convert_sqlite ? '已安排恢复并转换，重启时可在启动日志查看进度。' : '已安排恢复，重启网关后生效。',
     restored: '恢复完成。恢复前的数据已保留。',
     failed: '恢复失败，原数据已保留。',
     cancelled: '已取消恢复。',
@@ -27070,6 +28192,7 @@ async function importDataBackup(input){
       method:'POST', headers:{'Content-Type':'application/zip'}, body:file,
     })).json();
     showDataBackup();
+    if(pendingDataBackup.storage === 'legacy') openLegacyRestore();
   }catch(e){
     showDataBackup(null, e.message);
   }finally{
@@ -27079,14 +28202,27 @@ async function importDataBackup(input){
   }
 }
 
-async function chooseDataBackup(confirmRestore){
+function openLegacyRestore(){
+  const dialog = document.getElementById('legacyRestore');
+  dialog.dataset.backupId = pendingDataBackup.id;
+  dialog.showModal();
+}
+
+async function chooseDataBackup(confirmRestore, convert){
   if(dataBackupBusy || !pendingDataBackup || !pendingDataBackup.id) return;
-  if(confirmRestore && !window.confirm('重启时将用备份替换当前数据。恢复后可能需要使用备份中的面板密码。确定安排恢复？')) return;
+  const payload = {id:pendingDataBackup.id};
+  if(confirmRestore && pendingDataBackup.storage === 'legacy'){
+    if(typeof convert !== 'boolean') return openLegacyRestore();
+    const dialog = document.getElementById('legacyRestore');
+    dialog.close();
+    if(dialog.dataset.backupId !== payload.id) return loadDataBackup();
+    payload.convert_sqlite = convert;
+  } else if(confirmRestore && !window.confirm('重启时将用备份替换当前数据。恢复后可能需要使用备份中的面板密码。确定安排恢复？')) return;
   dataBackupBusy = true;
   showDataBackup();
   try{
     pendingDataBackup = await postJSON(DATA_BACKUP_URL + (confirmRestore ? '/confirm' : '/cancel'),
-      {id:pendingDataBackup.id});
+      payload);
     showDataBackup();
   }catch(e){
     showDataBackup(null, e.message);
@@ -29726,6 +30862,7 @@ async function fetchNewLogs(forceReset){
 }
 
 function updateLogStats(){
+  if(window.renderLogGroups) window.renderLogGroups();
   const badge = document.getElementById('logStatsBadge');
   if(!badge) return;
   let errors = 0, warns = 0;
@@ -31327,7 +32464,22 @@ if(typeof MutationObserver !== 'undefined'){
    ============================================================ */
 let WBA_GEN = 0;
 let boardQuery = '';
-let boardInFlight = false;
+let boardInFlight = null;
+let boardTimer = 0;
+let boardDelay = 55;
+let boardDraw = 0;
+const boardCache = new Map();
+let boardData = {};
+let drawnHeat = '';
+window.clearUsageBoard = function(){
+  WBA_GEN++;
+  clearTimeout(boardTimer);
+  boardCache.clear();
+  displayBoard.lastCore = null;
+  boardData = {};
+  boardQuery = boardRevision = boardMatrixRevision = boardPreviewRevision = drawnHeat = '';
+  boardInFlight = null;
+};
 let boardForcePending = false;
 let boardPending = true;
 let boardClosed = false;
@@ -31351,23 +32503,85 @@ function usageBoardQuery(){
   return query;
 }
 
+function displayBoard(data, gen, drawCore, drawMatrix){
+  if(drawMatrix && data.matrix){
+    state.perf = data.matrix.perf;
+    state.heat = data.matrix.heat;
+    prevSummary = data.matrix.previous;
+  }
+  if(drawCore && data.core){
+    state.analytics = data.core.analytics;
+    state.analytics.updated_at = data.updated_at;
+    state.series = data.core.series;
+    $('kpis').style.opacity = 1;
+    $('kpis').setAttribute('aria-busy','false');
+  }
+  if(data.core) renderKpis();
+  const batch = ++boardDraw;
+  // Let the KPI update paint before laying out canvases and detail tables.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if(batch !== boardDraw || gen !== WBA_GEN || !PANEL_READY) return;
+    if(data.core && data.core !== displayBoard.lastCore){
+      renderSeriesMeta();
+      drawSeries();
+      drawSparks();
+      $('seriesCanvas').style.visibility = '';
+      requestAnimationFrame(() => {
+        if(batch !== boardDraw || gen !== WBA_GEN || !PANEL_READY || data.core !== boardData.core) return;
+        renderDim();
+        $('dimTable').style.visibility = '';
+        displayBoard.lastCore = data.core;
+      });
+    } else if(data.core){
+      $('seriesCanvas').style.visibility = $('dimTable').style.visibility = '';
+    }
+    if(data.matrix){
+      renderPerfFold();
+      const heatKey = JSON.stringify(state.heat);
+      if(heatKey !== drawnHeat){
+        buildHeatGrid(state.heat);
+        drawnHeat = heatKey;
+      }
+    }
+  }));
+}
+
 async function loadRange(polled, force){
   const query = usageBoardQuery();
   const queryKey = query.toString();
+  const status = $('usageBoardStatus');
   if(queryKey !== boardQuery){
+    clearTimeout(boardTimer);
+    WBA_GEN++;
+    boardDelay = 55;
     boardQuery = queryKey;
-    boardRevision = boardMatrixRevision = '';
-    boardPreviewRevision = '';
+    boardForcePending = false;
     boardPending = true;
     boardClosed = query.has('until') && Math.max(
       Number(query.get('since')), Number(query.get('until'))) <= Date.now() / 1000;
-    WBA_GEN++;
+    const saved = boardCache.get(queryKey);
+    boardData = saved && Date.now() - saved.at < 30000 ? {...saved} : {};
+    boardRevision = boardData.revision || '';
+    boardMatrixRevision = boardData.matrix_revision || '';
+    boardPreviewRevision = '';
+    state.perf = prevSummary = null;
+    if(boardData.core){
+      displayBoard(boardData, WBA_GEN, true, true);
+      status.textContent = '统计更新于 ' + new Date(boardData.updated_at * 1000).toLocaleTimeString();
+    } else {
+      state.analytics = state.series = null;
+      $('pageSub').textContent = '—';
+      $('kpis').setAttribute('aria-busy','true');
+      $('kpis').style.opacity = .35;
+      $('seriesCanvas').style.visibility = $('dimTable').style.visibility = 'hidden';
+      status.textContent = '正在后台计算用量';
+    }
   }
   if(force) boardForcePending = true;
-  if(boardInFlight || (polled && boardClosed && !boardPending && !boardForcePending)) return;
   const gen = WBA_GEN;
-  const status = $('usageBoardStatus');
-  boardInFlight = true;
+  if(boardInFlight === gen || (polled && boardClosed && !boardPending && !boardForcePending)) return;
+  clearTimeout(boardTimer);
+  boardInFlight = gen;
   query.set('rev', boardRevision);
   query.set('matrix_rev', boardMatrixRevision);
   query.set('preview_rev', boardPreviewRevision);
@@ -31379,49 +32593,46 @@ async function loadRange(polled, force){
     const result = await api('/usage/board?' + query, {});
     if(gen !== WBA_GEN) return;
     boardPending = result.pending || (!result.revision && !result.error);
-    $('kpis').style.opacity = result.revision || result.preview_revision ? 1 : .55;
     if(result.error){
-      status.textContent = result.revision ? '统计更新失败，显示上次结果' : '用量统计失败，请刷新重试';
+      status.textContent = boardData.core ? '统计更新失败，显示上次结果' : '用量统计失败，请刷新重试';
     } else if(result.pending && !result.revision){
       const pct = result.total_bytes
-        ? Math.min(100, Math.floor(100 * result.indexed_bytes / result.total_bytes))
-        : null;
+        ? Math.min(99, Math.floor(100 * result.indexed_bytes / result.total_bytes)) : null;
       status.textContent = (result.preview_revision ? '今日已更新，累计与历史计算中' : '正在后台计算用量')
         + (pct === null ? '' : ' · ' + pct + '%');
     } else if(result.updated_at){
       status.textContent = '统计更新于 ' + new Date(result.updated_at * 1000).toLocaleTimeString();
     }
-    if(result.matrix){
-      state.perf = result.matrix.perf;
-      state.heat = result.matrix.heat;
-      prevSummary = result.matrix.previous;
-      renderPerfFold();
-      buildHeatGrid(state.heat);
-      boardMatrixRevision = result.matrix_revision;
-    }
-    if(result.core){
-      state.analytics = result.core.analytics;
-      state.analytics.updated_at = result.updated_at;
-      state.series = result.core.series;
-      boardRevision = result.revision;
-      renderSeriesMeta();
-      drawSeries();
-      drawSparks();
-      renderDim();
-    }
-    if(result.preview){
+    if(result.core || result.matrix){
+      if(result.core) boardRevision = result.revision;
+      if(result.matrix) boardMatrixRevision = result.matrix_revision;
+      boardData = {...boardData, ...result, at:Date.now()};
+      if(boardData.core){
+        boardCache.delete(queryKey);
+        boardCache.set(queryKey, boardData);
+        if(boardCache.size > 12) boardCache.delete(boardCache.keys().next().value);
+      }
+      displayBoard(boardData, gen, !!result.core, !!result.matrix);
+    } else if(result.preview && !boardData.core){
       state.analytics = result.preview;
-      state.series = null;
-      state.perf = null;
-      prevSummary = null;
       boardPreviewRevision = result.preview_revision;
+      $('kpis').style.opacity = 1;
+      renderKpis();
     }
-    if(result.core || result.matrix || result.preview) renderKpis();
+    if(boardPending && !result.error){
+      boardTimer = setTimeout(() => {
+        if(gen === WBA_GEN && PANEL_READY && currentMainTab === 'analytics' && !document.hidden
+            && (!creditTrendPanel || creditTrendPanel.hidden)) loadRange(true);
+      }, boardDelay);
+      boardDelay = Math.min(450, Math.round(boardDelay * 1.6));
+    } else boardDelay = 55;
   }catch(e){
     if(gen === WBA_GEN) status.textContent = '无法读取用量统计';
   }finally{
-    boardInFlight = false;
-    if(gen !== WBA_GEN || boardForcePending) loadRange(false);
+    if(gen === WBA_GEN){
+      boardInFlight = null;
+      if(boardForcePending) loadRange(false);
+    }
   }
 }
 
@@ -32178,9 +33389,6 @@ $('rangeSeg').addEventListener('click', ev => {
   state.range = btn.dataset.range;
   $('rangeCustomBox').hidden = state.range !== 'custom';
   if(state.range === 'custom') prefillCustomRange();
-  // 新区间的数字还没到：先把页头的旧读数清成占位，别让「全部」标题下面继续挂着本月的
-  // 数字（那一段是页头最长的一行，误读代价最大）。取回后 renderKpis() 会重新写满。
-  $('pageSub').textContent = '—';
   reloadUsageSelection();
 });
 $('rangeCustomBox').addEventListener('change', () => reloadUsageSelection());
@@ -34990,6 +36198,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     setWebGatewayState: 1,
     setQuotaScanState: 1,
     setUsageKeepState: 1,
+    usageDbState: 1,
     setLogDbState: 1,
     setUpdateState: 1,
     setRollbackState: 1,
@@ -35596,6 +36805,576 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   window.syncHeaderRealmPill = sync;
   sync();
 })();
+</script>
+<script>
+(function(){
+  const button = document.getElementById('recentCompact');
+  const list = document.getElementById('recent');
+  const phone = window.matchMedia('(max-width:640px)');
+  const key = () => 'wb.recent.compact.' + (phone.matches ? 'phone' : 'desktop');
+  function apply(compact){
+    list.classList.toggle('compact-requests', compact);
+    button.setAttribute('aria-pressed', String(compact));
+  }
+  function restore(){
+    let value;
+    try { value = localStorage.getItem(key()); } catch(e) {}
+    apply(value === '1' || (value !== '0' && phone.matches));
+  }
+  button.addEventListener('click', () => {
+    const compact = !list.classList.contains('compact-requests');
+    apply(compact);
+    try { localStorage.setItem(key(), compact ? '1' : '0'); } catch(e) {}
+  });
+  if(phone.addEventListener) phone.addEventListener('change', restore);
+  else phone.addListener(restore);
+  restore();
+})();
+</script>
+<dialog id="accountSheet" aria-labelledby="sheetTitle">
+  <header><h2 id="sheetTitle">账号详情</h2><form method="dialog"><button class="sec" autofocus>关闭</button></form></header>
+  <h3 id="sheetName"></h3>
+  <div class="sheet-kpis">
+    <div><span>剩余积分</span><b id="sheetCredit"></b></div>
+    <div><span>累计请求</span><b id="sheetCount"></b></div>
+    <div><span>累计 Token</span><b id="sheetTotal"></b></div>
+  </div>
+  <dl>
+    <dt>状态</dt><dd id="sheetState"></dd>
+    <dt>账号分组</dt><dd id="sheetGroup"></dd>
+    <dt>缓存 Token</dt><dd id="sheetCached"></dd>
+    <dt>备注</dt><dd id="sheetNote"></dd>
+  </dl>
+  <h3>最近五条请求</h3>
+  <div id="sheetRequests" aria-live="polite"></div>
+</dialog>
+<script>
+function pulseBuckets(data){
+  const step = data.bucket_seconds;
+  const length = Math.floor((data.until - data.since) / step) + 1;
+  if(![3600,86400].includes(step) || !(length >= 1 && length <= 32) || !Array.isArray(data.series)) throw Error('Invalid window');
+  const bins = Array.from({length}, () => ({requests:0, total_tokens:0, errors:0}));
+  for(const row of data.series){
+    const bin = bins[Math.round((row.at - data.since) / step)];
+    if(bin) for(const key of Object.keys(bin)) bin[key] += Number(row[key]) || 0;
+  }
+  return bins;
+}
+(function(){
+  const el = id => document.getElementById(id);
+  const sheet = el('accountSheet'), plot = el('pulsePlot'), health = el('pulseHealth');
+  const text = (id,value) => { el(id).textContent = value; };
+  const range = el('pulseRange'), metrics = el('pulseMetrics');
+  let period = 'today', metric = 'requests', bins = [], serial = 0, scope = '', due = 0;
+  let sheetSerial = 0, sheetRealm = '';
+  function select(group, button){
+    for(const b of group.querySelectorAll('button')){
+      b.setAttribute('aria-pressed', String(b === button));
+      b.classList.toggle('active', b === button);
+    }
+  }
+  function draw(){
+    if(!bins.length) return;
+    for(const b of metrics.querySelectorAll('button')){
+      const sum = bins.reduce((n,r) => n+r[b.dataset.metric],0);
+      b.querySelector('b').textContent = fmtCompact(sum);
+      b.title = fmt(sum);
+    }
+    const max = Math.max(1,...bins.map(r => r[metric]));
+    const fragment = document.createDocumentFragment();
+    const names = new Intl.DateTimeFormat(document.documentElement.lang || 'zh-CN',{weekday:'short',timeZone:'UTC'});
+    const label = i => period === 'today' ? String(i).padStart(2,'0') + ':00'
+      : period === 'week' ? names.format(Date.UTC(2024,0,1+i)) : String(i+1).padStart(2,'0');
+    const ticks = Math.min(5,bins.length);
+    const axis = el('pulseAxis');
+    axis.replaceChildren();
+    for(let j=0; j<ticks; j++){
+      const tick = document.createElement('span');
+      tick.textContent = label(Math.round(j*(bins.length-1)/Math.max(1,ticks-1)));
+      axis.append(tick);
+    }
+    if(!bins.some(r => r[metric] > 0)){
+      plot.innerHTML = '<span style="margin:auto">暂无记录</span>';
+      text('pulseValue','');
+      return;
+    }
+    const describe = i => label(i)+' · '+metrics.querySelector('[aria-pressed=true] span').textContent+' '+fmt(bins[i][metric]);
+    const focusIndex = Math.min(bins.length-1, Array.from(plot.children).indexOf(document.activeElement));
+    bins.forEach((r,i) => {
+      const bar = document.createElement('span'), fill = document.createElement('i');
+      bar.className = 'pulse-bar';
+      bar.tabIndex = i === (focusIndex >= 0 ? focusIndex : bins.length-1) ? 0 : -1;
+      bar.onkeydown = event => {
+        const target = {ArrowLeft:i-1, ArrowRight:i+1, Home:0, End:bins.length-1}[event.key];
+        if(!Number.isInteger(target)) return;
+        event.preventDefault();
+        const next = plot.children[target];
+        if(next){ bar.tabIndex = -1; next.tabIndex = 0; next.focus(); }
+      };
+      bar.setAttribute('role','img');
+      bar.setAttribute('aria-label',describe(i));
+      fill.style.height = r[metric] ? Math.max(3,100*r[metric]/max)+'%' : '0';
+      if(metric === 'errors') fill.style.background = 'var(--warn)';
+      const show = () => text('pulseValue',describe(i));
+      bar.onpointerenter = bar.onfocus = bar.onclick = show;
+      bar.append(fill);
+      fragment.append(bar);
+    });
+    plot.replaceChildren(fragment);
+    text('pulseValue',describe(bins.length-1));
+    if(plot.children[focusIndex]) plot.children[focusIndex].focus({preventScroll:true});
+  }
+  function resetPlot(){
+    bins = [];
+    for(const b of metrics.querySelectorAll('button')){ b.querySelector('b').textContent = '—'; b.removeAttribute('title'); }
+    text('pulseValue','');
+    plot.replaceChildren();
+    el('pulseAxis').replaceChildren();
+  }
+  function status(a){
+    if(!a.enabled) return 2;
+    return accountIsHealthy(a) && !a.balanceProtected ? 0 : 1;
+  }
+  function updateHealth(){
+    const realm = window.VIEW_REALM;
+    if(sheet.hasAttribute('open') && sheetRealm !== realm) sheet.close();
+    health.hidden = !['intl','cn'].includes(realm);
+    if(health.hidden) return;
+    const accounts = accountsInView(), counts = [0,0,0];
+    accounts.forEach(a => counts[status(a)]++);
+    health.querySelectorAll('.pulse-count').forEach((row,i) => {
+      const color = ['var(--accent2)','var(--warn)','var(--dim)'][i];
+      row.style.setProperty('--mark',color);
+      row.querySelector('b').textContent = fmt(counts[i]);
+      const part = health.querySelectorAll('i')[i];
+      part.style.background = color;
+      part.style.width = 100*counts[i]/Math.max(1,accounts.length)+'%';
+    });
+  }
+  async function refresh(){
+    const realm = window.VIEW_REALM;
+    updateHealth();
+    if(scope && scope !== realm + '/' + period){
+      serial++;
+      scope = '';
+      resetPlot();
+    }
+    if(!realm || !PANEL_READY || document.hidden || !el('pulse').offsetWidth) return;
+    if(window.refreshLiveUsage) window.refreshLiveUsage();
+    const key = realm + '/' + period;
+    if(scope === key && Date.now() < due) return;
+    const ticket = ++serial;
+    if(scope !== key){
+      resetPlot();
+      plot.innerHTML = '<span>加载中…</span>';
+    }
+    scope = key;
+    due = Date.now()+60000;
+    try{
+      const data = await getJSON('/usage/timeseries?realm='+encodeURIComponent(realm)+'&range='+period+'&bucket='+(period==='today'?3600:86400),POLL_READ);
+      if(ticket !== serial || window.VIEW_REALM !== realm) return;
+      bins = pulseBuckets(data);
+      draw();
+    }catch(e){
+      if(ticket !== serial || window.VIEW_REALM !== realm) return;
+      resetPlot();
+      plot.innerHTML = '<button class="sec mini">重试</button>';
+      plot.firstChild.onclick = () => { due=0; refresh(); };
+    }finally{
+      if(ticket === serial) due = Date.now()+60000;
+    }
+  }
+  range.onclick = e => {
+    const b = e.target.closest('button');
+    if(!b) return;
+    period = b.dataset.window;
+    select(range,b);
+    refresh();
+  };
+  metrics.onclick = e => {
+    const b = e.target.closest('button');
+    if(!b) return;
+    metric = b.dataset.metric;
+    select(metrics,b);
+    draw();
+  };
+  window.openAccountSnapshot = openSheet;
+  async function openSheet(uid){
+    const a = accountsInView().find(item => String(item.uid) === uid);
+    if(!a || !uid) return;
+    const ticket = ++sheetSerial;
+    sheetRealm = window.VIEW_REALM;
+    const usage = USAGE_BY_ACCOUNT[uid] || {};
+    text('sheetName',a.nickname || uid);
+    text('sheetCredit',a.credits && a.credits.remain != null ? fmt(a.credits.remain) : '—');
+    text('sheetCount',fmt(usage.requests || 0));
+    text('sheetTotal',fmtCompact(usage.total_tokens || 0));
+    text('sheetCached',fmt(usage.cached_tokens || 0));
+    text('sheetGroup',a.group || '—');
+    text('sheetNote',a.note || '—');
+    text('sheetState',health.querySelectorAll('.pulse-count span')[status(a)].textContent);
+    const box = el('sheetRequests');
+    box.innerHTML = '<span>加载中…</span>';
+    sheet.showModal();
+    sheet.scrollTop = 0;
+    try{
+      const result = await getJSON('/usage/recent?limit=5&page=1&realm='+encodeURIComponent(sheetRealm)+'&account='+encodeURIComponent(uid));
+      if(ticket !== sheetSerial || !sheet.hasAttribute('open')) return;
+      const rows = result.rows.filter(r => String(r.account) === uid).slice(0,5);
+      box.innerHTML = rows.map(r => {
+        const ok = r.outcome ? r.outcome === 'completed' : !r.error;
+        return '<article><b>'+esc(r.model || '—')+'</b><span class="badge '+(ok?'ok':'warn')+'">'+(ok?'完成':'未完成')+
+          '</span><small>'+esc(String(r.iso || '').replace('T',' ').slice(0,19))+'</small><span>'+fmt(r.total_tokens || 0)+' tok</span></article>';
+      }).join('') || '<span>暂无记录</span>';
+    }catch(e){
+      if(ticket === sheetSerial && sheet.hasAttribute('open')) box.innerHTML = '<span>读取失败</span>';
+    }
+  }
+  el('accounts').addEventListener('click', e => {
+    const button = e.target.closest('.pulse-name');
+    if(button) openSheet(button.dataset.account);
+  });
+  sheet.addEventListener('close', () => {
+    if(sheet.hasAttribute('open')) return;
+    sheetSerial++;
+    el('sheetRequests').replaceChildren();
+    sheet.querySelectorAll('dd,b,#sheetName').forEach(node => { node.textContent = ''; });
+  });
+  window.refreshPulseHealth = updateHealth;
+  window.refreshPulse = refresh;
+  window.clearPulse = () => {
+    serial++; scope=''; due=0;
+    resetPlot();
+    if(sheet.hasAttribute('open')) sheet.close();
+  };
+  if(window.IntersectionObserver){
+    new IntersectionObserver(entries => { if(entries[0].isIntersecting) refresh(); }).observe(el('pulse'));
+  }
+})();
+
+</script>
+<dialog id="safeView" aria-labelledby="safeTitle">
+  <div class="safe-box">
+    <header class="pulse-head"><h2 id="safeTitle">网关实时负载</h2><form method="dialog"><button class="sec" autofocus>关闭</button></form></header>
+    <small>仅展示汇总数据</small> · <small>全部出口 · 最近 60 秒</small>
+    <div class="safe-stats">
+      <div><small>RPM</small><b id="safeRpm">—</b></div>
+      <div><small>TPM</small><b id="safeTpm">—</b></div>
+      <div><small>聊天并发</small><b id="safeChats">—</b></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="requestSheet" aria-labelledby="requestTitle">
+  <header class="pulse-head"><h2 id="requestTitle">请求详情</h2><form method="dialog"><button class="sec" autofocus>关闭</button></form></header>
+  <dl id="requestFields"></dl>
+</dialog>
+<script>
+function groupLogAlerts(entries){
+  const groups = new Map();
+  for(const row of entries){
+    if(row.level !== 'ERROR' && row.level !== 'WARN') continue;
+    const tag = String(row.tag || '');
+    const key = row.level + ':' + tag;
+    if(!groups.has(key)) groups.set(key,{level:row.level,tag,count:0});
+    groups.get(key).count++;
+  }
+  return Array.from(groups.values()).sort((a,b) => b.count-a.count || a.level.localeCompare(b.level));
+}
+(function(){
+  const el = id => document.getElementById(id);
+  const safe = el('safeView'), detail = el('requestSheet'), fields = el('requestFields');
+  let serial = 0, next = 0, snapshot = null;
+  function showNumbers(prefix, data){
+    const number = value => Number.isSafeInteger(value) && value >= 0 ? fmt(value) : '—';
+    el(prefix+'Rpm').textContent = number(data && data.rpm);
+    el(prefix+'Tpm').textContent = number(data && data.tpm);
+    el(prefix+'Chats').textContent = data ? number(data.active_chats)+' / '+number(data.chat_limit) : '—';
+  }
+  // Reuse the dashboard refresh loop. The process counters don't depend on the selected realm.
+  window.refreshLiveUsage = async function(){
+    if(Date.now() < next) return;
+    const ticket = ++serial;
+    next = Date.now()+30000;
+    let data = null;
+    try{ data = await getJSON('/usage/live', POLL_READ); }catch(e){}
+    if(ticket !== serial) return;
+    next = Date.now()+3500;
+    snapshot = data;
+    el('liveStrip').classList.toggle('online',!!data);
+    showNumbers('live',data);
+  };
+  el('snapshotOpen').onclick = () => {
+    // Only allow numeric fields. Never copy the dashboard DOM or account metadata.
+    showNumbers('safe',snapshot);
+    safe.showModal();
+  };
+  window.clearLiveUsage = () => {
+    serial++;
+    next = 0;
+    snapshot = null;
+    el('liveStrip').classList.remove('online');
+    showNumbers('live',null);
+    if(safe.hasAttribute('open')) safe.close();
+    if(detail.hasAttribute('open')) detail.close();
+    fields.replaceChildren();
+  };
+  el('recent').addEventListener('click', event => {
+    const btn = event.target.closest('button.request-link');
+    if(!btn || !RECENT_RENDER) return;
+    const r = RECENT_RENDER.tableRows[Number(btn.dataset.row)];
+    if(!r) return;
+    const outcome = r.outcome || (r.error ? 'failed' : 'completed');
+    const tokens = n => Number.isFinite(n) ? fmt(n) : '—';
+    const pairs = [
+      ['时间',String(r.iso || '').replace('T',' ')],
+      ['模型',r.model], ['账号',RECENT_RENDER.acctName(r.account)],
+      ['结果',outcome === 'completed' ? '完成' : outcome === 'client_aborted' ? '客户端取消' : outcome === 'upstream_aborted' ? '上游中断' : '失败'],
+      ['HTTP',r.status], ['请求模式',r.stream ? '流式' : '非流式'],
+      ['推理强度',r.reasoning_effort], ['首字',ms(r.ttft_ms)], ['生成耗时',ms(r.gen_ms)],
+      ['耗时',ms(r.elapsed_ms)], ['输出速度',Number.isFinite(r.tokens_per_sec) ? r.tokens_per_sec.toFixed(1)+' tok/s' : '—'],
+      ['输入',tokens(r.prompt_tokens)], ['输出',tokens(r.completion_tokens)],
+      ['思考',tokens(r.reasoning_tokens)], ['缓存 Token',tokens(r.cached_tokens)],
+      ['缓存命中率',Number.isFinite(r.cache_hit_pct) ? r.cache_hit_pct+'%' : '—'],
+      ['Token',tokens(r.total_tokens)]
+    ];
+    fields.replaceChildren();
+    for(const [key,value] of pairs){
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = key;
+      dd.textContent = value == null || value === '' ? '—' : String(value);
+      fields.append(dt,dd);
+    }
+    detail.showModal();
+    detail.scrollTop = 0;
+  });
+  detail.addEventListener('close', () => { if(!detail.hasAttribute('open')) fields.replaceChildren(); });
+  const groups = el('logGroups');
+  window.renderLogGroups = () => {
+    const counts = groupLogAlerts(logEntries);
+    el('logGroupCount').textContent = fmt(counts.reduce((sum,g) => sum+g.count,0));
+    if(!groups.hasAttribute('open')) return;
+    const list = el('logGroupList');
+    const signature = JSON.stringify(counts);
+    if(signature === list.dataset.signature) return;
+    list.dataset.signature = signature;
+    list.replaceChildren();
+    if(!counts.length) list.innerHTML = '<span>暂无记录</span>';
+    for(const entry of counts){
+      const b = document.createElement('button');
+      b.className = 'sec mini';
+      b.textContent = entry.level+' · '+(entry.tag || '—')+' × '+fmt(entry.count);
+      b.onclick = () => {
+        clearTimeout(logSearchDebounce);
+        el('logSearchInput').value = '';
+        logSearchText = '';
+        logFilterTag = entry.tag;
+        setLogFilterLevel(entry.level);
+      };
+      list.append(b);
+    }
+  };
+  groups.addEventListener('toggle', window.renderLogGroups);
+})();
+
+</script>
+<dialog id="quickDialog" aria-label="快捷搜索">
+  <input type="search" id="quickQuery" autofocus autocomplete="off" role="combobox" aria-expanded="true" aria-controls="quickHits" aria-autocomplete="list" aria-label="快捷搜索" placeholder="搜索页面、账号、模型或设置">
+  <div id="quickHits" role="listbox"></div>
+  <div id="quickHints"><kbd>↑ ↓</kbd><span>切换</span><kbd>Enter</kbd><span>打开</span><button class="sec mini" type="button" onclick="this.closest('dialog').close()">关闭</button></div>
+</dialog>
+<dialog id="columnDialog" aria-labelledby="columnTitle">
+  <div class="pulse-head"><h2 id="columnTitle">账号显示列</h2><form method="dialog"><button class="sec" autofocus>关闭</button></form></div>
+  <small>仅影响桌面端显示</small>
+  <div id="columnChoices">
+    <label><input type="checkbox" value="2" checked><span>档位</span></label>
+    <label><input type="checkbox" value="4" checked><span>标签</span></label>
+    <label><input type="checkbox" value="6" checked><span>活动</span></label>
+    <label><input type="checkbox" value="7" checked><span>出口</span></label>
+    <label><input type="checkbox" value="8" checked><span>权重</span></label>
+    <label><input type="checkbox" value="9" checked><span>保留积分</span></label>
+    <label><input type="checkbox" value="11" checked><span>用量</span></label>
+  </div>
+  <div class="pulse-head"><button type="button" id="essentialCols">常用列</button><button type="button" class="sec" id="allCols">全部列</button></div>
+</dialog>
+<script>
+function quickMatches(items, query){
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const matches = [];
+  for(const item of items){
+    const label = item.label.toLowerCase();
+    const words = label+' '+item.keywords.toLowerCase();
+    if(!terms.every(term => words.includes(term))) continue;
+    matches.push({item, rank:label===terms[0]?0:label.startsWith(terms[0])?1:2});
+  }
+  return matches.sort((a,b) => a.rank-b.rank).slice(0,40).map(hit => hit.item);
+}
+(function(){
+  const id = key => document.getElementById(key);
+  const root = document.documentElement, rail = id('railToggle');
+  const search = id('quickDialog'), query = id('quickQuery'), hits = id('quickHits');
+  const cols = id('columnDialog'), table = id('accounts');
+  const read = key => { try{ return JSON.parse(localStorage.getItem(key)); }catch(e){return null;} };
+  function save(key, value){ try{ localStorage.setItem(key,JSON.stringify(value)); }catch(e){} }
+  function collapse(on){
+    root.classList.toggle('small-rail',on);
+    rail.setAttribute('aria-expanded',String(!on));
+    rail.querySelectorAll('span').forEach((label,i) => {
+      label.hidden = i !== Number(on);
+      if(!label.hidden) rail.title = label.textContent;
+    });
+    document.querySelectorAll('#nextSidebar .next-nav-item,#nextSidebar .next-side-link').forEach(item => {
+      if(!item.hasAttribute('data-disabled')) item.title = item.textContent.trim();
+    });
+  }
+  collapse(read('wb.nav.collapsed') === true);
+  rail.onclick = () => {
+    const on = !root.classList.contains('small-rail');
+    collapse(on);
+    save('wb.nav.collapsed',on);
+  };
+
+  const switches = Array.from(id('columnChoices').querySelectorAll('input'));
+  const widths = {2:62,4:126,6:80,7:68,8:50,9:60,11:96};
+  function columns(hidden){
+    let width = 32 + 100 + 68 + 92 + 252;
+    for(const option of switches){
+      option.checked = !hidden.includes(option.value);
+      table.classList.toggle('hide-col-'+option.value,!option.checked);
+      if(option.checked) width += widths[option.value];
+    }
+    table.style.setProperty('--acct-table-width',width+'px');
+    id('chooseCols').classList.toggle('is-custom',hidden.length>0);
+  }
+  function choose(hidden){
+    columns(hidden);
+    save('wb.accounts.hiddenColumns',hidden);
+  }
+  const pref = root.getAttribute('data-ui') === 'next' ? read('wb.accounts.hiddenColumns') : [];
+  columns(Array.isArray(pref) ? pref : []);
+  id('chooseCols').onclick = () => cols.showModal();
+  id('columnChoices').onchange = () => choose(switches.filter(c => !c.checked).map(c => c.value));
+  id('essentialCols').onclick = () => choose(['2','4','6','8','9']);
+  id('allCols').onclick = () => choose([]);
+
+  let source = [], matches = [], cursor = 0;
+  function destinations(){
+    const items = [];
+    function add(label, category, keywords, run){
+      if(label) items.push({label:String(label),category,keywords,run});
+    }
+    document.querySelectorAll('#nextNav [data-next-tab]').forEach(btn => {
+      const tab = btn.dataset.nextTab;
+      if(pageHidden(tab) || btn.hidden || btn.dataset.disabled || btn.style.display === 'none') return;
+      add(btn.textContent.trim(),'页面',tab,() => nextGo(tab));
+    });
+    if(!pageHidden('accounts') && ['intl','cn'].includes(window.VIEW_REALM)){
+      for(const a of accountsInView()){
+        const uid = String(a.uid || '');
+        if(uid) add(a.nickname || uid,'账号',[uid,a.group,a.note].join(' '),() => {
+          nextGo('accounts');
+          window.openAccountSnapshot(uid);
+        });
+      }
+    }
+    for(const m of (pageHidden('gateway') ? [] : catalogModelsData())){
+      const model = String(m.id || '');
+      add(model,'模型',String(m.name || ''),() => {
+        nextGo('gateway');
+        const field = id('modelCatalogFilter');
+        field.value = model;
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+        field.scrollIntoView({block:'center'});
+        field.focus({preventScroll:true});
+      });
+    }
+    document.querySelectorAll('#pageSettings section[data-settings-group]').forEach((sec,i) => {
+      if(sec.dataset.nextHidden === '1') return;
+      const group = sec.dataset.settingsGroup;
+      add(pageNavLabel(sec,i),'设置',group+' '+(sec.dataset.settingKeywords || ''),() => {
+        nextGo('settings');
+        window.nextSettingsGroup(group, null, {noScroll:true});
+        requestAnimationFrame(() => {
+          sec.scrollIntoView({block:'center'});
+          const title = sec.querySelector('h2');
+          if(title){ title.tabIndex=-1; title.focus({preventScroll:true}); }
+        });
+      });
+    });
+    return items;
+  }
+  function mark(index){
+    if(!matches.length) return;
+    hits.children[cursor].setAttribute('aria-selected','false');
+    cursor = (index+matches.length)%matches.length;
+    const item = hits.children[cursor];
+    item.setAttribute('aria-selected','true');
+    query.setAttribute('aria-activedescendant',item.id);
+    item.scrollIntoView({block:'nearest'});
+  }
+  function activate(index){
+    const selected = matches[index];
+    if(!selected || !PANEL_READY) return;
+    search.close();
+    selected.run();
+  }
+  function render(){
+    matches = query.value.trim() ? quickMatches(source,query.value) : source.filter(item => item.category === '页面');
+    hits.replaceChildren();
+    cursor = 0;
+    query.removeAttribute('aria-activedescendant');
+    matches.forEach((item,i) => {
+      const option = document.createElement('div');
+      option.setAttribute('role','option');
+      option.id = 'quickOption'+i;
+      const title = document.createElement('span'), category = document.createElement('small');
+      if(item.category === '账号' || item.category === '模型') title.setAttribute('data-no-i18n','');
+      title.textContent = item.label;
+      category.textContent = item.category;
+      option.append(title,category);
+      option.onclick = () => activate(i);
+      option.onpointermove = e => { if(e.pointerType==='mouse' && i!==cursor) mark(i); };
+      hits.append(option);
+    });
+    if(!matches.length) hits.innerHTML = '<div class="empty">没有匹配结果</div>';
+    else mark(0);
+  }
+  function openSearch(){
+    if(!PANEL_READY || root.getAttribute('data-ui') !== 'next' || document.querySelector('dialog[open],.modal-mask.show')) return;
+    if(document.body.classList.contains("next-sidebar-open")) window.nextOpenSidebar(false);
+    source = destinations();
+    query.value = '';
+    search.showModal();
+    render();
+    query.focus();
+  }
+  id('quickOpen').onclick = openSearch;
+  query.oninput = render;
+  query.onkeydown = e => {
+    if(e.isComposing) return;
+    if(e.key==='Enter'){ e.preventDefault(); activate(cursor); }
+    if(e.key==='ArrowUp' || e.key==='ArrowDown'){
+      e.preventDefault();
+      mark(cursor+(e.key==='ArrowUp'?-1:1));
+    }
+  };
+  function resetSearch(){
+    query.value = '';
+    source = []; matches = [];
+    hits.replaceChildren();
+  }
+  search.addEventListener('close',() => { if(!search.hasAttribute('open')) resetSearch(); });
+  document.addEventListener('keydown', e => {
+    if(!e.key || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || e.key.toLowerCase()!=='k') return;
+    if(!PANEL_READY || root.getAttribute('data-ui') !== 'next' || document.querySelector('dialog[open],.modal-mask.show')) return;
+    e.preventDefault();
+    openSearch();
+  });
+  window.closeQuickTools = () => {
+    for(const d of [search,cols]) if(d.hasAttribute('open')) d.close();
+    resetSearch();
+  };
+})();
+
 </script>
 </body>
 </html>

@@ -25,6 +25,7 @@
 """
 
 import json
+import wb_ledger
 import os
 import re
 import threading
@@ -119,7 +120,7 @@ def _load(accounts_dir, now=None):
     scans = {}
     try:
         # utf-8-sig：手改过的文件可能带 BOM，而 json.load 遇到 BOM 直接抛异常。
-        with open(_state_path(accounts_dir), encoding="utf-8-sig") as fh:
+        with wb_ledger.data_file(_state_path(accounts_dir), encoding="utf-8-sig") as fh:
             raw = json.load(fh)
         stored = raw.get("scans") if isinstance(raw, dict) else raw
         if isinstance(stored, list):
@@ -150,9 +151,8 @@ def _save(accounts_dir):
     tmp = path + ".tmp"
     try:
         os.makedirs(accounts_dir, exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as fh:
+        with wb_ledger.rewrite(path, tmp) as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
         return True
     except Exception:
         return False
