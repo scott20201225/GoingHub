@@ -1,0 +1,284 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
+)
+
+var errContentBlocked = errors.New("CodeArts content blocked by upstream moderation")
+
+// Only the structured moderation code exempts a rejection from account
+// cooldown. A plain 403 is still an account error.
+func codeArtsBlocked(obj providerObject) bool {
+	for _, fields := range []providerObject{obj, chatMap(obj["error"])} {
+		for _, key := range []string{"error_code", "code"} {
+			switch fields[key] {
+			case "InferHub.ModelArts.81011.403", "81011", float64(81011):
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var errProviderReply = errors.New("invalid upstream provider response")
+
+// Send one request to the configured endpoint. Only the caller handles
+// pre-header errors. After the first byte, errors must not start another reply.
+func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account dispatch.Account, route string, body map[string]any, model string) (usage map[string]any, status int, err error) {
+	realm := strings.ToLower(account.Realm)
+	if route == "embeddings" && model == "embeddings" && body["model"] == nil {
+		model = "bge-m3"
+	}
+	stream, ok := body["stream"].(bool)
+	if (!ok && body["stream"] != nil) || strings.TrimSpace(model) == "" {
+		return nil, 400, errProviderInput
+	}
+	var payload providerObject
+	if route == "embeddings" {
+		payload, err = providerEmbeddingBody(model, body)
+	} else {
+		payload, err = providerChatBody(realm, route, model, body)
+	}
+	if err != nil {
+		return nil, 400, err
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, 400, errProviderInput
+	}
+	ctx, cancel := context.WithCancelCause(r.Context())
+	defer cancel(nil)
+	ctx, ok = withUpstreamProxy(ctx, account.Proxy)
+	if !ok {
+		return nil, 502, errors.New("invalid provider proxy")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, account.URL, bytes.NewReader(raw))
+	if err != nil || req.URL.Hostname() == "" || req.URL.User != nil || (req.URL.Scheme != "https" && req.URL.Scheme != "http") {
+		return nil, 502, errors.New("invalid provider endpoint")
+	}
+	// A non-rewindable body prevents transport retries on stale connections.
+	req.GetBody = nil
+	for k, v := range account.Headers {
+		req.Header.Set(k, v)
+	}
+	cleanHeaders(req.Header)
+	for _, k := range []string{"Idempotency-Key", "X-Idempotency-Key", "X-WB-Plan", "Content-Encoding"} {
+		req.Header.Del(k)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Del("Accept-Encoding")
+	if route == "embeddings" {
+		req.Header.Set("Accept", "application/json")
+	} else {
+		req.Header.Set("Accept", "text/event-stream")
+		if realm == "codearts" {
+			req.Header.Set("X-Snap-Traceid", newChatID("", 16))
+			req.Header.Set("App-Id", "CodeAgent3.0")
+			req.Header.Set("X-Language", "zh-cn")
+			req.Header.Set("is_confidential", "false")
+			if err := providerSign(req, raw, account.Signing, time.Now().UTC().Format("20060102T150405Z")); err != nil {
+				return nil, 502, err
+			}
+		}
+		// CodeArts session headers are explicitly outside SignedHeaders.
+		providerHeaders(req.Header, realm, account.UID, payload, body)
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	timer := time.AfterFunc(60*time.Second, func() { cancel(errHeader) })
+	res, err := g.upstream.RoundTrip(g.trace(req))
+	timer.Stop()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, providerTimeoutStatus(ctx), errors.New("provider request interrupted")
+		}
+		return nil, 502, errors.New("provider transport failed")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		status = res.StatusCode
+		if realm == "codearts" && route != "embeddings" && (status == 400 || status == 403) {
+			deadline := time.AfterFunc(3*time.Second, func() { cancel(errBody) })
+			obj, readErr := providerJSON(io.LimitReader(res.Body, 64<<10))
+			deadline.Stop()
+			if readErr == nil && codeArtsBlocked(obj) {
+				return nil, http.StatusForbidden, errContentBlocked
+			}
+		}
+		if status < 400 || status > 599 {
+			status = 502
+		}
+		return nil, status, errors.New("provider rejected request")
+	}
+	var src io.Reader = idleReader{res.Body, 180 * time.Second, cancel}
+	if !stream {
+		deadline := time.AfterFunc(180*time.Second, func() { cancel(errBody) })
+		defer deadline.Stop()
+		src = io.LimitReader(src, 32<<20)
+	}
+	started := false
+	sw := streamWriter{w}
+	contentType := "application/json; charset=utf-8"
+	if stream {
+		contentType = "text/event-stream; charset=utf-8"
+	}
+	send := func(data []byte) error {
+		if !started {
+			if stream {
+				w.Header().Set("Cache-Control", "no-cache")
+				w.Header().Set("X-Accel-Buffering", "no")
+			}
+			w.Header().Set("Content-Type", contentType)
+			started = true
+			sw.WriteHeader(http.StatusOK)
+		}
+		n, writeErr := sw.Write(data)
+		if writeErr != nil {
+			return errClient
+		}
+		if n != len(data) {
+			return io.ErrShortWrite
+		}
+		if stream {
+			if flushErr := sw.FlushError(); flushErr != nil && !errors.Is(flushErr, http.ErrNotSupported) {
+				return errClient
+			}
+		}
+		return nil
+	}
+	var final []byte
+	if route == "embeddings" {
+		final, usage, status, err = providerEmbeddings(src, model, len(payload["input"].([]string)))
+	} else {
+		plan := nativePlan{RouteKind: route, Model: model, EchoModel: model, Stream: stream, Plan: providerObject{
+			"response_meta": body, "include_usage": chatMap(body["stream_options"])["include_usage"],
+		}}
+		input := newProviderStream(src, realm, res.Header.Get("Content-Type"))
+		result, translateErr := translateNative(plan, input, send)
+		final, usage, err = result.Final, input.usage, translateErr
+		if input.blocked {
+			// If SSE headers are committed, only the error event and ledger
+			// can express the rejection. Never replay to another account.
+			return usage, http.StatusForbidden, errContentBlocked
+		}
+		status = input.status
+	}
+	if err == nil && ctx.Err() == nil {
+		// A settlement-aware writer can hold the final JSON or SSE terminal
+		// frame until the ledger commits. Direct HTTP writers send it here.
+		if holder, ok := w.(interface{ ProviderFinal([]byte, string) }); ok {
+			holder.ProviderFinal(final, contentType)
+			return usage, http.StatusOK, nil
+		}
+		err = send(final)
+	} else if err == nil {
+		err = errors.New("provider request interrupted")
+	}
+	if started {
+		return usage, http.StatusOK, err
+	}
+	if ctx.Err() != nil {
+		return usage, providerTimeoutStatus(ctx), errors.New("provider read interrupted")
+	}
+	return usage, status, err
+}
+
+func providerTimeoutStatus(ctx context.Context) int {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || context.Cause(ctx) == errHeader || context.Cause(ctx) == errIdle || context.Cause(ctx) == errBody {
+		return http.StatusGatewayTimeout
+	}
+	return 499
+}
+
+func providerHeaders(h http.Header, realm, uid string, payload, body providerObject) {
+	switch realm {
+	case "codearts":
+		id := chatString(payload["chat_id"])
+		h.Set("Chat-Id", id)
+		h.Set("Session-Id", providerHash("codearts-session:"+id))
+		session := providerHash("codearts-ot-session:" + uid)
+		for key, value := range map[string]string{"X-Ot-Session-Id": session, "User-Session-Id": session,
+			"X-Ot-Trace-Id": newChatID("", 16)} {
+			if h.Get(key) == "" {
+				h.Set(key, value)
+			}
+		}
+	case "raccoon":
+		h.Set("Cache-Control", "no-cache")
+		if title := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(chatString(body["title"]))); title != "" {
+			h.Set("X-Raccoon-Title", strings.ReplaceAll(url.QueryEscape(title), "+", "%20"))
+		}
+	}
+}
+
+func providerJSON(src io.Reader) (providerObject, error) {
+	const limit = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(src, limit+1))
+	if err != nil || len(data) > limit || !utf8.Valid(data) {
+		return nil, errProviderReply
+	}
+	var obj providerObject
+	if json.Unmarshal(data, &obj) != nil || obj == nil {
+		return nil, errProviderReply
+	}
+	return obj, nil
+}
+
+// Validate the entire batch before exposing any vectors. An incorrect order or
+// duplicate index would silently associate embeddings with the wrong inputs.
+func providerEmbeddings(src io.Reader, model string, count int) ([]byte, providerObject, int, error) {
+	obj, err := providerJSON(src)
+	if err != nil {
+		return nil, nil, 502, err
+	}
+	usage := providerUsage(obj)
+	if status := providerFailure(obj); status != 0 {
+		return nil, usage, status, errProviderReply
+	}
+	data := chatList(obj["data"])
+	if len(data) != count {
+		return nil, usage, 502, errProviderReply
+	}
+	items := make([]providerObject, count)
+	dimensions := 0
+	for i, raw := range data {
+		idx := i
+		vector := chatList(raw)
+		if item := chatMap(raw); item != nil {
+			vector = chatList(item["embedding"])
+			if v, exists := item["index"]; exists {
+				n, ok := v.(float64)
+				if !ok || n < 0 || n >= float64(count) || float64(int(n)) != n {
+					return nil, usage, 502, errProviderReply
+				}
+				idx = int(n)
+			}
+		}
+		if items[idx] != nil || len(vector) == 0 || (dimensions > 0 && len(vector) != dimensions) {
+			return nil, usage, 502, errProviderReply
+		}
+		dimensions = len(vector)
+		for _, v := range vector {
+			if _, ok := v.(float64); !ok {
+				return nil, usage, 502, errProviderReply
+			}
+		}
+		items[idx] = providerObject{"object": "embedding", "embedding": vector, "index": idx}
+	}
+	out := providerObject{"model": model, "object": "list", "data": items}
+	if usage != nil {
+		out["usage"] = usage
+	}
+	encoded, err := json.Marshal(out)
+	return encoded, usage, 200, err
+}

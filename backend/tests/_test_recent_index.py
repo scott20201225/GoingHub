@@ -35,7 +35,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 _TMP = tempfile.mkdtemp(prefix="wb-recentidx-")
 USAGE_DIR = os.path.join(_TMP, "usage")
@@ -338,7 +338,7 @@ for _key, _kw in CASES:
 
 RUNNER = r'''
 import json, os, sys
-sys.path.insert(0, __ROOT__)
+sys.path.insert(0, os.path.join(__ROOT__, "backend"))
 import wb_proxy as P
 out = {}
 for key, kw in __CASES__:
@@ -357,7 +357,7 @@ def run_child(extra_env=None):
     if os.path.exists(dest):
         os.unlink(dest)
     env = dict(os.environ)
-    env["PYTHONPATH"] = ROOT
+    env["PYTHONPATH"] = os.path.join(ROOT, "backend")
     env["WB_CHILD_OUT"] = dest
     env.pop("WB_RECENT_INDEX", None)
     env.update(extra_env or {})

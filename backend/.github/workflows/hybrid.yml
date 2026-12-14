@@ -1,0 +1,214 @@
+name: Hybrid Linux verification
+
+on:
+  push:
+    branches: [v2.6.1-go]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protocol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      WB_PROXY_CATALOG_REMOTE: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: false
+      - name: Run Go race tests and build the test gateway
+        working-directory: gateway
+        run: |
+          go test -race -count=1 ./...
+          mkdir -p ../bin
+          go build -trimpath -o ../bin/wb-gateway ./cmd/wb-gateway
+      - run: python -m pip install psutil==7.0.0
+      - name: Run isolated hybrid tests
+        run: python -m unittest discover -s tests/hybrid -p 'test_*.py' -v
+      - run: python tests/hybrid/faults.py -v
+      - run: python tests/hybrid/check_upgrade_261.py
+      - name: Check out the frozen v2.6.1 baseline
+        id: baseline
+        uses: actions/checkout@v4
+        with:
+          ref: e0518b73cfe6fead67fbe49b9aa231bf19f44ea5
+          path: baseline261
+          persist-credentials: false
+      - name: Compare golden responses and route hits on loopback
+        run: |
+          python tests/hybrid/run_matrix.py --engines baseline,python,go \
+            --baseline-dir "$GITHUB_WORKSPACE/baseline261" --seed 260 --out "$RUNNER_TEMP/matrix"
+      - name: Reconcile each synthetic ledger with mock usage
+        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
+        run: |
+          for engine in baseline python go; do
+            python tests/hybrid/reconcile.py --strict --input "$RUNNER_TEMP/matrix/$engine"
+          done
+
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build a local image
+        run: docker build --platform linux/${{ matrix.arch }} -t wb-hybrid:test .
+      - name: Check Python rollback and default Go parent health without external networking
+        shell: bash
+        run: |
+          set -euo pipefail
+          cid=
+          accounts=$(docker volume create)
+          usage=$(docker volume create)
+          cleanup() {
+            if [[ -n "$cid" ]]; then docker rm -fv "$cid" >/dev/null; fi
+          }
+          trap 'cleanup; docker volume rm "$accounts" "$usage" >/dev/null' EXIT
+          for engine in python go python; do
+            options=()
+            options+=(-e WB_GATEWAY_ENGINE="$engine")
+            cid=$(docker run -d --network none --health-interval 2s \
+              -v "$accounts:/app/accounts" -v "$usage:/app/usage" --tmpfs /app/subbridge-data \
+              -e PORT=18080 -e WB_PROXY_CATALOG_REMOTE=off -e WB_USAGE_WARMUP=0 \
+              -e WB_GATEWAY_TEST_STATUS_FILE=/tmp/gateway-status.json \
+              "${options[@]}" wb-hybrid:test)
+            for attempt in {1..45}; do
+              state=$(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' "$cid")
+              case "$state" in
+                running/healthy) break ;;
+                running/starting) sleep 1 ;;
+                *) echo "$engine container failed ($state)"; exit 1 ;;
+              esac
+            done
+            [[ "$state" == running/healthy ]]
+            docker exec -i "$cid" python - "$engine" <<'PY'
+          import json, os, pathlib, sys, time, urllib.request
+          engine = sys.argv[1]
+          marker = pathlib.Path("/app/accounts/.hybrid-fixture")
+          ledger = pathlib.Path("/app/usage/ledger.sqlite3")
+          assert ledger.stat().st_size > 0
+          if engine == "go":
+              assert marker.read_text() == "python"
+          elif marker.exists():
+              assert marker.read_text() == "go"
+          marker.write_text(engine)
+          with urllib.request.urlopen("http://127.0.0.1:18080/health", timeout=3) as response:
+              assert response.status == 200
+          status = pathlib.Path(os.environ["WB_GATEWAY_TEST_STATUS_FILE"])
+          gateway = pathlib.Path("/app/bin/wb-gateway")
+          assert os.access(gateway, os.X_OK)
+          if engine == "go":
+              assert pathlib.Path("/proc/1/exe").samefile(gateway)
+              for _ in range(100):
+                  with urllib.request.urlopen("http://127.0.0.1:18080/health",timeout=3) as r:
+                      snapshot=json.load(r)
+                  if snapshot.get("autonomous") and snapshot.get("panel"):
+                      break
+                  time.sleep(.2)
+              else:
+                  raise RuntimeError("management worker did not become ready")
+          else:
+              assert not status.exists()
+              assert not any(p.resolve() == gateway for p in pathlib.Path("/proc").glob("[0-9]*/exe"))
+          PY
+            docker stop -t 40 "$cid" >/dev/null
+            [[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]]
+            cleanup
+            cid=
+          done
+      - name: Verify Compose image selection without pulling
+        run: |
+          set -euo pipefail
+          [[ "$(WB_IMAGE='' docker compose -f docker-compose.yml config --images)" == ghcr.io/niyouqianma/workbuddy2api-hub:latest ]]
+          [[ "$(WB_IMAGE=wb-hybrid:test docker compose -f docker-compose.yml config --images)" == wb-hybrid:test ]]
+          # A new bind mount would hide an existing anonymous subscription volume.
+          for spec in docker-compose.yml docker-compose.build.yml; do
+            docker compose -f "$spec" config --format json | python -c '
+          import json,sys
+          service = json.load(sys.stdin)["services"]["wb-proxy"]
+          assert not service["environment"].get("WB_GATEWAY_ENGINE")
+          assert {v["target"] for v in service["volumes"]} == {"/app/accounts", "/app/usage"}
+          '
+          done
+      - name: Check out the frozen v2.6.1 data writer
+        uses: actions/checkout@v4
+        with:
+          ref: e0518b73cfe6fead67fbe49b9aa231bf19f44ea5
+          path: baseline261
+          persist-credentials: false
+      - run: docker build --platform linux/${{ matrix.arch }} -t wb-hybrid:baseline261 baseline261
+      - name: Upgrade legacy volumes and restore the pre-upgrade ZIP offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=tests/hybrid/check_docker_upgrade.py
+          for storage in jsonl sqlite; do (
+            echo "Testing legacy $storage volumes"
+            volumes=()
+            cid=
+            cleanup() {
+              if [[ -n "$cid" ]]; then docker rm -fv "$cid" >/dev/null; fi
+              if (( ${#volumes[@]} )); then docker volume rm "${volumes[@]}" >/dev/null; fi
+            }
+            trap cleanup EXIT
+            common=(--network none --pull=never -e PORT=18080 -e WB_DOCKER_FIXTURE=isolated-ci
+                    -e WB_PROXY_CATALOG_REMOTE=off -e WB_USAGE_WARMUP=0 -e WB_CREDITS_WARM_START=0)
+            transfer=$(docker volume create)
+            volumes+=("$transfer")
+            fresh_roots() {
+              local dir volume
+              opts=("${common[@]}")
+              for dir in accounts usage subbridge-data; do
+                volume=$(docker volume create)
+                volumes+=("$volume")
+                opts+=(-v "$volume:/app/$dir")
+              done
+            }
+            offline() {
+              docker run --rm -i "${opts[@]}" -v "$transfer:/transfer" \
+                -v "$PWD/$fixture:/app/check_docker_upgrade.py:ro" \
+                "$1" python - "$2" "$storage" < tests/hybrid/check_rc_restore.py
+            }
+            boot() {
+              echo "$storage: $1"
+              cid=$(docker run -d "${opts[@]}" wb-hybrid:test)
+              docker exec -i "$cid" python - "$1" "$storage" < "$fixture"
+              docker stop -t 45 "$cid" >/dev/null
+              [[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]]
+              docker rm -v "$cid" >/dev/null
+              cid=
+            }
+            fresh_roots
+            offline wb-hybrid:baseline261 seed
+            boot keep
+            boot upgrade
+            boot restart
+            offline wb-hybrid:test export
+            fresh_roots
+            offline wb-hybrid:test schedule
+            # Only the normal entrypoint may apply the pending restore.
+            boot restart
+            offline wb-hybrid:test restored
+            boot restart
+            offline wb-hybrid:test restarted
+          ); done

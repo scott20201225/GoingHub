@@ -1,0 +1,24 @@
+        <div id="kernelSelftest" class="kp-rule" data-no-i18n>
+          <div class="kp-head">
+            <h3 data-kt-text="title">内核自检</h3>
+            <span data-kt-text="scope">Chat · Responses · Messages · 流式响应 · SQLite</span>
+          </div>
+          <p class="kp-note" id="kernelTestWarning" data-kt-text="warning">将通过当前内核发送真实 /v1 请求，可能扣费并消耗所选密钥的额度。</p>
+          <div class="kt-fields">
+            <label><span data-kt-text="realm">出口</span>
+              <select class="tw-control" id="kernelTestRealm">
+                <option value="intl" data-kt-text="intl">国际版</option>
+                <option value="cn" data-kt-text="cn">国内版</option>
+              </select>
+            </label>
+            <label><span data-kt-text="model">模型 ID</span>
+              <input class="tw-control" id="kernelTestModel" type="text" list="mfModelOptions" maxlength="256" spellcheck="false" autocomplete="off" dir="ltr">
+            </label>
+            <label><span data-kt-text="key">API 密钥</span>
+              <select class="tw-control" id="kernelTestKey"></select>
+            </label>
+            <button type="button" id="kernelTestRun" data-kt-text="run" aria-describedby="kernelTestWarning" disabled>运行自检</button>
+          </div>
+          <div id="kernelTestStatus" role="status" aria-live="polite"></div>
+          <ul id="kernelTestChecks" hidden></ul>
+        </div>

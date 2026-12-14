@@ -42,6 +42,8 @@ class El {
       remove: c => { self.className = self.className.split(/\s+/).filter(x => x && x !== c).join(' '); },
     };
   }
+  get id(){ return this.attrs.id || ''; }
+  get parentElement(){ return this.parent; }
   get children(){ return this.nodes.filter(n => n instanceof El); }
   get className(){ return this.attrs['class'] || ''; }
   set className(v){ this.attrs['class'] = String(v); }
@@ -109,6 +111,8 @@ try {
       renderAccounts: renderAccounts,
       toggleTableSort: toggleTableSort,
       applyTableSort: applyTableSort,
+      applyAllTableSorts,
+      loadAccounts,
       gotoAcctPage: gotoAcctPage,
       setUsage: u => { USAGE_BY_ACCOUNT = u; },
       sortState: () => SORT_STATE,
@@ -124,6 +128,8 @@ console.log = realLog;
 // 账号表容器与 renderAccounts 的游离 div 换成能解析 HTML 的树；其余照旧走公共假 DOM。
 const box = new El('div');
 box.attrs.id = 'accounts';
+const stubQueryAll = document.querySelectorAll.bind(document);
+document.querySelectorAll = sel => sel === 'table' ? box.querySelectorAll(sel) : stubQueryAll(sel);
 const stubGet = document.getElementById.bind(document);
 const stubCreate = document.createElement.bind(document);
 document.getElementById = id => id === 'accounts' ? box : stubGet(id);
@@ -178,6 +184,12 @@ api.toggleTableSort('accounts', USAGE_COL);   // 回到降序，下面接着用
 /* ---- 3. 页内 applyTableSort（含每 5 秒那轮）不重排、不按页内数据改列类型 --- */
 api.gotoAcctPage(2);
 const before = pageRows();
+// 先保留数字，只改变 DOM 行序。实际扫描不能把全量排序的切片再排一次。
+const pageBody = box.querySelector('tbody');
+before.slice().reverse().forEach(r => pageBody.appendChild(r));
+api.applyAllTableSorts();
+assert.deepStrictEqual(pageRows(), before.slice().reverse(), '5 秒扫描不得重排分页切片');
+before.forEach(r => pageBody.appendChild(r));
 // 模拟「这一页这一列全是 —」：只看页内推断会判成不可排、摘掉箭头。
 before.forEach(r => {
   if(r.children[USAGE_COL].attrs) delete r.children[USAGE_COL].attrs['data-sort'];
@@ -188,6 +200,7 @@ const shuffled = before.slice().reverse();
 const tbody = box.querySelector('tbody');
 shuffled.forEach(r => tbody.appendChild(r));
 api.applyTableSort('accounts');
+api.applyAllTableSorts();
 assert.deepStrictEqual(pageRows(), shuffled, '分页 + 表头排序时页内那一遍只挂表头，不重排');
 assert.ok(reqTh().classList.contains('sortable'), '列类型沿用全量推断：箭头不能因为这一页全是「—」被摘');
 assert.strictEqual(reqTh().getAttribute('aria-sort'), 'descending');
@@ -201,5 +214,41 @@ const one = pageReqs();
 assert.strictEqual(one.length, 30);
 assert.deepStrictEqual(one, one.slice().sort((a, b) => b - a), '单页时照常按表头降序');
 
-process.stdout.write('OK\n');
-process.exit(0);
+/* ---- 5. 经实际 loadAccounts(true) 与 applyAllTableSorts 交替轮询 ---- */
+(async () => {
+  const reads = [];
+  global.fetch = async (path,opts) => {
+    assert.ok(!opts.method || opts.method === 'GET');
+    reads.push(path);
+    const payload = path === '/accounts?realm=all' ? {accounts}
+      : path === '/usage/by-account' ? {accounts:Object.values(usage)} : {};
+    return {status:200, ok:true, json:async () => payload};
+  };
+  await api.loadAccounts(true);
+  assert.ok(reads.includes('/accounts?realm=all') && reads.includes('/usage/by-account'));
+  api.gotoAcctPage(2);
+  assert.deepStrictEqual(pageReqs(), desc.slice(50,100));
+  const table = box.querySelector('table');
+  api.applyAllTableSorts();
+  await api.loadAccounts(true);
+  assert.strictEqual(box.querySelector('table'), table, '数据未变化的轮询应保留 DOM');
+  // 用户在另一页签改方向；在第一轮账号数据更新之前就要按全量升序重切第二页。
+  localStorage.setItem('wb-sort-accounts','10:asc');
+  api.applyAllTableSorts();
+  assert.deepStrictEqual(pageReqs(), desc.slice().reverse().slice(50,100));
+  assert.strictEqual(reqTh().getAttribute('aria-sort'),'ascending');
+  assert.strictEqual(api.fixedKinds()[USAGE_COL], 'num');
+  // 第一页的最小值变为最后一页最大值，第二页的边界随之移动。
+  const first = accounts[0].uid;
+  usage[first] = {...usage[first], total_tokens: 900};
+  await api.loadAccounts(true);
+  api.applyAllTableSorts();
+  assert.deepStrictEqual(pageReqs(), Array.from({length:50},(_,i)=>i+51));
+  localStorage.setItem('wb-sort-accounts','10:desc');
+  await api.loadAccounts(true);
+  assert.deepStrictEqual(pageReqs(), Array.from({length:50},(_,i)=>70-i));
+  assert.strictEqual(reqTh().getAttribute('aria-sort'),'descending');
+  api.gotoAcctPage(1);
+  assert.strictEqual(pageReqs()[0],900);
+  process.stdout.write('OK accounts pagination and polling\n');
+})().catch(e => { console.error(e); process.exitCode = 1; });

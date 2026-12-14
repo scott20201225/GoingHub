@@ -22,7 +22,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 _TMP = tempfile.TemporaryDirectory(prefix="wb-mcp-preflight-")
 os.environ["ACCOUNTS_DIR"] = os.path.join(_TMP.name, "accounts")

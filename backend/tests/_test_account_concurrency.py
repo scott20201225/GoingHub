@@ -16,7 +16,7 @@ import tempfile
 import unittest
 import urllib.error
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_proxy
 import wb_settings
@@ -96,6 +96,17 @@ class TestSlots(_SettingsDirMixin, unittest.TestCase):
         self.assertEqual(wb_proxy.account_inflight_snapshot(), {})
         wb_proxy.account_slot_release(account)
         wb_proxy.account_slot_release(account)
+        self.assertEqual(wb_proxy.account_inflight_snapshot(), {})
+
+    def test_enable_limit_with_active_stream(self):
+        account = _FakeAccount("u1")
+        self.assertTrue(wb_proxy.account_slot_acquire(account, track_unlimited=True))
+        try:
+            wb_settings.set_account_max_concurrent(self.dir, 1)
+            self.assertFalse(wb_proxy.account_slot_acquire(account, track_unlimited=True))
+            self.assertEqual(wb_proxy.account_inflight_snapshot(), {"u1": 1})
+        finally:
+            wb_proxy.account_slot_release(account)
         self.assertEqual(wb_proxy.account_inflight_snapshot(), {})
 
     def test_limit_one_serialises(self):

@@ -36,7 +36,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 FROZEN = 1791445200.0
 T0 = FROZEN - 100000.0          # 日志行的基准时刻

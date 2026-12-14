@@ -7,7 +7,7 @@ import tempfile
 _startup_dir = tempfile.TemporaryDirectory(prefix="anthropic-messages-")
 os.environ["ACCOUNTS_DIR"] = _startup_dir.name
 os.environ["WB_PROXY_USAGE_DIR"] = _startup_dir.name
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_proxy as P
 

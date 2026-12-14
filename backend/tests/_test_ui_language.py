@@ -9,7 +9,7 @@ import os
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 _TMP = tempfile.mkdtemp(prefix="wb-ui-language-")
 _ACCOUNTS = os.path.join(_TMP, "accounts")
 os.makedirs(_ACCOUNTS, exist_ok=True)

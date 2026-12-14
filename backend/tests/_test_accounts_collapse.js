@@ -70,6 +70,7 @@ try {
       toggleAccountsSection: toggleAccountsSection,
       accountsCollapsed: accountsCollapsed,
       loadAccounts: loadAccounts,
+      openPulseAccounts: openPulseAccounts,
       refreshActiveRealm: refreshActiveRealm,
     };`)();
 } catch(e) {
@@ -139,6 +140,12 @@ function check(label, ok, detail) {
     element('acctCount').textContent);
   check('收起后标题按钮仍在文档里', element('accountsToggle').isConnected === true);
 
+  const beforeView = calls.filter(c => c.url === '/settings/save').length;
+  window.__NEXT_UI__ = false;
+  api.openPulseAccounts();
+  check('概况查看账号不改变折叠状态', api.accountsCollapsed() && collapsedClass() && expanded() === 'false');
+  check('概况查看账号不保存设置', calls.filter(c => c.url === '/settings/save').length === beforeView);
+
   // 2f. 账号刷新与 realm 切换不得把区域顶开，也不得改 aria。
   await api.loadAccounts();
   check('账号轮询（loadAccounts）后仍是收起', collapsedClass() === true && expanded() === 'false',
@@ -168,7 +175,7 @@ function check(label, ok, detail) {
     blockCode.indexOf("'/settings/save'") >= 0);
 
   console.log = realLog;
-  console.log('账号区折叠断言通过（结构 7 项 + 行为 20 项）');
+  console.log('账号区折叠断言通过（结构 7 项 + 行为 22 项）');
 })().catch(e => {
   console.log = realLog;
   console.error(e && e.stack || e);

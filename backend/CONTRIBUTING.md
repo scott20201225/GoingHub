@@ -27,13 +27,40 @@
 
 > 为什么把这三条放在最前面：issue #270。一次解冲突「取一侧」的合并让 `dashboard.html` 整块消失（#265 表头排序 / #261 签到记录 / #262 更新检查 / #263 优先调度设置 UI），CI 6 红；排查、返工、回退的成本远超事前多花的那几分钟。
 
+## 源码目录与本地开发
+
+从仓库根目录运行 `python -X utf8 backend/wb_proxy.py --port 8788`。各平台启动脚本仍在根目录。
+
+| 内容 | 源码位置 |
+|---|---|
+| Python 后端与 Web 网关 | `backend/*.py`、`backend/wb_webgateway/` |
+| 管理面板与静态资源 | `frontend/dashboard.html`、`frontend/web/` |
+| Go 网关 | `gateway/go.mod`、`gateway/cmd/wb-gateway/`，模块测试可在 `gateway/` 执行 `go test ./...` |
+| 新装数据与目录说明 | `data/accounts/`、`data/usage/`，各目录包含 `README.txt` |
+
+Python 模块保留顶层导入，例如 `import wb_settings` 和 `import wb_webgateway`。在仓库根目录运行测试或项目工具前，按当前终端设置模块搜索路径。
+
+```powershell
+$env:PYTHONPATH = "backend"
+python -X utf8 tests/run_all.py realm
+```
+
+```sh
+export PYTHONPATH=backend
+python -X utf8 tests/run_all.py realm
+```
+
+`backend/wb_layout.py` 统一定位源码资源与数据。源码新装使用 `data/`，已有根目录数据自动沿用原位置。两处都有实际数据时会停止启动，请先分别备份并核对。测试请用独立临时目录。
+
+常规发行包、Docker 镜像和 OpenWrt 包继续使用扁平路径。维护构建脚本时分别检查仓库来源路径与安装目标路径，保留已有卷和数据位置。Windows 整理版是可选的本地构建，尚未发布。
+
 ## 1. 提交前自查（本地必须全过）
 
 | 检查 | 做法 |
 |---|---|
 | 分支基线 | 基于**最新** main（rebase / 重放补丁），别带着旧基线提 PR |
-| 测试全绿 | `python tests/run_all.py`（全部套件；CI 里并行跑 `--jobs 4`）。JS 套件需要 PATH 上有 `node`，缺失会跳过并提示——补上 node 再跑；单跑一个套件：`python tests/_test_xxx.py` |
-| 干净检出 | 跑完矩阵后 `python scripts/check_clean_checkout.py`（CI 会钉：套件不许写脏仓库） |
+| 测试全绿 | `python -X utf8 tests/run_all.py`（全部套件；CI 里并行跑 `--jobs 4`）。JS 套件需要 PATH 上有 `node`，缺失会跳过并提示——补上 node 再跑；单跑一个套件：`python -X utf8 tests/_test_xxx.py` |
+| 干净检出 | 跑完矩阵后 `python -X utf8 scripts/check_clean_checkout.py`（CI 会钉：套件不许写脏仓库） |
 | 套件计数 | 新增/删除测试套件后，同步 README 的「N 个套件：X 个 Python + Y 个 JS」（有测试钉住） |
 | 依赖口径 | 保持**纯 Python 标准库**、兼容 **Python 3.9**（CI 矩阵：3.9 / 3.12 × Ubuntu / Windows） |
 | 面板文案 | 改看板文案要同步词典：繁体有测试钉住，英文词典一并补（键与 HTML 文本逐字一致，否则英文界面回落中文） |

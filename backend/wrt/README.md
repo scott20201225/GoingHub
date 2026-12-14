@@ -18,7 +18,10 @@ wrt/
         └── files/                 # init.d、uci 配置、面板缓存预热脚本
 ```
 
-默认两种包的内容一致：`wb_*.py` + `dashboard.html`（纯 Python 标准库）+
+构建脚本从仓库根下的 `backend/` 和 `frontend/` 取源码，也可指定旧版扁平目录。
+安装后 `wb_layout.py`、`wb_proxy.py` 和 `dashboard.html` 仍同在 `/usr/lib/workbuddy2api/`。
+
+默认两种包都包含 `wb_*.py`、`wb_webgateway/`、`dashboard.html`、`web/` 和
 `/etc/init.d/workbuddy2api` + `/etc/config/workbuddy2api` +
 `/usr/bin/workbuddy2api-warm`，不包含任何 CPU 架构相关文件，行为与此前相同。
 显式加 `--with-bridge` 或 `--bridge-bin` 后，包内才额外出现三个 Go/uTLS
@@ -158,7 +161,7 @@ sh wrt/openwrt/build-apk.sh <SDK 目录> "$PWD" --bridge-bin "$PWD/wrt/bridge"
 ## 升级版本
 
 只改一处：`wrt/openwrt/workbuddy2api/Makefile` 的 `PKG_VERSION`（需要时
-`PKG_RELEASE`）。两个脚本都会把源码 `wb_proxy.py` 的 `server_version` 与
+`PKG_RELEASE`）。两个脚本都会把源码 `backend/wb_proxy.py` 的 `server_version` 与
 `PKG_VERSION` 比对，`release.yml` 的 version job 还会把 tag 一起比对，
 三者任一不一致就拒绝出包——宁可不发，也不发一个版本号对不上的包。
 
@@ -190,5 +193,5 @@ sh wrt/openwrt/build-apk.sh <SDK 目录> "$PWD" --bridge-bin "$PWD/wrt/bridge"
 - **`wrt/ci/activate-workflows.py` 与 `wrt-sync-upstream.yml`**：fork 用来把
   工作流塞进 `.github/workflows/` 和每天 merge 上游的机制，与本仓库无关。
 - **`PIN_SHA` / `PIN_VER` 钉死上游 commit**：配方进入上游仓库后，"从 GitHub 拉
-  另一个 commit 的上游源码"没有意义，版本改为直接取自当前检出的 `wb_proxy.py`。
+  另一个 commit 的上游源码"没有意义，版本改为直接取自当前检出的 `backend/wb_proxy.py`。
 - `PKG_MAINTAINER` 由 `aodianjun` 改回仓库维护者。

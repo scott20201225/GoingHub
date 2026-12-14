@@ -1,6 +1,7 @@
 # 便携版 ZIP 的受管文件清单（issue #28，供 #29 的自更新消费）。
 #
-# 每行一个仓库相对路径，`#` 起头的行与空行忽略。**不要写通配符**：
+# 每行一个包内相对路径，release_tools.py 负责映射到源码目录。
+# `#` 起头的行与空行忽略。**不要写通配符**：
 # 这份清单是"这个 release 拥有哪些文件"的权威答案，#29 只会替换/删除
 # 这里列出的文件，没列出来的用户文件一律不动。
 #
@@ -27,6 +28,15 @@ docs/CLAUDE-DIRECT-AND-EFFORT.md
 docs/OUTBOUND-HEADER-AUDIT.md
 docs/TROUBLESHOOTING-11-128.md
 docs/NAS-DOCKER.md
+docs/hybrid/Report-M4-panel.md
+docs/hybrid/Report-M9-M15.md
+docs/hybrid/Report-M16-M20.md
+docs/hybrid/Report-M20.1.md
+docs/hybrid/Report-M20.5.md
+docs/hybrid/Report-M20.6.md
+docs/hybrid/Report-M20.7.md
+docs/hybrid/Report-M20.8.md
+docs/hybrid/RC1-Upgrade.md
 dashboard.html
 console_tail.py
 ops/aliyun/install-updater.sh
@@ -61,6 +71,58 @@ tools/wb-tls-bridge/licenses/compress.txt
 tools/wb-tls-bridge/licenses/x-crypto.txt
 tools/wb-tls-bridge/licenses/x-sys.txt
 
+# Python gateway services and protocol handlers
+wb_classic_affinity.py
+wb_classic_aliases.py
+wb_classic_audio.py
+wb_classic_catalog.py
+wb_classic_chat.py
+wb_classic_content.py
+wb_classic_limits.py
+wb_classic_mcp.py
+wb_classic_media.py
+wb_classic_media_http.py
+wb_classic_messages.py
+wb_classic_messages_http.py
+wb_classic_probe.py
+wb_classic_prompt.py
+wb_classic_providers.py
+wb_classic_response_input.py
+wb_classic_response_output.py
+wb_classic_responses_http.py
+wb_classic_sse.py
+wb_classic_tools.py
+wb_classic_upstream.py
+wb_classic_web.py
+wb_gateway_cli.py
+wb_gateway_logging.py
+wb_gateway_utils.py
+wb_chat_scheduling.py
+wb_upgrade.py
+wb_upgrade_backup.py
+wb_wizard.py
+wb_upgrade_progress.py
+start-go-panel.bat
+wb_http_access.py
+wb_http_auth.py
+wb_http_cache.py
+wb_http_core.py
+wb_http_dispatch.py
+wb_http_models.py
+wb_management_http.py
+wb_management_pool.py
+wb_management_storage.py
+wb_usage_analytics.py
+wb_usage_archive.py
+wb_usage_cache.py
+wb_usage_events.py
+wb_usage_performance.py
+wb_usage_recent.py
+wb_usage_remaining.py
+wb_usage_series.py
+wb_usage_snapshots.py
+wb_usage_windows.py
+
 wb_accounts.py
 wb_data_backup.py
 wb_activity.py
@@ -75,11 +137,32 @@ wb_egress.py
 wb_embeddings.py
 wb_external_api.py
 wb_fingerprint.py
+wb_gateway_control.py
+wb_gateway_selftest.py
+wb_panel_assets.py
+wb_gateway_resident.py
+wb_gateway_policy.py
+wb_deep_media.py
+wb_deep_providers.py
+wb_go_outbound.py
+wb_gateway_manager.py
+wb_gateway_stats.py
+wb_gateway_native.py
 wb_gateway_runtime.py
+wb_gateway_supervisor.py
 wb_identity.py
 wb_ipintel.py
 wb_keyquota.py
+wb_layout.py
 wb_logstore.py
+wb_management_accounts.py
+wb_management_agents.py
+wb_management_network.py
+wb_management_panel.py
+wb_management_providers.py
+wb_management_settings.py
+wb_management_tasks.py
+wb_management_usage.py
 wb_mcp.py
 wb_media.py
 wb_image_format.py
@@ -105,6 +188,7 @@ wb_stats_alias.py
 wb_tasks.py
 wb_board_rollups.py
 wb_ledger.py
+wb_credit_cost.py
 wb_usage_io.py
 wb_usage_sqlite.py
 wb_usage_board.py
@@ -138,3 +222,11 @@ wb_webgateway/providers/base.py
 wb_webgateway/providers/local_engines.py
 wb_webgateway/providers/local_http.py
 wb_webgateway/providers/workbuddy.py
+
+web/kernel.css
+web/kernel.html
+web/kernel.js
+web/monitor.html
+web/selftest.css
+web/selftest.html
+web/selftest.js

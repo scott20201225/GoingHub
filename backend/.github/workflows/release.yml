@@ -72,6 +72,9 @@ jobs:
   # Same assertion tests.yml makes, repeated here because the release must not
   # depend on another workflow's file staying shaped the way it is today.
   version:
+    # RC assets are staged after hybrid verification and published as a
+    # prerelease. The stable OpenWrt pipeline requires numeric versions.
+    if: github.event_name != 'push' || !contains(github.ref_name, '-rc.')
     name: tag matches source version
     runs-on: ubuntu-latest
     outputs:
@@ -86,8 +89,8 @@ jobs:
         id: v
         run: |
           set -euo pipefail
-          OVERVIEW=$(grep -oP '"version"\s*:\s*"\K[^"]+' wb_proxy.py | head -n1 || true)
-          SERVER=$(grep -oP 'server_version\s*=\s*"wb-proxy/\K[^"]+' wb_proxy.py | head -n1 || true)
+          OVERVIEW=$(grep -oP '"version"\s*:\s*"\K[^"]+' backend/wb_proxy.py | head -n1 || true)
+          SERVER=$(grep -oP 'server_version\s*=\s*"wb-proxy/\K[^"]+' backend/wb_proxy.py | head -n1 || true)
           echo "source: overview=$OVERVIEW server=$SERVER tag=$TAG"
           if [ -z "$OVERVIEW" ] || [ "$OVERVIEW" != "$SERVER" ]; then
             echo "::error::source version strings disagree ($OVERVIEW vs $SERVER)"
@@ -264,7 +267,9 @@ jobs:
         with:
           go-version: "1.24.0"
           cache: true
-          cache-dependency-path: tools/wb-tls-bridge/go.sum
+          cache-dependency-path: |
+            tools/wb-tls-bridge/go.sum
+            gateway/go.sum
       - name: Assert the pinned Go toolchain
         run: |
           set -euo pipefail
@@ -285,6 +290,10 @@ jobs:
           go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$OUT" .
           test -s "$OUT"
           file "$OUT"
+          cd "$GITHUB_WORKSPACE/gateway"
+          GATEWAY="$GITHUB_WORKSPACE/bin/wb-gateway-${GOOS}-${GOARCH}${{ matrix.ext }}"
+          go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$GATEWAY" ./cmd/wb-gateway
+          test -s "$GATEWAY"
       - name: Keep the bridge binary
         uses: actions/upload-artifact@v4
         with:
@@ -299,6 +308,8 @@ jobs:
   portable:
     name: portable zip
     needs: [version, gate, tls-bridge]
+    outputs:
+      sha256: ${{ steps.smoke.outputs.sha256 }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -346,15 +357,17 @@ jobs:
             --version "${{ needs.version.outputs.version }}" `
             --tag "$env:TAG" `
             --runtime python `
+            --gateway-dir bin `
             --bridge-dir bin `
             --out "dist/workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip"
       - name: Boot the packaged runtime
+        id: smoke
         # Presence is not enough: the archive has to start the gateway with the
         # interpreter it carries, which is what a user double-clicks.
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $zip = Get-ChildItem dist/*.zip | Select-Object -First 1
+          $zip = Get-Item -LiteralPath "dist/workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip"
           $mb = [math]::Round($zip.Length / 1MB, 1)
           Write-Host "package: $($zip.Name) ($mb MB)"
           if ($zip.Length -lt 5MB) { throw "便携包只有 $mb MB，运行时没有进去" }
@@ -436,11 +449,56 @@ jobs:
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           }
           Write-Host "portable package boots with its own runtime: $($zip.Name)"
+          "sha256=$((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
       - name: Keep the archive
         uses: actions/upload-artifact@v4
         with:
           name: portable-zip
-          path: dist/*.zip
+          path: dist/workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip
+          if-no-files-found: error
+
+  # Same payload, separate Windows launcher. The updater still selects the standard ZIP by exact name.
+  windows-clean:
+    name: Windows x64 clean zip
+    needs: [version, portable]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+      VERSION: ${{ needs.version.outputs.version }}
+      PORTABLE_SHA256: ${{ needs.portable.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.0"
+          cache-dependency-path: gateway/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-zip
+          path: standard
+      - name: Build and verify the separate launcher bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = "standard/workbuddy2api-hub-v$env:VERSION.zip"
+          $clean = "windows-clean/WorkBuddy2API-windows-x64-v$env:VERSION.zip"
+          python -X utf8 release/windows_clean.py $source --sha256 $env:PORTABLE_SHA256 --out $clean
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 release/check_windows_clean.py $source $clean
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-clean-zip
+          path: windows-clean/WorkBuddy2API-windows-x64-v${{ needs.version.outputs.version }}.zip
           if-no-files-found: error
 
   # ---- 5. OpenWrt .ipk + .apk ---------------------------------------------
@@ -559,7 +617,7 @@ jobs:
   # produces goes into an artifact for the writer below, or to the log.
   draft-preview:
     name: draft preview
-    needs: [version, gate, portable, openwrt]
+    needs: [version, gate, portable, windows-clean, openwrt]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -568,6 +626,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: portable-zip
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-clean-zip
           path: dist
       - uses: actions/download-artifact@v4
         with:
@@ -646,6 +708,10 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v4
         with:
+          name: windows-clean-zip
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
           name: openwrt-packages
           path: dist
       - uses: actions/download-artifact@v4
@@ -703,7 +769,8 @@ jobs:
             --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease)", (.assets[].name)'
           [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ] \
             || { echo "::error::$TAG 不是 draft，立即停止"; exit 1; }
-          for want in workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip \
+          for want in WorkBuddy2API-windows-x64-v${{ needs.version.outputs.version }}.zip \
+                      workbuddy2api-hub-v${{ needs.version.outputs.version }}.zip \
                       workbuddy2api_${{ needs.version.outputs.version }}-${{ needs.version.outputs.release }}_all.ipk \
                       workbuddy2api-${{ needs.version.outputs.version }}-r${{ needs.version.outputs.release }}.apk \
                       SHA256SUMS; do

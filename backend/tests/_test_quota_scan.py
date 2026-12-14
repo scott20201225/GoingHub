@@ -26,7 +26,7 @@ from unittest import mock
 _startup_dir = tempfile.TemporaryDirectory(prefix="quota-scan-")
 atexit.register(_startup_dir.cleanup)
 os.environ["ACCOUNTS_DIR"] = _startup_dir.name
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts as accounts
 import wb_quota_scan as scan

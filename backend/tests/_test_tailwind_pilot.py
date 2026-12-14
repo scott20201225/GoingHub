@@ -11,7 +11,7 @@ import re
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DASHBOARD = os.path.join(ROOT, "dashboard.html")
+DASHBOARD = os.path.join(ROOT, "frontend", "dashboard.html")
 CSS = os.path.join(ROOT, "assets", "tailwind.css")
 INPUT = os.path.join(ROOT, "tailwind", "input.css")
 BUILDER = os.path.join(ROOT, "scripts", "build-tailwind.py")

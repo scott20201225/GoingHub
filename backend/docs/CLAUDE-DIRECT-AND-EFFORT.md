@@ -3,7 +3,7 @@
 两个「客户端只肯发某种名字 / 某个档位，上游一个都不认」的缺口。以前靠本地转发层
 （`wb-bridge.js`）改名补上，现在网关自己解析，客户端可以直连。
 
-- 涉及模块：`wb_client_aliases.py`（新增）、`wb_settings.py`、`wb_proxy.py`
+- 涉及模块位于 `backend/`，包括 `wb_client_aliases.py`、`wb_settings.py` 和 `wb_proxy.py`
 - 入口：`/v1/messages`、`/v1/messages/count_tokens`、`/v1/responses`、
   `/v1/chat/completions`（四条都过同一处入站钩子）
 - 测试：`tests/_test_claude_model_alias.py`、`tests/_test_effort_alias.py`
@@ -235,7 +235,7 @@ curl -s $GW/v1/responses -H "Authorization: Bearer $KEY" \
 不碰真实账号，也不需要网络。
 
 ```bash
-python scripts/acceptance_claude_effort.py
+PYTHONPATH=backend python -X utf8 scripts/acceptance_claude_effort.py
 ```
 
 ---

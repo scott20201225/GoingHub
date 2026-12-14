@@ -29,6 +29,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BACKEND = os.path.join(ROOT, "backend")
 KEY = "acceptance-key"
 
 # Model ids the CN catalog actually serves (from /v1/models on a live box).
@@ -171,7 +172,8 @@ def main():
     out = open(out_path, "w", encoding="utf-8")
     err = open(err_path, "w", encoding="utf-8")
     gateway = subprocess.Popen(
-        [sys.executable, "-m", "wb_proxy", "--port", str(gw_port)],
+        [sys.executable, "-X", "utf8", os.path.join(BACKEND if os.path.isdir(BACKEND) else ROOT, "wb_proxy.py"),
+         "--port", str(gw_port)],
         cwd=ROOT, env=env, stdout=out, stderr=err)
     base = "http://127.0.0.1:%d" % gw_port
     results = []

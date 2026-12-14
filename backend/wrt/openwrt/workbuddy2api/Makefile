@@ -21,7 +21,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=workbuddy2api
-PKG_VERSION:=2.6.1
+PKG_VERSION:=2.7.1
 PKG_RELEASE:=1
 
 PKG_LICENSE:=MIT
@@ -106,6 +106,9 @@ define Package/workbuddy2api/install
 	$(INSTALL_DIR) $(1)/usr/lib/workbuddy2api/wb_webgateway/providers
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/wb_webgateway/providers/*.py $(1)/usr/lib/workbuddy2api/wb_webgateway/providers/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/dashboard.html $(1)/usr/lib/workbuddy2api/
+	if [ -d "$(PKG_BUILD_DIR)/usr/lib/workbuddy2api/web" ]; then \
+		$(CP) $(PKG_BUILD_DIR)/usr/lib/workbuddy2api/web $(1)/usr/lib/workbuddy2api/; \
+	fi
 	[ -z "$(BRIDGE_BINS)" ] || { \
 		$(INSTALL_DIR) $(1)/usr/lib/workbuddy2api/bin; \
 		$(INSTALL_BIN) $(BRIDGE_BINS) $(1)/usr/lib/workbuddy2api/bin/; \

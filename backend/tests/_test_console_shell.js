@@ -86,6 +86,36 @@ check(/if\(!window\.__NEXT_UI__ && tab === 'gateway'\) applyConsoleView\('overvi
   '从左侧菜单回到网关页时应回到概览视图');
 check(/\.console-view-hidden\{display:none!important\}/.test(html),
   '缺少视图收起的样式');
+check(/#pulse:not\(\.console-view-hidden\)\{display:grid;/.test(html) &&
+      !/#pulse[^{]*\{[^}]*display:grid!important/.test(html),
+  '两套布局共享概览网格，不能用强制显示覆盖控制台隐藏规则');
+check(/#pulse:not\(\.console-view-hidden\)\{grid-template-columns:minmax\(0,1fr\)/.test(html),
+  '窄屏传统布局也应将趋势与账号概况改为单列');
+check(script.includes('if(window.refreshPulse) window.refreshPulse()') &&
+      script.includes("const overview = realm && el('pulse').offsetWidth") &&
+      script.includes('window.refreshPulse = refresh;'),
+  '传统布局与新版应复用可见概览的实时负载和趋势刷新入口');
+{
+  const open = script.slice(script.indexOf('function openPulseAccounts()'),
+                            script.indexOf('function accountsSectionBody()'));
+  const calls = [];
+  let separate = false;
+  const win = {__NEXT_UI__:false};
+  const run = new Function('window','document','accountsSeparateTab','switchMainTab',
+    'applyAccountsCollapsed','nextGo',open + '\nreturn openPulseAccounts;')(
+    win,{getElementById:id=>({scrollIntoView:()=>calls.push(id)})},()=>separate,
+    tab=>calls.push(tab),collapsed=>calls.push(collapsed),tab=>calls.push('next-'+tab));
+  run();
+  check(JSON.stringify(calls) === '["accountsToggle"]', '传统合并布局查看账号只定位，不改折叠状态或布局');
+  calls.length = 0;
+  separate = true;
+  run();
+  check(JSON.stringify(calls) === '["accounts","accountsToggle"]', '传统独立布局可从概况进入账号页');
+  calls.length = 0;
+  win.__NEXT_UI__ = true;
+  run();
+  check(calls.join() === 'next-accounts', '新版继续通过原导航进入账号页');
+}
 
 // 页面清单没变：书签与首屏选页仍按原来的七页走。
 const headTabs = html.match(/var TABS = \[([^\]]*)\];/);

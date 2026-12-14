@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
 import wb_settings
@@ -92,7 +92,7 @@ class ReserveCreditsTests(unittest.TestCase):
     def test_record_usage_feeds_the_balance(self):
         """Wiring pin: the deduction has to sit on the one usage choke point."""
         path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "wb_proxy.py")
+                            "backend", "wb_usage_events.py")
         with open(path, encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn('acc.consume_credit(fields["credit"])', source)

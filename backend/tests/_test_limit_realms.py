@@ -8,13 +8,14 @@ keys, the values the pool hands each account, and the two shapes
 0 turns the guard off for that realm, empty keeps following the global - so
 both directions are asserted. No network access required.
 """
+import json
 import os
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
 import wb_settings
@@ -216,6 +217,86 @@ class SettingsSaveTests(unittest.TestCase):
                                  SCHEDULER=None, PRICING=None):
             request._handle_settings_save()
         return request
+
+    def test_credit_guard_defaults_and_independent_scopes(self):
+        off = dict(new_session=0, precheck=False, fallback=0, stale_hours=0)
+        active = dict(new_session=3.25, precheck=True, fallback=.125, stale_hours=8760)
+        with tempfile.TemporaryDirectory(prefix="limits-") as d:
+            self.assertEqual(wb_settings.credit_guard_config(d),
+                             {"global": off, "intl": None, "cn": None})
+            self.assertFalse(os.path.exists(wb_settings.settings_path(d)))
+            config = {"global": active, "intl": off, "cn": None}
+            wb_settings.save(d, {"other": 42})
+            with mock.patch.object(proxy, "apply_reserve_credits") as refresh:
+                request = self._save(d, {"credit_guard": config, "reserve_credits": 5})
+                refresh.assert_called_once_with(refresh=True)
+            self.assertEqual(request.status, 200)
+            self.assertEqual(request.reply["credit_guard"], config)
+            with open(wb_settings.settings_path(d), encoding="utf8") as stream:
+                stored = json.load(stream)
+            self.assertEqual(stored["other"], 42)
+            self.assertEqual(stored["credit_guard"], config)
+            self.assertIs(type(stored["credit_guard"]["global"]["stale_hours"]), int)
+            self.assertEqual(wb_settings.credit_guard(d, "intl"), off)
+            self.assertEqual(wb_settings.credit_guard(d, "cn"), active)
+            self.assertEqual(wb_settings.credit_guard(d), active)
+            wb_settings.credit_guard(d)["fallback"] = 99
+            self.assertEqual(wb_settings.credit_guard_config(d), config)
+            self.assertEqual(self._save(d, {"daily_token_limit": 8}).reply["credit_guard"], config)
+            with mock.patch.object(proxy, "apply_reserve_credits") as refresh:
+                saved = self._save(d, {"credit_guard": {"global": active, "cn": off}})
+                refresh.assert_called_once_with(refresh=True)
+            self.assertEqual(saved.reply["credit_guard"], {"global": active, "intl": None, "cn": off})
+            self.assertEqual(wb_settings.credit_guard(d, "intl"), active)
+            self.assertEqual(wb_settings.credit_guard(d, "cn"), off)
+
+    def test_credit_guard_panel_routes(self):
+        policy = dict(new_session=.5, precheck=True, fallback=.01, stale_hours=1)
+        config = {"global": policy, "cn": None, "intl": None}
+        with tempfile.TemporaryDirectory(prefix="limits-") as d, mock.patch.multiple(
+                proxy, ACCOUNTS_DIR=d, POOL=None, SCHEDULER=None, PRICING=None):
+            request = self.Request({"credit_guard": config})
+            request._apply_pinned_route = lambda: True
+            request._is_panel_route = proxy.Handler._is_panel_route
+            request._get_settings = lambda: proxy.Handler._get_settings(request)
+            request._authorized = lambda: True
+            for path in ("/settings", "/settings/save"):
+                request.path = path
+                request._panel_ok = lambda: False
+                self.assertEqual(proxy.Handler.do_POST(request)[0], 401)
+                request._panel_ok = lambda: True
+                self.assertEqual(proxy.Handler.do_POST(request)[0], 200)
+            request.path = "/settings"
+            request._panel_ok = lambda: False
+            self.assertEqual(proxy.Handler.do_GET(request)[0], 401)
+            request._panel_ok = lambda: True
+            status, view = proxy.Handler.do_GET(request)
+            self.assertEqual(status, 200)
+            self.assertEqual(view["credit_guard"], config)
+
+    def test_credit_guard_validation_preserves_previous_policy(self):
+        policy = dict(new_session=100000000, precheck=True, fallback=100000000, stale_hours=0)
+        config = {"global": policy, "intl": None, "cn": policy}
+        with tempfile.TemporaryDirectory(prefix="limits-") as d:
+            self.assertEqual(self._save(d, {"credit_guard": config}).status, 200)
+            cases = [None, [], {}, {"global": None}, dict(config, intl={}),
+                     dict(config, unknown=None), dict(config, cn=dict(policy, cost=1))]
+            for field, values in (
+                ("stale_hours", [-1, 8761, 1.0, .25, "1", True, None]),
+                ("precheck", [0, 1, "true", None]),
+                ("new_session", [-.1, 100000001, False, "3", float("nan")]),
+                ("fallback", [-1, 100000000.1, None, True, float("inf")]),
+            ):
+                for value in values:
+                    cases.append(dict(config, cn={**policy, field: value}))
+            with mock.patch.object(proxy, "apply_reserve_credits") as refresh:
+                for invalid in cases:
+                    with self.subTest(invalid=invalid):
+                        result = self._save(d, {"credit_guard": invalid, "reserve_credits": 1})
+                        self.assertEqual(result.status, 400)
+                        self.assertEqual(wb_settings.credit_guard_config(d), config)
+                        self.assertEqual(wb_settings.reserve_credits(d), 0)
+                refresh.assert_not_called()
 
     def test_grouped_payload_round_trips(self):
         with tempfile.TemporaryDirectory(prefix="limits-") as d:

@@ -1,0 +1,272 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// These errors can be logged by the scheduler. Never wrap an OS, proxy,
+// JSON or HTTP error: it may include a credential, path, or response body.
+var (
+	errRefreshAccount = errors.New("refresh: ineligible account")
+	errRefreshBusy    = errors.New("refresh: account locked")
+	errRefreshChanged = errors.New("refresh: account or proxy changed")
+	errRefreshProxy   = errors.New("refresh: unsupported network configuration")
+	errRefreshRemote  = errors.New("refresh: upstream rejected or unavailable")
+	errRefreshWrite   = errors.New("refresh: persistence failed")
+)
+
+type refreshAccount struct {
+	UID, Realm, Domain, EnterpriseID, Source string
+	AccessToken, RefreshToken                string
+	APIKey, AccountBanned, RefreshRevoked    bool
+	Enabled                                  *bool
+	ExpiresAt                                json.RawMessage
+	Proxy, ProxySlot                         string
+}
+
+func refreshHeader(s string) bool {
+	if len(s) == 0 || len(s) > 32768 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 33 || s[i] > 126 {
+			return false
+		}
+	}
+	return true
+}
+
+// A private transport avoids ambient proxies, redirects and pooled retries.
+// Only the production entry point constructs it. Tests inject an in-memory
+// RoundTripper, never an endpoint or a switch changing certificate checks.
+func diskRefresh(ctx context.Context, dir, uid string) error {
+	tr := newUpstreamTransport()
+	tr.DisableKeepAlives = true
+	tr.DisableCompression = true
+	defer tr.CloseIdleConnections()
+	return diskRefreshWith(ctx, dir, uid, tr)
+}
+
+// os.Stat on Windows may look up the file ID lazily by path, after a
+// concurrent atomic replace. Stat a handle to capture its identity now.
+func refreshIdentity(path string) (os.FileInfo, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.Stat()
+}
+
+func diskRefreshWith(ctx context.Context, dir, uid string, tr http.RoundTripper) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(dir) || !localDirectory(dir) || !refreshHeader(uid) || len(uid) > 256 || strings.ContainsAny(uid, "/\\:") || uid == "." || uid == ".." {
+		return errRefreshAccount
+	}
+	root, err := refreshIdentity(dir)
+	if err != nil {
+		return errRefreshAccount
+	}
+	// Reuse the gateway's nonblocking kernel lock. Keep the empty sidecar:
+	// unlinking a locked inode would allow a second owner on Unix.
+	digest := sha256.Sum256([]byte(uid))
+	lockPath := filepath.Join(dir, ".wb-refresh-"+hex.EncodeToString(digest[:])+".lock")
+	release, err := openDiskGatewayLock(lockPath)
+	if err != nil {
+		return errRefreshBusy
+	}
+	defer release()
+	// Match the policy reader, including imported filenames and duplicate UIDs.
+	id := readCredentials(dir, "")[uid]
+	if id.file.path == "" || id.Capped || !restoreClear(dir) {
+		return errRefreshAccount
+	}
+	original, err := refreshIdentity(id.file.path)
+	if err != nil || !original.Mode().IsRegular() {
+		return errRefreshAccount
+	}
+	raw, ok := localRead(id.file.path)
+	if !ok || sha256.Sum256(raw) != id.file.sum {
+		return errRefreshChanged
+	}
+	var a refreshAccount
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(raw, &a) != nil || json.Unmarshal(raw, &doc) != nil ||
+		(a.Enabled != nil && !*a.Enabled) || a.APIKey || a.Source == "api-key" || a.RefreshRevoked || a.AccountBanned ||
+		!refreshHeader(a.RefreshToken) || !refreshHeader(a.AccessToken) || staticKey(a.AccessToken) {
+		return errRefreshAccount
+	}
+	// encoding/json also accepts case-insensitive field names. Do not write a
+	// second spelling of an existing field into an otherwise valid document.
+	for k := range doc {
+		for _, field := range []string{"uid", "realm", "accessToken", "refreshToken", "expiresAt", "refreshRevoked", "lastAuthError", "lastAuthErrorAt", "tokenExpired", "authFailed401", "proxy", "proxySlot"} {
+			if strings.EqualFold(k, field) && k != field {
+				return errRefreshAccount
+			}
+		}
+	}
+	claims, valid := refreshClaims(a.AccessToken)
+	if !valid && strings.Count(a.AccessToken, ".") == 2 {
+		return errRefreshAccount
+	}
+	hint := diskRealmHint(claims.Iss)
+	if hint == "" {
+		hint = diskRealmHint(a.Domain)
+	}
+	if a.Realm == "" {
+		a.Realm = hint
+	}
+	if a.Realm != "cn" && a.Realm != "intl" || hint != "" && hint != a.Realm {
+		return errRefreshAccount
+	}
+	if a.EnterpriseID == "" {
+		a.EnterpriseID = claims.Enterprise
+	}
+	sub, exp := claims.Sub, localEpoch(claims.Exp)
+	if a.UID == "" {
+		a.UID = sub
+	}
+	if a.UID != uid || sub != "" && sub != uid {
+		return errRefreshAccount
+	}
+	expiry := localEpoch(a.ExpiresAt)
+	if exp != 0 && (expiry == 0 || exp < expiry) {
+		expiry = exp
+	}
+	if expiry <= 0 {
+		return errRefreshAccount
+	}
+	// A newer writer may already have rotated the account.
+	if expiry > time.Now().Unix()+180 {
+		return nil
+	}
+	proxy, settings, err := diskRefreshProxy(dir, a)
+	if err != nil {
+		return err
+	}
+	current := func() bool {
+		base, e := os.Lstat(dir)
+		record, e1 := os.Lstat(id.file.path)
+		return e == nil && e1 == nil && base.IsDir() && os.SameFile(base, root) && os.SameFile(original, record) && restoreClear(dir) &&
+			settings.current() && id.file.current()
+	}
+	if !current() {
+		return errRefreshChanged
+	}
+	access, refresh, expires, err := exchangeRefresh(ctx, a, proxy, tr)
+	if err != nil {
+		return err
+	}
+	doc["accessToken"], _ = json.Marshal(access)
+	if refresh != "" {
+		doc["refreshToken"], _ = json.Marshal(refresh)
+	}
+	doc["expiresAt"], _ = json.Marshal(expires)
+	doc["refreshRevoked"] = json.RawMessage("false")
+	doc["lastAuthError"] = json.RawMessage(`""`)
+	doc["lastAuthErrorAt"] = json.RawMessage("0")
+	for _, key := range []string{"tokenExpired", "authFailed401"} {
+		if _, ok := doc[key]; ok {
+			doc[key] = json.RawMessage("false")
+		}
+	}
+	delete(doc, "lastError")
+	delete(doc, "cooldownUntil")
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil || len(data) >= 16<<20 {
+		return errRefreshWrite
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !current() {
+		return errRefreshChanged
+	}
+	tmp, err := os.CreateTemp(dir, ".wb-refresh-*.tmp")
+	if err != nil {
+		return errRefreshWrite
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(append(data, '\n')); err == nil {
+		err = tmp.Sync()
+	}
+	written, statErr := tmp.Stat()
+	if closeErr := tmp.Close(); err != nil || closeErr != nil || statErr != nil {
+		return errRefreshWrite
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if readCredentials(dir, "")[uid].file != id.file || !current() {
+		return errRefreshChanged
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	st, err := os.Lstat(tmp.Name())
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(written, st) {
+		return errRefreshChanged
+	}
+	if err := os.Rename(tmp.Name(), id.file.path); err != nil {
+		return errRefreshWrite
+	}
+	if parent, err := os.Open(dir); err == nil {
+		parent.Sync()
+		parent.Close()
+	}
+	return nil
+}
+
+func diskRefreshProxy(dir string, a refreshAccount) (string, fileStamp, error) {
+	var stamp fileStamp
+	proxy := strings.TrimSpace(a.Proxy)
+	if slot := strings.TrimSpace(a.ProxySlot); slot != "" {
+		stamp.path = filepath.Join(dir, "settings.json")
+		raw, ok := localRead(stamp.path)
+		stamp.sum = sha256.Sum256(raw)
+		raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
+		var settings struct {
+			Slots []struct {
+				ID, URL string
+				Enabled *bool
+			} `json:"proxy_slots"`
+		}
+		if !ok || !unambiguousJSON(raw) || json.Unmarshal(raw, &settings) != nil {
+			return "", stamp, errRefreshProxy
+		}
+		proxy = ""
+		for i, s := range settings.Slots {
+			key := strings.TrimSpace(s.ID)
+			if key == "" {
+				key = "slot-" + strconv.Itoa(i+1)
+			}
+			if key != slot {
+				continue
+			}
+			if proxy != "" || s.Enabled != nil && !*s.Enabled || strings.TrimSpace(s.URL) == "" {
+				return "", stamp, errRefreshProxy
+			}
+			proxy = strings.TrimSpace(s.URL)
+		}
+		if proxy == "" {
+			return "", stamp, errRefreshProxy
+		}
+	}
+	if proxy != "" && !strings.Contains(proxy, "://") {
+		proxy = "http://" + proxy
+	}
+	return proxy, stamp, nil
+}

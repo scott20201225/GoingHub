@@ -1,0 +1,845 @@
+{
+  "chat_nonstream_short": {
+    "id": "up-1",
+    "object": "chat.completion",
+    "created": "<TS>",
+    "model": "deepseek-v4.1-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "hello-nonstream"
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": "$usage",
+    "elapsed_ms": "<TS>",
+    "first_chunk_at": "<TS>"
+  },
+  "chat_stream_short": [
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "created": "<TS>",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "hello-stream"
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "created": "<TS>",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop"
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "created": "<TS>",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": null
+          }
+        ],
+        "usage": "$usage"
+      }
+    },
+    {
+      "event": "message",
+      "done": true
+    }
+  ],
+  "chat_stream_tools_utf8_crlf": [
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "created": "<TS>",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "你好世界😀 "
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "id": "call_mock_0",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": "{\"ci"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 1,
+                  "id": "call_mock_1",
+                  "type": "function",
+                  "function": {
+                    "name": "get_time",
+                    "arguments": "{\"tz\""
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "function": {
+                    "arguments": "ty\":\"上海\"}"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 1,
+                  "function": {
+                    "arguments": ":\"Asia/Shanghai\"}"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "created": "<TS>",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "tool_calls"
+          }
+        ]
+      }
+    },
+    {
+      "event": "message",
+      "data": {
+        "id": "<chatcmpl_0>",
+        "object": "chat.completion.chunk",
+        "created": "<TS>",
+        "model": "deepseek-v4.1-flash",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": null
+          }
+        ],
+        "usage": "$usage"
+      }
+    },
+    {
+      "event": "message",
+      "done": true
+    }
+  ],
+  "chat_nonstream_tools_utf8_crlf": {
+    "id": "up-4",
+    "object": "chat.completion",
+    "created": "<TS>",
+    "model": "deepseek-v4.1-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "你好世界😀 ",
+          "tool_calls": [
+            {
+              "id": "call_mock_0",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"上海\"}"
+              }
+            },
+            {
+              "id": "call_mock_1",
+              "type": "function",
+              "function": {
+                "name": "get_time",
+                "arguments": "{\"tz\":\"Asia/Shanghai\"}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": "$usage",
+    "elapsed_ms": "<TS>",
+    "first_chunk_at": "<TS>"
+  },
+  "responses_nonstream_text": {
+    "id": "<resp_0>",
+    "object": "response",
+    "created_at": "<TS>",
+    "status": "completed",
+    "model": "deepseek-v4.1-flash",
+    "output": [
+      {
+        "id": "<msg_1>",
+        "type": "message",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "resp-ok",
+            "annotations": []
+          }
+        ]
+      }
+    ],
+    "output_text": "resp-ok",
+    "metadata": {},
+    "parallel_tool_calls": true,
+    "tool_choice": "auto",
+    "tools": [],
+    "usage": "$usage"
+  },
+  "responses_stream_reasoning_and_tools": [
+    {
+      "event": "response.created",
+      "data": {
+        "type": "response.created",
+        "sequence_number": 1,
+        "response": {
+          "id": "<resp_0>",
+          "object": "response",
+          "created_at": "<TS>",
+          "status": "in_progress",
+          "model": "deepseek-v4.1-flash",
+          "output": [],
+          "output_text": "",
+          "parallel_tool_calls": true,
+          "tool_choice": "auto",
+          "tools": [],
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "event": "response.in_progress",
+      "data": {
+        "type": "response.in_progress",
+        "sequence_number": 2,
+        "response": {
+          "id": "<resp_0>",
+          "object": "response",
+          "created_at": "<TS>",
+          "status": "in_progress",
+          "model": "deepseek-v4.1-flash",
+          "output": [],
+          "output_text": "",
+          "parallel_tool_calls": true,
+          "tool_choice": "auto",
+          "tools": [],
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "event": "response.output_item.added",
+      "data": {
+        "type": "response.output_item.added",
+        "sequence_number": 3,
+        "output_index": 0,
+        "item": {
+          "id": "<msg_1>",
+          "type": "message",
+          "status": "in_progress",
+          "role": "assistant",
+          "content": []
+        }
+      }
+    },
+    {
+      "event": "response.content_part.added",
+      "data": {
+        "type": "response.content_part.added",
+        "sequence_number": 4,
+        "item_id": "<msg_1>",
+        "output_index": 0,
+        "content_index": 0,
+        "part": {
+          "type": "output_text",
+          "text": "",
+          "annotations": []
+        }
+      }
+    },
+    {
+      "event": "response.output_text.delta",
+      "data": {
+        "type": "response.output_text.delta",
+        "sequence_number": 5,
+        "item_id": "<msg_1>",
+        "output_index": 0,
+        "content_index": 0,
+        "delta": "你好世界😀 "
+      }
+    },
+    {
+      "event": "response.output_item.added",
+      "data": {
+        "type": "response.output_item.added",
+        "sequence_number": 6,
+        "output_index": 1,
+        "item": {
+          "id": "<fc_2>",
+          "status": "in_progress",
+          "call_id": "call_mock_0",
+          "name": "get_weather",
+          "type": "function_call",
+          "arguments": ""
+        }
+      }
+    },
+    {
+      "event": "response.function_call_arguments.delta",
+      "data": {
+        "type": "response.function_call_arguments.delta",
+        "sequence_number": 7,
+        "output_index": 1,
+        "item_id": "<fc_2>",
+        "call_id": "call_mock_0",
+        "delta": "{\"ci"
+      }
+    },
+    {
+      "event": "response.output_item.added",
+      "data": {
+        "type": "response.output_item.added",
+        "sequence_number": 8,
+        "output_index": 2,
+        "item": {
+          "id": "<fc_3>",
+          "status": "in_progress",
+          "call_id": "call_mock_1",
+          "name": "get_time",
+          "type": "function_call",
+          "arguments": ""
+        }
+      }
+    },
+    {
+      "event": "response.function_call_arguments.delta",
+      "data": {
+        "type": "response.function_call_arguments.delta",
+        "sequence_number": 9,
+        "output_index": 2,
+        "item_id": "<fc_3>",
+        "call_id": "call_mock_1",
+        "delta": "{\"tz\""
+      }
+    },
+    {
+      "event": "response.function_call_arguments.delta",
+      "data": {
+        "type": "response.function_call_arguments.delta",
+        "sequence_number": 10,
+        "output_index": 1,
+        "item_id": "<fc_2>",
+        "call_id": "call_mock_0",
+        "delta": "ty\":\"上海\"}"
+      }
+    },
+    {
+      "event": "response.function_call_arguments.delta",
+      "data": {
+        "type": "response.function_call_arguments.delta",
+        "sequence_number": 11,
+        "output_index": 2,
+        "item_id": "<fc_3>",
+        "call_id": "call_mock_1",
+        "delta": ":\"Asia/Shanghai\"}"
+      }
+    },
+    {
+      "event": "response.function_call_arguments.done",
+      "data": {
+        "type": "response.function_call_arguments.done",
+        "sequence_number": 12,
+        "output_index": 1,
+        "item_id": "<fc_2>",
+        "call_id": "call_mock_0",
+        "arguments": "{\"city\":\"上海\"}"
+      }
+    },
+    {
+      "event": "response.output_item.done",
+      "data": {
+        "type": "response.output_item.done",
+        "sequence_number": 13,
+        "output_index": 1,
+        "item": {
+          "id": "<fc_2>",
+          "type": "function_call",
+          "status": "completed",
+          "call_id": "call_mock_0",
+          "name": "get_weather",
+          "arguments": "{\"city\":\"上海\"}"
+        }
+      }
+    },
+    {
+      "event": "response.function_call_arguments.done",
+      "data": {
+        "type": "response.function_call_arguments.done",
+        "sequence_number": 14,
+        "output_index": 2,
+        "item_id": "<fc_3>",
+        "call_id": "call_mock_1",
+        "arguments": "{\"tz\":\"Asia/Shanghai\"}"
+      }
+    },
+    {
+      "event": "response.output_item.done",
+      "data": {
+        "type": "response.output_item.done",
+        "sequence_number": 15,
+        "output_index": 2,
+        "item": {
+          "id": "<fc_3>",
+          "type": "function_call",
+          "status": "completed",
+          "call_id": "call_mock_1",
+          "name": "get_time",
+          "arguments": "{\"tz\":\"Asia/Shanghai\"}"
+        }
+      }
+    },
+    {
+      "event": "response.output_text.done",
+      "data": {
+        "type": "response.output_text.done",
+        "sequence_number": 16,
+        "item_id": "<msg_1>",
+        "output_index": 0,
+        "content_index": 0,
+        "text": "你好世界😀 "
+      }
+    },
+    {
+      "event": "response.content_part.done",
+      "data": {
+        "type": "response.content_part.done",
+        "sequence_number": 17,
+        "item_id": "<msg_1>",
+        "output_index": 0,
+        "content_index": 0,
+        "part": {
+          "type": "output_text",
+          "text": "你好世界😀 ",
+          "annotations": []
+        }
+      }
+    },
+    {
+      "event": "response.output_item.done",
+      "data": {
+        "type": "response.output_item.done",
+        "sequence_number": 18,
+        "output_index": 0,
+        "item": {
+          "id": "<msg_1>",
+          "type": "message",
+          "status": "completed",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "你好世界😀 ",
+              "annotations": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "event": "response.completed",
+      "data": {
+        "type": "response.completed",
+        "sequence_number": 19,
+        "response": {
+          "id": "<resp_0>",
+          "object": "response",
+          "created_at": "<TS>",
+          "status": "completed",
+          "model": "deepseek-v4.1-flash",
+          "output": [
+            {
+              "id": "<msg_1>",
+              "type": "message",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "你好世界😀 ",
+                  "annotations": []
+                }
+              ]
+            },
+            {
+              "id": "<fc_2>",
+              "type": "function_call",
+              "status": "completed",
+              "call_id": "call_mock_0",
+              "name": "get_weather",
+              "arguments": "{\"city\":\"上海\"}"
+            },
+            {
+              "id": "<fc_3>",
+              "type": "function_call",
+              "status": "completed",
+              "call_id": "call_mock_1",
+              "name": "get_time",
+              "arguments": "{\"tz\":\"Asia/Shanghai\"}"
+            }
+          ],
+          "output_text": "你好世界😀 ",
+          "parallel_tool_calls": true,
+          "tool_choice": "auto",
+          "tools": [],
+          "metadata": {},
+          "usage": "$usage"
+        }
+      }
+    }
+  ],
+  "responses_compact_delegate": {
+    "id": "<resp_0>",
+    "object": "response",
+    "created_at": "<TS>",
+    "status": "completed",
+    "model": "deepseek-v4.1-flash",
+    "output": [
+      {
+        "id": "<cmp_1>",
+        "type": "compaction",
+        "encrypted_content": "eyJ2IjoxLCJzdW1tYXJ5IjoiY29tcGFjdC1zdW1tYXJ5In0="
+      }
+    ],
+    "output_text": "",
+    "metadata": {},
+    "usage": "$usage"
+  },
+  "messages_nonstream_reasoning": {
+    "id": "<msg_0>-8",
+    "type": "message",
+    "role": "assistant",
+    "model": "deepseek-v4.1-flash",
+    "content": [
+      {
+        "type": "thinking",
+        "thinking": "step-1 think "
+      },
+      {
+        "type": "text",
+        "text": "final answer."
+      }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": "$usage"
+  },
+  "messages_stream_tools": [
+    {
+      "event": "message_start",
+      "data": {
+        "message": {
+          "id": "<msg_0>-9",
+          "type": "message",
+          "role": "assistant",
+          "content": [],
+          "model": "deepseek-v4.1-flash",
+          "stop_reason": null,
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        },
+        "type": "message_start"
+      }
+    },
+    {
+      "event": "content_block_start",
+      "data": {
+        "index": 0,
+        "content_block": {
+          "type": "text",
+          "text": ""
+        },
+        "type": "content_block_start"
+      }
+    },
+    {
+      "event": "content_block_delta",
+      "data": {
+        "index": 0,
+        "delta": {
+          "type": "text_delta",
+          "text": "你好世界😀 "
+        },
+        "type": "content_block_delta"
+      }
+    },
+    {
+      "event": "content_block_stop",
+      "data": {
+        "index": 0,
+        "type": "content_block_stop"
+      }
+    },
+    {
+      "event": "content_block_start",
+      "data": {
+        "index": 1,
+        "content_block": {
+          "type": "tool_use",
+          "id": "call_mock_0",
+          "name": "get_weather",
+          "input": {}
+        },
+        "type": "content_block_start"
+      }
+    },
+    {
+      "event": "content_block_delta",
+      "data": {
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"ci"
+        },
+        "type": "content_block_delta"
+      }
+    },
+    {
+      "event": "content_block_start",
+      "data": {
+        "index": 2,
+        "content_block": {
+          "type": "tool_use",
+          "id": "call_mock_1",
+          "name": "get_time",
+          "input": {}
+        },
+        "type": "content_block_start"
+      }
+    },
+    {
+      "event": "content_block_delta",
+      "data": {
+        "index": 2,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "{\"tz\""
+        },
+        "type": "content_block_delta"
+      }
+    },
+    {
+      "event": "content_block_delta",
+      "data": {
+        "index": 1,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": "ty\":\"上海\"}"
+        },
+        "type": "content_block_delta"
+      }
+    },
+    {
+      "event": "content_block_delta",
+      "data": {
+        "index": 2,
+        "delta": {
+          "type": "input_json_delta",
+          "partial_json": ":\"Asia/Shanghai\"}"
+        },
+        "type": "content_block_delta"
+      }
+    },
+    {
+      "event": "content_block_stop",
+      "data": {
+        "index": 1,
+        "type": "content_block_stop"
+      }
+    },
+    {
+      "event": "content_block_stop",
+      "data": {
+        "index": 2,
+        "type": "content_block_stop"
+      }
+    },
+    {
+      "event": "message_delta",
+      "data": {
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null
+        },
+        "usage": "$usage",
+        "type": "message_delta"
+      }
+    },
+    {
+      "event": "message_stop",
+      "data": {
+        "type": "message_stop"
+      }
+    }
+  ],
+  "messages_count_tokens_delegate": {
+    "input_tokens": 2
+  },
+  "auth_bad_key_reject": {
+    "error": {
+      "message": "invalid api key - send it as 'Authorization: Bearer <key>' or '?key=<key>'; copy the value from the panel's 设置 page",
+      "type": "invalid_request_error",
+      "code": 401
+    }
+  },
+  "unknown_route_404": {
+    "error": {
+      "message": "not found",
+      "type": "invalid_request_error",
+      "code": 404
+    }
+  }
+}

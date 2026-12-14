@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 rem ===========================================================
 rem  WorkBuddy launcher - starts the 2api proxy when it is not
 rem  already listening, then opens the executor workbench window.
@@ -10,7 +10,7 @@ rem
 rem  Optional environment variables:
 rem    WORKBUDDY_GATEWAY_DIR   gateway folder that holds desktop\app
 rem    WORKBUDDY_NODE          node.exe used to open the window
-rem    WORKBUDDY_PYTHON        python.exe used to run wb_proxy.py
+rem    WORKBUDDY_PYTHON        Python used to run the service
 rem    WORKBUDDY_PROBE_PYTHON  console python.exe for the health probe
 rem    WORKBUDDY_WORKBENCH_EMBED_URL / _EMBED_TITLE / _EMBED_ORIGINS
 rem                            optional panel embedded in the window
@@ -26,7 +26,12 @@ rem ===========================================================
 set "PORT=%~1"
 if "%PORT%"=="" set "PORT=8788"
 set "HERE=%~dp0"
-set "SCRIPT=%HERE%wb_proxy.py"
+rem Keep --probe-only on wb_proxy.py. Only the service goes through the upgrade gate.
+set "CODE=%HERE%"
+if exist "%HERE%backend\wb_proxy.py" set "CODE=%HERE%backend\"
+set "SCRIPT=%CODE%wb_proxy.py"
+set "ENTRY=%SCRIPT%"
+if exist "%CODE%wb_upgrade.py" set "ENTRY=%CODE%wb_upgrade.py"
 
 if not exist "%SCRIPT%" goto no_script
 
@@ -36,7 +41,7 @@ call :find_probe_python
 if not defined PROBEPY goto no_probe_python
 
 echo [launcher] checking port %PORT% ...
-"%PROBEPY%" "%SCRIPT%" --port %PORT% --probe-only
+"%PROBEPY%" -X utf8 "%SCRIPT%" --port %PORT% --probe-only
 if errorlevel 3 goto port_free
 if errorlevel 2 goto probe_failed
 if errorlevel 1 goto probe_failed
@@ -44,13 +49,13 @@ goto proxy_running
 
 :port_free
 
-echo [launcher] starting wb_proxy.py on port %PORT% ...
-start "" /D "%HERE%" "%PYW%" "%SCRIPT%" --port %PORT%
+echo [launcher] starting gateway on port %PORT% ...
+start "" /D "%HERE%" "%PYW%" -X utf8 -u "%ENTRY%" --port %PORT%
 
 set /a TRIES=0
 :wait_proxy
 powershell -NoProfile -Command "Start-Sleep -Milliseconds 800"
-"%PROBEPY%" "%SCRIPT%" --port %PORT% --probe-only
+"%PROBEPY%" -X utf8 "%SCRIPT%" --port %PORT% --probe-only
 if not errorlevel 3 goto probe_ready_or_failed
 set /a TRIES+=1
 if %TRIES% lss 15 goto wait_proxy
@@ -207,7 +212,7 @@ rem ===========================================================
 rem  Error paths
 rem ===========================================================
 :no_script
-echo [ERROR] wb_proxy.py not found next to this script.
+echo [ERROR] wb_proxy.py not found in backend or the launcher directory.
 echo         expected: %SCRIPT%
 pause
 exit /b 1

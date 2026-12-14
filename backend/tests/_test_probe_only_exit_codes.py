@@ -34,7 +34,7 @@ sys.path.insert(0, HERE)
 
 import _lifecycle as life            # noqa: E402
 
-PROXY = os.path.join(ROOT, "wb_proxy.py")
+PROXY = os.path.join(ROOT, "backend", "wb_proxy.py")
 PASS = 0
 FAIL = 0
 WORK = tempfile.mkdtemp(prefix="wb-probe-only-")

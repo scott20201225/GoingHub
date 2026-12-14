@@ -1,3 +1,25 @@
+## v2.7.1
+
+- 新增 Windows x64 整理版。解压后双击 `WorkBuddy2API.exe`，数据在 `data/`，运行组件在 `internal/`。从旧版迁移前请停服备份，按[迁移指南](https://github.com/niyouqianma/workbuddy2api-hub/blob/v2.7.1/release/windows_clean.md)将数据复制到新目录。
+- 原有标准包继续支持覆盖升级和面板在线更新。Docker 和 OpenWrt 保留原挂载与目录布局。
+- 源码按 `backend/`、`frontend/`、`gateway/` 分开，启动脚本留在根目录。新安装默认使用 `data/`，已有根目录数据仍可原地使用。如两处同时存在数据，请备份后仅保留一套。
+
+## v2.7.0
+
+- Go 原生网关负责对话、流式响应、账号调度与 SQLite 用量结算，Python 提供管理面板和回退入口。
+- 从 v2.6.1 升级可保留 Python，登录面板后再决定是否转换账本。请先停服备份，详见[升级与回滚指南](https://github.com/niyouqianma/workbuddy2api-hub/blob/v2.7.0/docs/hybrid/Upgrade-2.7.0.md)。
+- 新增按区域配置的付费派发预检、并发积分预占、余额时效检查与新会话停止线，默认关闭（#95、#102）。
+- 恢复传统布局的负载与趋势显示，保持账号排序。CodeArts 81011 审核拒答不再触发换号或冷却。
+- 尚未进行长时间稳定性测试。部分扩展协议只经过模拟验证。
+
+## v2.7.0-rc.1
+
+- 首个 2.7 候选版。Go 原生网关负责 Chat、Responses、Messages、流式转发和用量结算，Python 提供管理面板与回退入口。
+- 新增旧版升级向导、转换进度、备份与核对。升级前保留原程序和全部数据，避免两个进程同时写入同一账本。
+- 传统布局恢复负载与趋势显示，保持账号排序。CodeArts 81011 审核拒答不再触发换号或冷却。
+- 优化等待调度时的账号筛选，减少临时分配。安装候选版后可识别同版本号的稳定版。
+- 仅提供完整 Windows 包、独立网关和 Docker 候选镜像。详见 [升级说明](hybrid/RC1-Upgrade.md)。
+
 ## v2.6.1
 
 - **纯 Python 标准库 SOCKS5 代理隧道支持**（[#99](https://github.com/niyouqianma/workbuddy2api-hub/issues/99)）：

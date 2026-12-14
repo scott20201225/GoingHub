@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 import wb_accounts
 import wb_proxy
@@ -246,7 +246,7 @@ class GroupActionTests(unittest.TestCase):
 
 class DashboardGroupWiringTests(unittest.TestCase):
     def test_group_filter_and_batch_controls_are_wired(self):
-        with open(os.path.join(ROOT, "dashboard.html"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "frontend", "dashboard.html"), encoding="utf-8") as fh:
             html = fh.read()
         for marker in (
             'id="accountGroupFilter"',

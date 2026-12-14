@@ -1,0 +1,534 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const transportSSE = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}]}\n\n" +
+	"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n"
+
+func transportPlan(addr string, stream bool) nativePlan {
+	return nativePlan{Decision: "native", RouteKind: "chat", Stream: stream, Model: "mock", LeaseID: "lease", AttemptID: "a",
+		Upstream: upstreamPlan{URL: addr, Body: []byte(`{"stream":true}`), Headers: map[string]string{"Authorization": "Bearer synthetic", "X-WB-Internal-Token": "strip"}}}
+}
+
+func mockGateway(t *testing.T, control func(http.ResponseWriter, string, map[string]any), delegate http.HandlerFunc) *gateway {
+	t.Helper()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/_internal/gateway/") {
+			if delegate == nil {
+				t.Error("unexpected fallback")
+				w.WriteHeader(500)
+				return
+			}
+			delegate(w, r)
+			return
+		}
+		var m map[string]any
+		if r.Method != "POST" || !matches(r.Header, tokenHeader, config("").Token) || !matches(r.Header, epochHeader, config("").Epoch) || r.Header.Get(ipHeader) != "" || r.Header.Get("Authorization") != "" || json.NewDecoder(r.Body).Decode(&m) != nil || m["epoch"] != config("").Epoch || m["request_id"] == nil {
+			t.Error("invalid IPC identity or body")
+			w.WriteHeader(403)
+			return
+		}
+		control(w, strings.TrimPrefix(r.URL.Path, "/_internal/gateway/"), m)
+	}))
+	t.Cleanup(backend.Close)
+	cfg := config(backend.URL)
+	cfg.NativeRoutes = []string{"chat", "messages", "responses"}
+	g := newGateway(cfg)
+	t.Cleanup(g.transport.CloseIdleConnections)
+	t.Cleanup(g.upstream.CloseIdleConnections)
+	return g
+}
+
+func transportRequest(g *gateway, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer public")
+	req.Header.Set("X-WB-Client-IP", "spoof")
+	req.Header.Set("X-Forwarded-For", "spoof")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "public")
+	g.ServeHTTP(w, req)
+	return w
+}
+
+func TestTransportSelection(t *testing.T) {
+	const raw = " { \"model\" : \"x\", \"extra\": [2] } "
+	var prepares, delegates atomic.Int32
+	g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+		prepares.Add(1)
+		headers := m["headers"].(map[string]any)
+		if op != "prepare" || headers["authorization"] != "Bearer public" || headers["x-forwarded-for"] != nil || headers["x-wb-client-ip"] != nil || m["body"].(map[string]any)["model"] != "x" || m["client_ip"] == "spoof" {
+			t.Error("incorrect preparation")
+		}
+		if m["route"] == "/messages" {
+			io.WriteString(w, `{"decision":"reject","status":429,"headers":{"Retry-After":"3","X-WB-Internal-Token":"strip"},"body":{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}}`)
+			return
+		}
+		io.WriteString(w, `{"decision":"delegate"}`)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		delegates.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != raw || r.Header.Get("Authorization") != "Bearer public" {
+			t.Error("delegate changed")
+		}
+		w.WriteHeader(204)
+	})
+	for _, path := range []string{"/v1/chat/completions", "/responses/compact", "/v1/messages/count_tokens", "/completions", "/panel", "/responses?key=test"} {
+		if transportRequest(g, path, raw).Code != 204 {
+			t.Fatal(path)
+		}
+	}
+	w := transportRequest(g, "/messages", raw)
+	if w.Code != 429 || w.Body.String() != `{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}` || w.Header().Get("Retry-After") != "3" || w.Header().Get(tokenHeader) != "" || prepares.Load() != 2 || delegates.Load() != 6 || g.hits["rejected"]["messages"] != 1 {
+		t.Fatal("selection or rejection mismatch")
+	}
+}
+
+func TestTransportSettlement(t *testing.T) {
+	for _, mode := range []string{"lost-ack", "conflict", "truncated", "retry", "same-id", "redirect", "idle", "body", "header"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls, finishes, retries atomic.Int32
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				body, _ := io.ReadAll(r.Body)
+				if string(body) != `{"stream":true}` || r.Header.Get("Authorization") != "Bearer synthetic" || r.Header.Get("Cookie") != "" || r.Header.Get(tokenHeader) != "" || r.Header.Get(epochHeader) != "" {
+					t.Error("wrong upstream credentials or payload")
+				}
+				if mode == "redirect" {
+					http.Redirect(w, r, "/other", 307)
+					return
+				}
+				if mode == "header" || mode == "idle" || mode == "body" {
+					if mode != "header" {
+						w.(http.Flusher).Flush()
+					}
+					select {
+					case <-r.Context().Done():
+					case <-time.After(2 * time.Second):
+						t.Error("timeout did not close upstream")
+					}
+					return
+				}
+				if n == 1 && (mode == "retry" || mode == "same-id") {
+					w.WriteHeader(503)
+					return
+				}
+				io.WriteString(w, transportSSE)
+				if mode != "truncated" {
+					io.WriteString(w, "data: [DONE]\n\n")
+				}
+			}))
+			defer up.Close()
+			p := transportPlan(up.URL, mode == "conflict" || mode == "truncated")
+			switch mode {
+			case "idle":
+				p.Upstream.IdleMS = 40
+			case "body":
+				p.Upstream.BodyMS = 40
+			case "header":
+				p.Upstream.HeaderMS = 40
+			}
+			var first atomic.Value
+			g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+				switch op {
+				case "prepare":
+					json.NewEncoder(w).Encode(p)
+				case "retry_decision":
+					retries.Add(1)
+					if m["first_chunk_emitted"] != false || m["stage"] != float64(1) {
+						t.Error("invalid retry context")
+					}
+					if mode == "retry" || mode == "same-id" {
+						next := p
+						if mode == "retry" {
+							next.AttemptID = "b"
+						}
+						json.NewEncoder(w).Encode(next)
+					} else {
+						io.WriteString(w, `{"decision":"deny"}`)
+					}
+				case "finish":
+					n := finishes.Add(1)
+					if m["gateway_event_id"] != m["request_id"].(string)+":0" || m["lease_id"] != "lease" {
+						t.Error("missing identity")
+					}
+					if mode == "retry" && (m["auto_retry"] != true || m["attempt_id"] != "b") {
+						t.Error("wrong retry settlement")
+					}
+					if mode == "lost-ack" {
+						raw, _ := json.Marshal(m)
+						if n == 1 {
+							first.Store(raw)
+							panic(http.ErrAbortHandler)
+						}
+						if !bytes.Equal(raw, first.Load().([]byte)) || m["usage"].(map[string]any)["total_tokens"] != float64(3) {
+							t.Error("changed finish")
+						}
+						io.WriteString(w, `{"status":"already_committed"}`)
+						return
+					}
+					if mode == "conflict" {
+						io.WriteString(w, `{"status":"conflict"}`)
+						return
+					}
+					if (mode == "header" || mode == "idle" || mode == "body") && m["error_message"] != mode+"_timeout" {
+						t.Error("wrong timeout")
+					}
+					io.WriteString(w, `{"status":"committed"}`)
+				default:
+					t.Error(op)
+				}
+			}, nil)
+			w := transportRequest(g, "/v1/chat/completions", `{"model":"mock"}`)
+			wantCalls, wantFinish := int32(1), int32(1)
+			switch mode {
+			case "lost-ack", "retry":
+				if mode == "retry" {
+					wantCalls = 2
+				} else {
+					wantFinish = 2
+				}
+				if w.Code != 200 || !strings.Contains(w.Body.String(), "hello") {
+					t.Fatal("missing committed response")
+				}
+			case "conflict", "truncated":
+				if retries.Load() != 0 || !strings.Contains(w.Body.String(), "hello") || !strings.Contains(w.Body.String(), "\"error\"") || strings.Contains(w.Body.String(), "[DONE]") {
+					t.Fatal("stream replayed or false success")
+				}
+			default:
+				if w.Code < 400 {
+					t.Fatal("false success")
+				}
+			}
+			if calls.Load() != wantCalls || finishes.Load() != wantFinish || g.pending != 0 || g.hits["native"]["chat"] != 1 {
+				t.Fatalf("calls %d finishes %d", calls.Load(), finishes.Load())
+			}
+		})
+	}
+}
+
+func TestTransportDisconnect(t *testing.T) {
+	aborted := make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		io.WriteString(w, transportSSE)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			close(aborted)
+		case <-time.After(3 * time.Second):
+			t.Error("upstream not stopped")
+		}
+	}))
+	defer up.Close()
+	p := transportPlan(up.URL, true)
+	p.LeaseTTLMS = 300
+	renewed, finished, cancelled := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+		switch op {
+		case "prepare":
+			json.NewEncoder(w).Encode(p)
+		case "renew":
+			if m["seq"] == float64(1) {
+				renewed <- struct{}{}
+			}
+			io.WriteString(w, `{"ok":true}`)
+		case "finish":
+			if m["outcome"] != "client_aborted" {
+				t.Error("missing client cancellation")
+			}
+			finished <- struct{}{}
+			io.WriteString(w, `{"status":"committed"}`)
+		case "cancel":
+			cancelled <- struct{}{}
+			io.WriteString(w, `{"ok":true}`)
+		default:
+			t.Error(op)
+		}
+	}, nil)
+	public := httptest.NewServer(g)
+	defer public.Close()
+	c := public.Client()
+	c.Timeout = 3 * time.Second
+	res, err := c.Post(public.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"stream":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, err = bufio.NewReader(res.Body).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-renewed:
+	case <-time.After(time.Second):
+		t.Fatal("missing renewal")
+	}
+	res.Body.Close()
+	deadline := time.After(2 * time.Second)
+	for _, ch := range []chan struct{}{aborted, finished, cancelled} {
+		select {
+		case <-ch:
+		case <-deadline:
+			t.Fatal("incomplete cancellation")
+		}
+	}
+}
+
+func TestTransportPoolAndProxy(t *testing.T) {
+	var calls atomic.Int32
+	var first atomic.Value
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "127.0.0.1:1" || r.Header.Get("Proxy-Authorization") == "" {
+			t.Error("missing proxy routing")
+		}
+		if calls.Add(1) == 1 {
+			first.Store(r.RemoteAddr)
+		} else if r.RemoteAddr != first.Load() {
+			t.Error("connection not reused")
+		}
+		io.WriteString(w, transportSSE+"data: [DONE]\n\n")
+	}))
+	defer proxy.Close()
+	p := transportPlan("http://127.0.0.1:1/chat", false)
+	p.Upstream.Proxy = strings.Replace(proxy.URL, "http://", "http://mock:mock@", 1)
+	g := newGateway(config(proxy.URL))
+	defer g.upstream.CloseIdleConnections()
+	for i := 0; i < 2; i++ {
+		if out := g.attempt(context.Background(), p, nil); out.status != 200 {
+			t.Fatal(out.kind)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("proxy bypassed")
+	}
+}
+
+func TestTransportSOCKS(t *testing.T) {
+	for _, scheme := range []string{"socks5", "socks5h"} {
+		t.Run(scheme, func(t *testing.T) {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer c.Close()
+				c.SetDeadline(time.Now().Add(2 * time.Second))
+				var hello [3]byte
+				if _, err = io.ReadFull(c, hello[:]); err != nil || hello != [3]byte{5, 1, 0} {
+					return
+				}
+				c.Write([]byte{5, 0})
+				var connect [10]byte
+				if _, err = io.ReadFull(c, connect[:]); err != nil || connect != [10]byte{5, 1, 0, 1, 127, 0, 0, 1, 0, 1} {
+					return
+				}
+				c.Write([]byte{5, 0, 0, 1, 127, 0, 0, 1, 0, 1})
+				req, err := http.ReadRequest(bufio.NewReader(c))
+				if err != nil {
+					return
+				}
+				io.Copy(io.Discard, req.Body)
+				io.WriteString(c, "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"+transportSSE+"data: [DONE]\n\n")
+			}()
+			p := transportPlan("http://127.0.0.1:1/chat", false)
+			p.Upstream.Proxy = scheme + "://" + ln.Addr().String()
+			g := newGateway(config("http://" + ln.Addr().String()))
+			defer g.upstream.CloseIdleConnections()
+			if out := g.attempt(context.Background(), p, nil); out.status != 200 {
+				t.Fatal(out.kind)
+			}
+		})
+	}
+}
+
+func TestTransportCommitBarrier(t *testing.T) {
+	for _, kind := range []string{"chat", "messages", "responses"} {
+		for _, stream := range []bool{true, false} {
+			name := kind + "/json"
+			if stream {
+				name = kind + "/sse"
+			}
+			t.Run(name, func(t *testing.T) {
+				up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					io.WriteString(w, transportSSE+"data: [DONE]\n\n")
+				}))
+				defer up.Close()
+				p := transportPlan(up.URL, stream)
+				p.RouteKind = kind
+				atFinish, release := make(chan struct{}), make(chan struct{})
+				g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+					switch op {
+					case "prepare":
+						json.NewEncoder(w).Encode(p)
+					case "finish":
+						if m["outcome"] != "completed" {
+							t.Error("unexpected failure")
+						}
+						close(atFinish)
+						<-release
+						io.WriteString(w, `{"status":"committed"}`)
+					default:
+						t.Error(op)
+					}
+				}, nil)
+				path := "/v1/" + kind
+				if kind == "chat" {
+					path += "/completions"
+				}
+				terminal := map[string]string{"chat": "[DONE]", "messages": "message_stop", "responses": "response.completed"}[kind]
+				recorder := httptest.NewRecorder()
+				req := httptest.NewRequest("POST", path, strings.NewReader(`{"model":"mock"}`))
+				done := make(chan struct{})
+				go func() { defer close(done); g.ServeHTTP(recorder, req) }()
+				select {
+				case <-atFinish:
+					// The handler is blocked on the ACK and cannot be writing here.
+					if stream {
+						if !recorder.Flushed || !strings.Contains(recorder.Body.String(), "hello") || strings.Contains(recorder.Body.String(), terminal) {
+							t.Error("bad pre-commit stream")
+						}
+					} else if recorder.Body.Len() != 0 {
+						t.Error("early JSON")
+					}
+					admin := httptest.NewRecorder()
+					status := httptest.NewRequest("GET", "/status", nil)
+					status.Header = auth()
+					g.admin(admin, status)
+					if !strings.Contains(admin.Body.String(), `"pending_settlements":1`) || !strings.Contains(admin.Body.String(), `"mode":"native"`) {
+						t.Error("incorrect status")
+					}
+				case <-time.After(time.Second):
+					t.Error("missing finish")
+				}
+				close(release)
+				<-done
+				if recorder.Code != 200 || !strings.Contains(recorder.Body.String(), "hello") || stream && !strings.Contains(recorder.Body.String(), terminal) {
+					t.Fatal("missing final")
+				}
+			})
+		}
+	}
+}
+
+func TestTransportLeaseRefused(t *testing.T) {
+	stopped := make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			close(stopped)
+		case <-time.After(2 * time.Second):
+			t.Error("ignored lease rejection")
+		}
+	}))
+	defer up.Close()
+	plan := transportPlan(up.URL, false)
+	plan.LeaseTTLMS = 300
+	g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+		switch op {
+		case "prepare":
+			json.NewEncoder(w).Encode(plan)
+		case "renew":
+			w.WriteHeader(409)
+		case "finish":
+			if m["outcome"] != "unresolved" {
+				t.Error("invalid settlement after lease failure")
+			}
+			io.WriteString(w, `{"status":"unresolved"}`)
+		default:
+			t.Error(op)
+		}
+	}, nil)
+	w := transportRequest(g, "/v1/chat/completions", "{}")
+	if w.Code != 503 || g.attempts != 1 || g.unacked != 1 {
+		t.Fatal("invalid failure state")
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("request still active")
+	}
+}
+
+func TestTransportPrepareBoundaries(t *testing.T) {
+	var prepares, cancels atomic.Int32
+	g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+		switch op {
+		case "prepare":
+			prepares.Add(1)
+			panic(http.ErrAbortHandler)
+		case "cancel":
+			cancels.Add(1)
+			io.WriteString(w, `{"ok":true}`)
+		default:
+			t.Error(op)
+		}
+	}, func(w http.ResponseWriter, r *http.Request) { io.Copy(w, r.Body) })
+	for _, body := range []string{"{", "[]", `{"s":"` + strings.Repeat("x", maxFrame) + `"}`, `{"s":"` + strings.Repeat("x", maxFrame-32) + `"}`} {
+		w := transportRequest(g, "/v1/chat/completions", body)
+		if w.Code != 200 || w.Body.String() != body {
+			t.Fatal("lost original body")
+		}
+	}
+	w := transportRequest(g, "/v1/chat/completions", `{"model":"mock"}`)
+	if w.Code != 503 || prepares.Load() != 1 || cancels.Load() != 1 || g.hits["delegate"]["chat"] != 4 {
+		t.Fatal("ambiguous prepare replayed or lost")
+	}
+}
+
+func TestRefusedDialDoesNotReplayPost(t *testing.T) {
+	var posts, calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, transportSSE+"data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	g := &gateway{upstream: newUpstreamTransport()}
+	defer g.upstream.CloseIdleConnections()
+	g.upstream.DialContext = dialUpstream(func(ctx context.Context, n, a string) (net.Conn, error) {
+		if calls.Add(1) == 1 {
+			return nil, syscall.ECONNREFUSED
+		}
+		return (&net.Dialer{}).DialContext(ctx, n, a)
+	})
+	result := g.attempt(context.Background(), transportPlan(server.URL, false), nil)
+	if result.kind != "" || posts.Load() != 1 || calls.Load() != 2 {
+		t.Fatalf("result=%q posts=%d dials=%d", result.kind, posts.Load(), calls.Load())
+	}
+}
+
+func TestNoSocketThroughProxyIsDefinitiveFailure(t *testing.T) {
+	g := &gateway{upstream: newUpstreamTransport()}
+	var calls atomic.Int32
+	g.upstream.DialContext = dialUpstream(func(context.Context, string, string) (net.Conn, error) {
+		calls.Add(1)
+		return nil, syscall.ECONNREFUSED
+	})
+	plan := transportPlan("http://127.0.0.1:1", false)
+	plan.Upstream.Proxy = "http://127.0.0.1:2"
+	result := g.attempt(context.Background(), plan, nil)
+	if result.kind != "dial_error" || result.status != 502 || calls.Load() != 2 {
+		t.Fatalf("result=%q dials=%d", result.kind, calls.Load())
+	}
+}

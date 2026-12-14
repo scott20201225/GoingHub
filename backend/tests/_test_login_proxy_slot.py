@@ -19,7 +19,7 @@ import time
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
 import wb_proxy
@@ -275,7 +275,7 @@ class LoginProxyPanelTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "dashboard.html"), encoding="utf-8") as fh:
+        with open(os.path.join(root, "frontend", "dashboard.html"), encoding="utf-8") as fh:
             cls.html = fh.read()
 
     def test_default_option_is_direct(self):

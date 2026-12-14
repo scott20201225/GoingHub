@@ -17,15 +17,17 @@
 
 ## 2. 模块架构与文件布局
 
+以下命令从仓库根目录运行。项目工具和测试使用顶层导入 `import wb_agents`，请先执行 `export PYTHONPATH=backend`（PowerShell 使用 `$env:PYTHONPATH = "backend"`）。下图展示源码新装布局。
+
 ```
-wb-proxy/
-├── wb_agents.py               # 核心模块：文本编辑器、注册表、备份还原、公共 API、CLI 入口
-├── wb_proxy.py                # 路由层：/agents, /agents/cli, /agents/apply, /agents/restore
-├── dashboard.html             # 交互层：智能体配置看板、状态渲染与异步请求
-└── accounts/                  # 数据持久化目录（由网关管理）
-    ├── integration-state.json # 智能体集成状态账本
-    └── agent-backups/         # 备份根目录
-        ├── claude-code/       # 按客户端 ID 隔离备份
+workbuddy2api-hub/
+├── backend/wb_agents.py               # 核心模块：文本编辑器、注册表、备份还原、公共 API、CLI 入口
+├── backend/wb_proxy.py                # 路由层：/agents, /agents/cli, /agents/apply, /agents/restore
+├── frontend/dashboard.html           # 交互层：智能体配置看板、状态渲染与异步请求
+└── data/accounts/                    # 数据持久化目录（由网关管理）
+    ├── integration-state.json        # 智能体集成状态账本
+    └── agent-backups/                # 备份根目录
+        ├── claude-code/              # 按客户端 ID 隔离备份
         ├── codex/
         ├── opencode/
         ├── dsh/
@@ -135,8 +137,8 @@ def test_aider_integration():
 
 运行验证：
 ```bash
-python tests/_test_agents.py
-python tests/run_all.py
+python -X utf8 tests/_test_agents.py
+python -X utf8 tests/run_all.py
 ```
 
 完成上述三步后，网关后端 `overview()` 会自动将新客户端列入 `/agents` 返回的列表中，前端看板会自动渲染对应的配置卡片，命令行配置器也会自动获得 `--client <id>` 的 apply / restore 能力——无需修改任何核心调度逻辑！
@@ -183,7 +185,7 @@ python tests/run_all.py
 ## 6. 备份与状态管理机制
 
 ### 6.1 备份存储与命名
-- 目录路径：`accounts/agent-backups/<client_id>/`
+- 源码新装路径为 `data/accounts/agent-backups/<client_id>/`。旧数据和常规便携包仍使用 `accounts/agent-backups/<client_id>/`
 - 文件命名：`<YYYYMMDD-HHMMSS>-<原文件名>`（如 `20260408-153000-settings.json`）
 - 自动轮转 (`_prune_backups`)：每个原文件名最多保留最新的 10 份历史备份（`BACKUP_KEEP = 10`），超出时自动删除最旧快照。
 
@@ -286,11 +288,11 @@ python tests/run_all.py
 ### 8.1 命令一览
 
 ```bash
-python wb_agents.py list     [--home DIR] [--state-dir DIR] [--json]
-python wb_agents.py status   [--home DIR] [--state-dir DIR] [--json]
-python wb_agents.py apply    --client CLIENT --base-url URL [--key KEY] [--model MODEL]
+python -X utf8 backend/wb_agents.py list     [--home DIR] [--state-dir DIR] [--json]
+python -X utf8 backend/wb_agents.py status   [--home DIR] [--state-dir DIR] [--json]
+python -X utf8 backend/wb_agents.py apply    --client CLIENT --base-url URL [--key KEY] [--model MODEL]
                              [--no-models] [--dry-run] [--home DIR] [--state-dir DIR] [--json]
-python wb_agents.py restore  --client CLIENT [--home DIR] [--state-dir DIR] [--json]
+python -X utf8 backend/wb_agents.py restore  --client CLIENT [--home DIR] [--state-dir DIR] [--json]
 ```
 
 - **Key 解析顺序**：`--key` → 环境变量 `WB_PROXY_API_KEY` → 交互式 `getpass` 提示。提示仅在 stdin 与 stdout **都是终端**时出现：Windows 上 NUL 设备的 `isatty()` 也为真，而 `getpass` 会直接读 `CONIN$`——在被拉起、没有控制台的进程里会造成永久阻塞；非交互环境缺 Key 时直接报错退出（码 1）。
@@ -310,7 +312,7 @@ python wb_agents.py restore  --client CLIENT [--home DIR] [--state-dir DIR] [--j
 
 `plan(client_id, base_url, api_key, model, models, home)` 是公开的纯函数：`integrate()` 先 `plan()` 得到全部目标文件内容，再执行「阶段一备份 + 阶段二两阶段写入」。CLI 的 dry-run 与真实写入因此不可能漂移。
 
-网关侧另提供 `GET /agents/cli`（免面板鉴权、无回环限制，内容为仓库内 `wb_agents.py` 原文，不含任何机密），方便远程机器一行 `curl` 取配置器。
+网关侧另提供 `GET /agents/cli`（免面板鉴权、无回环限制，内容为仓库内 `backend/wb_agents.py` 原文，不含任何机密），方便远程机器一行 `curl` 取配置器。
 
 ### 8.3 备份语义的两条边界
 
@@ -325,17 +327,17 @@ python wb_agents.py restore  --client CLIENT [--home DIR] [--state-dir DIR] [--j
 
 ```bash
 # 1. 语法检查
-python -m py_compile wb_agents.py wb_proxy.py
+python -X utf8 -m py_compile backend/wb_agents.py backend/wb_proxy.py
 
 # 2. 智能体专项单元测试与契约测试
-python tests/_test_agents.py
+python -X utf8 tests/_test_agents.py
 
 # 3. 命令行配置器端到端测试（子进程驱动真实 CLI + 桩网关，无网络）
-python tests/_test_agents_cli.py
+python -X utf8 tests/_test_agents_cli.py
 
 # 4. 前端交互 Handler 契约验证
 node tests/_test_dashboard_handlers.js
 
 # 5. 全套套件综合回归
-python tests/run_all.py
+python -X utf8 tests/run_all.py
 ```

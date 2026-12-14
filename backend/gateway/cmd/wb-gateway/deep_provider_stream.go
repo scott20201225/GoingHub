@@ -1,0 +1,266 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+var providerThinkTags = regexp.MustCompile("(?i)</?(thinking|reason|thought)>")
+
+func providerFailure(obj providerObject) int {
+	for _, key := range []string{"code", "error_code"} {
+		switch obj[key] {
+		case nil, "", "0", float64(0):
+			continue
+		case "11351", float64(11351):
+			return 404
+		case "11140", float64(11140):
+			return 403
+		case "429", float64(429), "TM.00001041", "CREDIT_EXHAUSTED":
+			return 429
+		default:
+			return 502
+		}
+	}
+	if obj["error"] != nil {
+		return 502
+	}
+	return 0
+}
+
+func providerUsage(obj providerObject) providerObject {
+	u := chatMap(obj["usage"])
+	for _, k := range []string{"prompt_tokens", "completion_tokens", "total_tokens", "credit", "cached_tokens", "reasoning_tokens"} {
+		if v, ok := obj[k].(float64); ok && u[k] == nil {
+			if u == nil {
+				u = providerObject{}
+			}
+			u[k] = v
+		}
+	}
+	if len(u) == 0 {
+		return nil
+	}
+	if u["prompt_tokens"] == nil && u["input_tokens"] != nil {
+		u["prompt_tokens"] = u["input_tokens"]
+	}
+	if u["completion_tokens"] == nil && u["output_tokens"] != nil {
+		u["completion_tokens"] = u["output_tokens"]
+	}
+	if u["total_tokens"] == nil && (u["prompt_tokens"] != nil || u["completion_tokens"] != nil) {
+		u["total_tokens"] = chatNumber(u["prompt_tokens"]) + chatNumber(u["completion_tokens"])
+	}
+	normalizeChatUsage(u)
+	return u
+}
+
+// A pull adapter between provider wire formats and the existing three Go
+// translators. No pump goroutine, so cancellation or a failed client write
+// immediately stops reading. CodeArts also emits adjacent single-line events
+// without the usual empty separator and cumulative text snapshots.
+type providerStream struct {
+	lines                *bufio.Scanner
+	jsonBody             io.Reader
+	realm, previous      string
+	pending              []byte
+	usage                providerObject
+	done, finished, seen bool
+	blocked              bool
+	status               int
+}
+
+func newProviderStream(src io.Reader, realm, mime string) *providerStream {
+	p := &providerStream{realm: realm, status: 502}
+	if strings.Contains(strings.ToLower(mime), "application/json") {
+		p.jsonBody = src
+	} else {
+		p.lines = bufio.NewScanner(src)
+		p.lines.Buffer(make([]byte, 4096), 8<<20)
+	}
+	return p
+}
+
+func (p *providerStream) Read(dst []byte) (int, error) {
+	for len(p.pending) == 0 {
+		if p.done {
+			return 0, io.EOF
+		}
+		obj, terminal, err := p.next()
+		if err != nil {
+			return 0, err
+		}
+		if obj != nil {
+			if u := providerUsage(obj); u != nil {
+				if p.usage == nil {
+					p.usage = u
+				} else if chatNumber(u["total_tokens"]) >= chatNumber(p.usage["total_tokens"]) || u["total_tokens"] == nil {
+					for k, v := range u {
+						p.usage[k] = v
+					}
+				}
+			}
+			if p.realm == "codearts" && codeArtsBlocked(obj) {
+				p.blocked = true
+				return 0, errContentBlocked
+			}
+			if status := providerFailure(obj); status != 0 {
+				p.status = status
+				return 0, errProviderReply
+			}
+			chunk, stop, err := p.chunk(obj)
+			if err != nil {
+				return 0, err
+			}
+			terminal = terminal || stop
+			if chunk != nil {
+				p.pending, err = chatFrame(chunk)
+				if err != nil {
+					return 0, err
+				}
+			}
+		}
+		if terminal {
+			if !p.seen {
+				return 0, io.ErrUnexpectedEOF
+			}
+			if !p.finished {
+				p.pending = append(p.pending, []byte("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")...)
+			}
+			if p.usage != nil {
+				tail, err := chatFrame(providerObject{"choices": []any{}, "usage": p.usage})
+				if err != nil {
+					return 0, err
+				}
+				p.pending = append(p.pending, tail...)
+			}
+			p.pending = append(p.pending, "data: [DONE]\n\n"...)
+			p.done = true
+		}
+	}
+	n := copy(dst, p.pending)
+	p.pending = p.pending[n:]
+	return n, nil
+}
+
+func (p *providerStream) next() (providerObject, bool, error) {
+	if p.jsonBody != nil {
+		obj, err := providerJSON(p.jsonBody)
+		return obj, true, err
+	}
+	var payload []byte
+	errorEvent := false
+	for p.lines.Scan() {
+		line := bytes.TrimSpace(p.lines.Bytes())
+		if len(line) == 0 && (len(payload) > 0 || errorEvent) {
+			return nil, false, errProviderReply
+		}
+		if bytes.HasPrefix(line, []byte("event:")) && strings.TrimSpace(string(line[6:])) == "error" {
+			if p.realm == "codearts" {
+				errorEvent = true
+				continue
+			}
+			return nil, false, errProviderReply
+		}
+		data, ok := bytes.CutPrefix(line, []byte("data:"))
+		if !ok {
+			continue
+		}
+		data = bytes.TrimSpace(data)
+		if len(data) == 0 {
+			continue
+		}
+		if !errorEvent && len(payload) == 0 && bytes.Equal(data, []byte("[DONE]")) {
+			return nil, true, nil
+		}
+		if len(payload)+len(data) > 8<<20 {
+			return nil, false, errProviderReply
+		}
+		payload = append(payload, data...)
+		if !utf8.Valid(payload) {
+			return nil, false, errProviderReply
+		}
+		var obj providerObject
+		if json.Unmarshal(payload, &obj) == nil && obj != nil {
+			if errorEvent && !codeArtsBlocked(obj) {
+				return nil, false, errProviderReply
+			}
+			return obj, false, nil
+		}
+		// Multi-line SSE data fields are joined with LF, never concatenated
+		// into an unquoted JSON token.
+		payload = append(payload, '\n')
+	}
+	if p.lines.Err() != nil {
+		return nil, false, errProviderReply
+	}
+	return nil, false, io.ErrUnexpectedEOF
+}
+
+func (p *providerStream) chunk(obj providerObject) (providerObject, bool, error) {
+	var delta providerObject
+	var finish any
+	if choices := chatList(obj["choices"]); len(choices) > 0 {
+		choice := chatMap(choices[0])
+		if choice == nil || choice["finish_reason"] == "error" {
+			return nil, false, errProviderReply
+		}
+		delta = chatMap(choice["delta"])
+		if delta == nil {
+			delta = chatMap(choice["message"])
+		}
+		finish = choice["finish_reason"]
+	} else if d := chatMap(obj["delta"]); d != nil {
+		delta = d
+	} else if p.realm == "codearts" {
+		text, ok := obj["text"].(string)
+		if output := chatList(obj["output"]); len(output) > 0 {
+			var b strings.Builder
+			for _, item := range output {
+				if m := chatMap(item); m["type"] == "output_text" {
+					b.WriteString(chatString(m["text"]))
+				}
+			}
+			text, ok = b.String(), true
+		}
+		if ok {
+			if strings.TrimSpace(text) == "[DONE]" || strings.EqualFold(strings.TrimSpace(text), "done") {
+				return nil, true, nil
+			}
+			piece := strings.TrimPrefix(text, p.previous)
+			p.previous = text
+			if piece != "" {
+				delta = providerObject{"content": piece}
+			}
+		}
+	}
+	if len(delta) == 0 && finish == nil {
+		return nil, false, nil
+	}
+	if delta == nil {
+		delta = providerObject{}
+	}
+	if p.realm == "raccoon" {
+		if reason, ok := delta["reasoning_content"].(string); ok {
+			delta["reasoning_content"] = providerThinkTags.ReplaceAllString(reason, "")
+		}
+	}
+	if len(delta) > 0 {
+		p.seen = true
+	}
+	if chatString(finish) != "" {
+		p.finished = true
+	}
+	chunk := providerObject{"object": "chat.completion.chunk", "choices": []any{providerObject{"index": 0, "delta": delta, "finish_reason": finish}}}
+	if id := chatString(obj["id"]); id != "" {
+		chunk["id"] = id
+	}
+	if created := obj["created"]; created != nil {
+		chunk["created"] = created
+	}
+	return chunk, false, nil
+}

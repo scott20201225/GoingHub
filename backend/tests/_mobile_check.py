@@ -150,7 +150,7 @@ def build_fixtures():
 
 def set_password():
     # Reuse the project's own hashing so the fixture matches production format.
-    sys.path.insert(0, ROOT)
+    sys.path.insert(0, os.path.join(ROOT, "backend"))
     import wb_settings
 
     wb_settings.set_panel_password(os.path.join(FIX, "accounts"), PASSWORD)
@@ -197,7 +197,7 @@ def start_server():
         proc = subprocess.Popen(
             [
                 sys.executable,
-                "wb_proxy.py",
+                "backend/wb_proxy.py",
                 "--host",
                 host,
                 "--port",

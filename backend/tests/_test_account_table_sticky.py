@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HTML = (ROOT / "dashboard.html").read_text(encoding="utf-8")
+HTML = (ROOT / "frontend" / "dashboard.html").read_text(encoding="utf-8")
 STYLES = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", HTML, re.S))
 
 

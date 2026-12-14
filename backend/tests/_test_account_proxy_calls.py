@@ -14,7 +14,7 @@ No network access required.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 from _isolated_dirs import isolated_data_dirs  # noqa: E402  (its own data root)
 # checkin() writes one row into the account activity history (issue #34), so a
 # suite that exercises it has to point the usage tree somewhere disposable

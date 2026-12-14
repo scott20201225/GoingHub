@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 from _isolated_dirs import isolated_data_dirs  # noqa: E402  (its own data root)
 
 import wb_proxy as proxy          # noqa: E402

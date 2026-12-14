@@ -17,7 +17,7 @@
 'use strict';
 
 const assert = require('assert');
-const {dashboardScript} = require('./_dashboard_source.js');
+const {dashboardHtml, dashboardScript} = require('./_dashboard_source.js');
 
 const script = dashboardScript();
 
@@ -32,6 +32,8 @@ let updatesStatus = 200;
 let saveReply = {ok: true};
 let saveStatus = 200;
 let confirmCalls = 0;
+let answer = false, question = '', installInterrupted = false;
+const updateReplies = [];
 let deviceTokenStatus = {
   source: 'file',
   configured_file: '/data/device-token',
@@ -62,7 +64,7 @@ const SETTINGS = {
 };
 
 dom.installDom({
-  confirm: () => { confirmCalls += 1; return false; },
+  confirm: msg => { confirmCalls += 1; question = msg; return answer; },
   fetch: (url, options) => {
     const target = String(url);
     calls.push({url: target, method: (options && options.method) || 'GET',
@@ -70,6 +72,16 @@ dom.installDom({
     if(target === '/settings') {
       return Promise.resolve({status: 200, ok: true,
         json: () => Promise.resolve(SETTINGS), text: () => Promise.resolve('')});
+    }
+    if(target === '/updates/install'){
+      if(installInterrupted) return Promise.reject(new TypeError('offline'));
+      return Promise.resolve({ok:true, status:202, text:async ()=>'{"ok":true}'});
+    }
+    if(target === '/updates' && updateReplies.length){
+      const payload = updateReplies.shift();
+      if(payload instanceof Error) return Promise.reject(payload);
+      if(payload === 401) return Promise.resolve({ok:false, status:401});
+      return Promise.resolve({ok:true, status:200, json:async ()=>payload});
     }
     if(target === '/updates') {
       return Promise.resolve({status: updatesStatus, ok: updatesStatus === 200,
@@ -428,6 +440,67 @@ const posts = () => calls.filter(c => c.method === 'POST');
         !calls.some(c => /github\.com|api\.github/i.test(c.url)), urls().join(', '));
   check('面板只访问自己网关的相对路径',
         calls.every(c => c.url.charAt(0) === '/'), urls().join(', '));
+
+  // ---- 6b. 便携包与容器的升级入口互斥，断线只能重读，不能重发安装。 ----
+  const markup = dashboardHtml();
+  for(const id of ['setUpdateBackupHelp', 'setUpdateWizardHelp']){
+    document.getElementById(id).textContent = markup.split('id="' + id + '">')[1].split('<')[0];
+  }
+  const wizardHelp = element('setUpdateWizardHelp').textContent;
+  check('英文和繁体都保留升级条件', window.WB_I18N.translate(wizardHelp).includes('only if') &&
+        window.WB_I18N.translateHant(wizardHelp).includes('僅在新版包含 Go'));
+  const portable = {...updatesPayload, portable_upgrade:true};
+  const docker = {...updatesPayload, docker_upgrade:true};
+  check('旧服务不显示新部署说明', element('setUpdatePortable').hidden && element('setUpdateDocker').hidden);
+  updatesPayload = docker;
+  await api.installUpdateNow(installBtn);
+  check('Docker 只提示 Compose 更新', installBtn.disabled && !element('setUpdateDocker').hidden &&
+        element('setUpdatePortable').hidden && markup.includes('docker compose pull') &&
+        markup.includes('docker compose up -d') && confirmCalls === confirmsBeforeInstall + 1);
+  updatesPayload = portable;
+  await api.installUpdateNow(installBtn);
+  check('便携版安装前说明两种备份及有条件的 Go 向导', question.includes('备份程序文件') &&
+        question.includes('备份账号和用量数据') && question.includes('重新登录') &&
+        question.includes('仅当新版包含 Go') && !element('setUpdatePortable').hidden);
+  check('取消便携版安装不提交', !posts().some(c=>c.url==='/updates/install'));
+  const stage = (state, message='') => ({...portable, installation:{state, version:'1.6.18', message}});
+  api.applyUpdateStatus(stage('backing_up','正在备份账号和用量数据'));
+  check('显示离线数据备份阶段', element('setUpdateInstallStatus').textContent === '正在备份账号和用量数据');
+  const oldTimer = global.setTimeout;
+  let reloads = 0;
+  const notices = [];
+  window.location.reload = () => { reloads++; };
+  global.setTimeout = (fn, ms) => {
+    if(ms === 2000) notices.push(document.getElementById('setUpdateConnection').textContent || '');
+    if(ms === 2000 || ms === 1200) fn();
+    return 0;
+  };
+  answer = true;
+  calls.length = 0;
+  updateReplies.push(portable, new TypeError('offline'), stage('checking'), stage('succeeded'));
+  await api.installUpdateNow(installBtn);
+  check('断线重连提示可见', notices.some(n=>n.includes('自动重连')));
+  check('成功后显示版本、清除提示并刷新一次', reloads===1 &&
+        element('setUpdateInstallVersion').textContent==='1.6.18' &&
+        element('setUpdateInstallStatus').textContent==='更新完成' && !element('setUpdateConnection').textContent);
+  check('断线不重复安装', posts().filter(c=>c.url==='/updates/install').length===1);
+  calls.length = 0;
+  installInterrupted = true;
+  updateReplies.push(portable, stage('rolling_back'), stage('rolled_back','健康检查失败'));
+  await api.installUpdateNow(installBtn);
+  check('提交回复丢失后仍读取回滚结果', reloads===1 && element('setUpdateError').textContent.includes('健康检查失败') &&
+        element('setUpdateInstallStatus').textContent==='更新已回滚' && posts().length===1);
+  installInterrupted = false;
+  updateReplies.push(portable, 401);
+  await api.installUpdateNow(installBtn);
+  check('重新登录前保留待核对版本', sessionStorage.getItem('wbPortableInstall')==='1.6.18' && reloads===2);
+  updateReplies.push(new TypeError('offline'), stage('checking'), {...stage('failed','备份失败'),last_error:'检查不可用'});
+  await api.loadUpdateStatus();
+  check('重新登录可见安装失败与检查失败，未重发安装或循环刷新', !sessionStorage.getItem('wbPortableInstall') &&
+        element('setUpdateError').textContent.includes('备份失败') &&
+        element('setUpdateError').textContent.includes('检查不可用') && reloads===2 && posts().length===2);
+  global.setTimeout = oldTimer;
+  answer = false;
 
   // ---- 7. 读取失败不拖垮设置页的其它区块 ----
   updatesStatus = 500;

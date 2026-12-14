@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from _lifecycle import free_port, spawn_managed, stop_managed
 
@@ -86,7 +86,7 @@ class _Instance(object):
 
     def start(self):
         self.proc = spawn_managed(
-            [sys.executable, "wb_proxy.py", "--port", str(self.port),
+            [sys.executable, "backend/wb_proxy.py", "--port", str(self.port),
              "--api-key", API_KEY],
             cwd=ROOT, env=self.env,
             stdout=subprocess_devnull(), stderr=subprocess_devnull())

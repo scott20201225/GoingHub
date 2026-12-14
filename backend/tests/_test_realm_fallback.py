@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_proxy
 import wb_settings
@@ -202,7 +202,7 @@ class PanelTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with open(os.path.join(HERE, "dashboard.html"), encoding="utf-8") as fh:
+        with open(os.path.join(HERE, "frontend", "dashboard.html"), encoding="utf-8") as fh:
             cls.html = fh.read()
 
     def test_switch_exists(self):

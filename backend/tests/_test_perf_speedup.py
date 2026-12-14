@@ -26,7 +26,7 @@ import urllib.request
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 import wb_pricing
 import wb_proxy as P
@@ -259,7 +259,7 @@ class WarmupAndDashboardTests(unittest.TestCase):
             self.assertEqual(runner.call_count, 1)
 
     def test_dashboard_load_analytics_dispatches_in_parallel(self):
-        html_path = os.path.join(ROOT, "dashboard.html")
+        html_path = os.path.join(ROOT, "frontend", "dashboard.html")
         with open(html_path, encoding="utf-8") as fh:
             src = fh.read()
         start = src.index("async function loadAnalytics(){")

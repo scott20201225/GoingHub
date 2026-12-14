@@ -45,7 +45,7 @@ PACKAGE_ROOT = "wb-proxy"
 
 # Paths the updater must never touch. They travel with the archive's manifest
 # so #29 can assert the contract instead of hardcoding it a second time.
-PROTECTED = ["accounts/", "usage/"]
+PROTECTED = ["accounts/", "usage/", "subbridge-data/", "updates/", ".wb-data-backup/"]
 
 # Reproducible-build timestamp, the same convention the .ipk recipe uses.
 DEFAULT_EPOCH = 1700000000
@@ -66,6 +66,19 @@ BRIDGE_FILES = tuple(
 )
 
 
+GATEWAY_FILES = tuple(p.replace("wb-tls-bridge-", "wb-gateway-") for p in BRIDGE_FILES)
+
+
+def gateway_files(directory):
+    if directory is None:
+        return []
+    for rel in GATEWAY_FILES:
+        path = os.path.join(directory, os.path.basename(rel))
+        if not os.path.isfile(path) or not os.path.getsize(path):
+            raise SystemExit("Missing gateway binary: %s" % rel)
+    return list(GATEWAY_FILES)
+
+
 def read_manifest(path=MANIFEST):
     """Manifest paths, in file order, comments and blanks dropped."""
     out = []
@@ -78,10 +91,19 @@ def read_manifest(path=MANIFEST):
     return out
 
 
+def source_path(source, name):
+    """Resolve a flat portable entry without importing the application."""
+    if name.startswith("wb_webgateway/") or ("/" not in name and name.endswith(".py")):
+        return os.path.join(source, "backend", name)
+    if name == "dashboard.html" or name.startswith("web/"):
+        return os.path.join(source, "frontend", name)
+    return os.path.join(source, name)
+
+
 def source_version(source=ROOT):
     """The version the code itself claims, from wb_proxy.py's two strings."""
     import re
-    with open(os.path.join(source, "wb_proxy.py"), encoding="utf-8") as fh:
+    with open(source_path(source, "wb_proxy.py"), encoding="utf-8") as fh:
         text = fh.read()
     server = re.search(r'server_version\s*=\s*"wb-proxy/([^"]+)"', text)
     if not server:
@@ -125,7 +147,7 @@ def bridge_files(directory):
 
 
 def build_portable(version, tag, out_path, source=ROOT, runtime_dir=None,
-                   root=PACKAGE_ROOT, epoch=DEFAULT_EPOCH, bridge_dir=None):
+                   root=PACKAGE_ROOT, epoch=DEFAULT_EPOCH, bridge_dir=None, gateway_dir=None):
     """Write the portable ZIP and return (path, [managed files]).
 
     `runtime_dir` is the trimmed CPython the launchers look for under
@@ -141,11 +163,17 @@ def build_portable(version, tag, out_path, source=ROOT, runtime_dir=None,
     portable_runtime.verify(runtime_dir)
 
     files = read_manifest()
-    missing = [p for p in files if not os.path.isfile(os.path.join(source, p))]
+    missing = [p for p in files if not os.path.isfile(source_path(source, p))]
     if missing:
         raise SystemExit("清单里的文件不存在：%s" % ", ".join(missing))
     bridge_assets = bridge_files(bridge_dir)
     files.extend(bridge_assets)
+    gateways = gateway_files(gateway_dir)
+    files.extend(gateways)
+    # In-place extraction and the detached updater must obey the same boundary.
+    for name in files:
+        if (name.casefold() + "/").startswith(tuple(PROTECTED)):
+            raise SystemExit("Data directory in portable manifest: %s" % name)
     if len(files) != len(set(files)):
         raise SystemExit("清单与 bridge 产物存在重复路径")
 
@@ -155,7 +183,9 @@ def build_portable(version, tag, out_path, source=ROOT, runtime_dir=None,
     for name in files:
         is_bridge = name in bridge_assets
         path = (os.path.join(bridge_dir, os.path.basename(name))
-                if is_bridge else os.path.join(source, name))
+                if is_bridge else source_path(source, name))
+        if name in gateways:
+            path = os.path.join(gateway_dir, os.path.basename(name))
         with open(path, "rb") as fh:
             data = fh.read()
         lower = name.lower()
@@ -167,7 +197,7 @@ def build_portable(version, tag, out_path, source=ROOT, runtime_dir=None,
             # Windows 批处理脚本保持 CRLF
             data = data.replace(crlf_bytes, lf_bytes).replace(lf_bytes, crlf_bytes)
             mode = 0o755
-        elif is_bridge:
+        elif is_bridge or name in gateways:
             mode = 0o755
         elif lower.endswith(".exe") or "/wb-tls-bridge" in lower:
             mode = 0o755
@@ -202,8 +232,8 @@ def build_portable(version, tag, out_path, source=ROOT, runtime_dir=None,
         # wb_pricing.py's inlined snapshot for good.
         "profiles": {"app": [p for p in files
                               if (p.startswith("wb_") and p.endswith(".py"))
-                              or p.startswith("wb_webgateway/")
-                              or p == "dashboard.html" or p in bridge_assets
+                              or p.startswith(("wb_webgateway/", "web/"))
+                              or p == "dashboard.html" or p in bridge_assets or p in gateways
                               or (bridge_assets and p.startswith("tools/wb-tls-bridge/"))]},
         # The runtime is one managed subtree rather than 500 manifest lines.
         "runtime": {
@@ -264,10 +294,13 @@ def download_block(version, zip_name, ipk_name, apk_name):
     return "\n".join([
         "## 下载说明",
         "",
+        "- `WorkBuddy2API-windows-x64-v%s.zip`" % version,
+        "  - Windows x64 整理版，解压后运行 WorkBuddy2API.exe，自带 Python 运行时。",
+        "",
         "- `%s`" % zip_name,
         "  - 通用便携版（Python 源码 + 看板 + 启动脚本）",
         "  - Windows / macOS / Linux",
-        "  - 需要 Python 3.9+",
+        "  - Windows x64 自带运行时，macOS / Linux 需要 Python 3.9+",
         "  - 内置 Windows amd64、macOS 与 Linux amd64 / arm64 的 Go/uTLS bridge",
         "  - 未设置 TLS 模式时默认 auto；桥不可用时自动回退 Python，无需安装 Go",
         "  - 解压后使用对应平台的启动脚本",
@@ -368,6 +401,7 @@ def main(argv=None):
                    help="trimmed CPython tree (release/portable_runtime.py prepare)")
     p.add_argument("--root", default=PACKAGE_ROOT,
                    help="folder every packaged file lives under (default %s)" % PACKAGE_ROOT)
+    p.add_argument("--gateway-dir", help="directory with cross-built wb-gateway binaries")
     p.add_argument("--bridge-dir", default=None,
                    help="directory with all five wb-tls-bridge-<goos>-<goarch> binaries")
     p.add_argument("--epoch", type=int, default=int(os.environ.get("SOURCE_DATE_EPOCH", DEFAULT_EPOCH)))
@@ -395,7 +429,7 @@ def main(argv=None):
         path, files = build_portable(args.version, args.tag, args.out,
                                      source=args.source, runtime_dir=args.runtime,
                                      root=args.root, epoch=args.epoch,
-                                     bridge_dir=args.bridge_dir)
+                                     bridge_dir=args.bridge_dir, gateway_dir=args.gateway_dir)
         bridge_count = sum(1 for name in files if name in BRIDGE_FILES)
         print("portable: %s（%d 个受管文件 + python/ 运行时 %s + %d 个 bridge + %s）"
               % (path, len(files), portable_runtime.RUNTIME_VERSION,

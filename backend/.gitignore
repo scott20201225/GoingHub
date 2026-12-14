@@ -54,6 +54,12 @@ tools/wb-tls-bridge/wb-tls-bridge.exe
 tools/wb-tls-bridge/bin/
 bin/wb-tls-bridge*
 
+# Go 混合内核数据面二进制只从源码构建；本地/CI 产物不得提交
+gateway/wb-gateway
+gateway/wb-gateway.exe
+gateway/bin/
+bin/wb-gateway*
+
 # 项目隔离测试环境
 .venv/
 .playwright-browsers/
@@ -85,3 +91,13 @@ desktop.ini
 
 # Local Docker Compose override
 docker-compose.override.yml
+
+# Source installs keep private state under data/. Track only the placeholders.
+/data/*
+!/data/accounts/
+!/data/usage/
+!/data/catalog/
+/data/*/*
+!/data/*/README.txt
+/gateway/wb-portable
+/gateway/wb-portable.exe

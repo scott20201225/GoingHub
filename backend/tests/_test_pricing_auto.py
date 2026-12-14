@@ -27,7 +27,7 @@ import time
 import unittest
 import unittest.mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 _TMP = tempfile.mkdtemp(prefix="wb-price-auto-")
 os.environ["ACCOUNTS_DIR"] = os.path.join(_TMP, "accounts")
 os.environ["WB_PROXY_USAGE_DIR"] = _TMP
@@ -703,7 +703,7 @@ class RouteRegistrationTests(PricingTestCase):
 
     def test_do_post_routes_the_pricing_writes(self):
         path = os.path.join(os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))), "wb_proxy.py")
+            os.path.abspath(__file__))), "backend", "wb_http_dispatch.py")
         with open(path, encoding="utf-8") as fh:
             source = fh.read()
         body = source.split("def do_POST(self):", 1)[1]

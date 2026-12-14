@@ -5,8 +5,8 @@
 ## 依赖与数据目录
 
 - 解析 Clash YAML 和渲染 `config.yaml` 需要 PyYAML；只使用 V2Ray URI 或 direct proxy 时不会提前导入它。
-- 网关默认在仓库目录调用同目录的 `wb_subbridge.py`，可用 `WB_SUBBRIDGE_SCRIPT` 指向其他副本。
-- 数据默认放在脚本同目录的 `subbridge-data/`，可用 `WB_SUBBRIDGE_DATA_DIR` 覆盖。
+- 源码运行时网关调用 `backend/wb_subbridge.py`，常规发行包仍调用程序目录下的 `wb_subbridge.py`，可用 `WB_SUBBRIDGE_SCRIPT` 指向其他副本。
+- 源码新装默认使用 `data/subbridge-data/`，已有根目录数据和常规发行包沿用 `subbridge-data/`，可用 `WB_SUBBRIDGE_DATA_DIR` 覆盖。
 - `WB_SUBBRIDGE_HOST` 同时决定生成 listener 的 `listen` 地址和面板登记槽位时使用的 loopback 地址；未设置时默认 `172.17.0.1`。
 - `WB_SUBBRIDGE_PORT_START` / `WB_SUBBRIDGE_PORT_COUNT` 控制端口池（默认从 `17901` 起 64 个）；面板与转换器会读取同一组值。
 

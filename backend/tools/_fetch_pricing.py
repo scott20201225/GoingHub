@@ -27,13 +27,13 @@ import json
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "backend"))
 
 import wb_pricing
 
 OUT = os.path.join(HERE, "pricing", "pricing.json")
-EMBED_TARGET = os.path.join(HERE, "wb_pricing.py")
+EMBED_TARGET = os.path.join(HERE, "backend", "wb_pricing.py")
 
 
 def extra_ids_from_file(path):

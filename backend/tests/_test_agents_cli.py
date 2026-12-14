@@ -28,7 +28,7 @@ import tempfile
 import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 from _isolated_dirs import isolated_data_dirs  # noqa: E402  (its own data root)
 
@@ -113,13 +113,13 @@ def run_cli(args, env=None):
     for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "WB_PROXY_API_KEY"):
         child.pop(name, None)
     child["PATH"] = ""
-    child["PYTHONPATH"] = ROOT
+    child["PYTHONPATH"] = os.path.join(ROOT, "backend")
     child["PYTHONIOENCODING"] = "utf-8"
     if env:
         child.update(env)
     try:
         proc = subprocess.run(
-            [sys.executable, os.path.join(ROOT, "wb_agents.py")] + list(args),
+            [sys.executable, os.path.join(ROOT, "backend", "wb_agents.py")] + list(args),
             capture_output=True, stdin=subprocess.DEVNULL, cwd=ROOT, env=child,
             timeout=60)
     except subprocess.TimeoutExpired:
@@ -424,7 +424,7 @@ class CliDispatch(wb_proxy.Handler):
 request = CliDispatch("/agents/cli")
 request.do_GET()
 body = request.wfile.getvalue()
-with open(os.path.join(ROOT, "wb_agents.py"), "rb") as fh:
+with open(os.path.join(ROOT, "backend", "wb_agents.py"), "rb") as fh:
     source = fh.read()
 check("served without a panel session (200)", request.status == 200, request.status)
 check("body is the repository file, byte for byte", body == source,

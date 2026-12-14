@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **Official Telegram Group**: [https://t.me/wb2apihub](https://t.me/wb2apihub)
 >
-> **Credential Security**: This is a self-hosted local gateway. It reads the account credentials you import from your local `accounts/` directory to call upstream APIs. It never uploads credentials to third-party servers and contains no hidden telemetry or collection logic. If you ever exposed this service to the public internet, shut down public access immediately, revoke all OAuth and device authorizations on the official platform, and wait until old tokens return `401` before re-authorizing.
+> **Credential Security**: This is a self-hosted local gateway. It reads the account credentials you import from your local account directory (`data/accounts/` in a fresh checkout or `accounts/` in a standard release) to call upstream APIs. It never uploads credentials to third-party servers and contains no hidden telemetry or collection logic. If you ever exposed this service to the public internet, shut down public access immediately, revoke all OAuth and device authorizations on the official platform, and wait until old tokens return `401` before re-authorizing.
 
 > [!WARNING]
 > **Upstream enforcement against unofficial clients is tightening.**
@@ -106,16 +106,19 @@ Update with `docker compose pull && docker compose up -d`. For Synology, fnOS, U
 
 The Docker image already ships with a compiled Go/uTLS bridge for its architecture, so Go does not need to be installed inside the container. `WB_TLS_FINGERPRINT` defaults to `auto` when unset; if you want to disable the bridge completely, set `WB_TLS_FINGERPRINT=python`. Your mounted accounts, settings, and usage logs remain untouched.
 
-### 1.3 Launch Entry Point: Prefer `-m`
+### 1.3 Run from a source checkout
 
-Running the exact same code and account pool via `python3 -m wb_proxy` uses **47–54 MB less resident memory** than `python3 wb_proxy.py` (measured consistently across Windows 11, aarch64, and Python 3.12–3.14; see #702). The exact cause is still under investigation, but switching to `-m` immediately saves roughly 10% RAM on a 512 MB device:
+Run this command from the repository root with Python 3.9 or later.
 
-```bash
-cd /path/to/workbuddy2api-hub        # Must cd into the directory containing wb_proxy.py first
-python3 -m wb_proxy --port 8788
+```sh
+python -X utf8 backend/wb_proxy.py --port 8788
 ```
 
-`-m` adds the **current working directory** to `sys.path`, whereas running the script directly adds the script's directory, so make sure to `cd` first. Internal resource paths resolve via `__file__` and are unaffected. Docker images and OpenWrt packages already use `-m`; the Windows/macOS `start-wb-proxy.*` scripts have not been changed yet.
+This direct entry point skips the upgrade wizard. It checks `--gateway-engine`, then `WB_GATEWAY_ENGINE`, then `gateway_engine` in `settings.json`, defaulting to Python. Use the launcher for guided migration.
+
+- Root launch scripts stay in place. Python modules live in `backend/`, including `backend/wb_webgateway/`. The dashboard is at `frontend/dashboard.html`, web assets are in `frontend/web/`, and the Go module is in `gateway/`.
+- Fresh source installs use `data/accounts/` and `data/usage/`. Existing root-level `accounts/` and `usage/` are detected automatically. Leave existing data in place. If both the root and `data/` contain live data, startup stops. Back up both sets, verify their contents and keep one active set.
+- Standard release archives, Docker images and OpenWrt packages keep their flat layout. Keep existing volume mounts. The separate Windows x64 ZIP includes WorkBuddy2API.exe, data/ and internal/. Back up your installation before copying your data into the new folder.
 
 ### 1.4 Outbound TLS Bridge (Default: `auto`)
 
@@ -224,7 +227,7 @@ The same inbound hook normalizes custom client reasoning levels (`xhigh` / `ultr
 | `API_KEY` | Auto-generated | Initial API key (superseded once multiple keys are configured in the dashboard) |
 | `WB_DEPLOY_MODE` | `lan` | Deployment mode: `lan` (`0.0.0.0`), `local` (`127.0.0.1`), or `public` |
 | `WB_MAX_PAYLOAD_BYTES` | `16777216` | Max request body size in bytes (default 16 MB; supports 1–256 MB) |
-| `WB_USAGE_ROTATE_BYTES` | `8388608` | Usage log rotation threshold in bytes (default 8 MiB; `0` disables rotation). See [usage/README.txt](usage/README.txt) |
+| `WB_USAGE_ROTATE_BYTES` | `8388608` | Usage log rotation threshold in bytes (default 8 MiB; `0` disables rotation). See [usage directory guide](data/usage/README.txt) |
 | `WB_CHAT_SLOT_WAIT` | `30` | Seconds to wait for a concurrency slot (shared between global chat slots and per-key `concurrency_limit`); times out with `429` |
 | `WB_ENABLE_ANTHROPIC_MESSAGES` | `0` | Enable experimental Anthropic Messages protocol translation |
 | `WB_CLAUDE_ALIASES_ENABLED` / `WB_EFFORT_ALIASES_ENABLED` | `0` | Set to `1` to enable `claude-*` prefix mapping / reasoning effort normalization |
@@ -273,9 +276,12 @@ If token refresh fails with `invalid_grant` (shown in the dashboard as `refresh 
 
 ## 6. Testing & Verification
 
+Run tests and project tools from the repository root. Set `PYTHONPATH=backend` so imports such as `import wb_settings` resolve. In PowerShell, use `$env:PYTHONPATH = "backend"` in the current session.
+
 ```bash
-python tests/run_all.py            # Run all suites
-python tests/run_all.py realm      # Run suites matching "realm"
+export PYTHONPATH=backend
+python -X utf8 tests/run_all.py            # Run all suites
+python -X utf8 tests/run_all.py realm      # Run suites matching "realm"
 ```
 
 - **383 test suites**: 289 Python + 94 JS (`node` must be on `PATH` for JS suites; otherwise they are skipped with a notice).

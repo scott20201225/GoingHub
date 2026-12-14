@@ -32,7 +32,7 @@ import unittest
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 sys.path.insert(0, os.path.join(ROOT, "release"))
 
 import matrix_legs  # noqa: E402
@@ -244,17 +244,50 @@ def check_release_writers(text):
         "workflow_dispatch 只能有 tag 一个输入，实际是 %s" % inputs)
 
 
+class SourceLayoutTests(unittest.TestCase):
+    def test_checkout_boundaries(self):
+        self.assertFalse(glob.glob(os.path.join(ROOT, "*.py")))
+        for entry in ("backend/wb_proxy.py", "frontend/dashboard.html", "gateway/go.mod",
+                      "start-go-panel.bat", "start-wb-proxy.sh", "start-wb-proxy.command"):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, entry)), entry)
+
+    def test_data_selection(self):
+        import runpy
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            # Windows TEMP may contain an 8.3 alias such as RUNNER~1.
+            root = Path(directory).resolve()
+            (root / "backend").mkdir()
+            (root / "frontend").mkdir()
+            module = root / "backend" / "wb_layout.py"
+            module.write_bytes((Path(ROOT) / "backend" / module.name).read_bytes())
+            def data():
+                return runpy.run_path(str(module))["DATA"]
+            (root / "accounts").mkdir()
+            (root / "accounts" / "README.txt").touch()
+            self.assertEqual(data(), root / "data")
+            (root / "accounts" / "settings.json").touch()
+            self.assertEqual(data(), root)
+            (root / "data" / "usage").mkdir(parents=True)
+            (root / "data" / "usage" / "ledger.sqlite3").touch()
+            with self.assertRaises(RuntimeError):
+                data()
+            flat = root / module.name
+            flat.write_bytes(module.read_bytes())
+            self.assertEqual(runpy.run_path(str(flat))["DATA"], root)
+
+
 class ManifestTests(unittest.TestCase):
     def test_every_listed_path_exists(self):
         for name in tools.read_manifest():
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, name)),
+            self.assertTrue(os.path.isfile(tools.source_path(ROOT, name)),
                             "清单里的 %s 不存在" % name)
 
     def test_every_module_is_listed(self):
         # The regression this list exists for: a new wb_*.py that nobody
         # remembered to add would otherwise be missing from the release, and
         # the launcher would fail with ModuleNotFoundError on a user's machine.
-        on_disk = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "wb_*.py")))
+        on_disk = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "backend", "wb_*.py")))
         self.assertTrue(on_disk, "仓库里没有 wb_*.py？")
         listed = set(tools.read_manifest())
         self.assertEqual([n for n in on_disk if n not in listed], [])
@@ -263,8 +296,8 @@ class ManifestTests(unittest.TestCase):
         # wb_proxy imports wb_webgateway directly, so the portable ZIP must
         # carry the whole package and every nested provider/protocol module.
         on_disk = sorted(
-            os.path.relpath(path, ROOT).replace("\\", "/")
-            for path in glob.glob(os.path.join(ROOT, "wb_webgateway", "**", "*.py"),
+            os.path.relpath(path, os.path.join(ROOT, "backend")).replace("\\", "/")
+            for path in glob.glob(os.path.join(ROOT, "backend", "wb_webgateway", "**", "*.py"),
                                   recursive=True))
         self.assertTrue(on_disk, "仓库里没有 wb_webgateway/*.py？")
         listed = set(tools.read_manifest())
@@ -368,18 +401,30 @@ class RuntimeTrimTests(unittest.TestCase):
         # Every stdlib module the gateway imports has to be in the contract
         # list, or the trim could drop the thing it depends on.
         imported = set()
-        for path in glob.glob(os.path.join(ROOT, "wb_*.py")):
+        for path in glob.glob(os.path.join(ROOT, "backend", "wb_*.py")):
             with open(path, encoding="utf-8") as fh:
                 tree = ast.parse(fh.read())
+            # Only the non-Windows/non-Linux peer verifier uses optional psutil.
+            # Keep rejecting unguarded imports in the Windows app.
+            optional = set()
+            if os.path.basename(path) == "wb_gateway_selftest.py":
+                guard = ast.dump(ast.parse('sys.platform not in ("win32", "linux")', mode="eval").body)
+                for branch in ast.walk(tree):
+                    if isinstance(branch, ast.If) and ast.dump(branch.test) == guard:
+                        optional.update(item for stmt in branch.body for item in ast.walk(stmt)
+                                        if isinstance(item, ast.Import)
+                                        and [alias.name for alias in item.names] == ["psutil"])
             for node in ast.walk(tree):
+                if node in optional:
+                    continue
                 if isinstance(node, ast.Import):
                     imported.update(a.name.split(".")[0] for a in node.names)
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
                     imported.add(node.module.split(".")[0])
-        local = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "wb_*.py"))}
+        local = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "backend", "wb_*.py"))}
         # 子包也算本地模块：wb_webgateway 是 wb_proxy 直接 import 的同仓代码，
         # 不是需要进运行时常量的第三方依赖。
-        local.update(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "wb_*"))
+        local.update(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "backend", "wb_*"))
                      if os.path.isdir(p))
         # sys / time and friends are compiled into python312.dll, so the trim
         # cannot remove them and they have no Lib/ file to check.
@@ -400,8 +445,12 @@ class RuntimeTrimTests(unittest.TestCase):
         # optional dependency is absent; it is not part of the trimmed runtime.
         covered.add("Lib/site-packages/yaml/__init__.py")
         covered.add("Lib/yaml/__init__.py")
+        # select is a native extension in the pinned Windows distribution.
+        # Verify the actual runtime asset, not a nonexistent Lib/select.py.
+        self.assertIn("DLLs/select.pyd", covered)
         missing = [m for m in needed
-                   if ("Lib/%s.py" % m) not in covered and ("Lib/%s/__init__.py" % m) not in covered]
+                   if ("Lib/%s.py" % m) not in covered and ("Lib/%s/__init__.py" % m) not in covered
+                   and ("DLLs/%s.pyd" % m) not in covered]
         self.assertEqual(missing, [], "这些导入没有出现在运行时常量表里：%s" % missing)
 
     def test_the_documented_trim_is_exactly_what_goes(self):
@@ -1055,6 +1104,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         jobs = workflow_jobs(self.text)
         for name in ("draft-preview", "write-draft"):
             self.assertIn("name: portable-zip", jobs[name])
+            self.assertIn("name: windows-clean-zip", jobs[name])
             self.assertIn("name: openwrt-packages", jobs[name])
             self.assertNotIn("pattern: tls-bridge", jobs[name])
         self.assertIn("cp wrt/ipk/*.ipk wrt/apk/*.apk dist/", self.text)

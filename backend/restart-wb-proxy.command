@@ -2,7 +2,7 @@
 # ===========================================================
 #  Double-clickable macOS wrapper for restart-wb-proxy.sh
 #
-#  Stops every wb_proxy.py instance on this machine, then
+#  Stops the proxy in this installation, then
 #  starts the proxy in LAN mode (reachable from phones and
 #  other computers on the same network).
 #

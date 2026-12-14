@@ -25,7 +25,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INPUT = os.path.join(ROOT, "tailwind", "input.css")
 OUTPUT = os.path.join(ROOT, "assets", "tailwind.css")
-DASHBOARD = os.path.join(ROOT, "dashboard.html")
+FRONTEND = os.path.join(ROOT, "frontend")
+DASHBOARD = os.path.join(FRONTEND if os.path.isdir(FRONTEND) else ROOT, "dashboard.html")
 START_MARKER = "/* TAILWIND:GENERATED:START */"
 END_MARKER = "/* TAILWIND:GENERATED:END */"
 

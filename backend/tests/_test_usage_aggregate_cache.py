@@ -44,7 +44,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 # 与 my_dump.py 同一把冻结时钟：聚合结果里有 time.time() 派生的字段，不冻结
 # 的话「父进程算的」和「子进程算的」必然不同——那是墙钟差异，不是行为差异。
@@ -318,7 +318,7 @@ import json, os, sys
 import time as _t
 FROZEN = __FROZEN__
 _t.time = lambda: FROZEN
-sys.path.insert(0, __ROOT__)
+sys.path.insert(0, os.path.join(__ROOT__, "backend"))
 import wb_proxy as P
 import wb_pricing
 wb_pricing.set_data_dir(P.USAGE_DIR)
@@ -349,7 +349,7 @@ def run_child(extra_env=None):
     if os.path.exists(dest):
         os.unlink(dest)
     env = dict(os.environ)
-    env["PYTHONPATH"] = ROOT
+    env["PYTHONPATH"] = os.path.join(ROOT, "backend")
     env["WB_CHILD_OUT"] = dest
     env.update(extra_env or {})
     done = subprocess.run([sys.executable, CHILD_SCRIPT], cwd=ROOT, env=env,

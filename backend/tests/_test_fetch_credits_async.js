@@ -5,10 +5,8 @@
  */
 'use strict';
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard.html'), 'utf8');
+const html = require('./_dashboard_source.js').dashboardHtml();
 const start = html.indexOf('async function fetchCredits(btn){');
 assert.ok(start > 0, '找不到 fetchCredits');
 let depth = 0, end = -1;

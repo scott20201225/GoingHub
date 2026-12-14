@@ -1,0 +1,674 @@
+// Package dispatch owns admission and account selection for the standalone engine.
+// Callers supply an immutable config snapshot and authoritative daily usage.
+package dispatch
+
+import (
+	"container/list"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
+	"maps"
+	"math"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Input struct {
+	Cost             float64  `json:"cost,omitempty"`
+	SkipSessionGuard bool     `json:"-"`
+	SkipCreditGuard  bool     `json:"-"`
+	Secret           string   `json:"secret"`
+	Realm            string   `json:"realm"`
+	Model            string   `json:"model"`
+	Session          string   `json:"session"`
+	Exclude          []string `json:"exclude"`
+}
+
+type Config struct {
+	// Local admission guard, never configurable through a policy payload.
+	Revalidate   func(Account) bool `json:"-"`
+	Keys         []Key              `json:"keys"`
+	Accounts     []Account          `json:"accounts"`
+	Limit        int                `json:"limit"`
+	WaitMS       int                `json:"wait_ms"`
+	AccountLimit int                `json:"account_limit"`
+}
+
+type Key struct {
+	ID          string   `json:"id"`
+	Secret      string   `json:"secret"`
+	Realm       string   `json:"realm"`
+	Enabled     bool     `json:"enabled"`
+	Models      []string `json:"models"`
+	Accounts    []string `json:"accounts"`
+	Limit       int      `json:"limit"`
+	DailyTokens int64    `json:"daily_tokens"`
+	DailyCredit float64  `json:"daily_credit"`
+}
+
+type Account struct {
+	Guard       *CreditGuard      `json:"guard,omitempty"`
+	SourceRealm string            `json:"source_realm,omitempty"`
+	Signing     map[string]string `json:"signing,omitempty"`
+	UID         string            `json:"uid"`
+	Realm       string            `json:"realm"`
+	URL         string            `json:"url"`
+	Proxy       string            `json:"proxy"`
+	Headers     map[string]string `json:"headers"`
+	Enabled     bool              `json:"enabled"`
+	Models      []string          `json:"models"`
+	Priority    int               `json:"priority"`
+	Expires     int64             `json:"expires"`
+	Weight      int               `json:"weight,omitempty"`
+}
+
+// Pool is shared across config revisions. Counters live under stable IDs,
+// including when a limit is disabled and later lowered during an active call.
+type Pool struct {
+	mu             sync.Mutex
+	total, queued  int
+	round          list.List
+	revision       uint64
+	keys, accounts map[string]int
+	credits        map[string]*creditBalance
+	changed        chan struct{}
+	last           map[string]uint64
+	scores         map[string]int64
+	sequence       uint64
+	cooldown       map[scope]time.Time
+	health         map[string]accountHealth
+	throttles      map[scope]throttle
+	sweep          time.Time
+	sessions       map[sessionID]*list.Element
+	recent         list.List
+	now            func() time.Time
+}
+
+type scope struct{ uid, model string }
+type sessionID struct {
+	key, realm string
+	digest     [32]byte
+}
+type binding struct {
+	uid   string
+	until time.Time
+}
+type history struct {
+	id      sessionID
+	entries []binding
+}
+
+func New() *Pool {
+	return &Pool{
+		keys: make(map[string]int), accounts: make(map[string]int), changed: make(chan struct{}),
+		last: make(map[string]uint64), scores: make(map[string]int64), cooldown: make(map[scope]time.Time),
+		health: make(map[string]accountHealth), throttles: make(map[scope]throttle),
+		sessions: make(map[sessionID]*list.Element), now: time.Now,
+	}
+}
+
+type Lease struct {
+	credit  *creditHold
+	Key     Key     `json:"key"`
+	Account Account `json:"account"`
+	release func(int)
+}
+
+// Release returns all three permits together. Copies of the lease share the
+// same release guard; even a late duplicate cannot affect another request.
+func (l *Lease) Release(status int) {
+	if l != nil && l.release != nil {
+		l.release(status)
+	}
+}
+
+// Retryable classifies explicit upstream responses only. The caller still
+// checks output/usage and passes previously attempted UIDs through Exclude.
+func Retryable(status int) bool {
+	switch status {
+	case 429, 500, 502, 503, 504:
+		return true
+	}
+	return false
+}
+
+func (p *Pool) release(key, uid, model string, status int, hold *creditHold) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	hold.finish(0)
+	p.total--
+	decrement(p.keys, key)
+	decrement(p.accounts, uid)
+	now := p.now()
+	// Don't turn a model throttle into a ban on the credential's other models.
+	var duration time.Duration
+	target := scope{uid: uid}
+	switch {
+	case status >= 200 && status < 300:
+		// A success from an older in-flight attempt must not erase a
+		// concurrent failure that is still in its cooldown window.
+		if m := (scope{uid, model}); !p.cooldown[m].After(now) {
+			delete(p.throttles, m)
+		}
+		if h, ok := p.health[uid]; ok && !p.cooldown[target].After(now) {
+			h.degradedUntil = time.Time{}
+			p.health[uid] = h
+		}
+	case status == 429:
+		target.model = model
+		duration = p.backoff(target, now)
+	case status == 401 || status == 402 || status == 403:
+		duration = time.Minute
+	case status >= 500 && status < 600:
+		duration = 3 * time.Second
+		h := p.health[uid]
+		h.degradedUntil = now.Add(30 * time.Second)
+		p.health[uid] = h
+	}
+	if duration > 0 {
+		until := now.Add(duration)
+		if until.After(p.cooldown[target]) {
+			p.cooldown[target] = until
+		}
+	}
+	p.notifyLocked()
+}
+
+func (p *Pool) notifyLocked() {
+	close(p.changed)
+	p.changed = make(chan struct{})
+}
+
+// Publish serializes an immutable policy swap with the grant of all three
+// permits. store must only publish the prepared snapshot, never perform I/O.
+func (p *Pool) Publish(store func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	store()
+	p.revision++
+	p.notifyLocked()
+}
+
+// Counts reports actual capacity waiters and outstanding reservations. A
+// reservation remains active even if the new limit is zero (unlimited).
+func (p *Pool) Counts() (queued, active int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.queued, p.total
+}
+
+func decrement(m map[string]int, id string) {
+	if m[id] <= 1 {
+		delete(m, id)
+	} else {
+		m[id]--
+	}
+}
+
+// Match the panel's case-insensitive shell globs, including '*' across a
+// provider/model slash. Account IDs never use this matcher.
+func allows(patterns []string, model string) bool {
+	if len(patterns) == 0 {
+		return true
+	}
+	if model == "" || strings.ContainsRune(model, 0) {
+		return false
+	}
+	name := strings.ReplaceAll(model, "/", "\x00")
+	for _, pattern := range patterns {
+		pattern = strings.ToLower(strings.TrimSpace(pattern))
+		if pattern == "" || strings.ContainsRune(pattern, 0) {
+			continue
+		}
+		pattern = strings.ReplaceAll(pattern, "/", "\x00")
+		pattern = strings.ReplaceAll(pattern, `\`, `\\`)
+		pattern = strings.ReplaceAll(pattern, "[^", `[\^`)
+		pattern = strings.ReplaceAll(pattern, "[!", "[^")
+		if ok, err := path.Match(pattern, name); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+func authenticate(keys []Key, secret string) (Key, bool) {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return Key{}, false
+	}
+	digest := sha256.Sum256([]byte(secret))
+	var selected Key
+	matches := 0
+	for _, k := range keys {
+		if !k.Enabled {
+			continue
+		}
+		candidate := sha256.Sum256([]byte(k.Secret))
+		if subtle.ConstantTimeCompare(digest[:], candidate[:]) == 1 {
+			selected = k
+			matches++
+		}
+	}
+	if matches != 1 || strings.TrimSpace(selected.ID) == "" {
+		return Key{}, false
+	}
+	// Ambiguous IDs could charge another key's ledger or share its permits.
+	count := 0
+	for _, k := range keys {
+		if k.Enabled && k.ID == selected.ID {
+			count++
+		}
+	}
+	return selected, count == 1
+}
+
+func validTarget(raw string, proxy bool) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.Fragment != "" {
+		return false
+	}
+	if !proxy && u.User != nil {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" || proxy && (u.Scheme == "socks5" || u.Scheme == "socks5h")
+}
+
+func candidates(cfg Config, k Key, in Input) []Account {
+	var result []Account
+	seen := make(map[string]bool)
+	for _, a := range cfg.Accounts {
+		if !a.Enabled {
+			continue
+		}
+		if seen[a.UID] || strings.TrimSpace(a.UID) == "" {
+			return nil
+		}
+		seen[a.UID] = true
+		if in.Realm != "" && in.Realm != a.Realm || slices.Contains(in.Exclude, a.UID) {
+			continue
+		}
+		if len(k.Accounts) > 0 && !slices.Contains(k.Accounts, a.UID) || !allows(a.Models, in.Model) {
+			continue
+		}
+		if !validTarget(a.URL, false) || a.Proxy != "" && !validTarget(a.Proxy, true) {
+			continue
+		}
+		result = append(result, a)
+	}
+	return result
+}
+
+func finite(v float64) bool { return v >= 0 && !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+func checkQuota(k Key, quota func(string) (int64, float64, error)) (int, error) {
+	if k.DailyTokens == 0 && k.DailyCredit == 0 {
+		return 0, nil
+	}
+	if quota == nil {
+		return http.StatusServiceUnavailable, errors.New("quota unavailable")
+	}
+	tokens, credit, err := quota(k.ID)
+	if err != nil || tokens < 0 || !finite(credit) {
+		return http.StatusServiceUnavailable, errors.New("quota unavailable")
+	}
+	if k.DailyTokens > 0 && tokens >= k.DailyTokens {
+		return http.StatusForbidden, errors.New("daily token quota exhausted")
+	}
+	if k.DailyCredit > 0 && math.RoundToEven(credit*1e8)/1e8 >= k.DailyCredit {
+		return http.StatusForbidden, errors.New("daily credit quota exhausted")
+	}
+	return 0, nil
+}
+
+func (p *Pool) bind(id sessionID, uid string, now time.Time) {
+	e := p.sessions[id]
+	if e == nil {
+		if p.recent.Len() >= 5000 {
+			old := p.recent.Back()
+			delete(p.sessions, old.Value.(*history).id)
+			p.recent.Remove(old)
+		}
+		e = p.recent.PushFront(&history{id: id})
+		p.sessions[id] = e
+	} else {
+		p.recent.MoveToFront(e)
+	}
+	h := e.Value.(*history)
+	entries := []binding{{uid, now.Add(2 * time.Hour)}}
+	for _, b := range h.entries {
+		if len(entries) == 3 {
+			break
+		}
+		if b.uid != uid && b.until.After(now) {
+			entries = append(entries, b)
+		}
+	}
+	h.entries = entries
+}
+
+// Caller holds mu. Session history is only a ranking hint over the current
+// permitted set. Among healthy peers prefer affinity, priority and latency.
+func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now time.Time, available bool) (*Account, time.Duration, bool) {
+	if !now.Before(p.sweep) {
+		for target, until := range p.cooldown {
+			if !until.After(now) {
+				delete(p.cooldown, target)
+			}
+		}
+		p.sweepHealth(now)
+		p.sweep = now.Add(time.Minute)
+	}
+	var warm []binding
+	if in.Session != "" {
+		if e := p.sessions[id]; e != nil {
+			warm = e.Value.(*history).entries
+		}
+	}
+	var best *Account
+	var weighted []*Account
+	var wake time.Duration
+	eligible := false
+	var rank preference
+	for i := range accounts {
+		a := &accounts[i]
+		if a.Expires != 0 && a.Expires <= now.Unix() {
+			continue
+		}
+		if a.Guard != nil {
+			ready, waiting := p.creditReady(a, creditInput(in, id), now)
+			if !ready {
+				eligible = eligible || waiting
+				continue
+			}
+		}
+		eligible = true
+		if limit > 0 && p.accounts[a.UID] >= limit {
+			continue
+		}
+		until := p.holdUntil(a.UID, in.Model)
+		if delay := until.Sub(now); delay > 0 {
+			if wake == 0 || delay < wake {
+				wake = delay
+			}
+			continue
+		}
+		if !available {
+			// A waiter only checks readiness. Keep scanning for the earliest
+			// cooldown, but defer ranking until it can reserve a slot.
+			best = a
+			continue
+		}
+		r := len(warm)
+		for j, b := range warm {
+			if b.uid == a.UID && b.until.After(now) {
+				r = j
+				break
+			}
+		}
+		pref := preference{degraded: p.health[a.UID].degradedUntil.After(now), affinity: r, priority: a.Priority}
+		if best == nil || pref.better(rank) {
+			best, rank = a, pref
+			weighted = weighted[:0]
+		}
+		if rank != pref {
+			continue
+		}
+		if a.Weight > 1 {
+			weighted = append(weighted, a)
+		}
+		band, prior := p.latencyBand(a.UID, now), p.latencyBand(best.UID, now)
+		if band < prior || band == prior && p.last[a.UID] < p.last[best.UID] {
+			best = a
+		}
+	}
+	// As in AccountPool._pick_weighted_first, manually weighted accounts
+	// take precedence over default-weight peers. A waiter never spends a turn.
+	if available && len(weighted) > 0 {
+		var total int64
+		best = weighted[0]
+		for _, a := range weighted {
+			weight := int64(min(a.Weight, 100))
+			total += weight
+			p.scores[a.UID] += weight
+			if p.scores[a.UID] > p.scores[best.UID] {
+				best = a
+			}
+		}
+		p.scores[best.UID] -= total
+	}
+	return best, wake, eligible
+}
+
+// ErrPolicyUpdating signals that the local settings revision is newer
+// than the last published immutable policy. Never admit using stale authority.
+var ErrPolicyUpdating = errors.New("waiting for updated policy")
+
+// Acquire grants one logical attempt. Admission failures return an HTTP status
+// and no lease. Never call an external quota reader while holding the pool lock.
+func (p *Pool) Acquire(ctx context.Context, cfg Config, in Input, quota func(keyID string) (tokens int64, credit float64, err error)) (*Lease, int, error) {
+	return p.AcquireLive(ctx, func() (Config, Input, error) { return cfg, in, nil }, quota)
+}
+
+// AcquireLive rebuilds the request's eligible accounts and key permissions on
+// publication. Reloads run outside mu and cannot extend the original wait.
+func (p *Pool) AcquireLive(ctx context.Context, load func() (Config, Input, error), quota func(string) (int64, float64, error)) (*Lease, int, error) {
+	var deadline time.Time
+	var ticket waiter
+	queued := false
+	defer func() {
+		if queued {
+			p.mu.Lock()
+			p.dequeue(&ticket, false)
+			p.mu.Unlock()
+		}
+	}()
+reload:
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, 499, err
+		}
+		p.mu.Lock()
+		revision, policyWake := p.revision, p.changed
+		p.mu.Unlock()
+		cfg, in, err := load()
+		if queued && errors.Is(err, ErrPolicyUpdating) {
+			// A second save may race the first wake-up. Wait for publication
+			// within the original queue deadline, then recheck all permissions.
+			left := time.Until(deadline)
+			if left <= 0 {
+				return nil, http.StatusTooManyRequests, errors.New("dispatch wait timed out")
+			}
+			timer := time.NewTimer(min(left, time.Second))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, 499, ctx.Err()
+			case <-policyWake:
+				timer.Stop()
+				continue reload
+			case <-timer.C:
+				return nil, http.StatusServiceUnavailable, err
+			}
+		}
+		if err != nil {
+			return nil, http.StatusServiceUnavailable, err
+		}
+		k, ok := authenticate(cfg.Keys, in.Secret)
+		if !ok {
+			return nil, http.StatusUnauthorized, errors.New("invalid api key")
+		}
+		if cfg.Limit < 0 || cfg.AccountLimit < 0 || cfg.WaitMS < 0 ||
+			int64(cfg.WaitMS) > math.MaxInt64/int64(time.Millisecond) ||
+			k.Limit < 0 || k.DailyTokens < 0 || !finite(k.DailyCredit) {
+			return nil, http.StatusServiceUnavailable, errors.New("invalid dispatch policy")
+		}
+		// Input.Realm can be the panel default as well as a client hint.
+		// A bound key always wins. Never fall back outside that realm.
+		in.Realm = strings.TrimSpace(in.Realm)
+		if k.Realm != "" {
+			in.Realm = k.Realm
+		}
+		in.Model = strings.ToLower(strings.TrimSpace(in.Model))
+		if !allows(k.Models, in.Model) {
+			return nil, http.StatusForbidden, errors.New("model not permitted")
+		}
+		accounts := candidates(cfg, k, in)
+		id := sessionID{key: k.ID, realm: in.Realm, digest: sha256.Sum256([]byte(in.Session))}
+		if deadline.IsZero() {
+			deadline = time.Now().Add(time.Duration(cfg.WaitMS) * time.Millisecond)
+		}
+		waited := false
+		for {
+			if err := ctx.Err(); err != nil {
+				return nil, 499, err
+			}
+			p.mu.Lock()
+			if queued && !time.Now().Before(deadline) {
+				p.mu.Unlock()
+				return nil, http.StatusTooManyRequests, errors.New("dispatch wait timed out")
+			}
+			if revision != p.revision {
+				p.mu.Unlock()
+				continue reload
+			}
+			if queued && ticket.revision != revision {
+				if ticket.group.Value.(*keyQueue).id != k.ID {
+					p.dequeue(&ticket, false)
+					p.enqueue(&ticket, k.ID)
+				}
+				ticket.revision, ticket.model, ticket.candidates = revision, in.Model, accounts
+				ticket.credit = creditInput(in, id)
+				ticket.limit, ticket.accountLimit = k.Limit, cfg.AccountLimit
+			}
+			now := p.now()
+			capacity := (cfg.Limit == 0 || p.total < cfg.Limit) && (k.Limit == 0 || p.keys[k.ID] < k.Limit)
+			available := capacity && p.turn(&ticket, now)
+			selected, wake, eligible := p.pick(accounts, in, id, cfg.AccountLimit, now, available)
+			if !eligible {
+				p.mu.Unlock()
+				return nil, http.StatusServiceUnavailable, errors.New("no eligible account")
+			}
+			if selected != nil && available {
+				a := *selected
+				if queued {
+					p.dequeue(&ticket, true)
+					queued = false
+				}
+				p.total++
+				p.keys[k.ID]++
+				p.accounts[a.UID]++
+				p.sequence++
+				p.last[a.UID] = p.sequence
+				hold := p.reserveCredit(a, in, now)
+				p.mu.Unlock()
+
+				return p.admit(ctx, k, a, in, id, quota, cfg.Revalidate, hold)
+			}
+			changed := p.changed
+			p.mu.Unlock()
+			if !waited {
+				status, err := checkQuota(k, quota)
+				if ctx.Err() != nil {
+					return nil, 499, ctx.Err()
+				}
+				if err != nil {
+					return nil, status, err
+				}
+			}
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return nil, http.StatusTooManyRequests, errors.New("dispatch capacity unavailable")
+			}
+			if wake > 0 && wake < remaining {
+				remaining = wake
+			}
+			if !queued {
+				p.mu.Lock()
+				if changed != p.changed {
+					p.mu.Unlock()
+					continue
+				}
+				ticket = waiter{revision: revision, model: in.Model, limit: k.Limit, accountLimit: cfg.AccountLimit, candidates: accounts, credit: creditInput(in, id)}
+				p.enqueue(&ticket, k.ID)
+				queued = true
+				p.mu.Unlock()
+				// A new runnable request can join a key whose earlier
+				// requests are all blocked. Recheck only in that case.
+				if capacity && selected != nil {
+					waited = true
+					continue
+				}
+			}
+			waited = true
+			timer := time.NewTimer(remaining)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, 499, ctx.Err()
+			case <-changed:
+				timer.Stop()
+			case <-timer.C:
+			}
+		}
+	}
+}
+
+// Reserve before checking the ledger. In particular a queued caller must see
+// the previous holder's settlement after Release. Roll back every failure,
+// including an unexpected panic in the external reader.
+func (p *Pool) admit(ctx context.Context, k Key, a Account, in Input, id sessionID, quota func(string) (int64, float64, error), revalidate func(Account) bool, hold *creditHold) (*Lease, int, error) {
+	granted := false
+	defer func() {
+		if !granted {
+			p.release(k.ID, a.UID, in.Model, 0, hold)
+		}
+	}()
+	status, err := checkQuota(k, quota)
+	if ctx.Err() != nil {
+		return nil, 499, ctx.Err()
+	}
+	if err != nil {
+		return nil, status, err
+	}
+
+	if revalidate != nil && !revalidate(a) {
+		return nil, http.StatusServiceUnavailable, errors.New("account authority changed")
+	}
+	// A different concurrent turn may have put this account into cooldown
+	// while we were reading usage.
+	p.mu.Lock()
+	now := p.now()
+	expired := a.Expires != 0 && a.Expires <= now.Unix()
+	cooling := p.holdUntil(a.UID, in.Model).After(now)
+	if !expired && !cooling && in.Session != "" && !in.SkipSessionGuard && !in.SkipCreditGuard {
+		p.bind(id, a.UID, now)
+	}
+	p.mu.Unlock()
+	if expired {
+		return nil, http.StatusServiceUnavailable, errors.New("account expired")
+	}
+	if cooling {
+		return nil, http.StatusTooManyRequests, errors.New("account cooling down")
+	}
+
+	a.Headers = maps.Clone(a.Headers)
+	a.Guard = a.Guard.clone()
+	a.Signing = maps.Clone(a.Signing)
+	a.Models = slices.Clone(a.Models)
+	k.Accounts = slices.Clone(k.Accounts)
+	k.Models = slices.Clone(k.Models)
+	// Keep only the release identity alive, not the config or client input.
+	keyID, uid, model := k.ID, a.UID, in.Model
+	var once sync.Once
+	l := &Lease{Key: k, Account: a, credit: hold, release: func(status int) {
+		once.Do(func() { p.release(keyID, uid, model, status, hold) })
+	}}
+	granted = true
+	return l, http.StatusOK, nil
+}

@@ -1,0 +1,47 @@
+﻿编号,阶段,测试项,执行方式,通过条件,状态,版本SHA,环境,实际结果,证据路径,备注
+T001,M0,版本与环境,记录基线及实际 HEAD、依赖、路由和配置差异,可复现且不触碰线上数据,通过,v2.6.1-go / 55f7f78 + 本批变更,Windows amd64 / Python 3.11.9 / Go 1.27.5,基线 v2.6.1 e0518b7，独立归档、临时目录与随机端口,docs/hybrid/Report-M0-M1.md,2026-12-14，限 M0/M1
+T002,M0,全量回归,运行原 Python 和 JS 全量套件,v2.6.1 基线 383 套件无失败无跳过,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,原项目 383 通过，零失败零跳过,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T003,M0,模拟上游,固定种子重复生成样本并直连,返回、用量和调用次数固定，容量充足,通过,v2.6.1-go / 55f7f78 + 本批变更,Windows amd64 / Python 3.11.9 / Go 1.27.5,种子 260 黄金样本与模拟器直连，校验请求模式、内容、耗时下限和调用次数,docs/hybrid/Report-M0-M1.md,2026-12-14，限 M0/M1
+T004,M0,冻结行为,覆盖各路由、别名、供应商、开关和错误,形成黄金样本与计费语义表,阻塞,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,12 个黄金用例和兼容路由测试，供应商仅测关闭场景,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T005,M0,压测基线,四种请求负载与五档并发,保存原始结果及设备上限,阻塞,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,标准 SSE 10 并发 240/240，其余标准负载见 Actions,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T006,M1,纯 Python,移走新核心再以默认配置启动,公共端口、API 和面板正常,通过,v2.6.1-go / 55f7f78 + 本批变更,Windows amd64 / Python 3.11.9 / Go 1.27.5,默认 Python 回归不依赖新 Go 入口，验证缺包和显式回退,docs/hybrid/Report-M0-M1.md,2026-12-14，限 M0/M1
+T007,M1,单端口,启动 go 并检查进程、端口和 ready,单一外部端口，管理入口不外露,通过,v2.6.1-go / 55f7f78 + 本批变更,Windows amd64 / Python 3.11.9 / Go 1.27.5,Go 监听公共端口，内部仅回环，控制命名空间隔离,docs/hybrid/Report-M0-M1.md,2026-12-14，限 M0/M1
+T008,M1,面板安全,验证登录、登出、LAN、会话和来源校验,权限与原版一致，内部接口不可公开访问,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,登录、会话、登出、LAN 生成 Key、来源 IP 与黑名单对照,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T009,M1,配置异常,缺包、协议不兼容、占用端口,明确诊断，无越权、无新公共端口,通过,v2.6.1-go / 55f7f78 + 本批变更,Windows amd64 / Python 3.11.9 / Go 1.27.5,版本、代次、重复握手、缺包和端口冲突验证,docs/hybrid/Report-M0-M1.md,2026-12-14，限 M0/M1
+T010,M1,全路由透传,回放黄金样本和大请求,内容与错误一致，无递归或双扣,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,四组黄金样本、大请求、别名和兼容路由通过,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T011,M1,进程退出,面板关闭、系统信号、父子进程异常,端口释放，无孤儿和无限重启,阻塞,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,面板关闭、父子进程故障和端口回收通过，POSIX 信号由 Linux 验证,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T012,M1,入口成本,对比透明代理和纯 Python,记录新增延迟和资源成本,通过,v2.6.1-go / 55f7f78 + 本批变更,Windows amd64 / Python 3.11.9 / Go 1.27.5,已记录透传额外开销，quick 仅诊断，正式性能判定依赖 T005,docs/hybrid/Report-M0-M1.md,2026-12-14，限 M0/M1
+T013,M2,原生 Chat,流式与非流式对比并核验路径,真实 Go 网络通路，单请求一次上游,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,Chat 四例和真实最小请求命中原生,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T014,M2,SSE 分片,多字节、心跳、空帧、末帧及截断,无漏帧重帧，错误符合原语义,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,UTF-8、CRLF、心跳、工具分片与中断通过,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T015,M2,权限,禁用 Key、错误 Key、模型与账号范围,拒绝码一致，不调用上游,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,禁用及错误 Key、模型和账号范围通过,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T016,M2,配置变更,排队时撤销 Key 或停用账号,确认变更后无新越权调用,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.11.9 / Go 1.27.5,补测旧 Key 排队跨分钟及禁用和权限变化,docs/hybrid/Report-M4-panel.md,2026-12-14 隔离功能验证
+T017,M2,共享配额,同一 Key 同时请求原生及兼容路由,全局、Key、账号上限无翻倍,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,三类名额双向竞争与释放，429 保持一致,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T018,M2,排队取消,客户端断线、排队超时、慢客户端,正常控制下 2 秒内释放，缓冲有界,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.11.9 / Go 1.27.5,排队超时与取消、Python 首帧前后断开及 Go 原生和兼容阻塞写，两秒释放断言通过,docs/hybrid/Report-M4-panel.md,2026-12-14 隔离功能验证
+T019,M2,流式重试,首帧前后分别模拟 429、超时、5xx,不盲重发，首业务事件后不重放,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,429、500 换号一次，首帧之后不重放，超时按未决处理,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T020,M2,幂等,重复 prepare、重复 finish、模拟 ACK 丢失,单次执行及入账，内容冲突告警,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,同计划重放、载荷冲突、并发 finish 和丢 ACK 覆盖,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T021,M2,进程故障,在请求发出前、流中、提交前后中断两端,无重复，未知结果可追踪,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,发送前取消、流中断、提交前后进程丢失与旧 epoch 恢复,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T022,M2,持久化故障,临时库写锁、只读、模拟空间不足,无假成功，告警并限制新请求,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.11.9 / Go 1.27.5,SQLite 只读拒写、写锁、空间不足、提交失败及未决隔离通过,docs/hybrid/Report-M4-panel.md,2026-12-14 隔离功能验证
+T023,M2,账本对账,核对 Token、积分、重试、失败、取消及子事件,已知事件零差异，未知单列,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,四组各 9 条、629 Token，严格对账无差异，重试及未决另测,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T024,M2,日界与缓存,跨午夜、月界、限额临界、实时统计,原生与兼容汇总一致，无重复计数,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,跨月午夜、每日百万 Token 配额、实时和账号汇总对照,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T025,M2,性能,四组对照三轮交错压测,满足第 6.2 节正确性、延迟与收益要求,阻塞,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,无两档稳定收益证据，保留 Python 默认,docs/hybrid/Report-M0-M3.md,保留上轮记录，本次构建尚未压测
+T026,M2,稳定性初筛,混合流量持续两小时并排空,无泄漏、无积压、无异常退出,阻塞,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,两小时筛查见独立负载工作流，未完成前不判通过,docs/hybrid/Report-M0-M3.md,保留上轮记录，本次构建尚未压测
+T027,M2,工程检查,go vet、单元测试、race、Python 回归,无竞争无回归，提交可复现,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,vet、race、383 套回归、74 项混合测试和 14 项故障通过，Windows 跳过 POSIX 信号,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T028,M3,工具调用,多工具交错、参数分片、历史回放,工具 ID 与顺序完整,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.11.9 / Go 1.27.5,三协议多模态与思考、交错双工具、两轮历史回放及中断通过,docs/hybrid/Report-M4-panel.md,2026-12-14 隔离功能验证
+T029,M3,Responses,流和非流、compact、异常结束,协议事件一致，未迁移能力透明回退,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,Responses 流与非流、compact 透传、真实最小调用,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T030,M3,Messages,开关、count_tokens、错误及流事件,保留原有门控和错误结构,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,Messages 开关、count_tokens、工具流和真实最小调用,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T031,M3,其他路由,媒体、音频、Gemini、CodeArts、小浣熊,原兼容入口可用，无自调用循环,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.11.9 / Go 1.27.5,本地模拟图片、视频、语音、向量、Gemini、CodeArts 与小浣熊，未连接真实供应商,docs/hybrid/Report-M4-panel.md,2026-12-14 隔离功能验证
+T032,M3,命中率,按路由汇总原生、兼容、拒绝,与模拟器记录一致，未隐性降级,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,原生候选 8/8，全部计费 8/9，1 条 compact 兼容,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T033,M4,页面,桌面和手机登录、内核选择、三语言、重启,无 JS 错误，实际与待生效分离,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.11.9 / Go 1.27.5,Chrome 桌面与手机视口，三语言、保存待生效、切换、超时及故障回退,docs/hybrid/Report-M4-panel.md,2026-12-14 隔离功能验证
+T034,M4,旧数据,旧 JSONL、v1 备份、v2 主库分别升级,尊重原转换选择，无隐式迁移,未运行,,,,,
+T035,M4,备份恢复,写入同时备份，空目录恢复并重建派生库,快照一致，旧 epoch 不能污染新库,未运行,,,,,
+T036,M4,用量页,所有出口和分出口各测六种范围与自定义,含空样本、积分换算、热力图均对账,未运行,,,,,
+T037,M4,规模,空库、5万、50万、100万条冷热查询,记录冷启动与持续写入性能，无超时回归,未运行,,,,,
+T038,M4,Windows,解压便携包后启动切换并关闭,无额外编译依赖和残留进程,通过,1aa9fb6 + M8 本地修改,Windows amd64 / Python 3.12.15,便携 ZIP 解压后使用内置 Python 切换至 Go 原生再回 Python，两笔模拟请求均通过,docs/hybrid/Report-M4-panel.md,2026-12-14
+T039,M4,Linux,原生部署并发送 SIGTERM,正常排空、回收、重启,未运行,1aa9fb6 + M8 本地修改,Windows amd64,未实机验证,docs/hybrid/Report-M4-panel.md,交叉编译不代表平台运行通过
+T040,M4,Docker,amd64 和 arm64 分别启动并重建,健康检查正常，挂载数据保留,未运行,1aa9fb6 + M8 本地修改,Windows amd64,未实机验证,docs/hybrid/Report-M4-panel.md,交叉编译不代表平台运行通过
+T041,M4,其他平台,macOS 与 OpenWrt 按支持矩阵安装验证,未实测平台不宣称支持新内核,未运行,1aa9fb6 + M8 本地修改,Windows amd64,未实机验证,docs/hybrid/Report-M4-panel.md,交叉编译不代表平台运行通过
+T042,M4,稳定性,24 小时混合负载及周期排空,满足第 6.2 节稳态要求,未运行,,,,,
+T043,M4,回滚,同版切 Python，并用旧版验证数据副本,已提交数据零丢失零重复，可复现,未运行,,,,,
+T044,M4,发版门禁,最终构建全量回归和产物扫描,无秘密、无失败、无跳过、版本匹配,未运行,,,,,
+T045,提交前,真实冒烟,仅经授权后按仓库规范测试面板和真实上游,启动登录正常、真实回复、目标路径和账本一致,通过,23048cf + M2/M3,Windows amd64 / Python 3.11.9 / Go 1.27.5,真实三次 200/OK，原生出站 3 次，17、17、61 Token，Chrome 登录和积分 200,docs/hybrid/Report-M0-M3.md,2026-12-14 开发分支
+T046,M5,调度迁移评审,分析 RPC 分段与限额架构,无瓶颈证据不迁移，禁止双调度权威,未运行,,,,,

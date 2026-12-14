@@ -29,7 +29,7 @@ from unittest import mock
 _startup_dir = tempfile.TemporaryDirectory(prefix="claude-alias-")
 os.environ["ACCOUNTS_DIR"] = _startup_dir.name
 os.environ["WB_PROXY_USAGE_DIR"] = _startup_dir.name
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts as A
 import wb_client_aliases as C

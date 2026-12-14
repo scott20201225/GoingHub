@@ -27,7 +27,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 from _isolated_dirs import isolated_data_dirs  # noqa: E402  (its own data root)
 
@@ -266,6 +266,14 @@ class VersionComparisonTests(unittest.TestCase):
     def test_unorderable_tags_are_rejected(self):
         for tag in ("v1.2", "v1.2.3.4", "v1.2.3-rc1", "nightly", "", None, "v1.x.3"):
             self.assertIsNone(wb_updates.parse_version(tag), tag)
+
+    def test_rc_accepts_only_same_or_later_stable_release(self):
+        current = "2.7.0-rc.1"
+        for tag in ("v2.7.0", "2.7.1", "v2.8.0"):
+            self.assertTrue(wb_updates.is_newer(tag, current))
+        for tag in ("v2.6.1", "v2.7.0-rc.2", "v2.8.0-beta"):
+            self.assertFalse(wb_updates.is_newer(tag, current))
+        self.assertFalse(wb_updates.is_newer("v2.7.0-rc.1", "2.6.1"))
 
     def test_is_newer_orders_three_parts(self):
         self.assertTrue(wb_updates.is_newer("1.6.18", "1.6.17"))

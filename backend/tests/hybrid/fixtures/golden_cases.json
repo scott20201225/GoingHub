@@ -1,0 +1,169 @@
+{
+  "seed": 260,
+  "cases": [
+    {
+      "id": "chat_nonstream_short",
+      "expect_calls": 1,
+      "route": "/v1/chat/completions",
+      "method": "POST",
+      "expect_route_kind": "native_chat",
+      "expect_status": 200,
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "stream": false,
+        "messages": [{"role": "user", "content": "[mock:short:delay_ms=5,bytes=32,text=hello-nonstream] hi"}]
+      }
+    },
+    {
+      "id": "chat_stream_short",
+      "expect_calls": 1,
+      "route": "/v1/chat/completions",
+      "method": "POST",
+      "expect_route_kind": "native_chat",
+      "expect_status": 200,
+      "stream": true,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "stream": true,
+        "messages": [{"role": "user", "content": "[mock:short:delay_ms=5,bytes=32,text=hello-stream] hi"}]
+      }
+    },
+    {
+      "id": "chat_stream_tools_utf8_crlf",
+      "expect_calls": 1,
+      "route": "/v1/chat/completions",
+      "method": "POST",
+      "expect_route_kind": "native_chat",
+      "expect_status": 200,
+      "stream": true,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "stream": true,
+        "messages": [{"role": "user", "content": "[mock:tools] check weather and time once"}]
+      }
+    },
+    {
+      "id": "chat_nonstream_tools_utf8_crlf",
+      "expect_calls": 1,
+      "route": "/v1/chat/completions",
+      "method": "POST",
+      "expect_route_kind": "native_chat",
+      "expect_status": 200,
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "stream": false,
+        "messages": [{"role": "user", "content": "[mock:tools] check weather and time"}]
+      }
+    },
+    {
+      "id": "responses_nonstream_text",
+      "expect_calls": 1,
+      "route": "/v1/responses",
+      "method": "POST",
+      "expect_route_kind": "native_responses",
+      "expect_status": 200,
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "stream": false,
+        "input": "[mock:short:delay_ms=5,text=resp-ok] hi"
+      }
+    },
+    {
+      "id": "responses_stream_reasoning_and_tools",
+      "expect_calls": 1,
+      "route": "/v1/responses",
+      "method": "POST",
+      "expect_route_kind": "native_responses",
+      "expect_status": 200,
+      "stream": true,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "stream": true,
+        "input": "[mock:tools] call both"
+      }
+    },
+    {
+      "id": "responses_compact_delegate",
+      "expect_calls": 1,
+      "route": "/v1/responses/compact",
+      "method": "POST",
+      "expect_route_kind": "delegate",
+      "expect_status": 200,
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "input": [{"role": "user", "content": "[mock:short:delay_ms=5,text=compact-summary] summarize"}]
+      }
+    },
+    {
+      "id": "messages_nonstream_reasoning",
+      "expect_calls": 1,
+      "route": "/v1/messages",
+      "method": "POST",
+      "expect_route_kind": "native_messages",
+      "expect_status": 200,
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "max_tokens": 256,
+        "stream": false,
+        "messages": [{"role": "user", "content": "[mock:reasoning] think then answer"}]
+      }
+    },
+    {
+      "id": "messages_stream_tools",
+      "expect_calls": 1,
+      "route": "/v1/messages",
+      "method": "POST",
+      "expect_route_kind": "native_messages",
+      "expect_status": 200,
+      "stream": true,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "max_tokens": 256,
+        "stream": true,
+        "messages": [{"role": "user", "content": "[mock:tools] run tools"}]
+      }
+    },
+    {
+      "id": "messages_count_tokens_delegate",
+      "expect_calls": 0,
+      "route": "/v1/messages/count_tokens",
+      "method": "POST",
+      "expect_route_kind": "delegate",
+      "expect_status": 200,
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "messages": [{"role": "user", "content": "count me"}]
+      }
+    },
+    {
+      "id": "auth_bad_key_reject",
+      "expect_calls": 0,
+      "route": "/v1/chat/completions",
+      "method": "POST",
+      "expect_route_kind": "reject",
+      "expect_status": 401,
+      "api_key": "wrong-key",
+      "stream": false,
+      "body": {
+        "model": "deepseek-v4.1-flash",
+        "messages": [{"role": "user", "content": "should reject"}]
+      }
+    },
+    {
+      "id": "unknown_route_404",
+      "expect_calls": 0,
+      "route": "/_internal/gateway/hello",
+      "method": "GET",
+      "expect_route_kind": "reject",
+      "expect_status": 404,
+      "stream": false,
+      "body": null
+    }
+  ]
+}

@@ -28,7 +28,9 @@ while [ -L "$SOURCE" ]; do
   esac
 done
 HERE="$(cd -P "$(dirname "$SOURCE")" && pwd)"
-SCRIPT="$HERE/wb_proxy.py"
+CODE="$HERE"
+if [ -f "$HERE/backend/wb_proxy.py" ]; then CODE="$HERE/backend"; fi
+SCRIPT="$CODE/wb_proxy.py"
 
 case "$PORT" in
   ''|*[!0-9]*)
@@ -39,7 +41,7 @@ case "$PORT" in
 esac
 
 if [ ! -f "$SCRIPT" ]; then
-  echo "[ERROR] wb_proxy.py not found next to this script."
+  echo "[ERROR] wb_proxy.py not found in backend or the launcher directory."
   echo "        expected: $SCRIPT"
   exit 1
 fi
@@ -54,7 +56,7 @@ py_ok() {
   elif ! command -v "$1" >/dev/null 2>&1; then
     return 1
   fi
-  "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
+  "$1" -X utf8 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
 }
 
 try_py() {
@@ -69,7 +71,7 @@ try_py() {
 #    Linux nothing here matches and we fall back to the system Python below.
 BUNDLED=""
 for cand in "$HERE/python/bin/python3" "$HERE/python/bin/python" \
-            "$HERE/python3/bin/python3" "$HERE/python/python.exe"; do
+            "$HERE/python3/bin/python3" "$HERE/python/python.exe" "$HERE/.venv/bin/python"; do
   [ -n "$PYEXE" ] && break
   if try_py "$cand"; then BUNDLED="$cand"; fi
 done
@@ -99,8 +101,8 @@ if [ -z "$PYEXE" ]; then
   exit 1
 fi
 
-PYREAL="$("$PYEXE" -c 'import sys; print(sys.executable)' 2>/dev/null || echo "$PYEXE")"
-PYVER="$("$PYEXE" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2>/dev/null || echo "?")"
+PYREAL="$("$PYEXE" -X utf8 -c 'import sys; print(sys.executable)' 2>/dev/null || echo "$PYEXE")"
+PYVER="$("$PYEXE" -X utf8 -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2>/dev/null || echo "?")"
 
 echo "==========================================================="
 echo "  WorkBuddy proxy"
@@ -120,7 +122,7 @@ echo "  Press Ctrl+C to stop."
 echo "==========================================================="
 echo
 
-"$PYEXE" "$SCRIPT" --port "$PORT"
+"$PYEXE" -X utf8 "$SCRIPT" --port "$PORT"
 STATUS=$?
 
 echo

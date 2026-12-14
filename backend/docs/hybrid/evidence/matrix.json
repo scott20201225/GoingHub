@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "seed": 260,
+  "engines": [
+    "baseline",
+    "python",
+    "passthrough"
+  ],
+  "reference": "baseline",
+  "diffs": {
+    "python": {},
+    "passthrough": {}
+  },
+  "runs": {
+    "baseline": {
+      "ok": true,
+      "error": null,
+      "failed_cases": [],
+      "truth_calls": 9,
+      "reconcile_ok": true,
+      "reconcile_events": 9,
+      "duplicates": 0
+    },
+    "python": {
+      "ok": true,
+      "error": null,
+      "failed_cases": [],
+      "truth_calls": 9,
+      "reconcile_ok": true,
+      "reconcile_events": 9,
+      "duplicates": 0
+    },
+    "passthrough": {
+      "ok": true,
+      "error": null,
+      "failed_cases": [],
+      "truth_calls": 9,
+      "reconcile_ok": true,
+      "reconcile_events": 9,
+      "duplicates": 0
+    }
+  }
+}

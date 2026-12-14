@@ -20,6 +20,7 @@ HTTP 处理器里，只有真发请求才看得见；而校验语言切换、mti
 
     python tests/_test_dashboard_cache_headers.py
 """
+import gzip
 import http.client
 import json
 import os
@@ -55,9 +56,9 @@ def check(label, ok, detail=""):
 
 
 def rendered(disk_bytes, language):
-    """服务端对文件做的事：把占位替换成实际语言（与 _dashboard 同一语义）。"""
-    return disk_bytes.replace(PLACEHOLDER,
-                              ('data-ui-language="%s"' % language).encode("utf-8"))
+    """内联副本中的面板模块，再注入实例语言。"""
+    return wb_panel_assets.render(disk_bytes).replace(
+        PLACEHOLDER, ('data-ui-language="%s"' % language).encode("utf-8"))
 
 
 port = life.free_port()
@@ -65,8 +66,13 @@ work = tempfile.mkdtemp(prefix="dashcache_")
 tree = os.path.join(work, "gateway")
 # 整棵源码树复制到临时目录（跳过测试和缓存）：网关从 __file__ 旁边读
 # dashboard.html，只有副本才能随便改写、甚至删掉，去验 500 分支。
-shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(
+shutil.copytree(os.path.join(ROOT, "backend"), tree, ignore=shutil.ignore_patterns(
     "__pycache__", ".git", ".github", "tests"))
+shutil.copytree(os.path.join(ROOT, "frontend"), tree, dirs_exist_ok=True)
+# Render expectations from the same isolated files served by the child.
+sys.path.insert(0, tree)
+import wb_panel_assets  # noqa: E402
+sys.path.pop(0)
 store = os.path.join(work, "accounts")
 os.makedirs(store)
 settings_path = os.path.join(store, "settings.json")
@@ -241,6 +247,23 @@ try:
           status)
     status, _, _ = get("/", {"If-Modified-Since": "not a date at all"})
     check("畸形 IMS 也 200 且不崩", status == 200, status)
+
+    print("[9a] 只更新前端模块时，普通和 gzip 缓存都应失效")
+    status, h, packed = get("/", {"Accept-Encoding": "gzip"})
+    old_gzip = h.get("ETag")
+    check("模块更新前 gzip 响应完整", status == 200 and old_gzip
+          and h.get("Content-Encoding") == "gzip"
+          and gzip.decompress(packed) == rendered(disk2, "en"))
+    marker = b"/* cache module changed */"
+    with open(os.path.join(tree, "web", "selftest.css"), "ab") as fh:
+        fh.write(marker)
+    expected = rendered(disk2, "en")
+    status, h, body = get("/", {"If-None-Match": etag3})
+    check("旧 ETag 不命中，返回更新后的模块", status == 200 and marker in body
+          and body == expected and h.get("ETag") != etag3, status)
+    status, h, packed = get("/", {"Accept-Encoding": "gzip", "If-None-Match": old_gzip})
+    check("gzip 缓存同步更新", status == 200 and h.get("ETag") != old_gzip
+          and h.get("Content-Encoding") == "gzip" and gzip.decompress(packed) == expected, status)
 
     print("[10] dashboard.html 缺失：保持原有的 500 行为")
     os.remove(dash_path)

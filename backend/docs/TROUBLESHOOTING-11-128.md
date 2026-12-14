@@ -7,6 +7,8 @@ channel` 是**请求内容或客户端身份**没有通过渠道校验，不是�
 本文只列可复现的检查步骤。上游的判定规则没有公开，`11-128` 的原因不能仅凭
 网关日志推断；每一步都要用同一请求做前后对比。
 
+本文以源码新装为例，从仓库根目录执行命令。旧源码安装请将 `data/accounts` 和 `data/usage` 换为原有的 `accounts` 和 `usage`。容器部署请在宿主机上使用对应挂载路径。运行诊断脚本前先执行 `export PYTHONPATH=backend`，PowerShell 使用 `$env:PYTHONPATH = "backend"`。
+
 ## 1. 先区分“账号问题”和“请求问题”
 
 1. 在面板里对同一个账号点一次「测试」。面板测试使用最小请求；如果它能成功，
@@ -14,7 +16,7 @@ channel` 是**请求内容或客户端身份**没有通过渠道校验，不是�
    值得怀疑。
 2. 用同一个 API Key 发一条最小请求（见第 4.1 节）。如果最小请求成功、Codex /
    Claude Code 的实际请求失败，优先按请求内容排查。
-3. 记录错误 JSON 里的 `requestId`。后续日志、`usage/usage.jsonl` 和上游反馈
+3. 记录错误 JSON 里的 `requestId`。后续日志、`data/usage/usage.jsonl` 和上游反馈
    都用它对齐。
 
 不要通过轮换账号来“消掉” 11-128：同一条被拒绝的 body 换多少个账号仍然会被
@@ -37,14 +39,14 @@ channel` 是**请求内容或客户端身份**没有通过渠道校验，不是�
 
 ```powershell
 # Windows PowerShell
-Select-String -Path usage\usage.jsonl -Pattern '<requestId>|11-128'
+Select-String -Path data\usage\usage.jsonl -Pattern '<requestId>|11-128'
 # 面板「日志」页导出，或带鉴权请求：
 Invoke-WebRequest http://127.0.0.1:8788/logs/export -OutFile wb-proxy.log -Headers @{Authorization="Bearer <API_KEY>"}
 ```
 
 ```bash
 # Linux / macOS
-rg -n '<requestId>|11-128' usage/usage.jsonl
+rg -n '<requestId>|11-128' data/usage/usage.jsonl
 # 面板「日志」页导出，或带鉴权请求：
 curl -sS -H "Authorization: Bearer <API_KEY>" http://127.0.0.1:8788/logs/export -o wb-proxy.log
 ```
@@ -64,7 +66,7 @@ PowerShell：
 $env:WB_DUMP_11_128 = "full"
 .\start-wb-proxy.bat 8788
 # 复现一次失败后：
-Get-ChildItem usage\11-128-dumps
+Get-ChildItem data\usage\11-128-dumps
 ```
 
 Linux / macOS：
@@ -72,7 +74,7 @@ Linux / macOS：
 ```bash
 WB_DUMP_11_128=full ./start-wb-proxy.sh 8788
 # 复现一次失败后：
-ls usage/11-128-dumps
+ls data/usage/11-128-dumps
 ```
 
 两种取值：
@@ -92,14 +94,14 @@ Authorization、API Key、Cookie、设备 token 等头在这两种模式下都�
 替换成 `[REDACTED]`：
 
 ```bash
-python scripts/diagnose_identity.py --accounts-dir accounts
+python -X utf8 scripts/diagnose_identity.py --accounts-dir data/accounts
 ```
 
 只看某个账号或预览另一种身份：
 
 ```bash
-python scripts/diagnose_identity.py --accounts-dir accounts --uid <uid前8位>
-python scripts/diagnose_identity.py --accounts-dir accounts --product cli
+python -X utf8 scripts/diagnose_identity.py --accounts-dir data/accounts --uid <uid前8位>
+python -X utf8 scripts/diagnose_identity.py --accounts-dir data/accounts --product cli
 ```
 
 输出里的关键字段：
@@ -188,7 +190,7 @@ $env:WB_IDENTITY_NODE_VERSION = "v22.21.1"
 
 国内版桌面身份可能在出站头里带 `X-Device-Token`；国际版和 CLI 身份不带。
 用诊断脚本查看是否出现 `X-Device-Token`（值已被脱敏），再比较两台机器的
-`accounts/settings.json` 是否配置了相同的 `device_token` 或
+`data/accounts/settings.json` 是否配置了相同的 `device_token` 或
 `device_token_file`。
 
 这是排查项，不是 11-128 的已证实根因。没有真实 token 时不要伪造一个随机值；
@@ -199,12 +201,12 @@ $env:WB_IDENTITY_NODE_VERSION = "v22.21.1"
 一个可处理的最小包：
 
 1. 完整错误 JSON（含 `requestId`，不含密钥）；
-2. `python scripts/diagnose_identity.py` 的输出；
+2. `python -X utf8 scripts/diagnose_identity.py --accounts-dir data/accounts` 的输出；
 3. 最小请求的结果（成功 / 失败 + 状态码）；
 4. 提示词模式对照实验的结果；
-5. `usage/usage.jsonl` 对应失败行，以及网关日志中的 `request error` 行；
+5. `data/usage/usage.jsonl` 对应失败行，以及网关日志中的 `request error` 行；
 6. Windows 与 Ubuntu 的 `environment`、`product`、`headers` 差异。
-7. 如维护者要求，附上 `usage/11-128-dumps/` 里本次失败对应的摘要；分享 `full`
+7. 如维护者要求，附上 `data/usage/11-128-dumps/` 里本次失败对应的摘要；分享 `full`
    生成的 body 前先检查其中的提示词与业务数据。
 
 如果第 3 节显示两种机器只有 `x-stainless-os` 不同，而账号身份是 WB 或 VSC，

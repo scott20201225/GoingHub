@@ -1,0 +1,365 @@
+"""CodeArts and Raccoon panel operations and OAuth callbacks.
+
+The proxy supplies live application state explicitly; this module never imports the launcher.
+"""
+
+import wb_codearts
+import wb_raccoon
+import wb_time
+
+
+def get_codearts_oauth_callback(app, handler, query):
+    cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
+    try:
+        status, html = wb_codearts.oauth_callback_get(cfg, query)
+    except Exception as exc:
+        status, html = 400, "<h3>登录失败：%s</h3>" % exc
+    if status in (301, 302, 303, 307, 308):
+        # portal 的登录链路要求这次回调真的 3xx 跳回 redirect。用
+        # 200 + meta refresh 会把链路停在半路，第二次带 code 的回调
+        # 就不会来了——用户只能手工拼 URL 才能登录。
+        handler.send_response(status)
+        handler.send_header("Location", html)
+        handler.send_header("Content-Length", "0")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        return
+    raw = ("<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;"
+           "padding:32px;line-height:1.7\">" + html + "</body>").encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+
+def get_codearts_overview(app, handler):
+    cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
+    if not wb_codearts.configured_config(cfg):
+        return handler._error(
+            503, "CodeArts 出口未启用：请到设置页填写 Base URL 和 API Key。",
+            "invalid_request_error")
+    try:
+        data = wb_codearts.overview(cfg)
+    except wb_codearts.CodeArtsError as exc:
+        return handler._error(502, str(exc), "invalid_request_error")
+    out = dict(data)
+    health = wb_codearts.health(cfg)
+    out["online"] = health["ok"]
+    out["health"] = health
+    out["base_url"] = wb_codearts.SNAP_HOST
+    return handler._json(200, out)
+
+
+def get_codearts_accounts(app, handler):
+    cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
+    if not wb_codearts.configured_config(cfg):
+        return handler._error(
+            503, "CodeArts 出口未启用：请到设置页填写 Base URL 和 API Key。",
+            "invalid_request_error")
+    try:
+        data = wb_codearts.overview(cfg)
+    except wb_codearts.CodeArtsError as exc:
+        return handler._error(502, str(exc), "invalid_request_error")
+    return handler._json(200, {
+        "provider": "codearts",
+        "accounts": data.get("accounts") or [],
+        "stats": data.get("stats") or {},
+        "models": data.get("models") or [],
+        "base_url": wb_codearts.SNAP_HOST,
+    })
+
+
+def codearts_admin_error(handler, exc):
+    if isinstance(exc, wb_codearts.CodeArtsNotFound):
+        message = str(exc)
+        if "account not found" in message.lower():
+            return handler._error(404, message, "invalid_request_error")
+        return handler._error(
+            409, "codearts2api 版本过旧，没有删除账号接口；请升级 apps/codearts 后重建容器。",
+            "invalid_request_error")
+    if isinstance(exc, wb_codearts.CodeArtsBadRequest):
+        return handler._error(400, str(exc), "invalid_request_error")
+    return handler._error(502, str(exc), "invalid_request_error")
+
+
+def codearts(app, handler, path, payload):
+    """`/codearts/*` 管理代理：只接受面板会话。"""
+    if not handler._panel_ok():
+        return handler._error(401, "panel password required",
+                           "invalid_request_error")
+    if not isinstance(payload, dict):
+        return handler._error(400, "expected a JSON object",
+                           "invalid_request_error")
+    cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
+    if not wb_codearts.configured_config(cfg):
+        return handler._error(
+            503, "CodeArts 出口未启用：请到设置页填写 Base URL 和 API Key。",
+            "invalid_request_error")
+    uid = str(payload.get("uid") or "").strip()
+    try:
+        if path == "/codearts/test":
+            health = wb_codearts.health(cfg, force=True)
+            if not health.get("ok"):
+                return handler._json(502, {"ok": False, "health": health})
+            data = wb_codearts.overview(cfg, force=True)
+            return handler._json(200, {
+                "ok": True, "health": health,
+                "stats": data.get("stats") or {},
+                "models": len(data.get("models") or []),
+            })
+        if path == "/codearts/accounts/oauth/start":
+            try:
+                port = int(app.Handler._public_address(handler)[1])
+            except Exception:
+                port = 8788
+            return handler._json(200, wb_codearts.oauth_start(cfg, port))
+        if path == "/codearts/accounts/oauth/poll":
+            return handler._json(200, wb_codearts.oauth_poll(
+                cfg, payload.get("session_id")))
+        if path == "/codearts/accounts/oauth/callback":
+            return handler._json(200, wb_codearts.oauth_callback(
+                cfg, payload.get("session_id"),
+                payload.get("callback_url")))
+        if path == "/codearts/keepalive":
+            result = wb_codearts.keepalive(cfg)
+            wb_codearts.invalidate_overview()
+            return handler._json(200, result)
+        if path == "/codearts/models/refresh":
+            return handler._json(200, wb_codearts.refresh_models(cfg))
+        if path == "/codearts/credits/refresh":
+            return handler._json(200, wb_codearts.refresh_credits(cfg))
+        if path == "/codearts/accounts/checkin":
+            # uid 可空：空 = 全员签到。
+            result = wb_codearts.checkin(cfg, uid)
+            wb_codearts.invalidate_overview()
+            return handler._json(200, result)
+        if not uid:
+            return handler._error(400, "uid required", "invalid_request_error")
+        if path == "/codearts/accounts/credits":
+            # 明细积分：套餐有效期 + 积分构成 + 活动积分到期（只读）。
+            return handler._json(200, wb_codearts.credit_detail(cfg, uid))
+        if path == "/codearts/accounts/proxy":
+            result = wb_codearts.set_proxy_slot(
+                cfg, uid, payload.get("slot_id"))
+        elif path == "/codearts/accounts/note":
+            result = wb_codearts.set_note(cfg, uid, payload.get("note"))
+        elif path == "/codearts/accounts/tasks":
+            result = wb_codearts.set_tasks_enabled(
+                cfg, uid, payload.get("enabled", True))
+        elif path == "/codearts/accounts/test":
+            result = wb_codearts.test_account(cfg, uid)
+        elif path == "/codearts/accounts/enable":
+            result = wb_codearts.enable(cfg, uid)
+        elif path == "/codearts/accounts/disable":
+            result = wb_codearts.disable(cfg, uid, payload.get("reason") or "")
+        elif path == "/codearts/accounts/delete":
+            result = wb_codearts.remove(cfg, uid)
+        elif path == "/codearts/accounts/clear-cooldown":
+            result = wb_codearts.clear_cooldown(cfg, uid)
+        else:
+            return handler._error(404, "unknown codearts endpoint",
+                               "invalid_request_error")
+        wb_codearts.invalidate_overview()
+        return handler._json(200, result)
+    except wb_codearts.CodeArtsError as exc:
+        return handler._codearts_admin_error(exc)
+
+
+def get_raccoon_oauth_callback(app, handler, query):
+    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+    try:
+        status, html = wb_raccoon.oauth_callback_get(cfg, query)
+    except Exception as exc:
+        status, html = 400, "<h3>登录失败：%s</h3>" % exc
+    raw = ("<!doctype html><meta charset=\"utf-8\"><body style=\"font-family:sans-serif;"
+           "padding:32px;line-height:1.7\">" + html + "</body>").encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+
+def get_raccoon_overview(app, handler):
+    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+    if not wb_raccoon.configured_config(cfg):
+        return handler._error(
+            503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+            "invalid_request_error")
+    try:
+        data = wb_raccoon.overview(cfg)
+    except wb_raccoon.RaccoonError as exc:
+        return handler._error(502, str(exc), "invalid_request_error")
+    out = dict(data)
+    health = wb_raccoon.health(cfg)
+    out["online"] = health["ok"]
+    out["health"] = health
+    out["base_url"] = wb_raccoon.ORIGIN
+    return handler._json(200, out)
+
+
+def get_raccoon_accounts(app, handler):
+    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+    if not wb_raccoon.configured_config(cfg):
+        return handler._error(
+            503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+            "invalid_request_error")
+    try:
+        data = wb_raccoon.overview(cfg)
+    except wb_raccoon.RaccoonError as exc:
+        return handler._error(502, str(exc), "invalid_request_error")
+    return handler._json(200, {
+        "provider": "raccoon",
+        "accounts": data.get("accounts") or [],
+        "stats": data.get("stats") or {},
+        "models": data.get("models") or [],
+        "base_url": wb_raccoon.ORIGIN,
+    })
+
+
+def get_raccoon_desktop_scan(app, handler):
+    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+    return handler._json(200, wb_raccoon.desktop_scan(cfg))
+
+
+def get_raccoon_accounts_export(app, handler, query):
+    if not handler._authorized():
+        return
+    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+    uids = []
+    for raw in query.get("uid") or []:
+        uids.extend(part.strip() for part in str(raw).split(",") if part.strip())
+    doc = wb_raccoon.export_accounts(cfg, uids=uids or None)
+    if uids and doc.get("count", 0) == 0:
+        return handler._error(404, "no matching raccoon account", "invalid_request_error")
+    if (query.get("download") or ["0"])[0] in ("1", "true", "yes"):
+        stamp = wb_time.strftime("%Y%m%d-%H%M%S", wb_time.localtime())
+        return handler._download("raccoon-accounts-%s.json" % stamp, doc)
+    return handler._json(200, doc)
+
+
+def raccoon_admin_error(handler, exc):
+    if isinstance(exc, wb_raccoon.RaccoonNotFound):
+        return handler._error(404, str(exc), "invalid_request_error")
+    if isinstance(exc, wb_raccoon.RaccoonBadRequest):
+        return handler._error(400, str(exc), "invalid_request_error")
+    if isinstance(exc, wb_raccoon.RaccoonAuthError):
+        # HTTP 401 is reserved for panel auth; returning 401 for an upstream
+        # Raccoon token failure would make postJSON() call panelSessionLost().
+        return handler._error(502, str(exc), "invalid_request_error")
+    return handler._error(502, str(exc), "invalid_request_error")
+
+
+def raccoon(app, handler, path, payload):
+    """`/raccoon/*` 管理代理：只接受面板会话。"""
+    if not handler._panel_ok():
+        return handler._error(401, "panel password required",
+                           "invalid_request_error")
+    if not isinstance(payload, dict):
+        return handler._error(400, "expected a JSON object",
+                           "invalid_request_error")
+    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+    uid = str(payload.get("uid") or "").strip()
+    try:
+        if path == "/raccoon/test":
+            health = wb_raccoon.health(cfg, force=True)
+            data = wb_raccoon.overview(cfg, force=True)
+            return handler._json(200, {
+                "ok": True,
+                "health": health,
+                "stats": data.get("stats") or {},
+                "models": len(data.get("models") or []),
+            })
+        if path == "/raccoon/desktop/import":
+            return handler._json(200, wb_raccoon.desktop_import(
+                cfg, payload.get("paths")))
+        if path == "/raccoon/accounts/import":
+            return handler._json(200, wb_raccoon.import_credentials(
+                cfg, payload))
+        if not wb_raccoon.configured_config(cfg):
+            return handler._error(
+                503, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。",
+                "invalid_request_error")
+        if path == "/raccoon/accounts/oauth/start":
+            try:
+                port = int(app.Handler._public_address(handler)[1])
+            except Exception:
+                port = 8788
+            return handler._json(200, wb_raccoon.oauth_start(cfg, port))
+        if path == "/raccoon/accounts/oauth/poll":
+            return handler._json(200, wb_raccoon.oauth_poll(
+                cfg, payload.get("session_id")))
+        if path == "/raccoon/accounts/oauth/callback":
+            return handler._json(200, wb_raccoon.oauth_callback(
+                cfg, payload.get("session_id"),
+                payload.get("callback_url")))
+        raw_uids = payload.get("uids")
+        uids = ([str(u).strip() for u in raw_uids if str(u).strip()]
+                if isinstance(raw_uids, list) else None)
+        if path == "/raccoon/keepalive":
+            return handler._json(200, wb_raccoon.keepalive(cfg, uids=uids))
+        if path == "/raccoon/models/refresh":
+            return handler._json(200, wb_raccoon.refresh_models(cfg))
+        if path == "/raccoon/credits/refresh":
+            return handler._json(200, wb_raccoon.refresh_credits(cfg, uids=uids))
+        if path == "/raccoon/accounts/checkin":
+            return handler._json(200, wb_raccoon.checkin(cfg, uid, uids=uids))
+        if path == "/raccoon/accounts/set-all":
+            return handler._json(200, wb_raccoon.set_all(
+                cfg, bool(payload.get("enabled", True)),
+                uids=uids,
+                group=(str(payload.get("group") or "").strip() or None),
+                reason=str(payload.get("reason") or "")))
+        if path == "/raccoon/accounts/delete-batch":
+            if not uids:
+                return handler._error(400, "uids required", "invalid_request_error")
+            return handler._json(200, wb_raccoon.remove_many(cfg, uids))
+        if path == "/raccoon/accounts/test-all":
+            return handler._json(200, wb_raccoon.test_many(cfg, uids=uids))
+        if path == "/raccoon/accounts/auto-assign-slots":
+            return handler._json(200, wb_raccoon.auto_assign_slots(cfg, uids=uids))
+        if not uid:
+            return handler._error(400, "uid required", "invalid_request_error")
+        if path == "/raccoon/accounts/credits":
+            return handler._json(200, wb_raccoon.credit_detail(cfg, uid))
+        if path == "/raccoon/accounts/bind-device":
+            return handler._json(200, wb_raccoon.bind_device(cfg, uid))
+        if path == "/raccoon/accounts/proxy":
+            return handler._json(200, wb_raccoon.set_proxy_slot(
+                cfg, uid, payload.get("slot_id")))
+        if path == "/raccoon/accounts/note":
+            return handler._json(200, wb_raccoon.set_note(
+                cfg, uid, payload.get("note")))
+        if path == "/raccoon/accounts/group":
+            return handler._json(200, wb_raccoon.set_group(
+                cfg, uid, payload.get("group")))
+        if path == "/raccoon/accounts/weight":
+            return handler._json(200, wb_raccoon.set_weight(
+                cfg, uid, payload.get("weight")))
+        if path == "/raccoon/accounts/reserve-credits":
+            return handler._json(200, wb_raccoon.set_reserve_credits(
+                cfg, uid, payload.get("reserve_credits")))
+        if path == "/raccoon/accounts/disabled-models":
+            return handler._json(200, wb_raccoon.set_disabled_models(
+                cfg, uid, payload.get("models")))
+        if path == "/raccoon/accounts/tasks":
+            return handler._json(200, wb_raccoon.set_tasks_enabled(
+                cfg, uid, payload.get("enabled", True)))
+        if path == "/raccoon/accounts/test":
+            return handler._json(200, wb_raccoon.test_account(cfg, uid))
+        if path == "/raccoon/accounts/enable":
+            return handler._json(200, wb_raccoon.enable(cfg, uid))
+        if path == "/raccoon/accounts/disable":
+            return handler._json(200, wb_raccoon.disable(
+                cfg, uid, payload.get("reason") or ""))
+        if path == "/raccoon/accounts/delete":
+            return handler._json(200, wb_raccoon.remove(cfg, uid))
+        if path == "/raccoon/accounts/clear-cooldown":
+            return handler._json(200, wb_raccoon.clear_cooldown(cfg, uid))
+        return handler._error(404, "unknown raccoon endpoint",
+                           "invalid_request_error")
+    except wb_raccoon.RaccoonError as exc:
+        return handler._raccoon_admin_error(exc)

@@ -25,8 +25,10 @@ import platform
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+BACKEND = os.path.join(ROOT, "backend")
+sys.path.insert(0, BACKEND if os.path.isdir(BACKEND) else ROOT)
+
+from wb_layout import DATA  # noqa: E402
 
 import wb_accounts
 import wb_identity
@@ -151,7 +153,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accounts-dir",
                         default=os.environ.get("ACCOUNTS_DIR")
-                        or os.path.join(ROOT, "accounts"))
+                        or str(DATA / "accounts"))
     parser.add_argument("--uid", default="", help="account uid or uid prefix")
     parser.add_argument("--realm", choices=("intl", "cn"), default=None)
     parser.add_argument("--product", choices=wb_identity.VALID_PRODUCTS,

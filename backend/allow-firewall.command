@@ -55,10 +55,12 @@ py_ok() {
   elif ! command -v "$1" >/dev/null 2>&1; then
     return 1
   fi
-  "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
+  "$1" -X utf8 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1
 }
-for cand in "$HERE/python/bin/python3" python3 /usr/bin/python3 \
-            /opt/homebrew/bin/python3 /usr/local/bin/python3 python; do
+for cand in "$HERE/python/bin/python3" "$HERE/python/bin/python" \
+            "$HERE/python3/bin/python3" "$HERE/python/python.exe" "$HERE/.venv/bin/python" \
+            python3 /usr/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 \
+            python3.13 python3.12 python3.11 python3.10 python3.9 python; do
   if py_ok "$cand"; then PYEXE="$cand"; break; fi
 done
 
@@ -66,7 +68,7 @@ if [ -z "$PYEXE" ]; then
   echo "No Python 3.9+ found, so there is nothing to allow yet."
   exit 1
 fi
-PYREAL="$("$PYEXE" -c 'import sys; print(sys.executable)' 2>/dev/null || echo "$PYEXE")"
+PYREAL="$("$PYEXE" -X utf8 -c 'import sys; print(sys.executable)' 2>/dev/null || echo "$PYEXE")"
 
 echo "Python to allow: $PYREAL"
 echo

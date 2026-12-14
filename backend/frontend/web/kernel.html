@@ -1,0 +1,42 @@
+        <div class="kp-head"><h2 class="tw-section-title">网关内核 <em id="kernelState" role="status">读取中</em></h2>
+          <div class="kp-tools"><span id="kernelUpdated"></span><button type="button" id="kernelRefresh">刷新</button></div>
+        </div>
+        <div class="kp-summary">
+          <div><span>当前运行</span><strong id="kernelRunning">—</strong><small id="kernelGoPid" hidden></small><small id="kernelRunningRoutes" hidden></small></div>
+          <div id="kernelSavedBox"><span>已保存</span><strong id="kernelSaved">—</strong><small id="kernelSavedRoutes" hidden></small></div>
+          <div id="kernelPanelBox" hidden><span>Python 管理子进程</span><strong id="kernelPanelHealth">—</strong><small id="kernelPanelPid"></small></div>
+          <div id="kernelRestartBox" hidden><span>管理面板重启次数</span><strong id="kernelPanelRestarts">—</strong></div>
+          <div><span>用量账本</span><strong id="kernelStore">—</strong></div>
+          <div id="kernelUptimeBox"><span>运行时长</span><strong id="kernelUptime">—</strong></div>
+        </div>
+        <div id="kernelUpgrade" hidden>
+          <div class="kp-head">
+            <h3>升级检查</h3>
+            <div class="kp-tools"><span>下次启动</span><b id="kernelUpgradeNext">—</b></div>
+          </div>
+          <p id="kernelUpgradeReason"></p>
+          <p id="kernelUpgradeLock" hidden>启动选择已锁定，暂时无法切回 Go。</p>
+          <div class="kp-note"><span>升级备份</span> · <bdi id="kernelUpgradeBackup" data-no-i18n></bdi></div>
+          <div class="kp-actions">
+            <span id="kernelUpgradeLedger">切换沿用当前账本，不会用备份覆盖历史记录。</span>
+            <button type="button" id="kernelUpgradeLegacy" hidden>前往用量存储</button>
+            <button type="button" id="kernelRollback" aria-describedby="kernelUpgradeLedger" hidden disabled>回退到 Python</button>
+            <button type="button" id="kernelSwitchGo" aria-describedby="kernelUpgradeReason kernelUpgradeLedger" hidden disabled>切回 Go</button>
+          </div>
+          <div id="kernelUpgradeStatus" role="status" aria-live="polite"></div>
+        </div>
+        <div id="kernelManaged" class="kp-actions" hidden>
+          <span id="kernelManagedStatus" role="status" aria-live="polite"></span>
+          <button type="button" id="kernelReload" disabled>重新加载配置</button>
+          <button type="button" id="kernelRestartPanel" disabled>重启管理面板</button>
+        </div>
+        <div id="kernelNotice" class="kp-notice" role="status" hidden></div>
+        <fieldset id="kernelModes" disabled>
+          <legend>选择内核</legend>
+          <div class="kp-options">
+            <label><input type="radio" name="kernelMode" value="python"><span><b>Python 经典</b><small>沿用完整 Python 处理流程，默认模式。</small></span></label>
+            <label><input type="radio" name="kernelMode" value="native"><span><b>Go 原生 · 实验性</b><small>Go 处理已启用的原生路由，其他请求仍由 Python 处理。需 SQLite 主账本。</small></span></label>
+          </div>
+          <label class="kp-fallback"><input id="kernelFallback" type="checkbox">Go 异常退出时自动切回 Python，不重放已发出的请求</label>
+        </fieldset>
+        <div class="kp-actions" id="kernelSwitchActions"><span id="kernelHint" role="status"></span><button type="button" id="kernelSave" disabled>仅保存</button><button type="button" class="primary" id="kernelApply" disabled>保存并切换</button></div>

@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "backend")); sys.path.insert(0, HERE)
 import _lifecycle as life  # noqa: E402
 from _isolated_dirs import isolated_data_dirs  # noqa: E402
 
@@ -152,7 +152,7 @@ check("模型未变", (row.get("requested_model")==MODEL
                     or str(row.get("model","")).startswith(MODEL)), row.get("model"))
 check("没有多记一条失败", not any(r.get("outcome")=="upstream_aborted" for r in rows), rows)
 
-html=open(os.path.join(ROOT,"dashboard.html"),encoding="utf-8").read()
+html=open(os.path.join(ROOT,"frontend","dashboard.html"),encoding="utf-8").read()
 check("面板有「上游中断自动重试」标识", "上游中断自动重试" in html)
 # 第二段：同账号也超时，网关应再换账号同模型重试。
 MODE["v"] = "switch"; CALLS["n"] = 0; CALLS["uids"] = []

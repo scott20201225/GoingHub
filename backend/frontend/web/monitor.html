@@ -1,0 +1,16 @@
+        <div class="kp-head kp-rule"><h3>运行监控</h3><span>每 5 秒刷新</span></div>
+        <div id="kernelLive" class="kp-grid"></div>
+        <small class="kp-swipe">横向滑动查看更多列</small><div class="kp-table" tabindex="0"><table><thead><tr><th>进程</th><th>CPU</th><th>内存</th><th>线程</th><th>TCP 连接</th></tr></thead><tbody id="kernelProcesses"></tbody></table></div>
+        <div class="kp-note" id="kernelBuild"></div>
+        <div id="kernelRoutes" hidden>
+          <div class="kp-head kp-rule"><h3>请求去向</h3><span>本次内核启动以来</span></div>
+          <div id="kernelMetrics" class="kp-grid"></div>
+          <small class="kp-swipe">横向滑动查看更多列</small><div class="kp-table" tabindex="0"><table><thead><tr><th>协议</th><th>原生路由状态</th><th>Go 原生</th><th>Python 处理</th><th>入口拒绝</th><th>原生占比</th></tr></thead><tbody id="kernelHits"></tbody></table></div>
+          <div class="kp-note">原生占比按已处理请求计算，不含入口拒绝。连接复用包含兼容转发与原生出站。</div>
+          <div id="kernelReasons" class="kp-reasons"></div>
+        </div>
+        <div id="kernelForwarding" hidden>
+          <div class="kp-head kp-rule"><h3>Go 上游转发</h3><span>供应商与媒体请求</span></div>
+          <div id="kernelOutbound" class="kp-grid"></div>
+          <div class="kp-note">未提供的指标显示为 —。</div>
+        </div>

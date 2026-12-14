@@ -1,0 +1,10 @@
+concurrency,engine,max_error_rate,median_cpu_per_1k_s,median_panel_p95_ms,median_peak_rss_mb,median_rps,median_total_p95_ms,median_ttft_p95_ms,median_window_rps,preset,profile,rounds,status
+10,baseline,0.0,15.3206,0.0,108.64,29.438,389.16,77.48,29.4,quick,sse,3,passed
+10,python,0.0,15.1398,0.0,109.14,29.8965,387.33,77.31,30.0,quick,sse,3,passed
+10,passthrough,0.0,18.2292,0.0,124.42,28.1776,399.11,77.6,28.0,quick,sse,3,passed
+50,baseline,0.0,16.3745,0.0,121.04,114.8511,1349.39,285.71,121.6,quick,sse,3,passed
+50,python,0.0,16.1724,0.0,121.18,121.6126,1558.91,280.84,127.0,quick,sse,3,passed
+50,passthrough,0.0,19.4161,0.0,143.74,124.3675,1293.78,235.26,136.4,quick,sse,3,passed
+100,baseline,0.0,15.8657,0.0,133.0,90.0791,5032.11,559.35,109.8,quick,sse,3,passed
+100,python,0.0,16.8527,0.0,133.36,101.3805,4537.85,549.29,120.0,quick,sse,3,passed
+100,passthrough,0.0,20.2155,0.0,164.65,109.2027,4143.46,616.12,125.0,quick,sse,3,passed

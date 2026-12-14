@@ -9,10 +9,8 @@
  * Run with Node: node tests/_test_dashboard_refresh.js
  */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard.html'), 'utf8');
+const html = require('./_dashboard_source.js').dashboardHtml();
 
 // Exercise the current analytics page while its first request is still pending.
 async function testAnalyticsPolling() {

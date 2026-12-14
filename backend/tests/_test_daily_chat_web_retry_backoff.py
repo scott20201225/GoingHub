@@ -26,7 +26,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 from _isolated_dirs import isolated_data_dirs  # noqa: E402
 
 _TMP = isolated_data_dirs("wb-web-retry-backoff-")
@@ -226,6 +226,9 @@ class RealCreateFailureTests(unittest.TestCase):
     def test_upstream_500_is_a_create_phase_failure(self):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
+                # Closing with an unread request can reset the loopback socket
+                # on Windows before the caller reads the error envelope.
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 body = json.dumps({
                     "code": 10000,
                     "msg": "CreateConversation: 10000:14284:AgentOS API error: "

@@ -16,7 +16,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_update_portable as U
 
@@ -207,6 +207,37 @@ class ApplyTests(unittest.TestCase):
             json.dump({"version": "1.0.0", "root": "wb-proxy",
                        "files": ["wb_proxy.py", "dashboard.html"]}, fh)
         return package, root
+
+    def test_update_never_manages_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            package, root = self._layout(d)
+            for name in ("accounts/settings.json", "USAGE/ledger.sqlite3",
+                         "SubBridge-data/credentials", "updates/status.json",
+                         "data/../usage/history", "C:/tmp", "accounts./key", "python/lib.py"):
+                with self.subTest(name=name), self.assertRaises(U.UpdateError):
+                    U.backup_current(root, package, [name], "2.0.0")
+            self.assertFalse(os.path.exists(os.path.join(root, "updates")))
+
+    def test_current_generation_data_snapshot(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {
+                "ACCOUNTS_DIR": "", "WB_PROXY_USAGE_DIR": "", "WB_SUBBRIDGE_DATA_DIR": ""}):
+            package, root = self._layout(d)
+            for folder in ("usage", "subbridge-data"):
+                os.makedirs(os.path.join(root, folder))
+            with open(os.path.join(root, "usage", "usage.jsonl"), "wb") as f:
+                f.write(b'{"at":1,"total_tokens":3}\n')
+            with open(os.path.join(root, "subbridge-data", "bridge.json"), "wb") as f:
+                f.write(b"{}")
+            first = U.backup_upgrade_data(root)
+            with open(os.path.join(root, "accounts", "keep.json"), "wb") as f:
+                f.write(b'{"updated":true}')
+            latest = U.backup_upgrade_data(root)
+            self.assertNotEqual(first, latest)
+            with zipfile.ZipFile(os.path.join(root, "accounts", ".wb-data-backup",
+                                              "upgrade", latest)) as z:
+                self.assertEqual(z.read("accounts/keep.json"), b'{"updated":true}')
+                self.assertEqual(z.read("subbridge-data/bridge.json"), b"{}")
+                self.assertIn("usage/usage.jsonl", z.namelist())
 
     def test_backup_apply_restore(self):
         with tempfile.TemporaryDirectory() as d:
@@ -422,7 +453,7 @@ class RequestTests(unittest.TestCase):
                                                 "message": ""}):
             self.assertTrue(R.install_enabled())
             self.assertEqual(R.status(), {
-                "install_enabled": True,
+                "install_enabled": True, "portable_upgrade": True,
                 "installation": {"state": "idle", "version": "",
                                  "message": ""},
             })

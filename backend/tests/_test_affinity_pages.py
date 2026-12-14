@@ -24,10 +24,10 @@ Run with the current interpreter (python tests/run_all.py affinity).
 import os
 import sys
 import tempfile
-import time
+from unittest.mock import patch
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
 
@@ -111,19 +111,23 @@ class SessionAffinityHistoryTests(unittest.TestCase):
         affinity.unbind("s")
         self.assertEqual(affinity.recent("s"), [])
 
-    def test_expired_entries_drop_out(self):
+    @patch("wb_accounts.time")
+    def test_expired_entries_drop_out(self, clock):
+        clock.time.return_value = 100.0
         affinity = wb_accounts.SessionAffinity(ttl=0.05)
         affinity.bind("s", "old")
-        time.sleep(0.06)
+        clock.time.return_value = 100.06
         affinity.bind("s", "new")
         self.assertEqual(affinity.recent("s"), ["new"])
 
-    def test_the_front_entry_slides_its_expiry(self):
+    @patch("wb_accounts.time")
+    def test_the_front_entry_slides_its_expiry(self, clock):
+        clock.time.return_value = 100.0
         affinity = wb_accounts.SessionAffinity(ttl=0.3)
         affinity.bind("s", "a")
-        time.sleep(0.2)
+        clock.time.return_value = 100.2
         self.assertEqual(affinity.get("s"), "a")
-        time.sleep(0.2)
+        clock.time.return_value = 100.4
         self.assertEqual(affinity.get("s"), "a",
                          "the account serving the conversation must not expire "
                          "while it keeps serving it")

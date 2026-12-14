@@ -7,7 +7,7 @@
 #                               [--with-bridge | --bridge-bin <目录>]
 #
 #   <SDK 目录>      OpenWrt 25.12.x SDK（例：openwrt-sdk-25.12.2-x86-64_gcc-14.3.0_musl.Linux-x86_64）
-#   [应用源码目录]  含 wb_*.py + dashboard.html 的目录（可选，默认本仓库检出）。
+#   [应用源码目录]  含 backend/ 和 frontend/ 的仓库根或旧版扁平目录（可选，默认本仓库检出）。
 #
 # 做的事：
 #   1) 准备应用源码，校验版本号与 Makefile 的 PKG_VERSION 一致
@@ -155,9 +155,17 @@ if [ -z "$APP_SRC" ]; then
 	echo "==> 1/5 未指定应用源码目录，按仓库检出取: $APP_SRC"
 fi
 
+# 新源码树与旧版扁平目录共用同一套包内路径。
+FRONTEND_SRC="$APP_SRC"
+if [ -d "$APP_SRC/backend" ]; then
+	FRONTEND_SRC="$APP_SRC/frontend"
+	APP_SRC="$APP_SRC/backend"
+	[ -f "$APP_SRC/wb_layout.py" ] && [ -d "$FRONTEND_SRC/web" ] || {
+		echo "错误: 源码缺少 backend/wb_layout.py 或 frontend/web/" >&2; exit 1; }
+fi
 [ -f "$APP_SRC/wb_proxy.py" ] || {
-	echo "错误: $APP_SRC 里没有 wb_proxy.py（应用源码目录应指向含 wb_*.py 的仓库根）" >&2; exit 1; }
-[ -f "$APP_SRC/dashboard.html" ] || { echo "错误: $APP_SRC 里没有 dashboard.html" >&2; exit 1; }
+	echo "错误: $APP_SRC 里没有 wb_proxy.py（应用源码目录应指向仓库根或旧版扁平目录）" >&2; exit 1; }
+[ -f "$FRONTEND_SRC/dashboard.html" ] || { echo "错误: $FRONTEND_SRC 里没有 dashboard.html" >&2; exit 1; }
 
 DETECTED_VER="$(sed -n 's/.*server_version = "wb-proxy\/\([0-9.]*\)".*/\1/p' "$APP_SRC/wb_proxy.py" | head -n1)"
 MAKE_VER="$(mk_var "$REPO/openwrt/workbuddy2api/Makefile" PKG_VERSION)"
@@ -196,7 +204,10 @@ for f in "$APP_SRC"/wb_*.py; do
 	cp "$f" "$DST/"
 done
 cp -R "$APP_SRC/wb_webgateway" "$DST/"
-cp "$APP_SRC/dashboard.html" "$DST/"
+cp "$FRONTEND_SRC/dashboard.html" "$DST/"
+if [ -d "$FRONTEND_SRC/web" ]; then
+	cp -R "$FRONTEND_SRC/web" "$DST/"
+fi
 if [ -n "$BRIDGE_DIR" ]; then
 	mkdir -p "$DST/bin"
 	for _name in \

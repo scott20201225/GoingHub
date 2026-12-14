@@ -19,11 +19,14 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+BACKEND = os.path.join(ROOT, "backend")
+sys.path.insert(0, BACKEND if os.path.isdir(BACKEND) else ROOT)
+
+from wb_layout import DATA  # noqa: E402
 
 
 def default_log_path():
-    usage_dir = os.environ.get("WB_PROXY_USAGE_DIR") or os.path.join(ROOT, "usage")
+    usage_dir = os.environ.get("WB_PROXY_USAGE_DIR") or str(DATA / "usage")
     return os.path.join(usage_dir, "usage.jsonl")
 
 

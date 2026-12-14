@@ -20,14 +20,17 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BACKEND = os.path.join(ROOT, "backend")
+sys.path.insert(0, BACKEND if os.path.isdir(BACKEND) else ROOT)
+
+from wb_layout import DATA  # noqa: E402
 
 import wb_probes
 import wb_settings
 
 
 def main(argv=None):
-    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", nargs="+", required=True,
                         help="one or more model ids to probe")
@@ -37,7 +40,7 @@ def main(argv=None):
     parser.add_argument("--api-key", default="")
     parser.add_argument("--accounts-dir",
                         default=os.environ.get("ACCOUNTS_DIR")
-                        or os.path.join(repo, "accounts"))
+                        or str(DATA / "accounts"))
     parser.add_argument("--output-dir", default="",
                         help="where output_probes.json lives (default accounts dir)")
     parser.add_argument("--max-tokens", type=int, default=1000000)

@@ -6,13 +6,20 @@ services:
     image: wb-proxy:local
     container_name: wb-proxy
     restart: unless-stopped
+    stop_grace_period: 45s
     ports:
       - "8788:8788"
     environment:
       - HOST=0.0.0.0
       - PORT=8788
+      # 默认由启动器识别旧卷并显示向导。仅需强制引擎时指定 python 或 go。
+      - WB_GATEWAY_ENGINE=${WB_GATEWAY_ENGINE:-}
       # - API_KEY=your_secret_key
       - TZ=Asia/Shanghai
     volumes:
       - ./accounts:/app/accounts
       - ./usage:/app/usage
+      # 旧实例请保留原有订阅桥挂载（含匿名卷），不要切换到空目录或重建匿名卷。
+      # 若数据只在旧容器可写层，务必在删除或重建容器前导出并核对。
+      # 仅新实例或已迁移数据的实例可按需启用以下绑定：
+      # - ./subbridge-data:/app/subbridge-data

@@ -1,0 +1,122 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func diskFixtureAccount(t *testing.T, dir, id string, fields map[string]any) {
+	t.Helper()
+	doc := map[string]any{"uid": id, "realm": "cn", "product": "workbuddy", "accessToken": "mock-at-" + id, "refreshToken": "mock-rt-" + id, "expiresAt": time.Now().Unix() + 3600, "enabled": true, "credits": 500}
+	for k, v := range fields {
+		doc[k] = v
+	}
+	saveAuthority(t, filepath.Join(dir, id+".json"), doc)
+}
+
+func TestDiskAccountsColdRenew(t *testing.T) {
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "http://127.0.0.1:1")
+	dir := t.TempDir()
+	now := time.Now().Unix()
+	for _, key := range []string{"enabled", "accountBanned", "refreshRevoked", "refreshToken", "expired"} {
+		fields := map[string]any{"expiresAt": (now - 60) * 1000}
+		switch key {
+		case "expired":
+			fields["tokenExpired"] = true
+		case "enabled":
+			fields[key] = false
+		case "refreshToken":
+			fields[key] = ""
+		default:
+			fields[key] = true
+		}
+		diskFixtureAccount(t, dir, key, fields)
+	}
+	saveAuthority(t, filepath.Join(dir, "settings.json"), map[string]any{"api_keys": []any{map[string]any{"id": "test-key", "key": "test-local-secret", "enabled": true, "realm": "cn"}}})
+	p, err := readDiskPolicy(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &deepEngine{resident: true, standalone: true}
+	if !d.install(p) || len(p.Accounts) != 0 || len(p.Renew) != 1 || p.Renew["expired"] != now-60 || d.renewDue(p, now) != "expired" || d.renewDue(p, now) != "" {
+		t.Fatal("expired-only cold start cannot schedule exactly one renewal")
+	}
+}
+
+func TestDiskAccountsHarness(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "http://127.0.0.1:12345/")
+	diskFixtureAccount(t, dir, "mock-cn-acct-1", map[string]any{"priority": 7, "weight": 3, "domain": "copilot.tencent.com", "proxySlot": "slot-1", "disabledModels": []string{"GLM-5.3"}, "modelCaps": map[string]any{"glm-5.2": map[string]any{"reset": time.Now().Unix() + 600}}})
+	settings := []byte(`{"proxy_slots":[{"id":"slot-1","url":"socks5h://127.0.0.1:1108"}],"desktop_chat_compat":true,"limits":{"daily_token_limit":{"global":4},"daily_credit_limit":{"cn":4},"model_daily_token_limit":{"global":3,"cn":2},"reserve_credits":{"global":600,"cn":20}}}`)
+	p := &deepPolicy{Default: "cn", Features: map[string]bool{"messages": true}}
+	if e := diskAccounts(dir, settings, p); e != nil || len(p.Accounts) != 1 {
+		t.Fatal("harness rejected", e)
+	}
+	a := p.Accounts[0]
+	if a.Proxy != "socks5h://127.0.0.1:1108" || a.URL != "http://127.0.0.1:12345/v2/chat/completions" || a.Priority != 7 || a.Weight != 3 || a.Headers["Authorization"] != "Bearer mock-at-mock-cn-acct-1" || p.Profiles[a.UID] != "desktop_compat" || p.Renew[a.UID] != a.Expires || !p.Features["messages"] || p.Default != "cn" {
+		t.Fatal("harness routing")
+	}
+	if !slices.Contains(a.Models, "deepseek-v4.1-flash") || slices.Contains(a.Models, "glm-5.3") || slices.Contains(a.Models, "glm-5.2") || !slices.Equal(a.Models, p.RouteModels[a.UID]["chat"]) {
+		t.Fatal("model permissions")
+	}
+	b, _ := json.Marshal(p)
+	if strings.Contains(string(b), "mock-rt-") {
+		t.Fatal("refresh token leaked")
+	}
+	for _, raw := range []string{"{}", `{"proxy_slots":[{"id":"slot-1","url":"http://127.0.0.1:9999","enabled":false}]}`, `{"proxy_slots":[{"id":"slot-1","url":"file:///tmp"}]}`} {
+		if diskAccounts(dir, []byte(raw), p) != nil || len(p.Accounts) != 0 || len(p.Renew) != 0 {
+			t.Fatal("invalid proxy fell back to direct")
+		}
+	}
+}
+
+func TestDiskAccountsGuards(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "")
+	for i, fields := range []map[string]any{
+		{"dailyTokenLimit": 1}, {"dailyCreditLimit": 1}, {"modelDailyTokenLimit": 2}, {"daily_token_limit": 1},
+		{"permissions": []string{"unknown"}}, {"poolScope": "media"}, {"realm": "unknown"}, {"tokenExpired": true}, {"enabled": false}, {"product": "unknown"},
+		{"credits": map[string]any{"remain": 40}}, {"credits": nil}, {"reserveCreditsOverride": 600}, {"accessToken": "bad\r\nInjected: x"},
+		{"models": []string{"not-in-catalog"}}, {"cooldownUntil": time.Now().Unix() + 60}, {"modelCaps": nil}, {"accessToken": "bad", "expiresAt": 0},
+	} {
+		diskFixtureAccount(t, dir, string(rune('a'+i)), fields)
+	}
+	diskFixtureAccount(t, dir, "valid", map[string]any{"credits": map[string]any{"remain": 41}})
+	raw := []byte(`{"daily_token_limit":7,"daily_credit_limit":3,"model_daily_token_limit":1,"pool_separation_enabled":true,"reserve_credits":40}`)
+	p := &deepPolicy{}
+	if err := diskAccounts(dir, raw, p); err != nil || len(p.Accounts) != 1 || p.Accounts[0].UID != "valid" {
+		t.Fatal("incorrect account guards", err)
+	}
+	for _, raw := range []string{"null", "{", `{"proxy_slots":[{"id":"a"},{"id":"a"}]}`, `{"identity":{"private_data":"?"}}`} {
+		if diskAccounts(dir, []byte(raw), &deepPolicy{}) == nil {
+			t.Fatal("invalid settings accepted")
+		}
+	}
+}
+
+func TestDiskAccountsStaticAndIntl(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "")
+	t.Setenv("WB_INTL_MODEL_ALIAS", "on")
+	saveAuthority(t, filepath.Join(dir, "imported.json"), map[string]any{"source": "api_key", "apiKey": true, "accessToken": "ck_fixture.secret", "expiresAt": 0, "product": "vscode"})
+	exp := time.Now().Unix() + 300
+	payload, _ := json.Marshal(map[string]any{"sub": "intl-1", "exp": exp, "iss": "https://www.workbuddy.ai", "enterprise_id": "test-org"})
+	token := "header." + base64.RawURLEncoding.EncodeToString(payload) + ".sig"
+	saveAuthority(t, filepath.Join(dir, "intl.json"), map[string]any{"accessToken": token, "product": "cli", "deviceToken": "cn-only", "disabledModels": []string{"deepseek-v4.1-flash-sg"}})
+	p := &deepPolicy{}
+	if e := diskAccounts(dir, []byte("{}"), p); e != nil || len(p.Accounts) != 2 {
+		t.Fatal("missing account", e)
+	}
+	a, b := p.Accounts[0], p.Accounts[1]
+	if a.UID != "apikey-fixture" || a.Headers["X-API-Key"] != "ck_fixture.secret" || a.Realm != "cn" || a.Expires != 0 || p.Profiles[a.UID] != "vscode" || a.URL != "https://www.workbuddy.cn/v2/chat/completions" {
+		t.Fatal("static key routing")
+	}
+	if b.UID != "intl-1" || b.Expires != exp || b.Realm != "intl" || b.Headers["X-Enterprise-Id"] != "test-org" || b.Headers["X-Device-Token"] != "" || p.Profiles[b.UID] != "cli" || b.URL != "https://www.workbuddy.ai/v2/chat/completions" || slices.Contains(b.Models, "deepseek-v4.1-flash") || len(p.Renew) > 0 {
+		t.Fatal("intl routing")
+	}
+}

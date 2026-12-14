@@ -94,7 +94,7 @@ def spawn_gateway(stderr):
     os.makedirs(usage, exist_ok=True)
     port = life.free_port()
     proc = life.spawn_managed(
-        [PY, os.path.join(ROOT, "wb_proxy.py"), "--port", str(port), "--host", "127.0.0.1",
+        [PY, os.path.join(ROOT, "backend", "wb_proxy.py"), "--port", str(port), "--host", "127.0.0.1",
          "--accounts-dir", store],
         cwd=ROOT, stdout=subprocess.DEVNULL, stderr=stderr,
         env=dict(os.environ, WB_PROXY_USAGE_DIR=usage))
@@ -196,7 +196,7 @@ print("[形态三] 进程内：stderr 由后台写线程承担，请求线程只
 unit_dir = tempfile.mkdtemp(prefix="wb-logwriter-")
 os.environ["ACCOUNTS_DIR"] = unit_dir            # 不碰真实账号
 os.environ["WB_PROXY_USAGE_DIR"] = unit_dir
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "backend"))
 import threading                                 # noqa: E402
 import wb_proxy                                  # noqa: E402  (真网关的 log() 实现)
 

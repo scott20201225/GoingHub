@@ -18,7 +18,7 @@ from unittest import mock
 _startup_dir = tempfile.TemporaryDirectory(prefix="task-progress-")
 os.environ["ACCOUNTS_DIR"] = _startup_dir.name
 os.environ["WB_PROXY_USAGE_DIR"] = _startup_dir.name
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
 import wb_proxy
@@ -216,7 +216,7 @@ class EndpointTests(unittest.TestCase):
 class DashboardTests(unittest.TestCase):
     def test_dropdown_builds_credits_and_ratio(self):
         path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                            "dashboard.html")
+                            "frontend", "dashboard.html")
         with open(path, encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn("/tasks/progress?uids=", source)

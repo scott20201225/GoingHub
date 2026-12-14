@@ -32,7 +32,7 @@ def check(label, ok, detail=""):
 
 def load_module():
     spec = importlib.util.spec_from_file_location(
-        "wb_subbridge_test", os.path.join(ROOT, "wb_subbridge.py"))
+        "wb_subbridge_test", os.path.join(ROOT, "backend", "wb_subbridge.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

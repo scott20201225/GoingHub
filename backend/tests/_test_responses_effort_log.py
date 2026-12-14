@@ -25,7 +25,7 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_proxy as P
 
@@ -34,7 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class ResponsesLogFormatTest(unittest.TestCase):
     def test_log_line_reports_both_levels(self):
-        with open(os.path.join(ROOT, "wb_proxy.py"), encoding="utf-8") as fh:
+        with open(os.path.join(ROOT, "backend", "wb_classic_responses_http.py"), encoding="utf-8") as fh:
             src = fh.read()
         self.assertIn("effort=%r -> upstream_effort=%r", src,
                       "responses: 行必须同时打出客户端值与实际值")

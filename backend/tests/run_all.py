@@ -164,8 +164,16 @@ def run_one(name, env, timeout, logs_dir):
     os.close(handle)
     timed_out = False
     try:
-        with open(log_path, "w", encoding="utf-8") as sink:
-            proc = subprocess.Popen(command(name), cwd=ROOT, env=env,
+        # Each suite may initialize settings at import time. Never pass the
+        # developer's account pool or ledger to a test without its own fixture.
+        with tempfile.TemporaryDirectory(prefix="wb-suite-") as sandbox, open(
+                log_path, "w", encoding="utf-8") as sink:
+            isolated = dict(env, ACCOUNTS_DIR=os.path.join(sandbox, "accounts"),
+                            WB_PROXY_USAGE_DIR=os.path.join(sandbox, "usage"),
+                            WB_SUBBRIDGE_DATA_DIR=os.path.join(sandbox, "subbridge-data"),
+                            WB_MEDIA_DIR=os.path.join(sandbox, "media"),
+                            WB_PROXY_CATALOG_DIR=os.path.join(sandbox, "catalog"))
+            proc = subprocess.Popen(command(name), cwd=ROOT, env=isolated,
                                     stdout=sink, stderr=subprocess.STDOUT,
                                     **start_kwargs())
             try:
@@ -228,7 +236,7 @@ def main(argv):
     pattern = args.pattern
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(
-        [ROOT] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+        [os.path.join(ROOT, "backend"), ROOT] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     # A suite may print non-ASCII (Chinese labels are common here). The child
     # writes straight into a utf-8 log file, so its own stdout encoding has to
     # be utf-8 too - on the CI Windows runner the locale is cp1252 and a

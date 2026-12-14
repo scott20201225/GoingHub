@@ -28,7 +28,7 @@ def check(label, cond, extra=""):
 
 def main():
     print("media settings section lives inside the media page only")
-    with open(os.path.join(ROOT, "dashboard.html"), encoding="utf-8") as handle:
+    with open(os.path.join(ROOT, "frontend", "dashboard.html"), encoding="utf-8") as handle:
         html = handle.read()
 
     # 用区块里独有的控件 id 定位，title 文案在 i18n 字典里也出现，不能用它。

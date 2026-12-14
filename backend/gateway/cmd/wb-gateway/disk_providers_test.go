@@ -1,0 +1,296 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
+	"workbuddy2api-hub/wb-gateway/internal/ledger"
+)
+
+func diskProviderFixture(t *testing.T) (string, map[string]any) {
+	t.Helper()
+	diskSettingsEnv(t)
+	t.Setenv("WB_CODEARTS_SNAP_HOST", "http://127.0.0.1:1/snap/")
+	t.Setenv("WB_RACCOON_LLM_BASE", "http://127.0.0.1:1/llm/")
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "http://127.0.0.1:1")
+	t.Setenv("WB_EMBEDDINGS_ENABLED", "0")
+	t.Setenv("WB_POOL_SCOPE", "all")
+	t.Setenv("WB_POOL_SEPARATION", "1")
+	dir := t.TempDir()
+	for _, r := range []string{"codearts", "raccoon"} {
+		if err := os.Mkdir(filepath.Join(dir, r), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	diskFixtureAccount(t, dir, "text", map[string]any{"proxySlot": "p"})
+	saveAuthority(t, filepath.Join(dir, "codearts", "codearts-ca.json"), map[string]any{
+		"user_id": "ca", "cloud_dragon_token": "fixture-ca", "access_key_id": "fixture-access", "secret_access_key": "fixture-signing",
+		"expiration": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "refresh_token": "private-refresh", "proxySlot": "p",
+	})
+	saveAuthority(t, filepath.Join(dir, "raccoon", "rc.json"), map[string]any{
+		"uid": "rc", "access_token": "Bearer fixture-rc", "expires_at": time.Now().Add(time.Hour).UnixMilli(), "refresh_token": "private-refresh", "proxy_slot": "p",
+	})
+	cfg := map[string]any{
+		"api_keys": []any{map[string]any{"id": "local", "key": "local-key", "realm": "cn"}},
+		"codearts": map[string]any{"enabled": true}, "raccoon": map[string]any{"enabled": true, "client_version": "2.3.4"},
+		"embeddings":  map[string]any{"enabled": true, "model": "china:bge-m3"},
+		"proxy_slots": []any{map[string]any{"id": "p", "url": "socks5h://127.0.0.1:1", "enabled": true}},
+	}
+	return dir, cfg
+}
+
+func diskProviderPolicy(t *testing.T, dir string, cfg map[string]any) (*deepPolicy, map[string]dispatch.Account) {
+	t.Helper()
+	saveAuthority(t, filepath.Join(dir, "settings.json"), cfg)
+	p, err := readDiskPolicy(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	available := p.local.filter(p, p.Config)
+	if len(available.Accounts) != len(p.Accounts) {
+		t.Fatalf("authority rejected published accounts: %d of %d valid", len(available.Accounts), len(p.Accounts))
+	}
+	rows := map[string]dispatch.Account{}
+	for _, a := range available.Accounts {
+		if _, dup := rows[a.UID]; dup || !available.Revalidate(a) {
+			t.Fatal("ambiguous or stale account", a.UID)
+		}
+		rows[a.UID] = a
+	}
+	return p, rows
+}
+
+func TestDiskProvidersAuthority(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	p, rows := diskProviderPolicy(t, dir, cfg)
+	if len(rows) != 4 {
+		t.Fatalf("got %d accounts", len(rows))
+	}
+	for _, a := range rows {
+		raw, _ := json.Marshal(a.Headers)
+		if a.Proxy != "socks5h://127.0.0.1:1" || strings.Contains(string(raw), "fixture-signing") || strings.Contains(string(raw), "private-refresh") {
+			t.Fatal("proxy or credential isolation", a.UID)
+		}
+	}
+	ca, rc, em := rows["ca"], rows["rc"], rows["embeddings:text"]
+	if ca.URL != "http://127.0.0.1:1/snap/api/v2/chat/completions" || ca.Headers["x-auth-token"] != "fixture-ca" || ca.Signing["secret_access_key"] != "fixture-signing" ||
+		!slices.Contains(ca.Models, "GLM-5.2") || slices.Contains(ca.Models, "glm-5.3-flash") {
+		t.Fatal("CodeArts policy")
+	}
+	if rc.URL != "http://127.0.0.1:1/llm/chat/completions" || rc.Headers["Authorization"] != "Bearer fixture-rc" || rc.Headers["x-client-version"] != "v2.3.4" || !slices.Equal(rc.Models, []string{"raccoon-8c4485", "sn-?*"}) {
+		t.Fatal("Raccoon policy")
+	}
+	if !p.Features["embeddings"] || p.EmbeddingRealms[em.UID] != "cn" || em.URL != "http://127.0.0.1:1/v2/embeddings" || !slices.Equal(em.Models, []string{"bge-m3"}) {
+		t.Fatal("embedding policy")
+	}
+	// The engine bills and dispatches a materialized embedding under the text ID.
+	em.Realm, em.UID = "cn", "text"
+	filtered := p.local.filter(p, dispatch.Config{Accounts: []dispatch.Account{em}})
+	if len(filtered.Accounts) != 1 || !filtered.Revalidate(em) {
+		t.Fatal("embedding source not authorized")
+	}
+	saveAuthority(t, filepath.Join(dir, "raccoon", "state.json"), []any{map[string]any{"name": "rc", "manual_disabled": true}})
+	if len(p.local.filter(p, p.Config).Accounts) != 3 {
+		t.Fatal("revocation not immediate")
+	}
+	_, rows = diskProviderPolicy(t, dir, cfg)
+	if _, ok := rows["rc"]; ok {
+		t.Fatal("revoked account returned")
+	}
+}
+
+func TestDiskProvidersModelsAndLimits(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{map[string]any{
+		"name": "ca", "disabled_models": []string{"GLM-5.1"}, "model_unusable": map[string]any{
+			"glm-5.2": []any{"denied", time.Now().Unix()}, "glm-4.7": []any{"expired", time.Now().Unix() - 7200}},
+	}})
+	saveAuthority(t, filepath.Join(dir, "raccoon", "state.json"), []any{map[string]any{"name": "rc", "disabled_models": []string{"sn-blocked"}}})
+	cfg["embeddings"] = map[string]any{"enabled": true, "max_inputs": 2}
+	p, rows := diskProviderPolicy(t, dir, cfg)
+	ca := rows["ca"]
+	if slices.Contains(ca.Models, "GLM-5.1") || slices.Contains(ca.Models, "GLM-5.2") || !slices.Contains(ca.Models, "GLM-4.7") {
+		t.Fatal("model restrictions")
+	}
+	if !slices.Equal(rows["rc"].Models, []string{"raccoon-8c4485"}) || p.Features["embeddings"] {
+		t.Fatal("broadened model access")
+	}
+	cfg["codearts"] = map[string]any{"enabled": false}
+	cfg["raccoon"] = map[string]any{"enabled": false}
+	for _, model := range []string{"global:bge-m3", "all*", "abc?", "bad\nmodel"} {
+		cfg["embeddings"] = map[string]any{"enabled": true, "model": model}
+		p, rows = diskProviderPolicy(t, dir, cfg)
+		if p.Features["embeddings"] || len(rows) != 1 {
+			t.Fatal("invalid model or disabled provider", model)
+		}
+	}
+}
+
+func TestDiskProvidersFailClosed(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	cfg["proxy_slots"] = []any{map[string]any{"id": "p", "url": "127.0.0.1:1", "enabled": false}}
+	_, rows := diskProviderPolicy(t, dir, cfg)
+	if len(rows) != 0 {
+		t.Fatal("disabled slot fell back to direct")
+	}
+	cfg["proxy_slots"] = []any{map[string]any{"id": "p", "url": "127.0.0.1:1"}}
+	saveAuthority(t, filepath.Join(dir, "raccoon", "rc.json"), map[string]any{"uid": "rc", "access_token": "fixture", "expires_at": time.Now().Unix() + 5})
+	saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{map[string]any{"name": "ca", "cool_until": time.Now().Unix() + 60}})
+	diskFixtureAccount(t, dir, "text", map[string]any{"disabledModels": []string{"BGE-M3"}})
+	p, rows := diskProviderPolicy(t, dir, cfg)
+	if p.Features["embeddings"] || len(rows) != 1 {
+		t.Fatal("expired, cooling or denied account published")
+	}
+	for _, base := range []string{"http://example.invalid", "https://u:p@example.invalid", "https://example.invalid?q=x", "http://127.0.0.1:0"} {
+		t.Setenv("WB_RACCOON_LLM_BASE", base)
+		if _, err := readDiskPolicy(dir); err == nil {
+			t.Fatal("unsafe endpoint accepted")
+		}
+	}
+}
+
+func TestDiskProvidersCollisionAndScope(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	diskFixtureAccount(t, dir, "rc", map[string]any{"enabled": false})
+	diskFixtureAccount(t, dir, "text", map[string]any{"poolScope": "media"})
+	p, rows := diskProviderPolicy(t, dir, cfg)
+	if _, ok := rows["rc"]; ok || p.Features["embeddings"] {
+		t.Fatal("reserved ID or scope bypass")
+	}
+	diskFixtureAccount(t, dir, "text", map[string]any{"allowedModels": []string{"bge-m3"}})
+	p, rows = diskProviderPolicy(t, dir, cfg)
+	if !p.Features["embeddings"] || rows["embeddings:text"].Realm != "embeddings" {
+		t.Fatal("embedding-only account lost")
+	}
+	t.Setenv("WB_POOL_SCOPE", "media")
+	p, rows = diskProviderPolicy(t, dir, cfg)
+	if p.Features["embeddings"] || len(rows) != 0 {
+		t.Fatal("text endpoints in media-only process")
+	}
+}
+
+// The in-process proxy is the only listener. Targets are deliberately unreachable
+// loopback endpoints, so bypassing the configured proxy cannot pass this test.
+func TestDiskProvidersLoopback(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || !r.URL.IsAbs() || r.URL.Host != "127.0.0.1:1" {
+			t.Error("expected HTTP proxy request")
+			w.WriteHeader(400)
+			return
+		}
+		auth := r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch r.URL.Path {
+		case "/snap/api/v2/chat/completions":
+			if !strings.HasPrefix(auth, "SDK-HMAC-SHA256 Access=fixture-access, ") || r.Header.Get("X-Auth-Token") != "fixture-ca" {
+				t.Error("CodeArts wire auth")
+			}
+			io.WriteString(w, "data: {\"text\":\"loop-ca\",\"prompt_tokens\":3,\"completion_tokens\":2}\ndata: {\"text\":\"[DONE]\",\"error_code\":\"0\"}\n")
+		case "/llm/chat/completions":
+			if auth != "Bearer fixture-rc" || r.Header.Get("X-Client-Version") != "v2.3.4" {
+				t.Error("Raccoon wire auth")
+			}
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"loop-rc\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":7,\"total_tokens\":9}}\n\ndata: [DONE]\n\n")
+		case "/v2/embeddings":
+			if auth != "Bearer mock-at-text" {
+				t.Error("embedding wire auth")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, "{\"data\":[{\"embedding\":[1,0],\"index\":0}],\"usage\":{\"prompt_tokens\":4}}")
+		default:
+			t.Error("unexpected path")
+			w.WriteHeader(404)
+		}
+	}))
+	defer proxy.Close()
+	cfg["proxy_slots"] = []any{map[string]any{"id": "p", "url": proxy.URL}}
+	cfg["api_keys"] = []any{map[string]any{"id": "local", "key": "fixture-key"}}
+	p, _ := diskProviderPolicy(t, dir, cfg)
+	usage := t.TempDir()
+	if err := ledger.InitializeEmpty(usage); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := openDeep(filepath.Join(usage, "ledger.sqlite3"), "provider-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.store.Close()
+	engine.standalone, engine.resident = true, true
+	if !engine.install(p) {
+		t.Fatal("policy not accepted")
+	}
+	g := newGateway(bootstrap{NativeRoutes: []string{"chat", "responses", "messages"}})
+	g.deep = engine
+	defer g.upstream.CloseIdleConnections()
+	defer g.transport.CloseIdleConnections()
+	for _, tc := range []struct {
+		realm, path, body, marker string
+		sum                       int64
+	}{
+		{"codearts", "/v1/chat/completions", "{\"model\":\"GLM-5.2\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}", "loop-ca", 5},
+		{"raccoon", "/v1/chat/completions", "{\"model\":\"sn-kimi-k3\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}", "loop-rc", 14},
+		{"cn", "/v1/embeddings", "{\"input\":[\"hi\"],\"model\":\"bge-m3\"}", "\"embedding\":[1,0]", 18},
+	} {
+		req := httptest.NewRequest("POST", tc.path, strings.NewReader(tc.body))
+		req.Header.Set("X-Realm", tc.realm)
+		req.Header.Set("Authorization", "Bearer fixture-key")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		if !g.deepServe(w, req) || w.Code != 200 || !strings.Contains(w.Body.String(), tc.marker) {
+			t.Fatalf("%s status %d: %s", tc.realm, w.Code, w.Body.String())
+		}
+		n, _, err := engine.store.Quota("local", 0)
+		if err != nil || n != tc.sum {
+			t.Fatalf("%s usage=%d err=%v", tc.realm, n, err)
+		}
+	}
+}
+
+func TestDiskProvidersInvalidAndRevoked(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	cfg["raccoon"] = map[string]any{"enabled": true, "include_upstream_hidden": false}
+	_, rows := diskProviderPolicy(t, dir, cfg)
+	if !slices.Equal(rows["rc"].Models, []string{"raccoon-8c4485"}) {
+		t.Fatal("hidden models enabled")
+	}
+	rc := filepath.Join(dir, "raccoon", "rc.json")
+	for _, change := range []map[string]any{
+		{"session_capped": true}, {"access_token": "bad\r\nInjected: true"}, {"proxy_slot": "missing"},
+		{"proxy": "file:///tmp"}, {"enabled": false}, {"expires_at": 0}, {"access_token": ""},
+	} {
+		doc := map[string]any{"uid": "rc", "access_token": "fixture-rc", "expires_at": time.Now().Unix() + 300}
+		for key, value := range change {
+			doc[key] = value
+		}
+		saveAuthority(t, rc, doc)
+		_, rows = diskProviderPolicy(t, dir, cfg)
+		if _, ok := rows["rc"]; ok {
+			t.Fatal("unusable credential admitted", change)
+		}
+	}
+	saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{map[string]any{"name": "ca"}, map[string]any{"name": "ca", "disabled": true}})
+	_, rows = diskProviderPolicy(t, dir, cfg)
+	if _, ok := rows["ca"]; ok {
+		t.Fatal("ambiguous state accepted")
+	}
+	cfg["embeddings"] = map[string]any{"enabled": false}
+	p, _ := diskProviderPolicy(t, dir, cfg)
+	if p.Features["embeddings"] {
+		t.Fatal("disabled embedding route enabled")
+	}
+	t.Setenv("WB_EMBEDDINGS_ENABLED", "1")
+	p, _ = diskProviderPolicy(t, dir, cfg)
+	if !p.Features["embeddings"] {
+		t.Fatal("explicit local embedding override lost")
+	}
+}

@@ -18,10 +18,8 @@
  * Run with Node: node tests/_test_dashboard_theme.js
  */
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard.html'), 'utf8');
+const html = require('./_dashboard_source.js').dashboardHtml();
 
 // 首帧布局默认控制台；显式经典偏好与新导航始终优先。
 const layoutSource = html.match(/<script>\s*(var defaultConsoleLayout[\s\S]*?)<\/script>/);

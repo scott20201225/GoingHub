@@ -2,9 +2,7 @@
  * 只有用户改过才写 localStorage，下次打开读本地值。 */
 'use strict';
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const html = fs.readFileSync(path.join(__dirname, '..', 'dashboard.html'), 'utf8');
+const html = require('./_dashboard_source.js').dashboardHtml();
 assert.ok(/id="activityRange"[^>]*onchange="saveActivityRange\(\); loadActivityBoard\(\)"/.test(html),
   '时间区间 onchange 应先保存本地值');
 

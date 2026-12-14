@@ -1,0 +1,253 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+)
+
+type protocolObject = map[string]any
+
+// Errors are safe to return to the caller. Never include messages, argument
+// values or an arbitrary client-supplied field name in an error.
+var (
+	errProtocolField   = errors.New("unsupported request field or capability")
+	errProtocolInput   = errors.New("invalid protocol request")
+	errProtocolTool    = errors.New("invalid or unsupported tool definition or history")
+	errProtocolContent = errors.New("invalid or unsupported message content")
+)
+
+// deepProtocol builds only the transport-independent plan. Admission, endpoint,
+// account credentials, headers and timeout policy belong to the caller.
+func deepProtocol(route string, body map[string]any, model string, systemPrompt string) (nativePlan, error) {
+	var zero nativePlan
+	if strings.TrimSpace(model) == "" || body == nil {
+		return zero, errProtocolInput
+	}
+	// conversation_id is a local affinity hint. Never forward it upstream.
+	if v := body["conversation_id"]; v != nil {
+		if _, ok := v.(string); !ok {
+			return zero, errProtocolInput
+		}
+	}
+	fields := "model stream temperature top_p tools tool_choice metadata conversation_id "
+	switch route {
+	case "chat":
+		fields += "messages max_tokens max_completion_tokens stream_options stop seed n top_k min_p frequency_penalty presence_penalty repetition_penalty response_format parallel_tool_calls functions function_call user logprobs top_logprobs logit_bias reasoning_effort reasoningEffort thinking prompt_cache_key cache_retention context_length context_window"
+	case "responses":
+		fields += "input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key truncation"
+	case "messages":
+		fields += "messages system max_tokens stop_sequences thinking output_config top_k"
+	default:
+		return zero, errProtocolField
+	}
+	if !protocolKeys(body, fields) {
+		return zero, errProtocolField
+	}
+	if v := body["model"]; v != nil && strings.TrimSpace(chatString(v)) == "" {
+		return zero, errProtocolInput
+	}
+	stream, ok := body["stream"].(bool)
+	if !ok && body["stream"] != nil {
+		return zero, errProtocolInput
+	}
+	echo := chatString(body["model"])
+	if echo == "" {
+		echo = model
+	}
+	p := nativePlan{Decision: "native", RouteKind: route, Model: model, BilledModel: model, EchoModel: echo, Stream: stream, Plan: protocolObject{"include_usage": true}}
+	out := protocolObject{"model": model, "stream": true, "stream_options": protocolObject{"include_usage": true}}
+	copyProtocolFields(out, body, "temperature top_p")
+	var messages []protocolObject
+	var err error
+	switch route {
+	case "chat":
+		if n := body["n"]; n != nil && !protocolOne(n) {
+			return zero, errProtocolField
+		}
+		copyProtocolFields(out, body, "max_tokens stop seed top_k min_p frequency_penalty presence_penalty repetition_penalty response_format parallel_tool_calls user logprobs top_logprobs logit_bias reasoning_effort reasoningEffort thinking prompt_cache_key cache_retention context_length context_window")
+		if out["max_tokens"] == nil && body["max_completion_tokens"] != nil {
+			out["max_tokens"] = body["max_completion_tokens"]
+		}
+		if opt := body["stream_options"]; opt != nil {
+			m := chatMap(opt)
+			if m == nil || !protocolKeys(m, "include_usage") {
+				return zero, errProtocolField
+			}
+			if v, exists := m["include_usage"]; exists {
+				if _, ok := v.(bool); !ok {
+					return zero, errProtocolInput
+				}
+				p.Plan["include_usage"] = v
+			}
+		}
+		messages, err = protocolChatMessages(body["messages"])
+	case "responses":
+		messages, err = protocolResponses(body, out)
+	case "messages":
+		messages, err = protocolMessages(body, out)
+	}
+	if err != nil {
+		return zero, err
+	}
+	if len(messages) == 0 {
+		return zero, errProtocolInput
+	}
+	if err = protocolTools(route, body, out, p.Plan); err != nil {
+		return zero, err
+	}
+	if err = protocolControls(out, model); err != nil {
+		return zero, err
+	}
+	p.Effort = protocolEffort(out, model)
+	messages, err = protocolHistory(messages, model, p.Effort)
+	if err != nil {
+		return zero, err
+	}
+	if len(messages) == 0 {
+		return zero, errProtocolInput
+	}
+	if messages[0]["role"] != "system" && systemPrompt != "" {
+		messages = append([]protocolObject{{"role": "system", "content": systemPrompt}}, messages...)
+	}
+	out["messages"] = messages
+	var wire bytes.Buffer
+	enc := json.NewEncoder(&wire)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(out); err != nil {
+		return zero, errProtocolInput
+	}
+	p.Upstream.Body = bytes.TrimSuffix(wire.Bytes(), []byte("\n"))
+	p.Upstream.Encoding = "identity"
+	return p, nil
+}
+
+func protocolKeys(m protocolObject, fields string) bool {
+	allowed := " " + fields + " "
+	for k, v := range m {
+		if v != nil && (k == "" || strings.Contains(k, " ") || !strings.Contains(allowed, " "+k+" ")) {
+			return false
+		}
+	}
+	return true
+}
+
+func copyProtocolFields(dst, src protocolObject, fields string) {
+	for _, k := range strings.Fields(fields) {
+		if v := src[k]; v != nil {
+			dst[k] = v
+		}
+	}
+}
+
+func protocolNumber(v any) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case float64:
+		return n, !math.IsNaN(n) && !math.IsInf(n, 0)
+	case json.Number:
+		f, e := n.Float64()
+		return f, e == nil
+	}
+	return 0, false
+}
+func protocolOne(v any) bool { n, ok := protocolNumber(v); return ok && n == 1 }
+
+func protocolControls(out protocolObject, model string) error {
+	for _, k := range []string{"max_tokens", "seed", "top_k", "top_logprobs", "context_length", "context_window", "temperature", "top_p", "min_p", "presence_penalty", "frequency_penalty", "repetition_penalty"} {
+		if v := out[k]; v != nil {
+			n, ok := protocolNumber(v)
+			if !ok {
+				return errProtocolInput
+			}
+			switch k {
+			case "max_tokens", "context_length", "context_window", "top_k", "top_logprobs":
+				if n != math.Trunc(n) || n < 0 || n > math.MaxInt32 || (n == 0 && k != "top_logprobs" && k != "top_k") {
+					return errProtocolInput
+				}
+			case "seed":
+				if n != math.Trunc(n) {
+					return errProtocolInput
+				}
+			case "temperature", "repetition_penalty":
+				if n < 0 {
+					return errProtocolInput
+				}
+			case "top_p", "min_p":
+				if n < 0 || n > 1 {
+					return errProtocolInput
+				}
+			}
+		}
+	}
+	if n, ok := protocolNumber(out["max_tokens"]); ok && n < 16 && strings.HasPrefix(strings.ToLower(model), "gpt-") {
+		out["max_tokens"] = 16
+	}
+	for _, k := range []string{"parallel_tool_calls", "logprobs"} {
+		if _, ok := out[k].(bool); !ok && out[k] != nil {
+			return errProtocolInput
+		}
+	}
+	if stop := out["stop"]; stop != nil {
+		raw := chatList(stop)
+		if s, ok := stop.(string); ok {
+			raw = []any{s}
+		} else if raw == nil {
+			return errProtocolInput
+		}
+		var stops []string
+		for _, v := range raw {
+			s, ok := v.(string)
+			if !ok {
+				return errProtocolInput
+			}
+			if s != "" {
+				stops = append(stops, s)
+			}
+		}
+		if len(stops) > 0 {
+			out["stop"] = stops
+		} else {
+			delete(out, "stop")
+		}
+	}
+	for _, key := range []string{"reasoning_effort", "reasoningEffort"} {
+		if out[key] != nil && strings.TrimSpace(chatString(out[key])) == "" {
+			return errProtocolInput
+		}
+	}
+	if out["reasoning_effort"] != nil && out["reasoningEffort"] != nil {
+		return errProtocolInput
+	}
+	if v := out["thinking"]; v != nil {
+		m := chatMap(v)
+		if !protocolKeys(m, "type budget_tokens") || (m["type"] != "enabled" && m["type"] != "disabled") {
+			return errProtocolField
+		}
+		if b := m["budget_tokens"]; b != nil {
+			n, ok := protocolNumber(b)
+			if !ok || n <= 0 || n != math.Trunc(n) {
+				return errProtocolInput
+			}
+		}
+	}
+	if v := out["response_format"]; v != nil {
+		m := chatMap(v)
+		switch m["type"] {
+		case "text", "json_object":
+		case "json_schema":
+			schema := chatMap(chatMap(m["json_schema"])["schema"])
+			if schema == nil || !protocolLocalRefs(schema, 0) {
+				return errProtocolInput
+			}
+		default:
+			return errProtocolField
+		}
+	}
+	return nil
+}

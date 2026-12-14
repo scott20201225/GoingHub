@@ -25,7 +25,7 @@ import unittest
 from contextlib import ExitStack
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 from _isolated_dirs import isolated_data_dirs  # noqa: E402
 
 _TMP = isolated_data_dirs("wb-privacy-")
@@ -412,14 +412,22 @@ class PostRoutePayloadTest(unittest.TestCase):
 class SourceLevelTest(unittest.TestCase):
     """把「哪个出口该用哪个 hook」钉在源码上，防止将来被人改回去。"""
 
-    def setUp(self):
-        with open(os.path.join(REPO, "wb_proxy.py"), encoding="utf-8") as fh:
-            self.src = fh.read()
+    def _source(self, module):
+        with open(os.path.join(REPO, "backend", module), encoding="utf-8") as fh:
+            return fh.read()
 
     def _body(self, name):
-        start = self.src.index("    def %s(" % name)
-        nxt = self.src.find("\n    def ", start + 1)
-        return self.src[start:nxt if nxt != -1 else len(self.src)]
+        module = {
+            "_chat_nonstream_response": "wb_classic_chat.py",
+            "_responses_nonstream_response": "wb_classic_responses_http.py",
+            "_messages_nonstream_response": "wb_classic_messages_http.py",
+            "_get_v1_usage": "wb_http_models.py",
+            "_json": "wb_http_core.py",
+        }.get(name, "wb_management_http.py")
+        src = self._source(module)
+        start = src.index("    def %s(" % name)
+        nxt = src.find("\n    def ", start + 1)
+        return src[start:nxt if nxt != -1 else len(src)]
 
     def test_the_llm_generation_routes_never_use_the_panel_hook(self):
         # v2 的核心安全属性：模型输出一个字节都不许动。
@@ -462,13 +470,15 @@ class SourceLevelTest(unittest.TestCase):
     def test_the_import_desktop_console_uses_the_text_level_mask(self):
         # CRG 复审点：控制台 stdout 也是一个出口。必须用文本级 _mask_text，
         # 否则「老王(13812345678)」这种昵称内嵌号码会明文打到控制台。
-        i = self.src.index("if args.import_desktop:")
-        seg = self.src[i:i + 700]
+        src = self._source("wb_gateway_cli.py")
+        i = src.index("if args.import_desktop:")
+        seg = src[i:i + 700]
         self.assertIn("_mask_text(account.nickname)", seg)
         self.assertNotIn("_mask_phone(account.nickname)", seg)
 
     def test_the_panel_hook_is_defined_but_json_stays_redaction_free(self):
-        self.assertIn("def _json_panel(self, code, obj):", self.src)
+        self.assertIn("def _json_panel(self, code, obj):",
+                      self._source("wb_http_core.py"))
         json_body = self._body("_json")
         json_body = json_body.split("\n    def ")[0]
         self.assertNotIn("_redact_account_names", json_body)

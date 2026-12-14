@@ -26,12 +26,15 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+BACKEND = os.path.join(ROOT, "backend")
+sys.path.insert(0, BACKEND if os.path.isdir(BACKEND) else ROOT)
+
+from wb_layout import DATA  # noqa: E402
 
 from wb_accounts import Account  # noqa: E402
 
-ACCOUNTS_DIR = os.path.join(ROOT, "accounts")
-BASELINE = os.path.join(ROOT, "usage", "credit-baseline.json")
+ACCOUNTS_DIR = os.getenv("ACCOUNTS_DIR") or str(DATA / "accounts")
+BASELINE = os.path.join(os.getenv("WB_PROXY_USAGE_DIR") or DATA / "usage", "credit-baseline.json")
 SKIP = {"settings.json", "model.json", "active_realm.json"}
 #: 上游计费入账的延迟（实测 ~2 分钟），check 时用它决定要不要提示"再等等"。
 SETTLE_SECONDS = 180
@@ -57,7 +60,7 @@ def live_balances():
 
 
 def completed_tasks():
-    path = os.path.join(ROOT, "media", "tasks.json")
+    path = os.path.join(os.getenv("WB_MEDIA_DIR") or DATA / "media", "tasks.json")
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as fh:

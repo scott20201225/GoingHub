@@ -1,0 +1,321 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
+)
+
+func providerFixture(t *testing.T, realm string, handler http.HandlerFunc) (*gateway, dispatch.Account) {
+	t.Helper()
+	s := httptest.NewServer(handler)
+	t.Cleanup(s.Close)
+	g := &gateway{upstream: newUpstreamTransport()}
+	t.Cleanup(g.upstream.CloseIdleConnections)
+	var signing map[string]string
+	if realm == "codearts" {
+		signing = map[string]string{"access_key_id": "fixture-ak", "secret_access_key": "fixture-sk", "security_token": "fixture-token"}
+	}
+	return g, dispatch.Account{Signing: signing, UID: "fixture", Realm: realm, Enabled: true, URL: s.URL + "/exact?fixture=1", Headers: map[string]string{
+		"Authorization": "Bearer synthetic", "X-WB-Internal-Token": "never", "X-Model": "fixture",
+	}}
+}
+
+func providerInput(t *testing.T, raw string) providerObject {
+	t.Helper()
+	var v providerObject
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+const providerChatFixture = `{"messages":[{"role":"user","content":"hi"}]}`
+
+func TestDeepProviderCodeArts(t *testing.T) {
+	var calls atomic.Int32
+	g, a := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.RequestURI() != "/exact?fixture=1" || r.Method != "POST" || !strings.HasPrefix(r.Header.Get("Authorization"), "SDK-HMAC-SHA256 Access=fixture-ak, ") || strings.Contains(r.Header.Get("Authorization"), "chat-id") || r.Header.Get("X-Security-Token") != "fixture-token" || r.Header.Get("X-WB-Internal-Token") != "" || r.Header.Get("X-Client-Secret") != "" {
+			t.Error("wrong target or credentials")
+		}
+		var in providerObject
+		if json.NewDecoder(r.Body).Decode(&in) != nil {
+			t.Error("invalid JSON")
+			return
+		}
+		id := providerHash("codearts:hi")
+		if in["model"] != "glm" || in["stream"] != true || in["tool_stream"] != true || in["prompt_cache_key"] != id || in["chat_id"] != id || r.Header.Get("Chat-Id") != id || r.Header.Get("Session-Id") != providerHash("codearts-session:"+id) {
+			t.Error("invalid CodeArts request")
+		}
+		if in["tool_choice"] != "required" || len(chatList(in["tools"])) != 1 || in["max_tokens"] != float64(123) {
+			t.Error("tool/limit mapping")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"text\":\"你\",\"prompt_tokens\":3,\"completion_tokens\":1}\r\n"+
+			"data: {\"text\":\"你好\",\"prompt_tokens\":3,\"completion_tokens\":2,\"credit\":0.123456}\n"+
+			"data: {\"text\":\"[DONE]\",\"error_code\":\"0\"}\n")
+	})
+	body := providerInput(t, `{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"a"},{"name":"b"}],"tool_choice":{"type":"function","function":{"name":"b"}},"max_completion_tokens":123}`)
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	req.Header.Set("X-Client-Secret", "never")
+	w := httptest.NewRecorder()
+	usage, status, err := g.deepProvider(w, req, a, "chat", body, "glm")
+	if err != nil || status != 200 || usage["total_tokens"] != float64(5) || usage["credit"] != 0.123456 || calls.Load() != 1 {
+		t.Fatalf("status=%d err=%v usage=%v", status, err, usage)
+	}
+	if !strings.Contains(w.Body.String(), `"content":"你好"`) || !strings.Contains(w.Body.String(), `"model":"glm"`) {
+		t.Fatal(w.Body.String())
+	}
+	if len(chatList(body["tools"])) != 2 || body["stream"] != nil {
+		t.Fatal("input mutated")
+	}
+}
+
+func TestDeepProviderRaccoonProtocols(t *testing.T) {
+	for _, tc := range []struct{ route, input, jsonMarker, terminal string }{
+		{"chat", providerChatFixture, `"content":"hello"`, "data: [DONE]"},
+		{"responses", `{"instructions":"sys","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}],"max_output_tokens":30}`, `"output_text":"hello"`, "event: response.completed"},
+		{"messages", `{"system":[{"type":"text","text":"sys"}],"messages":[{"role":"user","content":"hi"}],"max_tokens":30}`, `"text":"hello"`, "event: message_stop"},
+	} {
+		for _, stream := range []bool{false, true} {
+			name := tc.route + "/json"
+			if stream {
+				name = tc.route + "/stream"
+			}
+			t.Run(name, func(t *testing.T) {
+				g, a := providerFixture(t, "raccoon", func(w http.ResponseWriter, r *http.Request) {
+					var in providerObject
+					if json.NewDecoder(r.Body).Decode(&in) != nil {
+						t.Error("bad body")
+						return
+					}
+					if in["stream"] != true || in["title"] != nil || in["temperature"] != nil || r.Header.Get("X-Raccoon-Title") != "fixture" {
+						t.Error("Raccoon request mismatch")
+					}
+					msgs := chatList(in["messages"])
+					if len(msgs) == 0 || chatMap(msgs[len(msgs)-1])["content"] != "hi" {
+						t.Error("user message missing")
+					}
+					if tc.route != "chat" && (len(msgs) != 2 || chatMap(msgs[0])["content"] != "sys" || in["max_tokens"] != float64(2048)) {
+						t.Error("system or token limit mismatch")
+					}
+					w.Header().Set("Content-Type", "text/event-stream")
+					io.WriteString(w, ": heartbeat\r\n\r\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"<thinking>reason</thinking>\"}}]}\r\n\r\n"+
+						"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\n"+
+						"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18,\"prompt_tokens_details\":{\"cached_tokens\":4}}}\n\ndata: [DONE]\n\n")
+				})
+				body := providerInput(t, tc.input)
+				body["title"] = "fixture"
+				body["temperature"] = 0.5
+				body["stream"] = stream
+				w := httptest.NewRecorder()
+				usage, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, tc.route, body, "sn-model")
+				if err != nil || status != 200 || usage["total_tokens"] != float64(18) || usage["cached_tokens"] != float64(4) {
+					t.Fatalf("%d %v %v", status, err, usage)
+				}
+				got := w.Body.String()
+				if strings.Contains(got, "<thinking>") || !strings.Contains(got, "hello") {
+					t.Fatal(got)
+				}
+				if stream {
+					if !w.Flushed || strings.Count(got, tc.terminal) != 1 {
+						t.Fatal(got)
+					}
+				} else if !json.Valid(w.Body.Bytes()) || !strings.Contains(got, tc.jsonMarker) {
+					t.Fatal(got)
+				}
+			})
+		}
+	}
+}
+
+func TestDeepProviderEmbeddings(t *testing.T) {
+	for _, tc := range []struct {
+		reply  string
+		status int
+	}{
+		{`{"data":[{"index":1,"embedding":[0,1]},{"index":0,"embedding":[1,0]}],"usage":{"prompt_tokens":4,"credit":0.25}}`, 200},
+		{`{"data":[{"index":1,"embedding":[1]},{"index":1,"embedding":[0]}]}`, 502},
+		{`{"data":[[1],[2,3]]}`, 502},
+		{`{"data":[[1],["bad"]]}`, 502},
+		{`{"data":[[1]]}`, 502},
+		{`{"code":11351,"msg":"private"}`, 404},
+	} {
+		g, a := providerFixture(t, "cn", func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			if string(raw) != `{"input":["first","second"],"model":"bge-m3"}` {
+				t.Error("unexpected embeddings payload")
+			}
+			io.WriteString(w, tc.reply)
+		})
+		w := httptest.NewRecorder()
+		usage, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "embeddings", providerInput(t, `{"input":[" first ","second"]}`), "bge-m3")
+		if status != tc.status || (err == nil) != (status == 200) {
+			t.Fatalf("%d %v", status, err)
+		}
+		if err != nil {
+			if w.Body.Len() != 0 || w.Header().Get("Content-Type") != "" {
+				t.Error("premature output")
+			}
+			continue
+		}
+		if usage["total_tokens"] != float64(4) || usage["credit"] != 0.25 || !strings.Contains(w.Body.String(), `"embedding":[1,0],"index":0`) {
+			t.Fatal(w.Body.String())
+		}
+	}
+}
+
+func TestDeepProviderFailureBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		code    int
+		wire    string
+		want    int
+		written bool
+	}{
+		{"redirect", 307, "", 502, false}, {"limit", 429, "secret", 429, false},
+		{"embedded", 200, "data: {\"error_code\":\"CREDIT_EXHAUSTED\",\"message\":\"secret\"}\n\n", 429, false},
+		{"badjson", 200, "data: {oops}\n\n", 502, false},
+		{"empty", 200, "data: [DONE]\n\n", 502, false},
+		{"truncated", 200, "data: {\"delta\":{\"content\":\"hello\"},\"usage\":{\"total_tokens\":7}}\n\n", 200, true},
+		{"late", 200, "data: {\"delta\":{\"content\":\"hello\"}}\n\ndata: {\"error\":{\"message\":\"secret\"},\"usage\":{\"total_tokens\":7}}\n\n", 200, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			g, a := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Location", "/again")
+				w.WriteHeader(tc.code)
+				io.WriteString(w, tc.wire)
+			})
+			w := httptest.NewRecorder()
+			body := providerInput(t, providerChatFixture)
+			body["stream"] = true
+			usage, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "chat", body, "glm")
+			if err == nil || status != tc.want || (w.Body.Len() > 0) != tc.written || calls.Load() != 1 {
+				t.Fatalf("%d %v %d %s", status, err, calls.Load(), w.Body.String())
+			}
+			if strings.Contains(err.Error()+w.Body.String(), "secret") || strings.Contains(w.Body.String(), "[DONE]") {
+				t.Error("leaked payload or false success")
+			}
+			if tc.written && usage["total_tokens"] != float64(7) {
+				t.Fatal(usage)
+			}
+		})
+	}
+}
+
+type providerHold struct {
+	*httptest.ResponseRecorder
+	final []byte
+	mime  string
+}
+
+func (w *providerHold) ProviderFinal(data []byte, mime string) { w.final = data; w.mime = mime }
+
+func TestDeepProviderProxyJSONAndHold(t *testing.T) {
+	g, a := providerFixture(t, "raccoon", func(w http.ResponseWriter, r *http.Request) {
+		if !r.URL.IsAbs() || r.URL.Path != "/configured" {
+			t.Error("missing explicit proxy")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"total_tokens":4}}`)
+	})
+	a.Proxy = strings.Split(a.URL, "/exact")[0]
+	a.URL = "http://127.0.0.1:1/configured"
+	w := &providerHold{ResponseRecorder: httptest.NewRecorder()}
+	usage, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "chat", providerInput(t, providerChatFixture), "sn-model")
+	if err != nil || status != 200 || usage["total_tokens"] != float64(4) || w.Body.Len() != 0 || !strings.Contains(string(w.final), "fixture") || !strings.HasPrefix(w.mime, "application/json") {
+		t.Fatalf("%v %d %v", err, status, usage)
+	}
+}
+
+type providerFailWriter struct{ *httptest.ResponseRecorder }
+
+func (w providerFailWriter) Write([]byte) (int, error) { return 0, errors.New("disconnected") }
+
+func TestDeepProviderClientCancellation(t *testing.T) {
+	closed := make(chan struct{})
+	g, a := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		defer close(closed)
+		io.ReadAll(r.Body)
+		io.WriteString(w, "data: {\"delta\":{\"content\":\"hello\"}}\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+			t.Error("orphaned upstream")
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req := httptest.NewRequest("POST", "/", nil).WithContext(ctx)
+	body := providerInput(t, providerChatFixture)
+	body["stream"] = true
+	_, status, err := g.deepProvider(providerFailWriter{httptest.NewRecorder()}, req, a, "chat", body, "glm")
+	if status != 200 || !errors.Is(err, errClient) {
+		t.Fatalf("%d %v", status, err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("upstream not cancelled")
+	}
+}
+
+func TestCodeArtsModeration(t *testing.T) {
+	const rejection = `{"error_code":"InferHub.ModelArts.81011.403","error_msg":"private diagnostic"}`
+	for _, tc := range []struct {
+		name             string
+		http             int
+		mime, wire       string
+		status           int
+		blocked, started bool
+	}{
+		{"http", 403, "application/json", rejection, 403, true, false},
+		{"http400", 400, "application/json", rejection, 403, true, false},
+		{"numeric", 200, "application/json", "{\"code\":81011}", 403, true, false},
+		{"nested", 200, "application/json", "{\"error\":{\"code\":\"81011\"}}", 403, true, false},
+		{"sse", 200, "text/event-stream", "data: " + rejection + "\n\n", 403, true, false},
+		{"event", 200, "text/event-stream", "event: error\ndata: " + rejection + "\n\n", 403, true, false},
+		{"late", 200, "text/event-stream", "data: {\"delta\":{\"content\":\"hello\"}}\n\ndata: " + rejection + "\n\n", 403, true, true},
+		{"ordinary", 403, "application/json", "{\"code\":\"access-denied\"}", 403, false, false},
+		{"different", 200, "application/json", "{\"error_code\":\"1810112\"}", 502, false, false},
+		{"text", 200, "application/json", "{\"error_msg\":\"81011\",\"code\":\"other\"}", 502, false, false},
+		{"other-event", 200, "text/event-stream", "event: error\ndata: {\"text\":\"private diagnostic\"}\n\n", 502, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			g, a := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", tc.mime)
+				w.WriteHeader(tc.http)
+				io.WriteString(w, tc.wire)
+			})
+			body := providerInput(t, providerChatFixture)
+			body["stream"] = true
+			w := httptest.NewRecorder()
+			_, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "chat", body, "glm")
+			if status != tc.status || err == nil || errors.Is(err, errContentBlocked) != tc.blocked || calls.Load() != 1 || (w.Body.Len() > 0) != tc.started {
+				t.Fatalf("status %d err %v calls %d bytes %d", status, err, calls.Load(), w.Body.Len())
+			}
+			if strings.Contains(w.Body.String()+err.Error(), "private diagnostic") || strings.Contains(w.Body.String(), "[DONE]") {
+				t.Fatal("leak or false success")
+			}
+		})
+	}
+	p := newProviderStream(strings.NewReader(rejection), "raccoon", "application/json")
+	if _, err := io.ReadAll(p); err == nil || p.blocked || p.status != 502 {
+		t.Fatal("classified another provider as CodeArts")
+	}
+}

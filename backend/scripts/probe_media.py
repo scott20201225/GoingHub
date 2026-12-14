@@ -36,6 +36,10 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BACKEND = os.path.join(ROOT, "backend")
+sys.path.insert(0, BACKEND if os.path.isdir(BACKEND) else ROOT)
+
+from wb_layout import DATA  # noqa: E402
 KEY = "sk-media-probe"
 
 #: 单项预估成本（积分）。数字来自 2026-11-01 的真实验收，与 dsh 的实测一致。
@@ -85,7 +89,7 @@ class Instance(object):
         })
         self._log_file = open(self.log_path, "w", encoding="utf-8", errors="replace")
         self.proc = subprocess.Popen(
-            [sys.executable, os.path.join(ROOT, "wb_proxy.py"),
+            [sys.executable, "-X", "utf8", os.path.join(BACKEND if os.path.isdir(BACKEND) else ROOT, "wb_proxy.py"),
              "--port", str(self.port), "--api-key", KEY],
             cwd=ROOT, env=env, stdout=self._log_file, stderr=subprocess.STDOUT)
         deadline = time.time() + timeout
@@ -194,7 +198,7 @@ def probe_image(inst):
                   % (len(raw), magic,
                      "PNG" if raw.startswith(b"\x89PNG") else
                      "JPEG" if raw.startswith(b"\xff\xd8\xff") else "未知"))
-            out_dir = os.path.join(ROOT, "media", "probe")
+            out_dir = os.path.join(os.getenv("WB_MEDIA_DIR") or DATA / "media", "probe")
             os.makedirs(out_dir, exist_ok=True)
             out_path = os.path.join(out_dir, "probe-image-%d.png"
                                     % int(time.time()))
@@ -252,7 +256,7 @@ def probe_video(inst, model, seconds):
             print("  产物 %d 字节 · 魔数 %s · %s"
                   % (len(raw), raw[:12].hex(),
                      "mp4" if b"ftyp" in raw[:12] else "未知"))
-            out_dir = os.path.join(ROOT, "media", "probe")
+            out_dir = os.path.join(os.getenv("WB_MEDIA_DIR") or DATA / "media", "probe")
             os.makedirs(out_dir, exist_ok=True)
             out_path = os.path.join(out_dir, "%s.mp4" % task_id)
             with open(out_path, "wb") as handle:
@@ -295,7 +299,7 @@ def main(argv=None):
                         help="用越界参数验 REJECTED 链路（零成本）")
     parser.add_argument("--all", action="store_true", help="目录 + 图 + 视频")
     parser.add_argument("--yes", action="store_true", help="确认执行并承担积分消耗")
-    parser.add_argument("--accounts", default=os.path.join(ROOT, "accounts"),
+    parser.add_argument("--accounts", default=os.getenv("ACCOUNTS_DIR") or str(DATA / "accounts"),
                         help="账号目录（默认仓库下的 accounts/，会被复制使用）")
     args = parser.parse_args(argv)
 

@@ -1,0 +1,168 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+func refreshProxyContext(ctx context.Context, raw string) (context.Context, error) {
+	if raw == "" {
+		return context.WithValue(ctx, proxyContextKey{}, (*url.URL)(nil)), nil
+	}
+	// Require a canonical slot/legacy proxy URL. In particular, never allow an
+	// invalid proxy to silently become a direct connection.
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		u.Path != "" && u.Path != "/" || strings.ContainsAny(raw, "#\r\n\t ") || strings.HasSuffix(u.Host, ":") {
+		return nil, errRefreshProxy
+	}
+	if strings.Contains(u.Hostname(), ":") && net.ParseIP(u.Hostname()) == nil {
+		return nil, errRefreshProxy
+	}
+	if port := u.Port(); port != "" {
+		n, e := strconv.ParseUint(port, 10, 16)
+		if e != nil || n == 0 {
+			return nil, errRefreshProxy
+		}
+	} else if u.Scheme == "socks5" || u.Scheme == "socks5h" {
+		return nil, errRefreshProxy
+	}
+	proxy, ok := withUpstreamProxy(ctx, raw)
+	if !ok {
+		return nil, errRefreshProxy
+	}
+	return proxy, nil
+}
+
+type refreshJWTClaims struct {
+	Sub, Iss   string
+	Exp        json.RawMessage
+	Enterprise string `json:"enterprise_id"`
+}
+
+// Claims only constrain identity and expiry. TLS authenticates the issuing endpoint.
+func refreshClaims(token string) (refreshJWTClaims, bool) {
+	var claims refreshJWTClaims
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[0] == "" || parts[2] == "" {
+		return claims, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil || !utf8.Valid(raw) || !unambiguousJSON(raw) || json.Unmarshal(raw, &claims) != nil {
+		return refreshJWTClaims{}, false
+	}
+	return claims, true
+}
+
+func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr http.RoundTripper) (string, string, int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return "", "", 0, err
+	}
+	ctx, err := refreshProxyContext(ctx, proxy)
+	if err != nil {
+		return "", "", 0, err
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("WB_TLS_FINGERPRINT")), "node") {
+		return "", "", 0, errRefreshProxy
+	}
+	var base, domain, origin, ua, source, lang string
+	switch a.Realm {
+	case "cn":
+		base = "https://copilot.tencent.com"
+		switch strings.TrimRight(strings.TrimSpace(os.Getenv("WB_CN_CHAT_UPSTREAM")), "/") {
+		case "", base:
+		case "https://www.workbuddy.cn":
+			base = "https://www.workbuddy.cn"
+		default:
+			return "", "", 0, errRefreshProxy
+		}
+		domain, origin, ua, source, lang = "copilot.tencent.com", "https://www.codebuddy.cn", "WorkBuddy/5.11.3", "workbuddy", "zh-CN"
+	case "intl":
+		base = "https://www.workbuddy.ai"
+		domain, origin, ua, source, lang = "www.workbuddy.ai", base, "WorkBuddy/5.11.7", "plugin", "en-US"
+	default:
+		return "", "", 0, errRefreshAccount
+	}
+	if a.Domain != "" {
+		domain = a.Domain
+	}
+	if !refreshHeader(domain) || a.EnterpriseID != "" && !refreshHeader(a.EnterpriseID) {
+		return "", "", 0, errRefreshAccount
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v2/plugin/auth/token/refresh", strings.NewReader("{}"))
+	if err != nil {
+		return "", "", 0, errRefreshRemote
+	}
+	req.GetBody = nil
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Referer", origin+"/")
+	req.Header.Set("X-Refresh-Token", a.RefreshToken)
+	req.Header.Set("X-Auth-Refresh-Source", source)
+	req.Header.Set("X-User-Id", a.UID)
+	req.Header.Set("X-Domain", domain)
+	req.Header.Set("X-CodeBuddy-Request", "1")
+	req.Header.Set("Accept-Language", lang)
+	if a.EnterpriseID != "" {
+		req.Header.Set("X-Enterprise-Id", a.EnterpriseID)
+	}
+	// One exchange, no Client redirect policy, no retries on ambiguous failures.
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", "", 0, ctx.Err()
+		}
+		return "", "", 0, errRefreshRemote
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", "", 0, errRefreshRemote
+	}
+	const limit = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	var envelope struct{ Data json.RawMessage }
+	if err != nil || len(raw) > limit || !utf8.Valid(raw) || !unambiguousJSON(raw) || json.Unmarshal(raw, &envelope) != nil {
+		return "", "", 0, errRefreshRemote
+	}
+	type credentials struct {
+		AccessToken, RefreshToken string
+		Data                      json.RawMessage
+	}
+	var result credentials
+	if json.Unmarshal(envelope.Data, &result) != nil {
+		return "", "", 0, errRefreshRemote
+	}
+	if len(result.Data) > 0 {
+		nested := result.Data
+		result = credentials{}
+		if json.Unmarshal(nested, &result) != nil {
+			return "", "", 0, errRefreshRemote
+		}
+	}
+	claims, ok := refreshClaims(result.AccessToken)
+	sub, exp, enterprise := claims.Sub, localEpoch(claims.Exp), claims.Enterprise
+	if hint := diskRealmHint(claims.Iss); hint != "" && hint != a.Realm {
+		return "", "", 0, errRefreshRemote
+	}
+	if !ok || !refreshHeader(result.AccessToken) || staticKey(result.AccessToken) || sub != "" && sub != a.UID ||
+		enterprise != "" && a.EnterpriseID != "" && enterprise != a.EnterpriseID || exp <= time.Now().Unix() ||
+		result.RefreshToken != "" && !refreshHeader(result.RefreshToken) {
+		return "", "", 0, errRefreshRemote
+	}
+	return result.AccessToken, result.RefreshToken, exp, nil
+}
