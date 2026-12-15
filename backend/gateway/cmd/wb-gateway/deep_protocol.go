@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -22,29 +24,49 @@ var (
 // deepProtocol builds only the transport-independent plan. Admission, endpoint,
 // account credentials, headers and timeout policy belong to the caller.
 func deepProtocol(route string, body map[string]any, model string, systemPrompt string) (nativePlan, error) {
+	return deepProtocolPolicy(route, body, model, &deepPolicy{Prompt: systemPrompt})
+}
+
+func deepProtocolPolicy(route string, body map[string]any, model string, policy *deepPolicy) (nativePlan, error) {
+	if policy == nil {
+		return nativePlan{}, errProtocolInput
+	}
+	if policy.ReplacePrompt {
+		body = maps.Clone(body)
+		removeSystem(body)
+	}
 	var zero nativePlan
 	if strings.TrimSpace(model) == "" || body == nil {
 		return zero, errProtocolInput
 	}
-	// conversation_id is a local affinity hint. Never forward it upstream.
-	if v := body["conversation_id"]; v != nil {
-		if _, ok := v.(string); !ok {
-			return zero, errProtocolInput
-		}
-	}
-	fields := "model stream temperature top_p tools tool_choice metadata conversation_id "
+	fields := "model stream temperature top_p tools tool_choice metadata conversation_id session_id service_tier "
 	switch route {
 	case "chat":
-		fields += "messages max_tokens max_completion_tokens stream_options stop seed n top_k min_p frequency_penalty presence_penalty repetition_penalty response_format parallel_tool_calls functions function_call user logprobs top_logprobs logit_bias reasoning_effort reasoningEffort thinking prompt_cache_key cache_retention context_length context_window"
+		fields += "reasoning enable_thinking safety_identifier modalities messages max_tokens max_completion_tokens stream_options stop seed n top_k min_p frequency_penalty presence_penalty repetition_penalty response_format parallel_tool_calls functions function_call user logprobs top_logprobs logit_bias reasoning_effort reasoningEffort thinking prompt_cache_key cache_retention context_length context_window store prompt_cache_retention"
 	case "responses":
-		fields += "input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key truncation"
+		fields += "background safety_identifier client_metadata max_tool_calls input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key prompt_cache_retention truncation"
 	case "messages":
-		fields += "messages system max_tokens stop_sequences thinking output_config top_k"
+		fields += "speed cache_control context_management messages system max_tokens stop_sequences thinking output_config top_k"
 	default:
 		return zero, errProtocolField
 	}
 	if !protocolKeys(body, fields) {
 		return zero, errProtocolField
+	}
+	if v := body["store"]; v != nil {
+		if _, ok := v.(bool); !ok {
+			return zero, errProtocolField
+		}
+	}
+	if v := body["prompt_cache_retention"]; v != nil {
+		if s, ok := v.(string); !ok || strings.TrimSpace(s) == "" {
+			return zero, errProtocolField
+		}
+	}
+	if v := body["client_metadata"]; v != nil {
+		if chatMap(v) == nil {
+			return zero, errProtocolField
+		}
 	}
 	if v := body["model"]; v != nil && strings.TrimSpace(chatString(v)) == "" {
 		return zero, errProtocolInput
@@ -59,9 +81,15 @@ func deepProtocol(route string, body map[string]any, model string, systemPrompt 
 	}
 	p := nativePlan{Decision: "native", RouteKind: route, Model: model, BilledModel: model, EchoModel: echo, Stream: stream, Plan: protocolObject{"include_usage": true}}
 	out := protocolObject{"model": model, "stream": true, "stream_options": protocolObject{"include_usage": true}}
+	if err := protocolHints(route, body, out); err != nil {
+		return zero, err
+	}
 	copyProtocolFields(out, body, "temperature top_p")
 	var messages []protocolObject
 	var err error
+	if err = protocolTools(route, body, out, p.Plan); err != nil {
+		return zero, err
+	}
 	switch route {
 	case "chat":
 		if n := body["n"]; n != nil && !protocolOne(n) {
@@ -85,7 +113,7 @@ func deepProtocol(route string, body map[string]any, model string, systemPrompt 
 		}
 		messages, err = protocolChatMessages(body["messages"])
 	case "responses":
-		messages, err = protocolResponses(body, out)
+		messages, err = protocolResponses(body, out, chatMap(p.Plan["namespace_map"]))
 	case "messages":
 		messages, err = protocolMessages(body, out)
 	}
@@ -95,22 +123,26 @@ func deepProtocol(route string, body map[string]any, model string, systemPrompt 
 	if len(messages) == 0 {
 		return zero, errProtocolInput
 	}
-	if err = protocolTools(route, body, out, p.Plan); err != nil {
-		return zero, err
-	}
 	if err = protocolControls(out, model); err != nil {
 		return zero, err
 	}
+	protocolPolicyEffort(out, model, policy, body)
 	p.Effort = protocolEffort(out, model)
 	messages, err = protocolHistory(messages, model, p.Effort)
 	if err != nil {
 		return zero, err
 	}
+	messages = sanitizeProtocolMessages(messages)
 	if len(messages) == 0 {
 		return zero, errProtocolInput
 	}
-	if messages[0]["role"] != "system" && systemPrompt != "" {
-		messages = append([]protocolObject{{"role": "system", "content": systemPrompt}}, messages...)
+	if policy.Prompt != "" && (policy.AppendPrompt || messages[0]["role"] != "system") {
+		at := 0
+		// Developer messages have already been normalized to system.
+		for at < len(messages) && messages[at]["role"] == "system" {
+			at++
+		}
+		messages = slices.Insert(messages, at, protocolObject{"role": "system", "content": policy.Prompt})
 	}
 	out["messages"] = messages
 	var wire bytes.Buffer

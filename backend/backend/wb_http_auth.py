@@ -1,6 +1,8 @@
 """RequestAuth mixin for the public gateway. See wb_proxy for runtime composition."""
 
 from urllib.parse import urlparse, parse_qs
+import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -63,7 +65,16 @@ class RequestAuth:
         """True when the request carries a right key (or no key is needed)."""
         # An authenticated panel session also unlocks the management APIs,
         # so the browser never has to keep the API key in localStorage.
-        if self._panel_ok():
+        #
+        # Deliberately the strict check, not _panel_ok(): the loopback trust
+        # added there is for the local dashboard only. Letting it satisfy
+        # _key_ok() would let any local process call the inference endpoints
+        # without an API key.
+        try:
+            token = self._panel_token()
+        except AttributeError:
+            token = ""
+        if app.PANEL.valid(token):
             return True
         if getattr(getattr(self, 'server', None), 'managed_panel', False) is True:
             # Inference keys belong to the Go listener. Never fall through
@@ -182,6 +193,12 @@ class RequestAuth:
     def _authorized(self):
         if self._key_ok():
             return True
+        if os.environ.get("WB_PANEL_LOOPBACK_OPEN", "").strip().lower() in ("1", "on", "true", "yes"):
+            path = self.path.split("?", 1)[0]
+            catalog = self.command == "GET" and path in (
+                "/models", "/v1/models", "/v1/media/models", "/v1/media/tasks", "/v1/balance-summary")
+            if (self._is_panel_route(path) or catalog) and self._panel_ok():
+                return True
         # Say how a key must be presented, so a key that merely looks identical
         # (masked copy, trailing whitespace) is diagnosable straight from the
         # client error. Deliberately does not echo key names or values.
@@ -259,6 +276,21 @@ class RequestAuth:
         return token
 
     def _panel_ok(self):
+        if os.environ.get("WB_PANEL_LOOPBACK_OPEN", "").strip().lower() in ("1", "on", "true", "yes"):
+            peer = (getattr(self, "client_address", None) or ("",))[0]
+            # _accept_hybrid_request has already authenticated the hop, replaced
+            # client_address with the public peer and removed IPC headers.
+            if getattr(app, "_HYBRID_IPC_TOKEN", None) and self.client_address[1] != 0:
+                peer = None
+            if peer in ("127.0.0.1", "::1") and not any(
+                    self.headers.get(k) for k in ("Forwarded", "X-Forwarded-For", "X-Real-IP")):
+                host = (self.headers.get("Host") or "").strip().lower()
+                origin = (self.headers.get("Origin") or "").strip().lower()
+                site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                if (re.fullmatch(r"(?:localhost|127[.]0[.]0[.]1|\[::1\])(?::[0-9]{1,5})?", host)
+                        and (not origin or origin == "http://" + host)
+                        and site in ("", "same-origin", "none")):
+                    return True
         return app.PANEL.valid(self._panel_token())
 
     @staticmethod

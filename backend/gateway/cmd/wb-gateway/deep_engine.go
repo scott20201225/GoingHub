@@ -25,13 +25,18 @@ import (
 // managed mode the supervisor only
 // publishes policy changes; no request or billing decision is sent to it.
 type deepPolicy struct {
-	Guards       creditScopes `json:"credit_guard,omitempty"`
-	zone         *time.Location
-	daily        map[string]dailyGuard
-	Renew        map[string]int64           `json:"renew"`
-	MediaBudgets map[string]deepMediaBudget `json:"media_budgets"`
-	AccountsDir  string                     `json:"accounts_dir"`
-	local        *autonomy
+	routingPolicy
+	AppendPrompt                           bool
+	EffortAliases                          map[string]string
+	ModelEfforts                           map[string]string
+	AutoTrim, ContextGuard, RetryTransient bool
+	Guards                                 creditScopes `json:"credit_guard,omitempty"`
+	zone                                   *time.Location
+	daily                                  map[string]dailyGuard
+	Renew                                  map[string]int64           `json:"renew"`
+	MediaBudgets                           map[string]deepMediaBudget `json:"media_budgets"`
+	AccountsDir                            string                     `json:"accounts_dir"`
+	local                                  *autonomy
 
 	Profiles        map[string]string              `json:"profiles"`
 	IntlModels      map[string]string              `json:"intl_models"`
@@ -41,6 +46,7 @@ type deepPolicy struct {
 	Default       string                       `json:"default_realm"`
 	Aliases       map[string]string            `json:"aliases"`
 	Prompt        string                       `json:"prompt"`
+	MaxPayloadMB  int                          `json:"max_payload_mb,omitempty"`
 	ReplacePrompt bool                         `json:"replace_prompt"`
 	Features      map[string]bool              `json:"features"`
 	Settings      string                       `json:"settings"`
@@ -49,6 +55,7 @@ type deepPolicy struct {
 	Deny          []string                     `json:"deny"`
 	Since         int64                        `json:"since"`
 	Headers       map[string]map[string]string `json:"media_headers"`
+	Upstream      deepUpstreamTimeouts         `json:"upstream,omitempty"`
 }
 type deepEngine struct {
 	renewMu      sync.Mutex
@@ -310,6 +317,10 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		return
 	}
 	secret := deepSecret(r)
+	historySecret := secret
+	if uid, _ := r.Context().Value(pinnedAccount{}).(string); uid != "" {
+		historySecret += "\x00" + uid
+	}
 	if secret == "" {
 		reject(401, "missing API key")
 		return
@@ -327,7 +338,14 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		reject(415, "unsupported encoding")
 		return
 	}
-	limit := int64(maxFrame)
+	// PATCHED-BY-OPS (2026-12-15): chat used to share maxFrame (2 MiB), which
+	// rejected every long CodeArts conversation before the provider saw it.
+	// Chat now gets its own larger cap; the payload is still shrunk to the
+	// provider's real tolerance by trimProviderPayload before it is sent.
+	limit := int64(maxChatBody)
+	if p.MaxPayloadMB > 0 && p.MaxPayloadMB <= 256 {
+		limit = int64(p.MaxPayloadMB) << 20
+	}
 	if !chat {
 		limit = 32 << 20
 	}
@@ -345,10 +363,21 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 	}
 	if routeName == "responses" {
-		body, err = g.resumeHistory(secret, body)
+		body, err = g.resumeHistory(historySecret, body)
 		if err != nil {
 			reject(400, "invalid or expired previous_response_id")
 			return
+		}
+	}
+	// PATCHED-BY-OPS (2026-12-15): trim the conversation at the ingress,
+	// before the account is selected, so the rule covers every exit
+	// (cn/intl via deepProtocol AND codearts/raccoon via deepProvider) instead
+	// of only the provider branch. The provider-level call inside deepProvider
+	// stays as a second line of defence: providerMessages re-shapes the body
+	// and can grow it again.
+	if chat && len(raw) > maxProviderBytes && goOption("AUTO_TRIM", p.AutoTrim) {
+		if trimmed, dropped := trimChatBody(body); trimmed {
+			logTrim(routeName, chatString(body["model"]), dropped)
 		}
 	}
 	requested := strings.TrimSpace(chatString(body["model"]))
@@ -363,6 +392,10 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			return
 		}
 	}
+	if requested == "" && routeName == "chat" && body["model"] == nil {
+		requested = "hy4-preview"
+		body["model"] = requested
+	}
 	model := requested
 	if target := p.Aliases[strings.ToLower(model)]; target != "" {
 		model = target
@@ -372,7 +405,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		return
 	}
 	videoRead := routeName == "video" && strings.HasPrefix(strings.TrimPrefix(r.URL.Path, "/v1"), "/videos/")
-	var owner string
+	owner, _ := r.Context().Value(pinnedAccount{}).(string)
 	if videoRead {
 		owner, model = deepMediaVideoTarget(d, r)
 		if owner == "" {
@@ -386,6 +419,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	}
 	var cfg dispatch.Config
 	var input dispatch.Input
+	candidateIndex := 0
+	var candidates []string
 	initialModel := model
 	initialAlias := p.Aliases[strings.ToLower(requested)]
 	load := func() (dispatch.Config, dispatch.Input, error) {
@@ -405,6 +440,23 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 		model = initialModel
 		cfg = p.Config
+		if !chat {
+			cfg.KeyFallback = nil
+		}
+		realm := r.Header.Get("X-Realm")
+		if realm == "" {
+			realm = r.URL.Query().Get("realm")
+		}
+		if chat {
+			candidates = routeCandidates(p, cfg, secret, requested, realm)
+			if candidateIndex >= len(candidates) {
+				return dispatch.Config{}, dispatch.Input{}, dispatch.ErrPolicyUpdating
+			}
+			realm = candidates[candidateIndex]
+			model = routeModel(p, requested, realm)
+		} else if realm == "" {
+			realm = p.Default
+		}
 		cfg.Accounts = nil
 		for _, a := range p.Accounts {
 			if owner != "" && owner != a.UID {
@@ -447,17 +499,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		if model == "" {
 			model = routeName
 		}
-		realm := r.Header.Get("X-Realm")
-		if realm == "" {
-			realm = r.URL.Query().Get("realm")
-		}
-		if realm == "" {
-			realm = p.Default
-		}
-		input = dispatch.Input{Exclude: input.Exclude, Secret: secret, Model: model, Realm: realm, Session: r.Header.Get("X-Session-ID")}
-		if input.Session == "" {
-			input.Session = chatString(body["conversation_id"])
-		}
+		input = dispatch.Input{Exclude: input.Exclude, Secret: secret, Model: model, Realm: realm, Session: requestSession(r, body)}
 		d.projectCreditCosts(p, &cfg, &input, routeName, chat, videoRead, body)
 		return cfg, input, nil
 	}
@@ -483,6 +525,10 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	written.ResponseWriter = w
 	status := 503
 	blocked := false
+	// Local admission failures must not change the shared account health.
+	attempted := false
+	upstreamBadRequest := false
+	var localMediaMessage string
 	started := false
 	terminal := false
 	d.active.Add(1)
@@ -493,7 +539,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			d.store.Unresolved(rid)
 		}
 		if lease != nil && lease != last {
-			if blocked {
+			if blocked || !attempted {
 				lease.Release(0) // neutral: release slots without changing account health
 			} else {
 				lease.Release(status)
@@ -504,6 +550,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	var usage map[string]any
 	var final []byte
 	var contentType string
+	var errKind string
 	var first time.Duration
 	outcome := "completed"
 	streaming, _ := body["stream"].(bool)
@@ -511,8 +558,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		var code int
 		lease, code, err = d.pool.AcquireLive(r.Context(), load, quota)
 		if err != nil {
+			if code == 503 && (!started || (status == 429 || status >= 500)) && candidateIndex+1 < len(candidates) && r.Context().Err() == nil && p.current() && !d.blocked.Load() {
+				candidateIndex++
+				continue
+			}
 			if started {
-				status = 429
 				lease = last
 				outcome = "failed"
 				break
@@ -537,16 +587,24 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			if target := p.IntlModels[strings.ToLower(model)]; a.Realm == "intl" && target != "" {
 				wireModel = target
 			}
-			plan, err = deepProtocol(routeName, body, wireModel, p.Prompt)
+			plan, err = deepProtocolPolicy(routeName, body, wireModel, p)
 			if err != nil {
 				status = 400
-				reject(400, "unsupported request")
+				switch err {
+				case errProtocolField, errProtocolInput, errProtocolTool, errProtocolContent:
+					reject(400, "gateway validation: "+err.Error())
+				default:
+					reject(400, "unsupported request")
+				}
 				return
 			}
 			plan.EchoModel = requested
 			plan.Upstream.URL = a.URL
 			plan.Upstream.Proxy = a.Proxy
 			plan.Upstream.AccountUID = a.UID
+			plan.Upstream.HeaderMS = p.Upstream.headerMS()
+			plan.Upstream.IdleMS = p.Upstream.idleMS(model, plan.Effort)
+			plan.Upstream.BodyMS = p.Upstream.bodyMS(model, plan.Effort)
 			if err = prepareDeepWire(&plan, a.Headers, p.Profiles[a.UID], wireModel); err != nil {
 				status = 500
 				reject(status, "request encoding failed")
@@ -616,6 +674,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			started = true
 			g.hit("native", bucket)
 		}
+		attempted = true
 		if provider || !chat {
 			if !chat && routeName != "embeddings" {
 				if h := p.Headers[a.UID]; len(h) > 0 && (routeName == "image" || routeName == "video") {
@@ -625,8 +684,18 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			if provider {
 				usage, status, err = g.deepProvider(&written, r, a, routeName, body, model)
 				blocked = errors.Is(err, errContentBlocked)
+				var window contextWindowError
+				if errors.As(err, &window) {
+					localMediaMessage = window.Error()
+					attempted = false
+				}
 			} else {
 				usage, status, err = g.deepMedia(&written, r, a, model)
+				var failure *mediaFailure
+				if errors.As(err, &failure) && failure.local {
+					localMediaMessage = "gateway media: " + failure.message
+					attempted = false
+				}
 			}
 			if err != nil || status >= 400 {
 				outcome = "failed"
@@ -653,21 +722,27 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			return sw.FlushError()
 		})
+		attempted = out.kind != "invalid_plan"
 		usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
 		if out.kind == "" {
 			break
 		}
-		if status == 429 && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && len(cfg.Accounts) > 1 {
+		retry5xx := p.RetryTransient && out.safeRetry && chat && out.kind == "http_error" && (status == 500 || status == 502 || status == 503 || status == 504) && len(input.Exclude) == 0
+		if (status == 429 || retry5xx) && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 			input.Exclude = append(input.Exclude, a.UID)
 			last = lease
 			lease.Release(status)
+			attempted = false
 			d.persistCooldown()
 			lease = nil
 			continue
 		}
+		errKind = out.kind
 		outcome = "failed"
-		if out.kind != "http_error" && out.kind != "invalid_plan" && out.kind != "dial_error" {
-			if len(usage) == 0 {
+		upstreamBadRequest = out.kind == "http_error" && status == 400
+		if out.kind != "http_error" && out.kind != "invalid_plan" && out.kind != "dial_error" &&
+			out.kind != "header_timeout" && out.kind != "transport_error" {
+			if len(usage) == 0 && !(d.standalone && chat && (out.kind == "stream_error" || out.kind == "idle_timeout" || out.kind == "body_timeout")) {
 				outcome = "unresolved"
 			} else {
 				outcome = "upstream_aborted"
@@ -700,10 +775,26 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	}
 	row := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0)
 	failureMessage := "upstream request failed"
+	if outcome == "upstream_aborted" && len(usage) == 0 {
+		failureMessage = "upstream interrupted; usage pending review"
+		row["review_required"] = true
+		row["message"] = failureMessage
+	}
+	if localMediaMessage != "" && outcome == "failed" {
+		failureMessage = localMediaMessage
+		row["message"] = failureMessage
+	}
+	if upstreamBadRequest && outcome == "failed" {
+		failureMessage = "upstream rejected request (HTTP 400)"
+		row["message"] = failureMessage
+	}
 	if blocked && outcome == "failed" {
 		failureMessage = errContentBlocked.Error()
 		row["message"] = failureMessage
 		row["error_code"] = "81011"
+	} else if outcome == "failed" && (errKind == "header_timeout" || errKind == "transport_error") {
+		failureMessage = "upstream " + strings.ReplaceAll(errKind, "_", " ")
+		row["message"] = errKind
 	}
 	if err = d.store.Commit(rid, row); err != nil {
 		if written.status == 0 || streaming {
@@ -718,9 +809,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	}
 	if routeName == "responses" && outcome == "completed" {
 		if streaming {
-			g.observeHistory(secret, body, final)
+			g.observeHistory(historySecret, body, final)
 		} else {
-			g.rememberHistory(secret, body, final)
+			g.rememberHistory(historySecret, body, final)
 		}
 	}
 	d.settled.Add(1)
@@ -741,15 +832,24 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 func removeSystem(body map[string]any) {
 	delete(body, "instructions")
 	delete(body, "system")
-	if list, ok := body["messages"].([]any); ok {
+	// Responses embeds system/developer messages in input alongside tool
+	// results and reasoning items. Keep non-message items and scalar input.
+	for _, field := range []string{"messages", "input"} {
+		list, ok := body[field].([]any)
+		if !ok {
+			continue
+		}
 		out := make([]any, 0, len(list))
 		for _, v := range list {
-			role := chatString(chatMap(v)["role"])
-			if role != "system" && role != "developer" {
+			item := chatMap(v)
+			role := chatString(item["role"])
+			typ := chatString(item["type"])
+			message := field == "messages" || typ == "" || typ == "message" || typ == "user"
+			if !message || (role != "system" && role != "developer") {
 				out = append(out, v)
 			}
 		}
-		body["messages"] = out
+		body[field] = out
 	}
 }
 

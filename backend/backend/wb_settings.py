@@ -4895,6 +4895,24 @@ def set_ip_blacklist(accounts_dir, entries):
 
 
 GATEWAY_ENGINE_KEY = "gateway_engine"
+GO_OPTIONS = ("go_auto_route", "go_auto_trim", "go_context_guard", "go_retry_transient")
+
+
+def go_options(accounts_dir):
+    data = load(accounts_dir)
+    return {key: data.get(key) is True for key in GO_OPTIONS}
+
+
+def save_go_options(accounts_dir, changes):
+    if not changes or any(k not in GO_OPTIONS or type(v) is not bool for k, v in changes.items()):
+        raise ValueError("expected Go option booleans only")
+    with _lock:
+        data = load(accounts_dir)
+        data.update(changes)
+        save(accounts_dir, data)
+        return go_options(accounts_dir)
+
+
 GATEWAY_ENGINE_VALUES = ("python", "go")
 GATEWAY_NATIVE_ROUTES_KEY = "gateway_native_routes"
 GATEWAY_NATIVE_ROUTE_VALUES = ("chat", "responses", "messages")

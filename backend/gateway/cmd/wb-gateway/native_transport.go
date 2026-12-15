@@ -340,6 +340,7 @@ func (r idleReader) Read(b []byte) (int, error) {
 }
 
 type attemptResult struct {
+	safeRetry bool
 	nativeResult
 	status int
 	kind   string
@@ -381,7 +382,7 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 	g.mu.Lock()
 	g.attempts++
 	g.mu.Unlock()
-	timer := time.AfterFunc(budget(u.HeaderMS, 30*time.Second), func() { cancel(errHeader) })
+	timer := time.AfterFunc(budget(u.HeaderMS, defaultHeaderTimeoutSeconds*time.Second), func() { cancel(errHeader) })
 	started := time.Now()
 	res, err := g.upstream.RoundTrip(g.trace(req))
 	timer.Stop()
@@ -419,7 +420,14 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			var detail []byte
 			if res.ContentLength != 0 && res.ContentLength <= 16384 {
 				stop := time.AfterFunc(250*time.Millisecond, func() { cancel(errBody) })
-				detail, _ = io.ReadAll(io.LimitReader(res.Body, 16385))
+				var readErr error
+				detail, readErr = io.ReadAll(io.LimitReader(res.Body, 16385))
+				if g.deep != nil && readErr == nil && len(detail) <= 16384 {
+					var envelope map[string]json.RawMessage
+					if json.Unmarshal(detail, &envelope) == nil && envelope != nil {
+						out.safeRetry = envelope["usage"] == nil && envelope["choices"] == nil && envelope["output"] == nil && envelope["content"] == nil && (envelope["message"] != nil || envelope["error"] != nil)
+					}
+				}
 				stop.Stop()
 			}
 			if g.deep != nil && len(detail) <= 16384 && strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") {
@@ -446,10 +454,10 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			return out
 		}
 		if !p.Stream {
-			bodyTimer := time.AfterFunc(budget(u.BodyMS, 180*time.Second), func() { cancel(errBody) })
+			bodyTimer := time.AfterFunc(budget(u.BodyMS, defaultBodyTimeoutSeconds*time.Second), func() { cancel(errBody) })
 			defer bodyTimer.Stop()
 		}
-		src := idleReader{res.Body, budget(u.IdleMS, 180*time.Second), cancel}
+		src := idleReader{res.Body, budget(u.IdleMS, defaultIdleTimeoutSeconds*time.Second), cancel}
 		out.nativeResult, err = translateNative(p, src, emit)
 		out.kind = "stream_error"
 		if err == nil && ctx.Err() == nil {
@@ -672,7 +680,8 @@ func (g *gateway) runNative(w streamWriter, r *http.Request, id string, p native
 		outcome, out.status, out.kind = "client_aborted", 499, "client_aborted"
 	case context.Cause(ctx) == errLease:
 		outcome, out.status, out.kind = "unresolved", 503, "lease_expired"
-	case out.kind == "http_error" || out.kind == "invalid_plan" || out.kind == "dial_error":
+	case out.kind == "http_error" || out.kind == "invalid_plan" || out.kind == "dial_error" ||
+		out.kind == "header_timeout" || out.kind == "transport_error":
 		outcome = "failed"
 	case out.kind != "" && len(out.Usage) > 0:
 		outcome = "upstream_aborted"

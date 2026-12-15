@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import wb_catalog
+import wb_identity
 import wb_image_format
 import wb_prompt
 import wb_rescue
@@ -464,6 +465,8 @@ def build_upstream_body(payload):
     # upstream to ignore unknown keys.
     for _marker in [k for k in body if str(k).startswith("_")]:
         body.pop(_marker, None)
+    for _hint in wb_identity.CLIENT_ONLY_CHAT_FIELDS:
+        body.pop(_hint, None)
     # dict(payload) 会把原始模型名一起带过去，所以别名要在这里覆盖回去
     body["model"] = model
     body["messages"] = messages

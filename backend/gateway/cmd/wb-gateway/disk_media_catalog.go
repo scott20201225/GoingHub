@@ -179,8 +179,10 @@ func diskMediaCatalogs(dir, boundary string) (map[string][]diskMediaItem, error)
 			}
 			seen[key] = true
 			result := diskMediaItem{name: name}
+			result.price.tags = item.Tags
 			if image {
 				result.price.Image = images[name]
+				result.price.imageMeasured = result.price.Image > 0
 				if result.price.Image == 0 {
 					result.price.Image = 6
 				}

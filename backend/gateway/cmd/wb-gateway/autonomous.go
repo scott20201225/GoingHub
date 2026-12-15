@@ -219,6 +219,22 @@ func (w *diskWatcher) reloadLocked(now time.Time) bool {
 	return false
 }
 
+// A panel save can overlap a read. Retry the complete snapshot only.
+func (w *diskWatcher) readyPolicy() bool {
+	if w.engine.policy.Load().current() {
+		return true
+	}
+	for i := 0; i < 3; i++ {
+		if i > 0 {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if w.reload(time.Now()) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *diskWatcher) watch(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -383,7 +399,7 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 	g.deep.standalone = true
 	g.deep.resident = true
 	w := diskWatcher{dir: accounts, engine: g.deep}
-	if !w.reload(time.Now()) {
+	if !w.readyPolicy() {
 		return errDiskPolicy
 	}
 	c, cancel := context.WithCancel(ctx)
@@ -417,7 +433,7 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 			case <-poll.C:
 			}
 		}
-		if g.deep.blocked.Load() || !g.deep.policy.Load().current() {
+		if g.deep.blocked.Load() || !w.readyPolicy() {
 			return errDiskPolicy
 		}
 		upgrading = false
@@ -429,6 +445,9 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 	appVersion := os.Getenv("WB_UPGRADE_VERSION")
 	reportVersion := os.Getenv("WB_UPGRADE_LAUNCH") == "1" && regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][1-9][0-9]*)?$`).MatchString(appVersion)
 	handler := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && (r.URL.Path == "/health" || r.URL.Path == "/v1/models" || r.URL.Path == "/models") {
+			w.readyPolicy()
+		}
 		if r.Method == "GET" && r.URL.Path == "/health" {
 			if reportVersion && g.panel != nil && g.panel.peer.Load() != nil {
 				rw.Header().Set("Server", "wb-proxy/"+appVersion)
@@ -440,6 +459,9 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 				rw.WriteHeader(503)
 			}
 			json.NewEncoder(rw).Encode(map[string]any{"ok": healthy, "engine": "go", "autonomous": true, "panel": g.panel != nil && g.panel.peer.Load() != nil})
+			return
+		}
+		if !(g.panel != nil && panelCatalog(r)) && g.serveAux(rw, r) {
 			return
 		}
 		if g.panel != nil && (panelPath(r.URL.Path) || panelCatalog(r)) {

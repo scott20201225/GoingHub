@@ -31,6 +31,7 @@ import uuid
 
 import wb_settings
 import wb_go_outbound
+import wb_identity
 import wb_socks5
 import wb_time
 
@@ -86,7 +87,12 @@ DEFAULT_CLIENT_VERSION = "v1.1.0"
 CLIENT_NAME = "@raccoon/office-desktop"
 CLIENT_PLATFORM = "desktop-windows-x64"
 CLIENT_CHANNEL = "official"
-USER_AGENT = "workbuddy2api-hub-raccoon/1.0"
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) RaccoonDesktop/1.1.0 Chrome/130.0.6723.118 "
+    "Electron/33.2.0 Safari/537.36"
+)
+USER_AGENT = (os.environ.get("WB_RACCOON_USER_AGENT") or "").strip() or DEFAULT_USER_AGENT
 
 #: 续期返回的票短于 5 分钟即判定为 30 天 IAM 会话到顶（防止续期风暴）。
 SESSION_CAP_WINDOW = 300.0
@@ -2885,6 +2891,8 @@ def build_chat_body(payload, config=None):
     )
     for _marker in [k for k in body if str(k).startswith("_")]:
         body.pop(_marker, None)
+    for _hint in wb_identity.CLIENT_ONLY_CHAT_FIELDS:
+        body.pop(_hint, None)
     if isinstance(body.get("messages"), list):
         msgs = normalize_roles(body["messages"])
         msgs = [m for m in msgs if isinstance(m, dict)]

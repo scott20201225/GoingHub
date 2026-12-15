@@ -157,14 +157,21 @@ func (w *geminiWriter) Write(b []byte) (int, error) {
 
 func (g *gateway) tryGemini(w http.ResponseWriter, r *http.Request) bool {
 	const prefix = "/v1beta/models/"
-	if !strings.HasPrefix(r.URL.Path, prefix) || r.Method != "POST" || r.ContentLength <= 0 || r.ContentLength > maxFrame || r.URL.RawPath != "" || r.Header.Get("Content-Encoding") != "" || r.Header.Get("Authorization") == "" || (r.URL.RawQuery != "" && r.URL.RawQuery != "alt=sse") {
+	limit := int64(maxFrame)
+	if g.deep != nil {
+		limit = maxChatBody
+		if p := g.deep.policy.Load(); p != nil && p.MaxPayloadMB > 0 && p.MaxPayloadMB <= 256 {
+			limit = int64(p.MaxPayloadMB) << 20
+		}
+	}
+	if !strings.HasPrefix(r.URL.Path, prefix) || r.Method != "POST" || r.ContentLength <= 0 || r.ContentLength > limit || r.URL.RawPath != "" || r.Header.Get("Content-Encoding") != "" || r.Header.Get("Authorization") == "" || (r.URL.RawQuery != "" && r.URL.RawQuery != "alt=sse") {
 		return false
 	}
 	model, action, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, prefix), ":")
 	if !ok || model == "" || strings.Contains(model, "/") || (action != "generateContent" && action != "streamGenerateContent") {
 		return false
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxFrame+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil || int64(len(raw)) != r.ContentLength {
 		g.hit("rejected", "other")
 		http.Error(w, "invalid body", 400)

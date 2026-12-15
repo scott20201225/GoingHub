@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
@@ -29,6 +30,27 @@ class WizardState(unittest.TestCase):
         self.assertIsNone(wizard.plan(self.a, self.u, {}, None))
         self.assertIsNone(wizard.plan(self.a, self.u, {"gateway_engine": "go"}, None))
         self.assertFalse(wizard._path(self.a).exists())
+
+    def test_docker_exec_handoff(self):
+        wizard._write(self.a, self.state)
+        with patch.dict(os.environ, WB_DOCKER_UPGRADE="1", WB_GATEWAY_ENGINE="python"):
+            with patch.object(wizard, "os", wraps=os) as platform:
+                platform.name = "posix"
+                platform.environ = os.environ
+                platform.execve.return_value = None
+                wizard.relaunch(SimpleNamespace(port=8788, lan=True), self.a, self.u)
+                _, cmd, env = platform.execve.call_args.args
+            self.assertIn("--lan", cmd)
+            self.assertNotIn("WB_GATEWAY_ENGINE", env)
+            self.assertEqual(env["WB_WIZARD_HANDOFF"], self.job)
+            with patch.dict(os.environ, env, clear=True), patch.object(wizard, "_run") as run:
+                wizard.plan(self.a, self.u, {}, None)
+                run.assert_called_once()
+            env.pop("WB_WIZARD_HANDOFF")
+            with patch.dict(os.environ, env, clear=True), patch.object(wizard, "_run") as run:
+                wizard.plan(self.a, self.u, {}, None)
+                run.assert_not_called()
+                self.assertEqual(wizard._read(self.a)["reason"], "interrupted")
 
     def test_interrupted_or_rejected_parent(self):
         for status, marker in [("running", ""), ("done", self.job)]:

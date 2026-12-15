@@ -104,12 +104,20 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 	if p.IntlModels == nil {
 		p.IntlModels = map[string]string{}
 	}
+	chatModels := map[string][]string{
+		"cn":   diskRealmChatModels(dir, "cn"),
+		"intl": diskRealmChatModels(dir, "intl"),
+	}
 	const flash = "deepseek-v4.1-flash"
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("WB_INTL_MODEL_ALIAS"))) {
+	case "1", "true", "yes", "on", "force":
+		p.IntlModels[flash] = flash + "-sg"
 	case "0", "no", "off", "false":
 		delete(p.IntlModels, flash)
 	default:
-		if _, ok := p.IntlModels[flash]; !ok {
+		if slices.Contains(chatModels["intl"], flash) {
+			delete(p.IntlModels, flash)
+		} else if _, ok := p.IntlModels[flash]; !ok {
 			p.IntlModels[flash] = flash + "-sg"
 		}
 	}
@@ -168,7 +176,7 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 			continue
 		}
 		a.Expires = stamp.until
-		for _, model := range diskChatModels[realm] {
+		for _, model := range chatModels[realm] {
 			target := model
 			if realm == "intl" && p.IntlModels[model] != "" {
 				target = p.IntlModels[model]

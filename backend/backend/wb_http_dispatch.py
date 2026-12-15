@@ -346,6 +346,8 @@ class GatewayDispatch:
             return self._route_shutdown()
         if path in ("/settings/gateway/restart-panel", "/settings/gateway/reload"):
             return self._managed_panel_action(path.rsplit("/", 1)[1])
+        if path == "/settings/gateway/clear-unresolved":
+            return self._gateway_clear_unresolved()
         if path == "/settings/gateway/next-engine":
             return self._gateway_next_engine()
         if path == "/settings/gateway/selftest":

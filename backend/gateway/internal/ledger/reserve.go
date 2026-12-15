@@ -53,7 +53,7 @@ func (b budget) check(tx *sql.Tx, epoch string, want reservation) error {
 		}
 	}
 	if b.credit > 0 {
-		if err := tx.QueryRow("SELECT total(credit) FROM events WHERE key=? AND at>=0 AND id>0", want.Key).Scan(&spent); err != nil {
+		if err := tx.QueryRow("SELECT total(credit) FROM events WHERE key=? AND at>=0", want.Key).Scan(&spent); err != nil {
 			return err
 		}
 	}
@@ -62,7 +62,7 @@ func (b budget) check(tx *sql.Tx, epoch string, want reservation) error {
 	}
 	// Only outstanding intents need decoding. Older, unmetered Begin calls
 	// carry no reservation. Never silently ignore a foreign or broken intent.
-	rows, err := tx.Query("SELECT id,data FROM extra WHERE name='hybrid_intent'")
+	rows, err := tx.Query("SELECT id,data,name FROM extra WHERE name IN ('hybrid_intent','go_usage_review')")
 	if err != nil {
 		return err
 	}
@@ -72,10 +72,11 @@ func (b budget) check(tx *sql.Tx, epoch string, want reservation) error {
 		var id int64
 		var raw []byte
 		var m marker
-		if err := rows.Scan(&id, &raw); err != nil {
+		var kind string
+		if err := rows.Scan(&id, &raw, &kind); err != nil {
 			return err
 		}
-		if json.Unmarshal(raw, &m) != nil || !validID(m.ID) || markerID(m.ID) != id || m.Epoch != epoch || m.Digest != "" {
+		if json.Unmarshal(raw, &m) != nil || !validID(m.ID) || !validID(m.Epoch) || m.Digest != "" || (kind == intent && (markerID(m.ID) != id || m.Epoch != epoch)) || (kind != intent && m.Reservation == nil) {
 			return ErrInvalid
 		}
 		r := m.Reservation
@@ -88,7 +89,7 @@ func (b budget) check(tx *sql.Tx, epoch string, want reservation) error {
 		if r.Key != want.Key {
 			continue
 		}
-		if b.tokens > 0 {
+		if b.tokens > 0 && (kind == intent || m.Time/1000 >= b.since) {
 			if r.Tokens >= b.tokens-used {
 				return ErrQuota
 			}

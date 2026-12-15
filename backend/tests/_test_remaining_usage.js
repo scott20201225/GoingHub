@@ -230,8 +230,13 @@ api.renderRemainingUsage({
                 reset: 4, reset_iso: '2026-10-11 11:00:00', sample: 201000000}]}],
 });
 const sampleBody = document.getElementById('remainingSamplesBody');
-check('撞线样本区块列出逐窗口原始值',
-      sampleBody.innerHTML.includes('abcdef12') && sampleBody.innerHTML.includes('199'),
+check('撞线样本区块默认折叠为分组摘要并保留明细',
+      sampleBody.innerHTML.includes('<details') &&
+      sampleBody.innerHTML.includes('<summary') &&
+      !sampleBody.innerHTML.includes('<details class="remaining-sample-group" data-sample-key="intl|deepseek-v4.1-flash" open') &&
+      sampleBody.innerHTML.includes('共 1 组 / 2 条样本') &&
+      sampleBody.innerHTML.includes('abcdef12') &&
+      sampleBody.innerHTML.includes('199'),
       sampleBody.innerHTML);
 check('征集文本按区域/模型/窗口值生成',
       api.remainingSamplesText().includes('国际版 / deepseek-v4.1-flash / 199') &&

@@ -181,6 +181,30 @@ class UpgradeAPI(unittest.TestCase):
             self.assertNotIn("secret-path", repr((reply, status, self.app.log.mock_calls)))
         self.control.panel_action.assert_not_called()
 
+    def test_https_reverse_proxy_same_origin(self):
+        self.handler._payload_or_error.return_value = {"engine": "go"}
+        for extra in ({"Sec-Fetch-Site": "same-origin"}, {"X-Forwarded-Proto": "https"}):
+            with self.subTest(extra=extra):
+                h = Handler()
+                h._payload_or_error.return_value = {"engine": "go"}
+                h.headers.replace_header("Host", "wb.example.com")
+                h.headers.replace_header("Origin", "https://wb.example.com")
+                for k, v in extra.items():
+                    h.headers[k] = v
+                self.assertEqual(h.post(), RESTART)
+        for bad in ({"Origin": "https://wb.example.com", "Sec-Fetch-Site": "same-site"},
+                    {"Origin": "https://evil.example.com", "Sec-Fetch-Site": "same-origin"}):
+            with self.subTest(bad=bad):
+                h = Handler()
+                h._payload_or_error.return_value = {"engine": "go"}
+                h.headers.replace_header("Host", "wb.example.com")
+                for k, v in bad.items():
+                    if k in h.headers:
+                        h.headers.replace_header(k, v)
+                    else:
+                        h.headers[k] = v
+                self.assertEqual(h.post()[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()

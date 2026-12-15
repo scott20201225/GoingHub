@@ -96,8 +96,9 @@ def run(stage, storage):
         return seed(accounts, usage, storage)
     token = login(stage == "restart")
     assert request(WIZARD)[0] == 401
-    if stage == "restart":
-        wizard(token, None)
+    if stage in ("restart", "rollback"):
+        if stage == "restart":
+            wizard(token, None)
         check_history(usage, "sqlite")
         return
     check_history(usage, storage)

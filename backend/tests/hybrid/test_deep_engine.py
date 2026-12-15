@@ -24,6 +24,57 @@ def rows(gw):
 
 
 class DeepEngine(unittest.TestCase):
+    def test_local_and_upstream_bad_requests_are_distinct(self):
+        with sandbox("go", **DEEP) as (gw, up), gw:
+            for extra in ({"private_field": "private_value"}, {"tools": "private_tool"}):
+                code, result = request(gw, PATH, dict(CHAT, **extra), AUTH)
+                self.assertEqual(code, 400)
+                self.assertIn("gateway validation:", str(result))
+                self.assertNotIn("private", str(result))
+            self.assertEqual(up.state.snapshot()["total_calls"], 0)
+            self.assertEqual(rows(gw), [])
+            body = dict(CHAT, messages=[dict(role="user", content="[mock:fail_400]")])
+            code, result = request(gw, PATH, body, AUTH)
+            self.assertEqual(code, 400)
+            self.assertIn("upstream rejected request (HTTP 400)", str(result))
+            self.assertEqual(up.state.snapshot()["total_calls"], 1)
+            self.assertEqual(len(rows(gw)), 1)
+            self.assertNotIn("private-upstream-detail", str(result) + str(rows(gw)))
+
+    def test_pi_ai_110_wire_compatibility(self):
+        # Synthetic pi-ai 1.10.0 payloads with one tool and optional reasoning.
+        schema = dict(type="object", properties={})
+        tool = dict(name="lookup", description="test", parameters=schema)
+        text = dict(type="text", text="hello", cache_control=dict(type="ephemeral"))
+        for engine in ("go", "python"):
+            opts = DEEP if engine == "go" else dict(overrides={"WB_ENABLE_ANTHROPIC_MESSAGES": "1"})
+            with sandbox(engine, **opts) as (gw, up), gw:
+                for high in (False, True):
+                    chat = dict(model=MODEL, stream=True, store=False, max_completion_tokens=1024,
+                                messages=[dict(role="system", content="demo"), dict(role="user", content="hello")],
+                                stream_options=dict(include_usage=True), tools=[dict(type="function", function=tool)])
+                    responses = dict(model=MODEL, stream=True, store=False, prompt_cache_key="demo",
+                                     max_output_tokens=1024, tools=[dict(type="function", **tool)],
+                                     input=[dict(role="developer", content="demo"),
+                                            dict(role="user", content=[dict(type="input_text", text="hello")])],
+                                     reasoning=dict(effort="none"))
+                    messages = dict(model=MODEL, stream=True, max_tokens=1024, system=[dict(text, text="demo")],
+                                    messages=[dict(role="user", content=[text])], thinking=dict(type="disabled"),
+                                    tools=[dict(name="lookup", description="test", eager_input_streaming=True,
+                                                input_schema=dict(schema, required=[]), cache_control=text["cache_control"])])
+                    if high:
+                        chat.update(reasoning_effort="high")
+                        responses.update(reasoning=dict(effort="high", summary="auto"),
+                                         include=["reasoning.encrypted_content"])
+                        messages.update(max_tokens=8192, thinking=dict(type="enabled", budget_tokens=7168,
+                                                                     display="summarized"))
+                    for path, body in [(PATH, chat), ("/v1/responses", responses), ("/v1/messages", messages)]:
+                        with self.subTest(engine=engine, path=path, high=high):
+                            code, data = request(gw, path, body, AUTH)
+                            self.assertEqual(code, 200)
+                            self.assertIn("ok-mock-", str(data))
+                self.assertEqual(up.state.snapshot()["total_calls"], 6)
+
     def test_independent(self):
         with sandbox("go", **DEEP) as (gw, up), gw:
             self.assertTrue(gw.hybrid_status()["independent"])
@@ -100,6 +151,17 @@ class DeepEngine(unittest.TestCase):
             self.assertEqual(request(gw, PATH, CHAT, AUTH)[0], 503)
             self.assertEqual(gw.hybrid_status()["native_attempts"], 1)
 
+    def test_local_quota_does_not_cool_shared_account(self):
+        keys = [dict(id="key"+str(i), key=KEY+str(i), realm="cn", models=[MODEL],
+                     accounts=["mock-cn-acct-2"], daily_token_limit=i) for i in (0, 1)]
+        with sandbox("go", settings={"api_keys": keys}, **DEEP) as (gw, up), gw:
+            for i, limit, expected in [(0, 10, 200), (1, 1000001, 403), (0, 10, 200)]:
+                auth = {"Authorization": "Bearer "+keys[i]["key"]}
+                code, _ = request(gw, PATH, dict(CHAT, max_tokens=limit), auth)
+                self.assertEqual(code, expected)
+            self.assertEqual(up.state.snapshot()["total_calls"], 2)
+            self.assertEqual([row["key"] for row in rows(gw)], ["key0", "key0"])
+
     def test_model_and_credit(self):
         entry = dict(id="capped", key=KEY, realm="cn", models=[MODEL],
                      accounts=["mock-cn-acct-2"], credit_limit=0.01)
@@ -124,6 +186,24 @@ class DeepEngine(unittest.TestCase):
             self.assertEqual(status, 200, data)
             self.assertIn("tail-ok", json.dumps(data))
             self.assertEqual(len(rows(gw)), 1)
+
+    def test_media_budget_rejection_does_not_cool_shared_account(self):
+        if __package__:
+            from . import test_provider_compat as fixtures
+        else:
+            import test_provider_compat as fixtures
+        keys = [dict(id="key"+str(i), key=KEY+str(i), realm="cn",
+                     accounts=["mock-cn-acct-2"], credit_limit=0.01 if i else 0) for i in (0, 1)]
+        with fixtures.ProviderCompatibility().media_gateway(
+                settings={"api_keys": keys}, independent=True) as (gw, server):
+            for i, expected in [(1, 402), (0, 200)]:
+                code, result = request(gw, "/v1/images/generations",
+                                       dict(model=fixtures.IMAGE, prompt="fixture", response_format="b64_json"),
+                                       {"Authorization": "Bearer "+keys[i]["key"]})
+                self.assertEqual(code, expected)
+                if code == 402:
+                    self.assertIn("gateway media: key media budget exceeded", str(result))
+            self.assertEqual([r["status"] for r in rows(gw)], [402, 200])
 
     def test_media(self):
         if __package__:

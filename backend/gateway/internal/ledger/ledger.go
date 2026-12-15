@@ -339,6 +339,17 @@ func (s *Store) Commit(id string, row map[string]any) error {
 			if e.Key == nil || *e.Key != m.Reservation.Key {
 				return ErrConflict
 			}
+			// A live request with a known terminal failure is never replayed.
+			// Keep its quota hold separate from usage (which remains unknown).
+			if e.Outcome == "upstream_aborted" && row["usage_missing"] == true && row["review_required"] == true {
+				data, err := json.Marshal(m)
+				if err != nil {
+					return err
+				}
+				if err = one(tx, "INSERT INTO extra(name,data,stamp) VALUES('go_usage_review',?,?)", data, time.Now().UnixNano()); err != nil {
+					return err
+				}
+			}
 			m.Reservation = nil
 		}
 		if previous, ok := s.settling[id]; ok && previous != digest {
@@ -397,15 +408,39 @@ func (s *Store) Unresolved(id string) error {
 	})
 }
 
+// ClearUnresolved removes quarantined unresolved markers after operator review
+// and clears the sticky blocked flag when SQLite succeeds.
+func (s *Store) ClearUnresolved() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var cleared int64
+	err := s.writeLocked(func(tx *sql.Tx) error {
+		res, err := tx.Exec("DELETE FROM extra WHERE name='hybrid_unresolved'")
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		cleared = n
+		return nil
+	})
+	if err == nil {
+		s.blocked = false
+	}
+	return cleared, err
+}
+
 // Quota returns token and credit totals since an inclusive Unix second.
 // Daily tokens exclude client aborts. For the cumulative key credit limit,
-// pass since=0: wb_keyquota reads only positive-ID logical journal rows.
+// pass since=0 and include compacted history as well as live events.
 func (s *Store) Quota(keyID string, since int64) (tokens int64, credit float64, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err = s.transaction(readTx, func(tx *sql.Tx) error {
 		return tx.QueryRow(`SELECT coalesce(sum(CASE WHEN outcome!='client_aborted' THEN total_tokens ELSE 0 END),0),
-    total(CASE WHEN id>0 THEN credit ELSE 0 END) FROM events WHERE key=? AND at>=?`, keyID, since).Scan(&tokens, &credit)
+    total(credit) FROM events WHERE key=? AND at>=?`, keyID, since).Scan(&tokens, &credit)
 	})
 	if err != nil {
 		return 0, 0, err

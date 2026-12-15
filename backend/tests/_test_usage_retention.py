@@ -22,6 +22,52 @@ import wb_settings
 import wb_usage_io
 
 
+class LedgerRetentionTests(unittest.TestCase):
+    def test_prune_reconciles_and_preserves_lifetime_quota(self):
+        import wb_keyquota
+        import wb_ledger
+        now = 1700000000
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root, "usage.jsonl")
+            log.write_bytes(b"".join(json.dumps(dict(
+                at=now-age*86400, key="k", realm="cn", model="mock", account="mock",
+                outcome="completed", credit=cost, total_tokens=cost*100
+            )).encode()+b"\n" for age, cost in [(10, 1), (1, 2)]))
+            wb_ledger.convert(root)
+            db = wb_ledger.Ledger(root, P.row_realm)
+            with patch.object(wb_ledger, "CURRENT", db), patch.dict(os.environ, WB_KEY_CREDIT_TOTALS="1"):
+                try:
+                    self.assertEqual(wb_keyquota.used(root, "k"), 3)
+                    for field in ("_agg_count", "total_tokens", "credit"):
+                        agg = P._PrunedUsageAggregator()
+                        original = agg.rows
+                        def corrupted():
+                            rows = original()
+                            rows[0][field] += 1
+                            return rows
+                        agg.rows = corrupted
+                        with self.assertRaisesRegex(ValueError, "reconciliation"):
+                            db.prune(7, 100, now, agg)
+                        with db.connect() as cx:
+                            self.assertEqual(cx.execute("SELECT count(*) FROM events WHERE id>0").fetchone()[0], 2)
+                    for when, dropped, kept in [(now, 1, 1), (now, 0, 1), (now+10*86400, 1, 0)]:
+                        result = db.prune(7, 100, when, P._PrunedUsageAggregator())
+                        self.assertEqual((result["pruned_rows"], result["kept_rows"]), (dropped, kept))
+                        with db.connect() as cx:
+                            self.assertEqual(cx.execute("SELECT sum(n),sum(total_tokens),total(credit) FROM events").fetchone(), (2, 300, 3))
+                            if kept:
+                                self.assertEqual(cx.execute("SELECT total_tokens FROM events WHERE id>0").fetchone(), (200,))
+                        self.assertEqual(wb_keyquota.used(root, "k"), 3)
+                        wb_keyquota.reset()
+                        self.assertEqual(wb_keyquota.used(root, "k"), 3)
+                    db.append(b'{"at":1700000000,"key":"k","credit":0.5,"total_tokens":3}\n')
+                    self.assertEqual(wb_keyquota.used(root, "k"), 3.5)
+                    self.assertEqual(wb_keyquota.used(root, "k"), 3.5)
+                finally:
+                    wb_keyquota.reset()
+                    db.close()
+
+
 class UsageRetentionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="usage-retention-")

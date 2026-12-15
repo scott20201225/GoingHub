@@ -18,13 +18,15 @@
 This project is for protocol research and personal use only. Use the official client whenever possible, do not log in with your primary account, do not share accounts, and do not use this for commercial resale.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.6.1-2496ED?style=flat-square" alt="Version 2.6.1"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.3-2496ED?style=flat-square" alt="Version 2.7.3"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Realm-Intl_&_CN-0DBD8B?style=flat-square" alt="Dual Realm">
   <img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/Maintenance-Resumed-0DBD8B?style=flat-square" alt="Maintenance resumed">
 </p>
+
+> **Having trouble with Go?** [Switch to Python or roll back to v2.6.1 or v2.4.1](#if-the-go-gateway-does-not-work).
 
 ## Key Features
 
@@ -41,18 +43,16 @@ This project is for protocol research and personal use only. Use the official cl
 
 ---
 
-## Sponsors
+## If the Go gateway does not work
 
-> Want to be listed here? Contact [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com)
+Try **Settings → Gateway Engine → Python** first. Restart as prompted and check the active engine. This keeps the current SQLite ledger. If the panel is unavailable, set `WB_GATEWAY_ENGINE=python` for the unified launcher and restart. In Docker Compose, add the variable to the service environment and recreate the container. Remove the variable and recreate the container to allow panel selection again.
 
-<table>
-<tr>
-<td width="180" align="center" valign="middle">
-  <a href="https://agentrouter.org/register?aff=unrV"><img src="https://raw.githubusercontent.com/88lin/picx-images-hosting/master/90C5FAD072EA247822CB88BB32512A41.webp" alt="Agent Router" width="150"></a>
-</td>
-<td valign="middle"><b><a href="https://agentrouter.org/register?aff=unrV">Agent Router</a></b> is a free community LLM API platform supporting Claude-opus-5.5, GPT-6 Astra, GPT-6.1 Sol, deepseek-v4-flash, and more with direct mainland China connectivity. Sign up for $175 in credits ($25 daily check-in, $50 per invite) via GitHub or LinuxDo login.</td>
-</tr>
-</table>
+If you need the older Python application, try [**v2.6.1**](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.6.1) first. It supports SQLite. Choose [**v2.4.1**](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.4.1) if you have a matching JSONL backup. It cannot read the newer SQLite ledger directly.
+
+1. Pause automatic updates, drain requests and stop the gateway. Save the complete current data directory, all mounted volumes, Compose configuration and `.env`. Restoring a snapshot will omit later changes. If you lack a compatible backup, prefer switching engines.
+2. On Windows, extract the older release into a separate directory, restore a working copy of its matching data and run `start-wb-proxy.bat`.
+3. In Docker, pin `ghcr.io/niyouqianma/workbuddy2api-hub:v2.6.1` or `ghcr.io/niyouqianma/workbuddy2api-hub:v2.4.1`. Point the mounts at copies of the old data, keep your ports, and use the image's default entrypoint. Run `docker compose pull wb-proxy`, then `docker compose up -d --no-build wb-proxy`. Never share writable storage between instances.
+4. Check the version, accounts, key permissions, usage history and streaming responses before resuming traffic. Keep both backups. See the [rollback guide](https://github.com/niyouqianma/workbuddy2api-hub/blob/v2.7.3/docs/hybrid/Upgrade-2.7.0.md).
 
 ---
 
@@ -293,7 +293,7 @@ python -X utf8 tests/run_all.py realm      # Run suites matching "realm"
 
 ## 7. Changelog
 
-See **[docs/CHANGELOG.md](docs/CHANGELOG.md)** for release notes and full version history.
+See [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md) for this release and the full version history.
 
 ---
 

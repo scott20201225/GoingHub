@@ -20,10 +20,81 @@ class PanelAssets(unittest.TestCase):
         self.assertNotIn(b"<!--wb-panel:", page)
         self.assertEqual(page.count(b'id="kernelSelftest"'), 1)
         self.assertEqual(page.count(b"'/settings/gateway/selftest'"), 1)
+        self.assertEqual(page.count(b'id="kernelClearUnresolved"'), 1)
+        self.assertEqual(page.count(b"'/settings/gateway/clear-unresolved'"), 1)
         self.assertIn(b'data-ui-language="__WB_UI_LANGUAGE__"', page)
-        for name in ("kernel.js", "kernel.css", "kernel.html", "monitor.html",
+        for name in ("kernel.js", "go-policies.js", "kernel.css", "kernel.html", "monitor.html",
                      "selftest.html", "selftest.css", "selftest.js"):
             self.assertIn((root / "web" / name).read_bytes(), page)
+
+    def test_go_policy_save(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import wb_management_http as http
+        import wb_gateway_control as control
+        import wb_settings as settings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctl = Mock(managed_panel=True)
+            ctl.reload_settings.return_value = False
+            app = SimpleNamespace(ACCOUNTS_DIR=tmp, _HYBRID_CONTROL=ctl)
+            handler = Mock()
+            handler._json.side_effect = handler._error.side_effect = lambda code, *args: (code, args[0])
+            with patch.object(http, "app", app, create=True):
+                def save(payload):
+                    handler._payload_or_error.return_value = payload
+                    return http.ManagementRoutes._handle_settings_save(handler)
+                settings.save(tmp, {"unrelated": 42})
+                self.assertEqual(settings.go_options(tmp), dict.fromkeys(settings.GO_OPTIONS, False))
+                for invalid in (1, "true", None, []):
+                    self.assertEqual(save({"go_auto_route": invalid})[0], 400)
+                self.assertEqual(save({"go_auto_trim": True, "panel_loopback_open": True})[0], 400)
+                ctl.reload_settings.assert_not_called()
+                code, reply = save(dict.fromkeys(settings.GO_OPTIONS, True))
+                self.assertEqual(code, 200)
+                self.assertTrue(reply["policy_pending"])
+                ctl.reload_settings.assert_called_once()
+                self.assertEqual(save({"go_auto_trim": False})[0], 200)
+                self.assertEqual(settings.load(tmp), dict(dict.fromkeys(settings.GO_OPTIONS, True),
+                                                          unrelated=42, go_auto_trim=False))
+                metrics = control._metrics({"go_auto_trim": True, "go_auto_route": "secret"})
+                self.assertTrue(metrics["go_auto_trim"])
+                self.assertNotIn("go_auto_route", metrics)
+
+    def test_review_holds_are_separate(self):
+        import sqlite3
+        import wb_ledger as ledger
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as tmp:
+            with closing(sqlite3.connect(Path(tmp, ledger.NAME))) as cx, cx:
+                ledger._create(cx)
+                ledger._save(cx, ledger._blank())
+                cx.execute("INSERT INTO extra(name) VALUES ('go_usage_review'),('hybrid_intent')")
+            db = ledger.Ledger(tmp, lambda _: "")
+            self.assertEqual(db.go_usage_review_count(), 1)
+            self.assertEqual(db.hybrid_counts(), dict(pending=1, unresolved=0))
+
+    def test_clear_hybrid_unresolved(self):
+        import sqlite3
+        import wb_ledger as ledger
+        import wb_gateway_control as control
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as tmp:
+            with closing(sqlite3.connect(Path(tmp, ledger.NAME))) as cx, cx:
+                ledger._create(cx)
+                ledger._save(cx, ledger._blank())
+                cx.execute("INSERT INTO extra(name) VALUES ('hybrid_unresolved'),('hybrid_intent')")
+            db = ledger.Ledger(tmp, lambda _: "")
+            self.assertEqual(db.clear_hybrid_unresolved(), 1)
+            self.assertEqual(db.hybrid_counts(), dict(pending=1, unresolved=0))
+            db.hybrid_close()
+            del db
+            ctl = control.GatewayControl.__new__(control.GatewayControl)
+            ctl.independent = True
+            ctl.native = None
+            ctl.epoch = "e1"
+            ctl._admin = lambda path, timeout, payload=None: {"ok": True, "epoch": "e1", "cleared": 2}
+            self.assertEqual(ctl.clear_unresolved(), 2)
 
     def test_asset_change(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(assets, "_WEB", Path(tmp)):

@@ -31,6 +31,25 @@
           <button type="button" id="kernelRestartPanel" disabled>重启管理面板</button>
         </div>
         <div id="kernelNotice" class="kp-notice" role="status" hidden></div>
+        <div id="kernelUnresolvedBar" class="kp-actions" hidden>
+          <span id="kernelUnresolvedStatus" role="status" aria-live="polite"></span>
+          <button type="button" id="kernelClearUnresolved" disabled>核销未决账单并解锁</button>
+        </div>
+        <fieldset id="kernelPolicies" disabled>
+          <legend>Go 对话策略</legend>
+          <p class="kp-note">仅适用于 Go 独立处理的对话。若未生效，请重新加载 Go 配置或重启。环境变量优先。</p>
+          <div class="kp-options">
+            <label><input type="checkbox" name="go_auto_route"><span><b>自动选择出口</b><small>未指定出口时按模型选择国内版或 CodeArts，可能影响计费。</small><small id="kernel_go_auto_route"></small></span></label>
+            <label><input type="checkbox" name="go_auto_trim"><span><b>自动裁剪历史</b><small>仅处理已接收的超预算请求，可能丢失较早的上下文。</small><small id="kernel_go_auto_trim"></small></span></label>
+            <label><input type="checkbox" name="go_context_guard"><span><b>CodeArts 上下文保护</b><small>预估超限时降低输出上限或提前拒绝。</small><small id="kernel_go_context_guard"></small></span></label>
+            <label><input type="checkbox" name="go_retry_transient"><span><b>临时故障重试</b><small>仅在符合重试条件时生效，可能增加等待时间。</small><small id="kernel_go_retry_transient"></small></span></label>
+          </div>
+          <p class="kp-note"><span>本机面板免密（只读）</span> · <b id="kernelLoopback">—</b> · WB_PANEL_LOOPBACK_OPEN</p>
+          <div class="kp-actions">
+            <button type="button" id="kernelPolicySave" disabled>保存 Go 策略</button>
+            <span role="status" id="kernelPolicyResult"></span>
+          </div>
+        </fieldset>
         <fieldset id="kernelModes" disabled>
           <legend>选择内核</legend>
           <div class="kp-options">

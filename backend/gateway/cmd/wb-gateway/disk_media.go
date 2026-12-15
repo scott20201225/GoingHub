@@ -310,14 +310,14 @@ func (m mediaCall) diskMediaDaily(policy *deepPolicy, reserved float64) error {
 	}
 	d := m.g.deep
 	if d.store == nil {
-		return mediaFail(503, "media quota unavailable")
+		return mediaLocalFail(503, "media quota unavailable")
 	}
 	usage, err := d.store.DailyAccounts(policy.dayStart(time.Now()), "")
 	if err != nil {
-		return mediaFail(503, "media quota unavailable")
+		return mediaLocalFail(503, "media quota unavailable")
 	}
 	if usage[m.account.UID].Credit+reserved > float64(limit)+1e-9 {
-		return mediaFail(402, "daily account media budget exceeded")
+		return mediaLocalFail(402, "daily account media budget exceeded")
 	}
 	return nil
 }

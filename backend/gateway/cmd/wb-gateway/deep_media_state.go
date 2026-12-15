@@ -110,7 +110,7 @@ func (j *mediaJob) valid(id string) bool {
 
 func (d *deepEngine) reserveVideo(j *mediaJob) error {
 	if d == nil {
-		return mediaFail(503, "video store unavailable")
+		return mediaLocalFail(503, "video store unavailable")
 	}
 	v := &d.videos
 	v.Lock()
@@ -122,7 +122,7 @@ func (d *deepEngine) reserveVideo(j *mediaJob) error {
 		return err
 	}
 	if len(v.byID) >= mediaTaskLimit {
-		return mediaFail(503, "video task capacity exhausted")
+		return mediaLocalFail(503, "video task capacity exhausted")
 	}
 	v.byID[j.ID] = j
 	return nil
@@ -142,7 +142,7 @@ func (d *deepEngine) saveVideo(j *mediaJob) error {
 	data, err := json.Marshal(j)
 	if err != nil || d.store.PutState("video", j.ID, data) != nil {
 		d.blocked.Store(true)
-		return mediaFail(503, "video persistence failed after submission")
+		return mediaLocalFail(503, "video persistence failed after submission")
 	}
 	return nil
 }
@@ -160,7 +160,7 @@ func (d *deepEngine) expireVideos() error {
 		case <-old.gate:
 			if d.store != nil && d.store.DeleteState("video", k) != nil {
 				old.gate <- struct{}{}
-				return mediaFail(503, "video cleanup failed")
+				return mediaLocalFail(503, "video cleanup failed")
 			}
 			if old.Public["status"] == "in_progress" {
 				v.release(old.UID, old.KeyID, old.Estimate, true)

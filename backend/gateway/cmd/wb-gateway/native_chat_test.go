@@ -2,14 +2,21 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
 )
 
 func chatTestSSE(id, finish string, deltas ...string) string {
@@ -184,7 +191,20 @@ func TestReadChatSSE(t *testing.T) {
 
 func TestNativeChatFailures(t *testing.T) {
 	partial := strings.Split(chatTestSSE("up", "stop", `{"content":"part"}`), "data: [DONE]")[0]
-	for _, suffix := range []string{"", "data: {", "event: error\ndata: {}\n\n", "data: null\n\n", "data: {broken}\n\n", `data: {"error":{"message":"private"}}` + "\n\n", `data: {"code":11103}` + "\n\n", `data: {"choices":[{"finish_reason":"error"}]}` + "\n\n"} {
+	for _, suffix := range []string{
+		"",
+		"data: {",
+		"event: error\ndata: {}\n\n",
+		"data: null\n\n",
+		"data: {broken}\n\n",
+		`data: {"error":{"message":"private"}}` + "\n\n",
+		`data: {"code":11103}` + "\n\n",
+		`data: {"choices":[{"finish_reason":"error"}]}` + "\n\n",
+		`data: {"choices":[{"finish_reason":"abort"}]}` + "\n\n",
+		`data: {"choices":[{"finish_reason":"aborted"}]}` + "\n\n",
+		`data: {"choices":[{"finish_reason":"ABORT"}]}` + "\n\n",
+		`data: {"choices":[{"finish_reason":"network_error"}]}` + "\n\n",
+	} {
 		for _, stream := range []bool{false, true} {
 			input := partial + suffix
 			if suffix != "" {
@@ -343,5 +363,251 @@ func TestNativeChatPrintedCallBoundaries(t *testing.T) {
 	calls := chatTools{0: &chatTool{kind: "function"}}
 	if got := recoverPrintedCalls(printedWeather, calls); got != printedWeather || len(calls) != 1 {
 		t.Fatal("structured call lost precedence")
+	}
+}
+
+func TestNativeErrorFinishReasonTrailingUsage(t *testing.T) {
+	t.Run("split_trailing_usage", func(t *testing.T) {
+		for _, reason := range []string{"abort", "aborted", "error", "network_error"} {
+			input := `data: {"choices":[{"index":0,"delta":{"reasoning_content":"think","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{"}}]}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"` + reason + `"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120,"credit":0.42}}
+
+data: [DONE]
+
+`
+			for _, route := range []string{"chat", "responses", "messages"} {
+				for _, stream := range []bool{false, true} {
+					name := reason + "/" + route
+					if stream {
+						name += "/stream"
+					} else {
+						name += "/nonstream"
+					}
+					t.Run(name, func(t *testing.T) {
+						var live bytes.Buffer
+						res, err := translateNative(nativePlan{RouteKind: route, Stream: stream}, strings.NewReader(input), func(frame []byte) error {
+							live.Write(frame)
+							return nil
+						})
+						if err == nil || len(res.Final) != 0 {
+							t.Fatalf("expected error with empty final: err=%v final=%s", err, res.Final)
+						}
+						if res.Usage["total_tokens"] != float64(120) || res.Usage["credit"] != 0.42 {
+							t.Fatalf("unexpected usage: %v", res.Usage)
+						}
+						if !stream && live.Len() != 0 {
+							t.Fatalf("unexpected live output in nonstream mode: %s", live.String())
+						}
+						for _, bad := range []string{"[DONE]", `"finish_reason":"abort"`, `"finish_reason":"` + reason + `"`, "response.completed", "message_stop", "message_delta"} {
+							if strings.Contains(live.String(), bad) {
+								t.Fatalf("unexpected %s in live frames: %s", bad, live.String())
+							}
+						}
+					})
+				}
+			}
+		}
+	})
+
+	t.Run("eof_after_abort", func(t *testing.T) {
+		noUsage := "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"part\"}}]}\n\n" +
+			"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"abort\"}]}\n\n"
+		var live bytes.Buffer
+		res, err := translateNative(nativePlan{RouteKind: "chat", Stream: true}, strings.NewReader(noUsage), func(frame []byte) error {
+			live.Write(frame)
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "abort") || len(res.Final) != 0 {
+			t.Fatalf("expected abort error without final: err=%v final=%s", err, res.Final)
+		}
+		if strings.Contains(live.String(), "[DONE]") || strings.Contains(live.String(), `"finish_reason":"abort"`) {
+			t.Fatalf("unexpected terminal frame: %s", live.String())
+		}
+
+		inlineUsage := "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"part\"}}]}\n\n" +
+			"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"abort\"}],\"usage\":{\"total_tokens\":88,\"credit\":0.15}}\n\n"
+		res, err = translateNative(nativePlan{RouteKind: "chat", Stream: false}, strings.NewReader(inlineUsage), nil)
+		if err == nil || !strings.Contains(err.Error(), "abort") || len(res.Final) != 0 {
+			t.Fatalf("expected abort error without final: err=%v final=%s", err, res.Final)
+		}
+		if res.Usage["total_tokens"] != float64(88) || res.Usage["credit"] != 0.15 {
+			t.Fatalf("lost inline usage on EOF: %v", res.Usage)
+		}
+	})
+
+	t.Run("bounded_drain", func(t *testing.T) {
+		input := strings.Join([]string{
+			`data: {"choices":[{"index":0,"delta":{"content":"part"}}]}`,
+			`data: {"choices":[{"index":0,"delta":{},"finish_reason":"abort"}]}`,
+			`data: {"choices":[{"index":0,"delta":{"content":"ignored-1"}}]}`,
+			`data: {"choices":[{"index":0,"delta":{"content":"ignored-2"}}]}`,
+			`data: {"choices":[],"usage":{"total_tokens":10}}`,
+			`data: {"choices":[],"usage":{"total_tokens":50}}`,
+			`data: {"choices":[],"usage":{"total_tokens":999}}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+		consumed := 0
+		usage, err := readChatSSE(strings.NewReader(input), func(map[string]any) error {
+			consumed++
+			return nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "abort") {
+			t.Fatalf("expected abort error, got %v", err)
+		}
+		if consumed != 1 {
+			t.Fatalf("consume called %d times, want 1", consumed)
+		}
+		if usage["total_tokens"] != float64(50) {
+			t.Fatalf("expected bounded drain at 4 frames (total_tokens=50), got %v", usage)
+		}
+	})
+
+	t.Run("non_error_finish_reasons_succeed", func(t *testing.T) {
+		for _, reason := range []string{"stop", "length", "tool_calls", "content_filter"} {
+			input := chatTestSSE("up", reason, `{"role":"assistant","content":"ok"}`)
+			for _, route := range []string{"chat", "responses", "messages"} {
+				for _, stream := range []bool{false, true} {
+					res, err := translateNative(nativePlan{RouteKind: route, Stream: stream}, strings.NewReader(input), func([]byte) error { return nil })
+					if err != nil || len(res.Final) == 0 || res.Usage["total_tokens"] != float64(35) {
+						t.Fatalf("reason=%s route=%s stream=%v failed: err=%v final=%q usage=%v", reason, route, stream, err, res.Final, res.Usage)
+					}
+				}
+			}
+		}
+	})
+}
+
+func TestDeepRequestAbortFinishSettlesWithoutBlocking(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stream bool
+		body   string
+		first  string
+	}{
+		{
+			name:   "stream",
+			stream: true,
+			body:   `{"model":"demo","stream":true,"messages":[{"role":"user","content":"hi"}]}`,
+			first: "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"thinking\"}}]}\n\n" +
+				"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"abort\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"total_tokens\":120,\"credit\":0.42}}\n\n" +
+				"data: [DONE]\n\n",
+		},
+		{
+			name:   "nonstream",
+			stream: false,
+			body:   `{"model":"demo","stream":false,"messages":[{"role":"user","content":"hi"}]}`,
+			first: "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n" +
+				"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"abort\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20,\"total_tokens\":120,\"credit\":0.42}}\n\n" +
+				"data: [DONE]\n\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				w.Header().Set("Content-Type", "text/event-stream")
+				if n == 1 {
+					io.WriteString(w, tc.first)
+					return
+				}
+				io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7,\"credit\":0.01}}\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+
+			g := newGateway(bootstrap{Token: "local", Epoch: "test", Internal: "http://127.0.0.1:1", NativeRoutes: []string{"chat"}})
+			defer g.transport.CloseIdleConnections()
+			defer g.upstream.CloseIdleConnections()
+
+			dbFile := mediaDB(t)
+			g.deep = mediaEngine(t, dbFile, "test")
+			g.deep.standalone = true
+			file := filepath.Join(t.TempDir(), "settings.json")
+			p := &deepPolicy{Settings: file, Default: "cn"}
+			p.Digest = saveAuthority(t, file, map[string]int{"limit": 4, "account": 4})
+			p.Limit, p.AccountLimit, p.WaitMS = 4, 4, 5000
+			p.Keys = []dispatch.Key{{Enabled: true, Secret: "synthetic", ID: "key"}}
+			p.Accounts = []dispatch.Account{
+				{Enabled: true, UID: "account-1", Realm: "cn", URL: server.URL, Headers: map[string]string{"Authorization": "Bearer mock-1"}},
+				{Enabled: true, UID: "account-2", Realm: "cn", URL: server.URL, Headers: map[string]string{"Authorization": "Bearer mock-2"}},
+			}
+			if !g.deep.install(p) {
+				t.Fatal("install")
+			}
+
+			req1 := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(tc.body))
+			req1.Header.Set("Authorization", "Bearer synthetic")
+			rec1 := httptest.NewRecorder()
+			g.deepRequest(rec1, req1, "chat")
+
+			if tc.stream {
+				got := rec1.Body.String()
+				if !strings.Contains(got, `"upstream_error"`) {
+					t.Fatalf("missing SSE upstream_error frame: %s", got)
+				}
+				if strings.Contains(got, "[DONE]") || strings.Contains(got, `"finish_reason":"abort"`) {
+					t.Fatalf("unexpected completion marker in SSE body: %s", got)
+				}
+			} else {
+				if rec1.Code != 502 {
+					t.Fatalf("expected HTTP 502 for aborted nonstream chat, got %d: %s", rec1.Code, rec1.Body.String())
+				}
+				errObj := chatTestObject(t, rec1.Body.Bytes())
+				if chatMap(errObj["error"]) == nil {
+					t.Fatalf("expected JSON error body, got %v", errObj)
+				}
+			}
+
+			db, err := sql.Open("sqlite", dbFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var outcome string
+			var totalTokens int64
+			var credit float64
+			var rawBytes []byte
+			err = db.QueryRow("SELECT outcome, total_tokens, credit, raw FROM events ORDER BY id ASC LIMIT 1").Scan(&outcome, &totalTokens, &credit, &rawBytes)
+			db.Close()
+			if err != nil {
+				t.Fatalf("failed reading ledger event: %v", err)
+			}
+			raw := chatTestObject(t, rawBytes)
+			if outcome != "upstream_aborted" || totalTokens != 120 || credit != 0.42 || raw["status"] != float64(502) {
+				t.Fatalf("unexpected ledger row: outcome=%q total_tokens=%d credit=%v raw=%v", outcome, totalTokens, credit, raw)
+			}
+
+			pending, unresolved, err := g.deep.store.Counts()
+			if err != nil || pending != 0 || unresolved != 0 {
+				t.Fatalf("unexpected ledger counts: pending=%d unresolved=%d err=%v", pending, unresolved, err)
+			}
+
+			statusRec := httptest.NewRecorder()
+			statusReq := httptest.NewRequest("GET", "/status", nil)
+			statusReq.Header.Set(tokenHeader, g.cfg.Token)
+			statusReq.Header.Set(epochHeader, g.cfg.Epoch)
+			g.admin(statusRec, statusReq)
+			if statusRec.Code != 200 {
+				t.Fatalf("status HTTP %d", statusRec.Code)
+			}
+			statusFields := chatTestObject(t, statusRec.Body.Bytes())
+			if statusFields["deep_blocked"] != false {
+				t.Fatalf("gateway blocked after abort: %v", statusFields)
+			}
+
+			req2 := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(tc.body))
+			req2.Header.Set("Authorization", "Bearer synthetic")
+			rec2 := httptest.NewRecorder()
+			g.deepRequest(rec2, req2, "chat")
+			if rec2.Code != 200 || !strings.Contains(rec2.Body.String(), "ok") {
+				t.Fatalf("subsequent normal request failed: code=%d body=%s", rec2.Code, rec2.Body.String())
+			}
+			if calls.Load() != 2 {
+				t.Fatalf("expected 2 upstream calls, got %d", calls.Load())
+			}
+		})
 	}
 }

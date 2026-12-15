@@ -23,13 +23,24 @@ import (
 )
 
 const (
-	version     = "2.7.1"
+	version     = "2.7.3"
 	major       = 1
 	minor       = 0
 	tokenHeader = "X-WB-Internal-Token"
 	epochHeader = "X-WB-Internal-Epoch"
 	ipHeader    = "X-WB-Client-IP"
 	maxFrame    = 2 << 20
+	// maxChatBody caps chat/completion ingress bodies. It is deliberately
+	// separate from maxFrame: maxFrame also bounds IPC frames, the stdin
+	// bootstrap line and the Gemini bridge, all of which must stay small.
+	//
+	// PATCHED-BY-OPS (2026-12-15): upstream rejected anything over 2 MiB with
+	// 413 before the request reached the provider, which made every long
+	// CodeArts session fail (clients resend the whole conversation each turn,
+	// and long sessions reach ~10 MB). 32 MiB matches the media route limit and
+	// leaves room for deep_trim.go to shrink the payload without rejecting the
+	// client outright.
+	maxChatBody = 32 << 20
 )
 
 type bootstrap struct {
@@ -198,6 +209,14 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": g.cfg.Epoch})
+	case r.Method == "POST" && r.URL.Path == "/clear-unresolved" && g.deep != nil && g.deep.store != nil:
+		cleared, err := g.deep.store.ClearUnresolved()
+		if err != nil {
+			http.Error(w, "clear unresolved failed", 503)
+			return
+		}
+		g.deep.blocked.Store(false)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": g.cfg.Epoch, "cleared": cleared})
 	case r.Method == "POST" && r.URL.Path == "/policy" && g.deep != nil && g.panel == nil:
 		var p deepPolicy
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFrame))
@@ -209,7 +228,7 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/status":
 		var active, settled int64
 		var deepQueued, chatLimit, chatActive int
-		var blocked bool
+		var blocked, autoRoute, autoTrim, guard, retry bool
 		if g.deep != nil {
 			active = g.deep.active.Load()
 			settled = g.deep.settled.Load()
@@ -228,6 +247,10 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 			}
 			if policy != nil {
 				chatLimit = policy.Limit
+				autoRoute = goOption("AUTO_ROUTE", policy.AutoRoute)
+				autoTrim = goOption("AUTO_TRIM", policy.AutoTrim)
+				guard = goOption("CONTEXT_GUARD", policy.ContextGuard)
+				retry = policy.RetryTransient
 			}
 			blocked = g.deep.blocked.Load() || !policy.current()
 		}
@@ -246,6 +269,7 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 			"ok": true, "epoch": g.cfg.Epoch, "version": version,
 			"independent": g.deep != nil, "deep_active": active, "deep_settled": settled, "deep_blocked": blocked, "active_engine": "go", "mode": g.mode, "hits": g.hits, "native_routes": g.cfg.NativeRoutes,
 			"managed_panel": g.panel != nil, "panel_healthy": panelHealthy, "panel_restarts": panelRestarts, "panel_pid": panelPID,
+			"go_auto_route": autoRoute, "go_auto_trim": autoTrim, "go_context_guard": guard, "go_retry_transient": retry,
 			"deep_queued": deepQueued, "deep_chat_limit": chatLimit, "deep_chat_active": chatActive,
 			"queued": g.queued, "goroutines": runtime.NumGoroutine(),
 			"outbound_active": g.outboundActive, "outbound_calls": g.outboundCalls, "outbound_errors": g.outboundErrors,

@@ -15,6 +15,35 @@ const {dashboardHtml, dashboardScript} = require('./_dashboard_source.js');
 
 const script = dashboardScript();
 
+// Exercise the packaged Go policy editor with a local status snapshot.
+{
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '../frontend/web/go-policies.js'), 'utf8');
+  const create = new Function(src + ';return createGoPolicies')();
+  const input = {name:'go_auto_route'}, labels = {};
+  const nodes = {Policies:{querySelectorAll:()=>[input]}, PolicySave:{}};
+  let posted;
+  const editor = create(id=>nodes[id], s=>s, (id,s)=>labels[id]=s, patch=>posted=patch);
+  const d = {go_options:{go_auto_route:false}, go_env:{go_auto_route:false},
+             runtime:{ok:true, independent:true, go_auto_route:false}};
+  editor.render(d);
+  assert.strictEqual(input.checked,false);
+  assert.match(labels._go_auto_route,/WB_GO_AUTO_ROUTE=0/);
+  input.checked=true;
+  input.onchange();
+  editor.render(d);
+  assert.strictEqual(input.checked,true);
+  nodes.PolicySave.onclick();
+  assert.deepStrictEqual(posted,{go_auto_route:true});
+  editor.finish(false);
+  editor.render(d);
+  assert.match(labels.PolicyResult,/无法确认/);
+  editor.finish(true,true);
+  editor.render(d);
+  assert.strictEqual(input.checked,false);
+  assert.match(labels.PolicyResult,/重载失败/);
+}
+
 // One shared fake DOM for every dashboard suite: tests/_dom_stub.js.
 const dom = require('./_dom_stub.js');
 dom.installDom();

@@ -25,6 +25,31 @@ class RequestWithoutKey(object):
 
 
 class HealthAuthTests(unittest.TestCase):
+    def test_optional_loopback_panel_only(self):
+        request = RequestWithoutKey()
+        request.client_address = ("127.0.0.1", 10001)
+        request.headers = {"Host": "127.0.0.1:8788"}
+        request._panel_token = lambda: ""
+        check = lambda: proxy.Handler._panel_ok(request)
+        with mock.patch.dict(os.environ, WB_PANEL_LOOPBACK_OPEN="0"), mock.patch.multiple(
+                proxy, _HYBRID_IPC_TOKEN="", API_KEY="local-test", PANEL=mock.Mock(valid=lambda token: False)):
+            self.assertFalse(check())
+            os.environ["WB_PANEL_LOOPBACK_OPEN"] = "1"
+            self.assertTrue(check())
+            self.assertFalse(request._key_ok())
+            for name, value in (("Origin", "http://127.0.0.1:9000"),
+                                ("Sec-Fetch-Site", "cross-site"), ("X-Forwarded-For", "192.0.2.1")):
+                with mock.patch.dict(request.headers, {name: value}):
+                    self.assertFalse(check())
+            proxy._HYBRID_IPC_TOKEN = "panel-test"
+            self.assertFalse(check())
+            request.headers.update({"X-WB-Internal-Token": "panel-test", "X-WB-Client-IP": "192.0.2.1"})
+            self.assertFalse(check())
+            request.client_address = ("192.0.2.1", 0)
+            self.assertFalse(check())
+            request.client_address = ("127.0.0.1", 0)
+            self.assertTrue(check())
+
     def test_health_follows_current_settings(self):
         with tempfile.TemporaryDirectory(prefix="health-auth-") as directory:
             with mock.patch.multiple(proxy, ACCOUNTS_DIR=directory, API_KEY=None, POOL=None):

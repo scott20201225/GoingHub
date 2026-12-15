@@ -68,14 +68,17 @@ func responseCustomInput(args string) string {
 }
 
 type responseTool struct {
-	index            int
-	id, callID, name string
-	args             strings.Builder
-	custom           bool
+	index                       int
+	id, callID, name, namespace string
+	args                        strings.Builder
+	custom                      bool
 }
 
 func (t *responseTool) item(status string, args string) responseObject {
 	item := responseObject{"id": t.id, "status": status, "call_id": t.callID, "name": t.name}
+	if t.namespace != "" {
+		item["namespace"] = t.namespace
+	}
 	if t.custom {
 		item["type"] = "custom_tool_call"
 		item["input"] = responseCustomInput(args)
@@ -87,19 +90,19 @@ func (t *responseTool) item(status string, args string) responseObject {
 }
 
 type responseTranslator struct {
-	stream                bool
-	emit                  func([]byte) error
-	err                   error
-	seq                   int
-	body, custom          responseObject
-	output                []responseObject
-	tools                 map[float64]*responseTool
-	text, reason          strings.Builder
-	printed               printedCallFilter
-	recovered             []map[string]any
-	msgID, reasonID       string
-	msgIndex, reasonIndex int
-	finish                string
+	stream                   bool
+	emit                     func([]byte) error
+	err                      error
+	seq                      int
+	body, custom, namespaces responseObject
+	output                   []responseObject
+	tools                    map[float64]*responseTool
+	text, reason             strings.Builder
+	printed                  printedCallFilter
+	recovered                []map[string]any
+	msgID, reasonID          string
+	msgIndex, reasonIndex    int
+	finish                   string
 }
 
 func (r *responseTranslator) frame(name string, data responseObject) ([]byte, error) {
@@ -209,25 +212,29 @@ func (r *responseTranslator) tool(tc responseObject) {
 		}
 		t = &responseTool{callID: callID}
 		r.tools[idx] = t
-	} else if !r.stream && callID != "" {
+	} else if (!r.stream || t.id == "") && callID != "" {
 		t.callID = callID
 	}
 	if !r.stream || t.name == "" {
 		t.name += name
 	}
-	_, t.custom = r.custom[t.name]
-	if r.stream && t.id == "" {
+	if r.stream && t.id == "" && t.name != "" {
 		t.open(r)
+		if t.args.Len() > 0 {
+			r.toolPart(t, "delta", "delta", t.args.String())
+		}
 	}
 	if args != "" {
 		t.args.WriteString(args)
-		if r.stream {
+		if r.stream && t.id != "" {
 			r.toolPart(t, "delta", "delta", args)
 		}
 	}
 }
 
 func (t *responseTool) open(r *responseTranslator) {
+	t.name, t.namespace = protocolResolveTool(t.name, r.namespaces)
+	_, t.custom = r.custom[t.name]
 	prefix := "fc_"
 	if t.custom {
 		prefix = "ctc_"
@@ -331,7 +338,7 @@ func (r *responseTranslator) completeItems() {
 	for _, idx := range indices {
 		t := r.tools[idx]
 		args := t.args.String()
-		if (!r.stream && t.name == "") || (r.finish == "length" && strings.TrimSpace(args) != "" && !json.Valid([]byte(args))) {
+		if t.name == "" || (r.finish == "length" && strings.TrimSpace(args) != "" && !json.Valid([]byte(args))) {
 			delete(r.tools, idx)
 			continue
 		}
@@ -381,7 +388,7 @@ func translateResponses(plan nativePlan, src io.Reader, emit func([]byte) error)
 			body[key] = v
 		}
 	}
-	r := responseTranslator{stream: plan.Stream, emit: emit, body: body, custom: custom, tools: make(map[float64]*responseTool),
+	r := responseTranslator{stream: plan.Stream, emit: emit, body: body, custom: custom, namespaces: chatMap(plan.Plan["namespace_map"]), tools: make(map[float64]*responseTool),
 		msgID: responseID("msg_"), reasonID: responseID("rs_"), msgIndex: -1, reasonIndex: -1}
 	usage, err := readChatSSE(src, r.consume)
 	result := nativeResult{Usage: usage}

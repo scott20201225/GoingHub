@@ -16,6 +16,7 @@ import math
 import os
 import threading
 
+import wb_ledger
 import wb_usage_io
 
 _LOCK = threading.Lock()
@@ -34,6 +35,13 @@ def log_path(usage_dir):
 def _apply(line, totals):
     try:
         row = json.loads(line)
+    except (ValueError, UnicodeError):
+        return
+    _add(row, totals)
+
+
+def _add(row, totals):
+    try:
         if not isinstance(row, dict) or not row.get("key"):
             return
         credit = float(row.get("credit") or 0)
@@ -59,20 +67,52 @@ def _read(path, offset, end, totals):
     return offset
 
 
+def _sqlite_totals(path, ledger):
+    # Read generation and spend in one snapshot. A concurrent compaction
+    # changes all offsets and must never mix old detail with new rollups.
+    with ledger.connect() as cx:
+        state = wb_ledger._meta(cx)
+        end = state["offset"]
+        identity = ("sqlite", state["generation"])
+        rebuild = (_STATE["log"] != path or _STATE["identity"] != identity
+                   or end < _STATE["offset"])
+        totals = {} if rebuild else dict(_STATE["totals"])
+        if not rebuild and end == _STATE["offset"]:
+            return totals
+        query = "SELECT key, total(credit) FROM events WHERE at>=0"
+        params = ()
+        if not rebuild:
+            query += " AND id>?"
+            params = (_STATE["offset"],)
+        for key, credit in cx.execute(query + " GROUP BY key", params):
+            if key:
+                totals[key] = totals.get(key, 0.0) + credit
+    _STATE.update(log=path, identity=identity, offset=end, totals=totals)
+    return dict(totals)
+
+
 def refresh(usage_dir):
     """Return totals at a logical offset shared by sealed and active segments."""
     if not enabled():
         return {}
     path = log_path(usage_dir)
     with _LOCK:
+        ledger = wb_ledger.store(path)
+        if ledger is not None:
+            return _sqlite_totals(path, ledger)
         end, dev, ino = wb_usage_io.log_key(path)
-        identity = (dev, ino)
+        identity = (dev, ino, wb_usage_io.pruned_stamp(path))
         reset_needed = (_STATE["log"] != path or _STATE["identity"] != identity
                         or end < _STATE["offset"])
         offset = 0 if reset_needed else _STATE["offset"]
         if not reset_needed and end == offset:
             return dict(_STATE["totals"])
         totals = {} if reset_needed else dict(_STATE["totals"])
+        if reset_needed:
+            # Compacted rows are disjoint from the active journal. Include
+            # them once per generation, even when no detail rows remain.
+            for row in wb_usage_io.iter_pruned_rows(path):
+                _add(row, totals)
         offset = _read(path, offset, end, totals)
         _STATE.update(log=path, identity=identity, offset=offset, totals=totals)
         return dict(totals)

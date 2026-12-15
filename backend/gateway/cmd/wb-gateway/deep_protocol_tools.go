@@ -11,6 +11,14 @@ var protocolToolName = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 
 const protocolCustomHint = "This is a freeform tool. Put the COMPLETE raw payload into the single 'input' string parameter, verbatim. Do not wrap it in JSON, do not wrap it in markdown code fences, do not add commentary."
 
+func isResponsesServerWebSearch(typ any) bool {
+	switch chatString(typ) {
+	case "web_search", "web_search_preview", "web_search_preview_2025_03_11":
+		return true
+	}
+	return false
+}
+
 func protocolTools(route string, body, out, plan protocolObject) error {
 	var raw []any
 	if v := body["tools"]; v != nil {
@@ -39,10 +47,26 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 	}
 	seen := map[string]bool{}
 	custom := protocolObject{}
+	sanitizeOpts := currentSanitizeOptions()
 	var tools []any
-	for _, item := range raw {
+	flat := raw
+	var names protocolObject
+	if route == "responses" {
+		var err error
+		flat, names, err = protocolExpandTools(raw)
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			plan["namespace_map"] = names
+		}
+	}
+	for _, item := range flat {
 		tool := chatMap(item)
 		typ := tool["type"]
+		if route == "responses" && tool != nil && isResponsesServerWebSearch(typ) {
+			continue
+		}
 		if typ != nil && typ != "function" && !(typ == "custom" && route == "responses") && !(typ == "custom" && route == "messages" && tool["input_schema"] != nil) {
 			return errProtocolTool
 		}
@@ -56,6 +80,9 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 			return errProtocolTool
 		}
 		seen[name] = true
+		if len(names) > 0 && names[name] == nil {
+			names[name] = ""
+		}
 		fn := protocolObject{"name": name}
 		copyProtocolFields(fn, src, "description strict")
 		if src["description"] != nil {
@@ -88,6 +115,9 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 			}
 			fn["description"] = strings.TrimSpace(chatString(src["description"]) + "\n\n" + hint)
 			params = protocolObject{"type": "object", "properties": protocolObject{"input": protocolObject{"type": "string", "description": "Complete raw payload for this tool, verbatim."}}, "required": []any{"input"}}
+		}
+		if desc, ok := fn["description"].(string); ok {
+			fn["description"] = sanitizeToolDescription(desc, sanitizeOpts)
 		}
 		schema := chatMap(params)
 		if schema == nil && params != nil {
@@ -150,6 +180,10 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 			if fn := chatMap(ref["function"]); fn != nil {
 				name = chatString(fn["name"])
 			}
+			name, ns := protocolResolveTool(name, names)
+			if ref["namespace"] != nil && (ns == "" || ref["namespace"] != ns) {
+				return errProtocolTool
+			}
 			if !seen[name] || allowed[name] || (ref["type"] != "function" && ref["type"] != "custom") || (ref["type"] == "custom") != (custom[name] == true) {
 				return errProtocolTool
 			}
@@ -172,7 +206,7 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 	}
 	value := chatString(choice)
 	if m := chatMap(choice); m != nil {
-		if !protocolKeys(m, "type name function disable_parallel_tool_use") {
+		if !protocolKeys(m, "type name function namespace disable_parallel_tool_use") {
 			return errProtocolTool
 		}
 		if route == "messages" && m["disable_parallel_tool_use"] == true {
@@ -185,6 +219,11 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 			value = chatString(m["name"])
 			if fn := chatMap(m["function"]); fn != nil {
 				value = chatString(fn["name"])
+			}
+			var ns string
+			value, ns = protocolResolveTool(value, names)
+			if m["namespace"] != nil && (ns == "" || m["namespace"] != ns) {
+				return errProtocolTool
 			}
 			if !seen[value] {
 				return errProtocolTool

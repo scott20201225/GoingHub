@@ -382,10 +382,11 @@ class DataBackupTests(unittest.TestCase):
     def test_failed_conversion_does_not_replace_live_data(self):
         marker = self.target["usage"] / "usage.jsonl"
         marker.write_bytes(b'{"at":1}\n')
-        (self.source["usage"] / "usage.jsonl").write_bytes(b'{"at":2}\ninvalid\n')
+        (self.source["usage"] / "usage.jsonl").write_bytes(b'{"at":2}\n')
         status = self.stage(self.archive())
         backup.choose(self.target, status["id"], True, True)
-        self.assertEqual(backup.apply_pending(self.target), "failed")
+        with patch.object(wb_ledger, "convert", side_effect=ValueError("boom")):
+            self.assertEqual(backup.apply_pending(self.target), "failed")
         self.assertEqual(marker.read_bytes(), b'{"at":1}\n')
         self.assertFalse((marker.parent / wb_ledger.NAME).exists())
 
@@ -569,6 +570,37 @@ class BoardTests(unittest.TestCase):
         self.assertNotIn("matrix", same)
         self.assertEqual(builds, ["test"])
         self.assertEqual(errors, [])
+
+
+class LegacyConvertCorruptionTests(unittest.TestCase):
+    def test_convert_and_measure_skip_corrupt_lines_and_strip_leading_nuls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            usage = Path(tmp) / "usage"
+            usage.mkdir()
+            valid1 = json.dumps({"at": 100.0, "total_tokens": 10, "prompt_tokens": 10,
+                                 "model": "m1", "account": "a1", "key": "k1",
+                                 "outcome": "completed", "credit": 1.5, "realm": "intl"}).encode()
+            valid2 = json.dumps({"at": 200.0, "total_tokens": 20, "prompt_tokens": 20,
+                                 "model": "m1", "account": "a1", "key": "k1",
+                                 "outcome": "completed", "credit": 2.5, "realm": "intl"}).encode()
+            (usage / "usage.jsonl").write_bytes(
+                valid1 + b"\n"
+                + b".7}\r\n"
+                + b"\n"
+                + b"\xff\xfe\xfd\n"
+                + b"[1, 2, 3]\n"
+                + (b"\x00" * 16) + valid2 + b"\r\n"
+            )
+            expected = wb_ledger.measure_upgrade(usage)
+            self.assertEqual(expected["total"], 2)
+            self.assertEqual(expected["requests"], 2)
+            self.assertEqual(expected["tokens"], 30)
+            self.assertAlmostEqual(expected["credit"], 4.0)
+
+            state = wb_ledger.convert(usage, expected=expected)
+            self.assertEqual(state["rows"], 2)
+            self.assertEqual(state["conversion"]["skipped"], 3)
+            wb_ledger.validate(usage / wb_ledger.NAME)
 
 
 if __name__ == "__main__":

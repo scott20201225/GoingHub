@@ -13,6 +13,8 @@ import (
 type deepMediaBudget map[string]mediaPrice
 
 type mediaPrice struct {
+	tags                                []string
+	imageMeasured                       bool
 	Available                           *float64
 	Revision                            string
 	Daily                               float64
@@ -39,7 +41,7 @@ func (m mediaCall) price(model string) (*mediaPrice, error) {
 	}
 	price, ok := p.MediaBudgets[m.account.UID][model]
 	if !ok {
-		return nil, mediaFail(403, "missing media budget for model")
+		return nil, mediaLocalFail(403, "missing media budget for model")
 	}
 	price.policy = p
 	return &price, nil
@@ -54,7 +56,7 @@ func (p *mediaPrice) videoCost(body map[string]any, seconds int, audio bool, res
 		seconds = gen.DefaultSeconds
 	}
 	if p.MaxDuration > 0 && seconds > p.MaxDuration || seconds < gen.MinSeconds || gen.MaxSeconds > 0 && seconds > gen.MaxSeconds {
-		return 0, false, "", 0, mediaFail(400, "unsupported duration")
+		return 0, false, "", 0, mediaLocalFail(400, "unsupported duration")
 	}
 	if _, ok := body["enable_audio"].(bool); !ok && gen.DefaultEnableAudio != nil {
 		audio = *gen.DefaultEnableAudio
@@ -74,7 +76,7 @@ func (p *mediaPrice) videoCost(body map[string]any, seconds int, audio bool, res
 			}
 		}
 		if match == "" {
-			return 0, false, "", 0, mediaFail(400, "unsupported resolution")
+			return 0, false, "", 0, mediaLocalFail(400, "unsupported resolution")
 		}
 		res = match
 	}
@@ -107,7 +109,7 @@ func (m mediaCall) reserveBudget(r *http.Request, price *mediaPrice, cost float6
 		return "", nil
 	}
 	if cost <= 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
-		return "", mediaFail(403, "invalid media estimate")
+		return "", mediaLocalFail(403, "invalid media estimate")
 	}
 	d := m.g.deep
 	v := &d.videos
@@ -115,7 +117,7 @@ func (m mediaCall) reserveBudget(r *http.Request, price *mediaPrice, cost float6
 	defer v.Unlock()
 	policy := d.policy.Load()
 	if policy == nil || policy != price.policy {
-		return "", mediaFail(503, "media policy changed")
+		return "", mediaLocalFail(503, "media policy changed")
 	}
 	if err := d.expireVideos(); err != nil {
 		return "", err
@@ -135,7 +137,7 @@ func (m mediaCall) reserveBudget(r *http.Request, price *mediaPrice, cost float6
 		}
 	}
 	if price.Available != nil && v.spent[uid]+v.holds[uid]+cost > *price.Available+1e-9 {
-		return "", mediaFail(402, "account media budget exceeded")
+		return "", mediaLocalFail(402, "account media budget exceeded")
 	}
 	secret := deepSecret(r)
 	key := ""
@@ -146,27 +148,27 @@ func (m mediaCall) reserveBudget(r *http.Request, price *mediaPrice, cost float6
 		key = k.ID
 		if k.DailyCredit > 0 {
 			if d.store == nil {
-				return "", mediaFail(503, "media quota unavailable")
+				return "", mediaLocalFail(503, "media quota unavailable")
 			}
 			_, used, err := d.store.Quota(key, 0)
 			if err != nil {
-				return "", mediaFail(503, "media quota unavailable")
+				return "", mediaLocalFail(503, "media quota unavailable")
 			}
 			if used+v.keyHolds[key]+cost > k.DailyCredit+1e-9 {
-				return "", mediaFail(402, "key media budget exceeded")
+				return "", mediaLocalFail(402, "key media budget exceeded")
 			}
 		}
 		break
 	}
 	if key == "" && len(policy.Keys) > 0 {
-		return "", mediaFail(403, "unrecognized media key")
+		return "", mediaLocalFail(403, "unrecognized media key")
 	}
 	if price.Daily > 0 && v.daily[key]+v.keyHolds[key]+cost > price.Daily+1e-9 {
-		return "", mediaFail(402, "daily media budget exceeded")
+		return "", mediaLocalFail(402, "daily media budget exceeded")
 	}
 	if video {
 		if price.Concurrency > 0 && v.activeVideos >= price.Concurrency {
-			return "", mediaFail(429, "video concurrency exceeded")
+			return "", mediaLocalFail(429, "video concurrency exceeded")
 		}
 		v.activeVideos++
 	} else if price.PerMinute > 0 {
@@ -179,7 +181,7 @@ func (m mediaCall) reserveBudget(r *http.Request, price *mediaPrice, cost float6
 			recent = recent[1:]
 		}
 		if len(recent) >= price.PerMinute {
-			return "", mediaFail(429, "image rate exceeded")
+			return "", mediaLocalFail(429, "image rate exceeded")
 		}
 		v.images[key] = append(recent, now)
 	}

@@ -248,6 +248,16 @@ def prepare(accounts, usage, forced="", convert=False, *, endpoint=None):
     if preference == "python":
         return "python", "forced" if forced else "rollback", archive
     if result == "ready":
+        if convert:
+            # --convert bypasses plan(). Retire a pending wizard only after
+            # verified conversion and Go preflight, under the launcher locks.
+            import wb_wizard
+            pending = wb_wizard._read(accounts)
+            if pending and pending["state"] not in ("closed", "done"):
+                pending.update(state="closed", storage="sqlite", phase="done",
+                               percent=100, reason="ready", backup=archive)
+                pending.pop("job", None)
+                wb_wizard._write(accounts, pending)
         return "go", "forced" if forced else "ready", archive
     return "python", result, archive
 
@@ -318,7 +328,7 @@ def launch(args):
         with _exclusive(backup._private_dir(_control(accounts)) / "upgrade.lock"), \
                 _exclusive(usage / ".wb-gateway.lock"):
             mode, reason, archive = prepare(accounts, usage, forced, args.convert, endpoint=(host, args.port))
-    print("v2.7.1", mode, REASONS[reason], flush=True)
+    print("v2.7.3", mode, REASONS[reason], flush=True)
     if archive:
         print("Verified backup", Path(archive).name, flush=True)
     env = os.environ.copy()
@@ -394,7 +404,7 @@ def main():
         reason = str(exc) if isinstance(exc, Blocked) else "restore" if isinstance(exc, backup.BackupError) else "settings"
         if args.check:
             print(json.dumps(dict(ok=False, reason=reason)))
-        print("v2.7.1 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
+        print("v2.7.3 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
         return 1
 
 

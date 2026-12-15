@@ -9,7 +9,7 @@ import threading
 import time
 
 
-GATEWAY_VERSION = "2.7.1"
+GATEWAY_VERSION = "2.7.3"
 PROTOCOL_MAJOR = 1
 PROTOCOL_MINOR = 0
 _BUCKETS = ("delegate", "native", "rejected")
@@ -55,6 +55,10 @@ _LABELS = {
 def _metrics(data):
     # Never expose arbitrary control-plane keys or diagnostic strings.
     out = {k: _count(data[k]) for k in _COUNTERS if k in data}
+    import wb_settings
+    for key in wb_settings.GO_OPTIONS:
+        if type(data.get(key)) is bool:
+            out[key] = data[key]
     for name, allowed in _LABELS.items():
         raw = data.get(name, {})
         if not isinstance(raw, dict):
@@ -142,6 +146,20 @@ class GatewayControl:
         result = self._admin("/" + action, 5, {"epoch": self.epoch})
         if result.get("epoch") != self.epoch:
             raise ValueError("gateway epoch mismatch")
+
+    def clear_unresolved(self):
+        if self.independent:
+            result = self._admin("/clear-unresolved", 5, {"epoch": self.epoch})
+            if result.get("epoch") != self.epoch:
+                raise ValueError("gateway epoch mismatch")
+            return int(result.get("cleared", 0))
+        if self.native:
+            cleared = self.native.db.clear_hybrid_unresolved()
+            self.native.blocked = False
+            return cleared
+        import wb_ledger
+        store = wb_ledger.store(self.proxy.USAGE_LOG)
+        return store.clear_hybrid_unresolved() if store is not None else 0
 
     def reload_settings(self):
         try:

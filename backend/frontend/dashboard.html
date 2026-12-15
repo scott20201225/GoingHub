@@ -2676,6 +2676,12 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "Go 启动失败或异常退出，已切回 Python。请查看运行日志。": "Go failed to start or exited unexpectedly. Python is active. Check the logs.",
     "等待超过 30 秒，已取消切换。现有请求继续运行。": "Switch cancelled after 30 seconds. Existing requests are still running.",
     "存在未决账单，请先核对账本。新的原生请求已暂停。": "Unresolved settlements need review. New native requests are paused.",
+    "核销未决账单并解锁": "Clear unresolved & unlock",
+    "存在未决账单时请先核对账本与最近请求，确认后可解除暂停锁。": "Review the ledger and recent requests before clearing the unresolved lock.",
+    "确定核销未决账单并恢复 Go 原生请求？请先确认账本与最近请求。": "Clear unresolved entries and unlock Go native requests? Make sure you have reviewed the ledger and recent requests first.",
+    "正在核销未决账单…": "Clearing unresolved entries…",
+    "已核销未决账单并解除锁定。": "Unresolved entries cleared and lock released.",
+    "核销未决账单失败，请检查运行日志。": "Failed to clear unresolved entries. Check the logs.",
     "未启用原生路由": "Native route disabled",
     "其他兼容入口": "Other routes",
     "请求格式": "Request format",
@@ -2989,7 +2995,32 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '上次取价': 'Last price fetch',
     '上次失败：': 'Last failure:',
     '上游按 24 小时窗口给每个账号、每个模型配额；预算 = 撞线账号在窗口内用量的平均值（上游不给这个数字，只能撞线时反推），已用从各账号自己的重置时刻起算。没有撞线记录（或记录已过期）的组合按最近 24 小时保守估计（标「按 24h 估算」）。': 'The upstream grants each account a per-model quota inside a 24h window. The budget is the average window usage of the accounts that hit the cap (the upstream never publishes it, so it is inferred when one does), and each account\'s used amount counts from its own reset clock. Pairs with no cap on record (or a stale one) are estimated from the last 24h and marked "est. from last 24h".',
+    '已保存，Go 重载失败，请重新加载配置。': 'Saved. Go reload failed. Reload configuration to retry.',
     '上游中断': 'Upstream interrupted',
+    'Go 对话策略': 'Go chat policies',
+    '自动选择出口': 'Automatic routing',
+    '未指定出口时按模型选择国内版或 CodeArts，可能影响计费。': 'When no route is specified, choose China or CodeArts by model. Charges may vary.',
+    '自动裁剪历史': 'Trim history',
+    '仅处理已接收的超预算请求，可能丢失较早的上下文。': 'Only for accepted requests over budget. Earlier context may be lost.',
+    'CodeArts 上下文保护': 'CodeArts context guard',
+    '预估超限时降低输出上限或提前拒绝。': 'Reduce the output limit or reject a request projected to exceed the context window.',
+    '临时故障重试': 'Retry transient failures',
+    '仅在符合重试条件时生效，可能增加等待时间。': 'Only eligible failures are retried. This can increase latency.',
+    '仅适用于 Go 独立处理的对话。若未生效，请重新加载 Go 配置或重启。环境变量优先。': 'Applies only to chats handled independently by Go. Reload Go configuration or restart if needed. Environment variables take priority.',
+    '本机面板免密（只读）': 'Loopback panel access without password (read-only)',
+    '保存 Go 策略': 'Save Go policies',
+    'Go 策略已保存': 'Go policies saved',
+    '无法确认保存结果，请刷新核对。': 'Save could not be confirmed. Refresh to verify.',
+    '未确认': 'Unconfirmed',
+    '当前内核不适用': 'Inactive on this engine',
+    '已开启': 'On',
+    '已关闭': 'Off',
+    '用量待核对': 'Usage pending review',
+    '上游中断且未返回用量，部分额度仍被预留。请核对最近请求。': 'Upstream interrupted without usage. Quota remains reserved. Check recent requests.',
+    '用量缺失': 'Usage missing',
+    'Go 出站错误': 'Go outbound errors',
+    'Go 出站请求': 'Go outbound calls',
+    'Go 已重试': 'Go retried',
     '上面的美元单价按它折算成人民币）': ', converted to CNY at that rate)',
     '下一页': 'Next',
     '下次': 'Next',
@@ -3878,6 +3909,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '逐个窗口的原始值（先按账号，再跨账号汇总）': 'Raw values per window (averaged per account first, then across accounts)',
     '复制为征集格式': 'Copy as collection format',
     '暂无撞线样本。': 'No cap samples yet.',
+    '（点击展开明细）': '(click to expand)',
+    '组 /': 'groups /',
+    '条样本': 'samples',
+    '最近 ': 'latest ',
     '更新时间:': 'Updated:',
     '更新时间: -': 'Updated: -',
     '最低保留积分': 'Minimum reserved credits',
@@ -4928,6 +4963,12 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "Go 启动失败或异常退出，已切回 Python。请查看运行日志。": "Go 啟動失敗或意外結束，已切回 Python。請查看執行日誌。",
     "等待超过 30 秒，已取消切换。现有请求继续运行。": "等待超過 30 秒，已取消切換。現有請求繼續執行。",
     "存在未决账单，请先核对账本。新的原生请求已暂停。": "存在未決帳單，請先核對帳本。新的原生請求已暫停。",
+    "核销未决账单并解锁": "核銷未決帳單並解鎖",
+    "存在未决账单时请先核对账本与最近请求，确认后可解除暂停锁。": "存在未決帳單時請先核對帳本與最近請求，確認後可解除暫停鎖。",
+    "确定核销未决账单并恢复 Go 原生请求？请先确认账本与最近请求。": "確定核銷未決帳單並恢復 Go 原生請求？請先確認帳本與最近請求。",
+    "正在核销未决账单…": "正在核銷未決帳單…",
+    "已核销未决账单并解除锁定。": "已核銷未決帳單並解除鎖定。",
+    "核销未决账单失败，请检查运行日志。": "核銷未決帳單失敗，請檢查執行日誌。",
     "未启用原生路由": "未啟用原生路由",
     "其他兼容入口": "其他相容入口",
     "请求格式": "請求格式",
@@ -5322,7 +5363,32 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "上下文缓存命中率": "上下文快取命中率",
     "上游 429": "上游 429",
     "上游": "上游",
+    "已保存，Go 重载失败，请重新加载配置。": "已儲存，Go 重新載入失敗，請重新載入設定。",
     "上游中断": "上游中斷",
+    "Go 对话策略": "Go 對話策略",
+    "自动选择出口": "自動選擇出口",
+    "未指定出口时按模型选择国内版或 CodeArts，可能影响计费。": "未指定出口時依模型選擇國內版或 CodeArts，可能影響計費。",
+    "自动裁剪历史": "自動裁剪歷史",
+    "仅处理已接收的超预算请求，可能丢失较早的上下文。": "僅處理已接收的超預算請求，可能遺失較早的上下文。",
+    "CodeArts 上下文保护": "CodeArts 上下文保護",
+    "预估超限时降低输出上限或提前拒绝。": "預估超限時降低輸出上限或提前拒絕。",
+    "临时故障重试": "暫時故障重試",
+    "仅在符合重试条件时生效，可能增加等待时间。": "僅在符合重試條件時生效，可能增加等待時間。",
+    "仅适用于 Go 独立处理的对话。若未生效，请重新加载 Go 配置或重启。环境变量优先。": "僅適用於 Go 獨立處理的對話。若未生效，請重新載入 Go 設定或重新啟動。環境變數優先。",
+    "本机面板免密（只读）": "本機面板免密（唯讀）",
+    "保存 Go 策略": "儲存 Go 策略",
+    "Go 策略已保存": "Go 策略已儲存",
+    "无法确认保存结果，请刷新核对。": "無法確認儲存結果，請重新整理核對。",
+    "未确认": "未確認",
+    "当前内核不适用": "目前核心不適用",
+    "已开启": "已開啟",
+    "已关闭": "已關閉",
+    "用量待核对": "用量待核對",
+    "上游中断且未返回用量，部分额度仍被预留。请核对最近请求。": "上游中斷且未傳回用量，部分額度仍被預留。請核對最近請求。",
+    "用量缺失": "用量缺失",
+    "Go 出站错误": "Go 出站錯誤",
+    "Go 出站请求": "Go 出站請求",
+    "Go 已重试": "Go 已重試",
     "上游限流": "上游限流",
     "下载为 .log 文件": "下載為 .log 檔案",
     "下面是本机桌面客户端里已登录的账号（只读检测，点击「导入」才会加入网关）。 国际版账号归入国际版列表，国内版账号归入国内版列表。": "下面是本機桌面客戶端裡已登入的帳號（只讀檢測，點選「匯入」才會加入閘道）。 國際版帳號歸入國際版列表，國內版帳號歸入國內版列表。",
@@ -5873,6 +5939,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "逐个窗口的原始值（先按账号，再跨账号汇总）": "逐個視窗的原始值（先按帳號，再跨帳號彙總）",
     "复制为征集格式": "複製為徵集格式",
     "暂无撞线样本。": "暫無撞線樣本。",
+    "（点击展开明细）": "（點擊展開明細）",
+    "组 /": "組 /",
+    "条样本": "條樣本",
+    "最近 ": "最近 ",
     "注意：估算由撞线样本反推的预算与本地用量得出，本身有误差；开启后接近耗尽的账号会明显多接流量，也可能更早撞到上游限额（撞线后该模型停用到上游给出的恢复时刻）。": "注意：估算由撞線樣本反推的預算與本地用量得出，本身有誤差；開啟後接近耗盡的帳號會明顯多接流量，也可能更早撞到上游限額（撞線後該模型停用到上游給出的恢復時刻）。",
     "启用优先调度": "啟用優先排程",
     "已启用：剩余用量接近耗尽的组合优先调度": "已啟用：剩餘用量接近耗盡的組合優先排程",
@@ -19766,6 +19836,8 @@ function authHeaders(base){
   const key = usableKey(API_KEY);
   if(key) h['Authorization'] = 'Bearer ' + key;
   if(PANEL_TOKEN) h['X-Panel-Token'] = PANEL_TOKEN;
+  // Route local panel catalog GETs to the worker. It still checks the actual peer.
+  else if(typeof PANEL_STATUS !== 'undefined' && PANEL_STATUS && PANEL_STATUS.authenticated) h['X-Panel-Token'] = 'local-panel';
   return h;
 }
 
@@ -19883,7 +19955,7 @@ async function postJSON(url, body, opts){
   if(opts && opts.keepSessionOn401 && r.status === 401 && errMsg && errMsg !== 'panel password required'){
     throw new Error(errMsg);
   }
-  if(r.status === 401 || r.status === 403){
+  if(r.status === 401 || (r.status === 403 && errMsg !== 'same_origin_required')){
     if(sentToken === PANEL_TOKEN) panelSessionLost();
     throw new Error('unauthorized');
   }
@@ -23688,7 +23760,7 @@ async function refreshInner(gen, polled){
         +   (r.fallback_from && r.fallback_from !== r.model
               ? ' <span class="badge mini warn" title="触发 6004 降级：原模型 ' + esc(r.requested_model || r.fallback_from) + ' → 实际服务 ' + esc(r.model) + '">降级自 ' + esc(r.requested_model || r.fallback_from) + '</span>'
               : '')
-        +   (r.auto_retry
+        +   (r.auto_retry && r.engine==='go' ? ' <span class="badge mini warn">Go 已重试</span>' : r.auto_retry
               ? ' <span class="badge mini warn" title="上游流式中断（空闲超时，无正文），网关已自动换账号、同模型重试">上游中断自动重试</span>'
               : '')
         + '</td>'
@@ -23696,19 +23768,20 @@ async function refreshInner(gen, polled){
         + '<td class="mono" style="font-size:11px;color:var(--dim)" data-label="账号" title="' + esc(r.account||'') + '">' + esc(acctName(r.account)) + '</td>'
         + '<td class="mono c-key" style="font-size:11px;color:var(--dim)" data-label="API Key" title="' + esc(r.key||'') + '">' + esc(r.key_name || '—') + '</td>'
         + '<td data-label="模式"><span class="badge ' + (r.stream?'s':'') + '">' + (r.stream?'流式':'非流式') + '</span></td>'
-        + '<td data-label="结果">' + outcomeBadge(r, i) + '</td>'
+        + '<td data-label="结果">' + outcomeBadge(r, i)
+        + (r.usage_missing === true ? ' <span class="badge warn">用量缺失</span>' : '') + '</td>'
         + '<td class="c-elapsed" data-label="耗时">' + ms(r.elapsed_ms) + '</td>'
         + '<td class="c-ttft" data-label="首字">' + ms(r.ttft_ms) + '</td>'
         + '<td data-label="速度">' + (r.tokens_per_sec ? r.tokens_per_sec.toFixed(1) : '—') + '</td>'
-        + '<td data-label="输入">' + fmt(r.prompt_tokens) + '</td>'
-        + '<td data-label="输出">' + fmt(r.completion_tokens) + '</td>'
-        + '<td style="color:var(--think)" data-label="思考">' + fmt(r.reasoning_tokens) + '</td>'
+        + '<td data-label="输入">' + (r.usage_missing ? '—' : fmt(r.prompt_tokens)) + '</td>'
+        + '<td data-label="输出">' + (r.usage_missing ? '—' : fmt(r.completion_tokens)) + '</td>'
+        + '<td style="color:var(--think)" data-label="思考">' + (r.usage_missing ? '—' : fmt(r.reasoning_tokens)) + '</td>'
         + '<td data-label="缓存">' + (r.cache_hit_pct!=null ? r.cache_hit_pct+'%' : '—') + '</td>'
-        + '<td data-label="总 token"><b>' + fmt(r.total_tokens) + '</b></td>'
-        + '<td data-label="积分" style="color:var(--accent2)">' + (r.credit != null ? Number(r.credit).toFixed(2) : '—') + '</td>'
+        + '<td data-label="总 token"><b>' + (r.usage_missing ? '—' : fmt(r.total_tokens)) + '</b></td>'
+        + '<td data-label="积分" style="color:var(--accent2)">' + (!r.usage_missing && r.credit != null ? Number(r.credit).toFixed(2) : '—') + '</td>'
         + '<td data-label="OpenRouter 价估算" class="cost-cell pricing-col" style="color:var(--warn)"'
         +   (costKey ? ' data-cost-key="' + esc(costKey) + '"' : '') + '>'
-        +   fmtCost(r.cost_cny)
+        +   (r.usage_missing ? '—' : fmtCost(r.cost_cny))
         +   (r.cost_backfilled ? '<span style="color:var(--dim)">*</span>' : '')
         + '</td>'
       + '</tr>';
@@ -23902,13 +23975,13 @@ function openRecentFailDetail(idx){
   const code = Number(r.status) > 0 ? String(Number(r.status)) : '';
   const pairs = [
     ['时间', String(r.iso || '').replace('T', ' ') || '—'],
-    ['模型', (r.model || '—') + (r.unified_name ? ('（对外名 ' + r.unified_name + '）') : '') + (r.fallback_from && r.fallback_from !== r.model ? ('（降级自 ' + (r.requested_model || r.fallback_from) + '）') : '') + (r.auto_retry ? '（上游中断自动重试）' : '')],
+    ['模型', (r.model || '—') + (r.unified_name ? ('（对外名 ' + r.unified_name + '）') : '') + (r.fallback_from && r.fallback_from !== r.model ? ('（降级自 ' + (r.requested_model || r.fallback_from) + '）') : '') + (r.auto_retry && r.engine!=='go' ? '（上游中断自动重试）' : '')],
     ['账号', (RECENT_RENDER.acctName(r.account) || '—') + (r.account ? '（' + String(r.account).slice(0, 8) + '…）' : '')],
     ['API Key', r.key_name || r.key || '—'],
     ['HTTP 状态', code || '—'],
     ['耗时', (r.elapsed_ms != null ? ms(r.elapsed_ms) : '—')],
     ['模式', r.stream ? '流式' : '非流式'],
-    ['token', '输入 ' + fmt(r.prompt_tokens) + ' · 输出 ' + fmt(r.completion_tokens)
+    ['token', r.usage_missing ? '用量缺失' : '输入 ' + fmt(r.prompt_tokens) + ' · 输出 ' + fmt(r.completion_tokens)
       + ' · 总 ' + fmt(r.total_tokens)],
     ['请求类型', r.kind || 'chat'],
   ];
@@ -23922,6 +23995,9 @@ function openRecentFailDetail(idx){
   const body = [];
   if(code) body.push('HTTP ' + code);
   if(r.outcome) body.push('outcome: ' + r.outcome);
+  if(r.engine==='go') body.push('engine: go');
+  if(r.usage_missing===true) body.push('usage_missing: true');
+  if(r.review_required===true) body.push('review_required: true');
   if(msg) body.push('', msg);
   if(!code && !msg) body.push('这一行没有记录上游原话（旧版本写的行或本地就失败了）');
   const pre = document.getElementById('recentFailMsg');
@@ -32660,17 +32736,31 @@ const emptyRow = '<tr><td colspan="6" style="text-align:center;color:var(--dim)"
     if(!groups.length){
       sampleBody.textContent = '暂无撞线样本。';
     } else {
-      sampleBody.innerHTML = groups.map(b => {
+      const opened = new Set();
+      if(typeof sampleBody.querySelectorAll === 'function'){
+        sampleBody.querySelectorAll('details[data-sample-key][open]').forEach(d => {
+          opened.add(d.getAttribute('data-sample-key'));
+        });
+      }
+      const totalSamples = groups.reduce((acc, b) => acc + b.samples_list.length, 0);
+      const header = '<div style="margin-bottom:6px;color:var(--dim)">共 '
+        + groups.length + ' 组 / ' + totalSamples + ' 条样本 （点击展开明细）</div>';
+      sampleBody.innerHTML = header + groups.map(b => {
+        const key = String(b.realm || '') + '|' + String(b.model || '');
         const rows = b.samples_list.map(s =>
-          '<div style="margin-left:12px">'
+          '<div style="margin-left:16px">'
           + esc((s.at_iso || '').slice(5, 16)) + ' · '
           + esc((s.account || '').slice(0, 8)) + ' · '
           + fmtTok(s.sample) + ' tok</div>').join('');
-        return '<div style="margin:6px 0"><b>'
+        const latest = (b.samples_list.map(s => s.at_iso || '').filter(Boolean).sort().slice(-1)[0] || '').slice(5, 16);
+        return '<details class="remaining-sample-group" data-sample-key="' + esc(key) + '"'
+          + (opened.has(key) ? ' open' : '') + ' style="margin:4px 0">'
+          + '<summary style="cursor:pointer"><b>'
           + esc(b.realm === 'cn' ? '国内版' : '国际版') + ' / ' + esc(b.model)
           + '</b> <span style="color:var(--dim)">n=' + b.n
-          + ' · ' + fmtTok(b.min) + ' ~ ' + fmtTok(b.max) + '</span>'
-          + rows + '</div>';
+          + ' · ' + fmtTok(b.min) + ' ~ ' + fmtTok(b.max)
+          + (latest ? ' · 最近 ' + esc(latest) : '') + '</span></summary>'
+          + rows + '</details>';
       }).join('');
     }
   }
@@ -38295,6 +38385,7 @@ function quickMatches(items, query){
 </script>
 <script>
 <!--wb-panel:selftest.js-->
+<!--wb-panel:go-policies.js-->
 <!--wb-panel:kernel.js-->
 </script>
 </body>

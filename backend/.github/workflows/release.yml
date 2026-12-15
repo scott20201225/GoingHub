@@ -594,6 +594,9 @@ jobs:
             || { echo "::error::.apk 元数据里的版本与 tag 不一致（期望 ${V}-r${R}）"; exit 1; }
           grep -q 'python3-light' apk-dump.txt \
             || { echo "::error::.apk 缺少 python3-light 依赖"; exit 1; }
+          grep -q 'python3-logging' apk-dump.txt || { echo "::error::.apk 缺少 python3-logging"; exit 1; }
+          tar -xzOf "$IPK" ./control.tar.gz | tar -xzOf - ./control > ipk-control.txt
+          grep -Eq '^Depends:.*[ ,]python3-logging([ ,]|$)' ipk-control.txt || { echo "::error::.ipk 缺少 python3-logging"; exit 1; }
           ls -l "$IPK" "$APK"
       - name: Stage both packages flat
         # download-artifact rebuilds the tree relative to the upload root, so

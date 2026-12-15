@@ -112,8 +112,30 @@ func protocolContent(v any, route string) (any, error) {
 			if !ok {
 				return nil, errProtocolContent
 			}
+		case "input_file", "file":
+			if route == "messages" {
+				return nil, errProtocolContent
+			}
+			file := m
+			if m["type"] == "file" {
+				file = chatMap(m["file"])
+			}
+			var err error
+			text, err = protocolTextFile(file)
+			if err != nil {
+				return nil, err
+			}
 		case "document":
 			src := chatMap(m["source"])
+			if route == "messages" && src["type"] == "base64" {
+				var err error
+				text, err = protocolTextFile(protocolObject{"filename": m["title"], "file_data": "data:" + chatString(src["media_type"]) + ";base64," + chatString(src["data"])})
+				if err != nil {
+					return nil, err
+				}
+				vision = true
+				break
+			}
 			if route != "messages" || src["type"] != "text" {
 				return nil, errProtocolContent
 			}
@@ -169,6 +191,30 @@ func protocolCall(id, name string, arguments any) (protocolObject, error) {
 	return protocolObject{"id": id, "type": "function", "function": protocolObject{"name": name, "arguments": args}}, nil
 }
 
+// Historical arguments are an opaque string. Preserve an incomplete object
+// verbatim only for replay, never repair it into a new executable call.
+func protocolHistoryCall(id, name string, args any) (protocolObject, error) {
+	call, err := protocolCall(id, name, args)
+	if err == nil {
+		return call, nil
+	}
+	raw, ok := args.(string)
+	if !ok || !strings.HasPrefix(strings.TrimSpace(raw), "{") {
+		return nil, err
+	}
+	var value json.RawMessage
+	if e := json.NewDecoder(strings.NewReader(raw)).Decode(&value); e != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+	call, err = protocolCall(id, name, "{}")
+	if err != nil {
+		return nil, err
+	}
+	chatMap(call["function"])["arguments"] = raw
+	call["_truncated"] = true
+	return call, nil
+}
+
 func protocolChatMessage(item protocolObject, route string) (protocolObject, error) {
 	role := chatString(item["role"])
 	if role == "developer" {
@@ -213,7 +259,7 @@ func protocolChatMessage(item protocolObject, route string) (protocolObject, err
 				if tc["type"] != nil && tc["type"] != "function" {
 					return nil, errProtocolTool
 				}
-				c, err := protocolCall(chatString(tc["id"]), chatString(fn["name"]), fn["arguments"])
+				c, err := protocolHistoryCall(chatString(tc["id"]), chatString(fn["name"]), fn["arguments"])
 				if err != nil {
 					return nil, err
 				}
@@ -394,7 +440,10 @@ func protocolHistory(messages []protocolObject, model, effort string) ([]protoco
 				var kept []any
 				for _, v := range calls {
 					if seen[chatString(chatMap(v)["id"])] {
+						delete(chatMap(v), "_truncated")
 						kept = append(kept, v)
+					} else if chatMap(v)["_truncated"] == true {
+						return nil, errProtocolTool
 					}
 				}
 				if len(kept) == 0 {

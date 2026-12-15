@@ -191,7 +191,9 @@ jobs:
             }
             boot() {
               echo "$storage: $1"
-              cid=$(docker run -d "${opts[@]}" wb-hybrid:test)
+              local engine=()
+              if [[ "$1" == rollback ]]; then engine=(-e WB_GATEWAY_ENGINE=python); fi
+              cid=$(docker run -d "${opts[@]}" "${engine[@]}" wb-hybrid:test)
               docker exec -i "$cid" python - "$1" "$storage" < "$fixture"
               docker stop -t 45 "$cid" >/dev/null
               [[ $(docker inspect -f '{{.State.ExitCode}}' "$cid") == 0 ]]
@@ -202,6 +204,8 @@ jobs:
             offline wb-hybrid:baseline261 seed
             boot keep
             boot upgrade
+            boot restart
+            boot rollback
             boot restart
             offline wb-hybrid:test export
             fresh_roots

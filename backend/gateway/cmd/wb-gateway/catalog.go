@@ -41,7 +41,11 @@ func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
 	if p.local != nil {
 		cfg = p.local.filter(p, cfg)
 	}
-	models, ok := dispatch.Catalog(cfg, deepSecret(r), realm, p.Aliases)
+	secret := deepSecret(r)
+	if k, ok := dispatch.RouteKey(cfg, secret); ok && k.Realm != "" {
+		realm = k.Realm
+	}
+	models, ok := dispatch.Catalog(cfg, secret, routeLower(realm), catalogAliases(p, routeLower(realm)))
 	if !ok {
 		fail(401, "invalid API key")
 		return

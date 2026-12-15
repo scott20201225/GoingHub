@@ -412,6 +412,13 @@ class MockUpstreamServer:
         model = rec.model
         fault_tag = params.get("tag") or f"{mode}:{body.get('model')}:{headers.get('x-mock-tag', '')}"
 
+        if mode == "fail_400":
+            rec.status = 400
+            await self._write_http_json(writer, 400, "Bad Request", {
+                "code": 400, "message": "private-upstream-detail",
+            })
+            return
+
         if mode == "fail_429_once":
             if self.state.fault_attempt("429:" + fault_tag) == 1:
                 rec.status = 429

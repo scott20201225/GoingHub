@@ -31,6 +31,7 @@ type Input struct {
 }
 
 type Config struct {
+	KeyFallback map[string][]string `json:"-"`
 	// Local admission guard, never configurable through a policy payload.
 	Revalidate   func(Account) bool `json:"-"`
 	Keys         []Key              `json:"keys"`
@@ -53,6 +54,7 @@ type Key struct {
 }
 
 type Account struct {
+	Schedule    CreditSchedule    `json:"-"`
 	Guard       *CreditGuard      `json:"guard,omitempty"`
 	SourceRealm string            `json:"source_realm,omitempty"`
 	Signing     map[string]string `json:"signing,omitempty"`
@@ -71,6 +73,7 @@ type Account struct {
 // Pool is shared across config revisions. Counters live under stable IDs,
 // including when a limit is disabled and later lowered during an active call.
 type Pool struct {
+	expiry         []expiryPick
 	mu             sync.Mutex
 	total, queued  int
 	round          list.List
@@ -371,7 +374,8 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		}
 	}
 	var best *Account
-	var weighted []*Account
+	var weighted, scheduled []*Account
+	useWeights := false
 	var wake time.Duration
 	eligible := false
 	var rank preference
@@ -415,10 +419,14 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		if best == nil || pref.better(rank) {
 			best, rank = a, pref
 			weighted = weighted[:0]
+			scheduled = scheduled[:0]
+			useWeights = false
 		}
 		if rank != pref {
 			continue
 		}
+		scheduled = append(scheduled, a)
+		useWeights = useWeights || a.Schedule.Weight > 1
 		if a.Weight > 1 {
 			weighted = append(weighted, a)
 		}
@@ -429,11 +437,30 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 	}
 	// As in AccountPool._pick_weighted_first, manually weighted accounts
 	// take precedence over default-weight peers. A waiter never spends a turn.
+	urgent := false
+	if available && len(weighted) == 0 {
+		for _, a := range scheduled {
+			if a.Schedule.Until > now.Unix() {
+				weighted = append(weighted, a)
+			}
+		}
+		if len(weighted) > 0 {
+			urgent = true
+			weighted = p.expiryCandidates(weighted, now)
+		} else if useWeights {
+			weighted = scheduled
+		}
+	}
 	if available && len(weighted) > 0 {
 		var total int64
 		best = weighted[0]
 		for _, a := range weighted {
 			weight := int64(min(a.Weight, 100))
+			if urgent {
+				weight = int64(max(1, a.Schedule.Urgency))
+			} else if a.Weight <= 1 {
+				weight = int64(max(1, a.Schedule.Weight))
+			}
 			total += weight
 			p.scores[a.UID] += weight
 			if p.scores[a.UID] > p.scores[best.UID] {
@@ -441,6 +468,13 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 			}
 		}
 		p.scores[best.UID] -= total
+		if urgent {
+			// Bound the rolling sample even when a local client is very busy.
+			if len(p.expiry) >= 4096 {
+				p.expiry = p.expiry[1:]
+			}
+			p.expiry = append(p.expiry, expiryPick{now, best.UID, best.Realm})
+		}
 	}
 	return best, wake, eligible
 }
@@ -509,9 +543,9 @@ reload:
 			return nil, http.StatusServiceUnavailable, errors.New("invalid dispatch policy")
 		}
 		// Input.Realm can be the panel default as well as a client hint.
-		// A bound key always wins. Never fall back outside that realm.
+		// Only explicitly configured fallback edges may relax a bound key.
 		in.Realm = strings.TrimSpace(in.Realm)
-		if k.Realm != "" {
+		if k.Realm != "" && !slices.Contains(cfg.KeyFallback[k.Realm], in.Realm) {
 			in.Realm = k.Realm
 		}
 		in.Model = strings.ToLower(strings.TrimSpace(in.Model))

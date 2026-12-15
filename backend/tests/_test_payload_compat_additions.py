@@ -11,6 +11,9 @@ from _isolated_dirs import isolated_data_dirs  # noqa: E402
 _TMP = isolated_data_dirs("wb-payload-compat-")
 
 import wb_proxy as P  # noqa: E402
+import wb_codearts  # noqa: E402
+import wb_identity  # noqa: E402
+import wb_raccoon  # noqa: E402
 
 
 TOOL_FINGERPRINTS = (
@@ -366,6 +369,77 @@ class StarvedCompletionTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(out["max_tokens"], 128)
         self.assertEqual(out["thinking"], {"type": "disabled"})
+
+
+class ClientOnlyChatHintsTests(unittest.TestCase):
+    def test_build_upstream_body_drops_client_only_hints(self):
+        cases = (
+            (False, "24h"),
+            (True, "in_memory"),
+            (None, "24h"),
+        )
+        for store_value, retention in cases:
+            with self.subTest(store=store_value, retention=retention):
+                payload = {
+                    "model": "deepseek-v4.1-flash",
+                    "messages": [{"role": "user", "content": "hello"}],
+                    "stream": True,
+                    "temperature": 0.4,
+                    "store": store_value,
+                    "prompt_cache_retention": retention,
+                }
+                before = copy.deepcopy(payload)
+                body = P.build_upstream_body(payload)
+                self.assertNotIn("store", body)
+                self.assertNotIn("prompt_cache_retention", body)
+                self.assertEqual(payload, before)
+                self.assertEqual(body["model"], "deepseek-v4.1-flash")
+                self.assertTrue(body["stream"])
+                self.assertEqual(body["temperature"], 0.4)
+                self.assertEqual(
+                    body["messages"][-1], {"role": "user", "content": "hello"})
+                self.assertEqual(P.build_upstream_body(body), body)
+
+    def test_cli_body_drop_fields_include_client_only_hints(self):
+        self.assertIsInstance(wb_identity.CLI_BODY_DROP_FIELDS, tuple)
+        for field in (
+            "metadata",
+            "conversation_id",
+            "previous_response_id",
+            "store",
+            "prompt_cache_retention",
+        ):
+            self.assertIn(field, wb_identity.CLI_BODY_DROP_FIELDS)
+
+    def test_raccoon_build_chat_body_drops_client_only_hints(self):
+        payload = {
+            "model": "Raccoon-Pro",
+            "messages": [{"role": "user", "content": "hello"}],
+            "store": False,
+            "prompt_cache_retention": "24h",
+        }
+        before = copy.deepcopy(payload)
+        body, _title = wb_raccoon.build_chat_body(payload)
+        self.assertNotIn("store", body)
+        self.assertNotIn("prompt_cache_retention", body)
+        self.assertEqual(payload, before)
+        self.assertEqual(body["model"], "Raccoon-Pro")
+        self.assertEqual(
+            body["messages"], [{"role": "user", "content": "hello"}])
+
+    def test_codearts_build_chat_body_drops_client_only_hints(self):
+        payload = {
+            "model": "GLM-5.2",
+            "messages": [{"role": "user", "content": "hello"}],
+            "store": False,
+            "prompt_cache_retention": "24h",
+        }
+        before = copy.deepcopy(payload)
+        body = wb_codearts.build_chat_body(payload)
+        self.assertNotIn("store", body)
+        self.assertNotIn("prompt_cache_retention", body)
+        self.assertEqual(payload, before)
+        self.assertEqual(body["model"], "GLM-5.2")
 
 
 if __name__ == "__main__":

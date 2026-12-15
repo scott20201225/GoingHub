@@ -259,7 +259,15 @@ class WebRoutes:
         鉴权走既有 ``_authorized``，key 的身分随 ctx 传给 registry，
         账号白名单与按 key 限流才有依据。
         """
-        if not self._authorized():
+        if getattr(getattr(self, "server", None), "managed_panel", False) is True:
+            # Only the three explicit tool endpoints can use a Go-verified API key.
+            if (path not in ("/v1/tools/search", "/v1/tools/fetch", "/v1/tools/search_fetch")
+                    or not app._is_verified_internal_request(self.headers)):
+                return self._error(404, "not found")
+            self.key_entry = app.identify_key(self._supplied_key())
+            if not self.key_entry:
+                return self._error(401, "invalid API key", "invalid_request_error")
+        elif not self._authorized():
             return
         started = time.monotonic()
         payload = self._payload_or_error()

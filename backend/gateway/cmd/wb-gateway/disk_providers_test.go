@@ -89,6 +89,9 @@ func TestDiskProvidersAuthority(t *testing.T) {
 	if rc.URL != "http://127.0.0.1:1/llm/chat/completions" || rc.Headers["Authorization"] != "Bearer fixture-rc" || rc.Headers["x-client-version"] != "v2.3.4" || !slices.Equal(rc.Models, []string{"raccoon-8c4485", "sn-?*"}) {
 		t.Fatal("Raccoon policy")
 	}
+	if ua := rc.Headers["User-Agent"]; ua == "" || strings.Contains(strings.ToLower(ua), "workbuddy2api") || !strings.Contains(ua, "Electron/") {
+		t.Fatalf("unexpected Raccoon User-Agent: %q", ua)
+	}
 	if !p.Features["embeddings"] || p.EmbeddingRealms[em.UID] != "cn" || em.URL != "http://127.0.0.1:1/v2/embeddings" || !slices.Equal(em.Models, []string{"bge-m3"}) {
 		t.Fatal("embedding policy")
 	}

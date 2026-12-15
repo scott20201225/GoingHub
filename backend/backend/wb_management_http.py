@@ -35,14 +35,28 @@ def initialize(runtime):
 
 def _gateway_same_origin(headers):
     # Go preserves the public Host when forwarding to the private HTTP panel.
-    # Do not use forwarding headers or the private listener's address.
+    # Do not use forwarding headers for the host or the private listener's address.
     if hasattr(headers, "get_all") and any(
             len(headers.get_all(name, [])) > 1 for name in ("Host", "Origin", "Sec-Fetch-Site")):
         return False
     host = headers.get("Host", "")
-    return (re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]{1,5})?", host) is not None
-            and headers.get("Origin", "").lower() == "http://" + host.lower()
-            and headers.get("Sec-Fetch-Site", "same-origin") == "same-origin")
+    if re.fullmatch(r"(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]{1,5})?", host) is None:
+        return False
+    sec_fetch = headers.get("Sec-Fetch-Site")
+    if sec_fetch is not None and sec_fetch != "same-origin":
+        return False
+    origin = headers.get("Origin", "").lower()
+    host_low = host.lower()
+    if origin == "http://" + host_low:
+        return True
+    if origin == "https://" + host_low:
+        if sec_fetch == "same-origin":
+            return True
+        if hasattr(headers, "get_all") and len(headers.get_all("X-Forwarded-Proto", [])) > 1:
+            return False
+        forwarded_proto = headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        return forwarded_proto == "https"
+    return False
 
 
 class ManagementRoutes:
@@ -156,6 +170,28 @@ class ManagementRoutes:
         except Exception:
             return self._error(503, "gateway_unavailable")
         return self._json(200, {"ok": True})
+
+    def _gateway_clear_unresolved(self):
+        if not self._panel_ok():
+            return self._error(401, "panel password required", "invalid_request_error")
+        if not _gateway_same_origin(self.headers):
+            return self._error(403, "same_origin_required", "invalid_request_error")
+        payload = self._payload_or_error()
+        if payload is None:
+            return
+        if payload:
+            return self._error(400, "expected an empty object", "invalid_request_error")
+        control = getattr(app, "_HYBRID_CONTROL", None)
+        try:
+            if control is not None:
+                cleared = int(control.clear_unresolved())
+            else:
+                import wb_ledger
+                store = wb_ledger.store(app.USAGE_LOG)
+                cleared = store.clear_hybrid_unresolved() if store is not None else 0
+        except Exception:
+            return self._error(503, "gateway_unavailable")
+        return self._json(200, {"ok": True, "cleared": cleared})
 
     def _gateway_wizard(self, write):
         if not self._panel_ok():
@@ -622,7 +658,7 @@ class ManagementRoutes:
     def _get_settings(self):
         if not self._authorized():
             return
-        return self._json(200, app.runtime_settings_view())
+        return self._json(200, {**app.runtime_settings_view(), **wb_settings.go_options(app.ACCOUNTS_DIR)})
 
     def _get_updates(self):
         return wb_management_panel.get_updates(app, self)
@@ -765,6 +801,19 @@ class ManagementRoutes:
                 "settings_corrupt",
             )
         try:
+            if any(k in payload for k in (*wb_settings.GO_OPTIONS, "panel_loopback_open")):
+                try:
+                    options = wb_settings.save_go_options(app.ACCOUNTS_DIR, payload)
+                except wb_settings.SettingsCorrupt:
+                    raise
+                except ValueError:
+                    return self._error(400, "expected Go option booleans only", "invalid_request_error")
+                except OSError:
+                    return self._error(500, "cannot save Go options", "settings_io")
+                control = getattr(app, "_HYBRID_CONTROL", None)
+                managed = getattr(control, "managed_panel", False) is True
+                pending = managed and not control.reload_settings()
+                return self._json(200, {"ok": True, "policy_pending": pending, **options})
             if "chat_concurrency" in payload:
                 return wb_chat_scheduling.save(app, self, payload)
             if "usage_db_upgrade" in payload:

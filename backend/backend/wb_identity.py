@@ -159,9 +159,15 @@ REQUEST_CONTENT_ENCODING = "gzip"
 #: cache_retention 就补上（resolveCacheRetention；默认 "long"，只有设了
 #: CODEBUDDY_DISABLE_PROMPT_CACHING_1H 才 "short"）。
 CLI_CACHE_RETENTION = "long"
+#: OpenAI client-only chat hints; never forward to upstream chat endpoints.
+CLIENT_ONLY_CHAT_FIELDS = ("store", "prompt_cache_retention")
 #: 官方 CLI 的 chat 请求体不带这几个字段（Responses API 的字段 / 客户端自定义
 #: metadata）。网关会把客户端 payload 原样带出去，CLI 身份下要剔掉。
-CLI_BODY_DROP_FIELDS = ("metadata", "conversation_id", "previous_response_id")
+CLI_BODY_DROP_FIELDS = (
+    "metadata",
+    "conversation_id",
+    "previous_response_id",
+) + CLIENT_ONLY_CHAT_FIELDS
 
 # 官方 VSCode 扩展 4.12.39997873（Open VSX `Tencent-Cloud.coding-copilot`，
 # 解包源码的 product.json）：productName=CodeBuddy、platform=VSCode、

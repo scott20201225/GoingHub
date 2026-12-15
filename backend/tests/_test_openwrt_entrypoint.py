@@ -20,6 +20,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -281,6 +282,14 @@ class OpenWrtEntrypointTests(unittest.TestCase):
 
 
 class OpenWrtPackageTests(unittest.TestCase):
+    def test_logging_is_declared_and_old_install_can_import_proxy(self):
+        depends = next(line for line in read(MAKEFILE).splitlines() if line.strip().startswith("DEPENDS:="))
+        self.assertIn("+python3-logging", depends.split(":=", 1)[1].split())
+        subprocess.run([sys.executable, "-I", "-B", "-c",
+                        "import sys; sys.path.insert(0, sys.argv[1]); "
+                        "sys.modules['logging'] = None; import wb_proxy",
+                        os.path.join(ROOT, "backend")], check=True, timeout=15)
+
     def test_uci_default_is_auto(self):
         config = read(CONFIG)
         self.assertIn("option tls_mode 'auto'", config)

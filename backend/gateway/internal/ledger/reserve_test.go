@@ -190,3 +190,20 @@ func TestOverEstimateAndAbortAccounting(t *testing.T) {
 		t.Fatal(used, spent)
 	}
 }
+
+func TestReviewHoldsOnlyAffectedQuotaAcrossRestart(t *testing.T) {
+	path := setup(t)
+	s := open(t, path, "one")
+	must(t, s.BeginReserved("interrupt", "k1", 0, 10, .3, 8, .2))
+	event := map[string]any{"at": 1700000000.125, "model": "test", "realm": "cn", "account": "mock", "key": "k1", "outcome": "upstream_aborted", "status": 502, "usage_missing": true, "review_required": true}
+	must(t, s.Commit("interrupt", event))
+	must(t, s.Commit("interrupt", event))
+	counts(t, s, 0, 0)
+	must(t, s.Close())
+	s = open(t, path, "two")
+	expectError(t, s.BeginReserved("interrupt", "k1", 0, 10, .3, 1, 0), ErrDuplicate)
+	expectError(t, s.BeginReserved("tooMuch", "k1", 0, 10, .3, 3, 0), ErrQuota)
+	expectError(t, s.BeginReserved("tooCostly", "k1", 0, 10, .3, 1, .15), ErrQuota)
+	must(t, s.BeginReserved("fits", "k1", 0, 10, .3, 2, .1))
+	must(t, s.BeginReserved("other", "k2", 0, 10, .3, 10, .3))
+}

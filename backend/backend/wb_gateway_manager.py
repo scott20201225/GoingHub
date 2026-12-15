@@ -95,6 +95,12 @@ class Manager:
         saved = configured(self.directory)
         runtime = sup.control.status() if sup else dict(ok=True, active_engine="python")
         counts = db.hybrid_counts() if db else {}
+        status["go_options"] = wb_settings.go_options(self.directory)
+        status["go_env"] = {k: os.getenv("WB_" + k.upper()) == "1"
+                            for k in wb_settings.GO_OPTIONS if "WB_" + k.upper() in os.environ}
+        status["panel_loopback_open"] = os.getenv("WB_PANEL_LOOPBACK_OPEN", "").strip().lower() in (
+            "1", "on", "true", "yes")
+        status["go_usage_review"] = db.go_usage_review_count() if db else None
         status.update(ok=True, saved=saved, go_available=self.binary(), sqlite=db is not None,
                       pending=(saved["mode"] != status["running"] or
                                (saved["mode"] == "native" and set(saved["routes"]) != set(status["routes"]))),

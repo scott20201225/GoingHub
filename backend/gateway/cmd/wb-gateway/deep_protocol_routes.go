@@ -5,10 +5,7 @@ import (
 	"strings"
 )
 
-func protocolResponses(body, out protocolObject) ([]protocolObject, error) {
-	if _, ok := body["store"].(bool); body["store"] != nil && !ok {
-		return nil, errProtocolField
-	}
+func protocolResponses(body, out, names protocolObject) ([]protocolObject, error) {
 	if trunc := body["truncation"]; trunc != nil && trunc != "disabled" {
 		return nil, errProtocolField
 	}
@@ -151,7 +148,11 @@ func protocolResponses(body, out protocolObject) ([]protocolObject, error) {
 				}
 				args = protocolObject{"input": s}
 			}
-			call, err := protocolCall(id, chatString(item["name"]), args)
+			name, ns := protocolResolveTool(chatString(item["name"]), names)
+			if item["namespace"] != nil && (chatString(item["namespace"]) == "" || names[name] != nil && item["namespace"] != ns) {
+				return nil, errProtocolTool
+			}
+			call, err := protocolHistoryCall(id, name, args)
 			if err != nil {
 				return nil, err
 			}

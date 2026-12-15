@@ -63,6 +63,25 @@ class Upgrade(unittest.TestCase):
             self.assertEqual(db.execute("SELECT total_tokens,credit FROM events").fetchall(), [(17, .25)])
         self.assertEqual(upgrade.prepare(self.a, self.u)[2], backup)
 
+    def test_offline_convert_retires_existing_offer(self):
+        import wb_wizard
+        self.cfg.write_text('{"api_keys":[]}', encoding="utf8")
+        self.journal.write_bytes(b'{"at":123,"total_tokens":17}\n')
+        endpoint = (self.host, self.port)
+        self.assertEqual(upgrade.prepare(self.a, self.u, endpoint=endpoint)[0], "python")
+        self.assertEqual(wb_wizard._read(self.a)["state"], "offer")
+        with patch.object(upgrade.wb_ledger, "convert", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(upgrade.Blocked, "conversion"):
+                upgrade.prepare(self.a, self.u, convert=True, endpoint=endpoint)
+        self.assertEqual(wb_wizard._read(self.a)["state"], "offer")
+        self.assertEqual(upgrade.prepare(self.a, self.u, convert=True, endpoint=endpoint)[0], "go")
+        self.assertEqual(wb_wizard._read(self.a)["state"], "closed")
+        for _ in range(2):
+            self.assertEqual(upgrade.prepare(self.a, self.u, endpoint=endpoint)[0], "go")
+        self.assertEqual(upgrade.prepare(self.a, self.u, "python", endpoint=endpoint)[0], "python")
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT total_tokens FROM events").fetchall(), [(17,)])
+
     def test_missing_binary_and_guard(self):
         self.cfg.write_text('{"api_keys":[]}', encoding="utf8")
         with patch.object(upgrade, "_binary", return_value=""):

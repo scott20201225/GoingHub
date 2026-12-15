@@ -721,6 +721,11 @@ class RaccoonNativeTests(unittest.TestCase):
             self.assertNotEqual(resp.status, 401)
             self.assertIn("upstream token expired", data["error"]["message"])
 
+    def test_desktop_user_agent_no_hub_signature(self):
+        self.assertNotIn("workbuddy2api", R.USER_AGENT.lower())
+        self.assertIn("Mozilla/5.0", R.USER_AGENT)
+        self.assertIn("Electron/", R.USER_AGENT)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

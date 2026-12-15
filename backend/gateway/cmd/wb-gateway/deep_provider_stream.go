@@ -4,13 +4,17 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-var providerThinkTags = regexp.MustCompile("(?i)</?(thinking|reason|thought)>")
+var (
+	providerThinkTags = regexp.MustCompile("(?i)</?(thinking|reason|thought)>")
+	errProviderFinish = errors.New("upstream provider error finish")
+)
 
 func providerFailure(obj providerObject) int {
 	for _, key := range []string{"code", "error_code"} {
@@ -85,6 +89,30 @@ func newProviderStream(src io.Reader, realm, mime string) *providerStream {
 	return p
 }
 
+func (p *providerStream) mergeUsage(obj providerObject) {
+	if u := providerUsage(obj); u != nil {
+		if p.usage == nil {
+			p.usage = u
+		} else if chatNumber(u["total_tokens"]) >= chatNumber(p.usage["total_tokens"]) || u["total_tokens"] == nil {
+			for k, v := range u {
+				p.usage[k] = v
+			}
+		}
+	}
+}
+
+func (p *providerStream) drainUsage() {
+	for i := 0; i < maxErrorDrain; i++ {
+		obj, terminal, err := p.next()
+		if obj != nil {
+			p.mergeUsage(obj)
+		}
+		if terminal || err != nil {
+			return
+		}
+	}
+}
+
 func (p *providerStream) Read(dst []byte) (int, error) {
 	for len(p.pending) == 0 {
 		if p.done {
@@ -95,15 +123,7 @@ func (p *providerStream) Read(dst []byte) (int, error) {
 			return 0, err
 		}
 		if obj != nil {
-			if u := providerUsage(obj); u != nil {
-				if p.usage == nil {
-					p.usage = u
-				} else if chatNumber(u["total_tokens"]) >= chatNumber(p.usage["total_tokens"]) || u["total_tokens"] == nil {
-					for k, v := range u {
-						p.usage[k] = v
-					}
-				}
-			}
+			p.mergeUsage(obj)
 			if p.realm == "codearts" && codeArtsBlocked(obj) {
 				p.blocked = true
 				return 0, errContentBlocked
@@ -114,6 +134,12 @@ func (p *providerStream) Read(dst []byte) (int, error) {
 			}
 			chunk, stop, err := p.chunk(obj)
 			if err != nil {
+				if errors.Is(err, errProviderFinish) {
+					if !terminal {
+						p.drainUsage()
+					}
+					return 0, errProviderReply
+				}
 				return 0, err
 			}
 			terminal = terminal || stop
@@ -206,8 +232,11 @@ func (p *providerStream) chunk(obj providerObject) (providerObject, bool, error)
 	var finish any
 	if choices := chatList(obj["choices"]); len(choices) > 0 {
 		choice := chatMap(choices[0])
-		if choice == nil || choice["finish_reason"] == "error" {
+		if choice == nil {
 			return nil, false, errProviderReply
+		}
+		if isErrorFinishReason(choice["finish_reason"]) {
+			return nil, false, errProviderFinish
 		}
 		delta = chatMap(choice["delta"])
 		if delta == nil {

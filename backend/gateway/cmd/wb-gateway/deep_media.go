@@ -25,12 +25,18 @@ const (
 )
 
 type mediaFailure struct {
+	local   bool
 	status  int
 	message string
 }
 
 func (e *mediaFailure) Error() string          { return e.message }
-func mediaFail(code int, message string) error { return &mediaFailure{code, message} }
+func mediaFail(code int, message string) error { return &mediaFailure{status: code, message: message} }
+
+// Local policy, budget and storage errors must not penalize the shared account.
+func mediaLocalFail(code int, message string) error {
+	return &mediaFailure{status: code, message: message, local: true}
+}
 
 type mediaResult struct {
 	status int

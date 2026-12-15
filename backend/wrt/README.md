@@ -55,7 +55,7 @@ wb-tls-bridge-README.md    # 原项目 MIT 许可及版权声明
 文件名不带 `bridge` 标记；带桥构建会覆盖同名的无桥产物，CI 一次只应选择
 其中一种构建。两种格式的产物分别写到 `wrt/ipk/` 与 `wrt/apk/`。
 
-依赖（两套系统同名）：`python3-light`、`python3-urllib`、`python3-uuid`、
+依赖（两套系统同名）：`python3-light`、`python3-logging`、`python3-urllib`、`python3-uuid`、
 `python3-openssl`、`python3-sqlite3`、`python3-codecs`。OpenWrt 为了省空间把
 ssl、sqlite3 和完整编码表拆成了独立包，缺任何一个都会在启动或首次解析域名时
 报 `ModuleNotFoundError`。

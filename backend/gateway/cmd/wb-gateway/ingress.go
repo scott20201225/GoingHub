@@ -177,6 +177,8 @@ func reserved(p string) bool {
 	return false
 }
 
+type pinnedAccount struct{}
+
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := route(r.URL.Path)
 	code := 0
@@ -209,6 +211,27 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer g.active.Done()
 	defer func() { g.mu.Lock(); g.inflight--; g.mu.Unlock() }()
 	if g.deep != nil {
+		if strings.HasPrefix(r.URL.Path, "/u/") {
+			uid, suffix, ok := strings.Cut(r.URL.Path[3:], "/")
+			if !ok || uid == "" || len(uid) > 256 || strings.ContainsAny(uid, "\\") || r.URL.RawPath != "" || route("/"+suffix) == "other" || r.Method != "POST" && r.Method != "OPTIONS" {
+				http.NotFound(w, r)
+				return
+			}
+			r = r.Clone(context.WithValue(r.Context(), pinnedAccount{}, uid))
+			r.URL.Path = "/" + suffix
+		}
+		if g.deep.standalone && route(r.URL.Path) != "other" {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, Anthropic-Version, Anthropic-Beta, X-Realm, X-Session-ID")
+			if r.Method == "OPTIONS" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		if g.serveCompat(w, r) {
+			return
+		}
 		if !g.deepServe(w, r) {
 			g.delegate(w, r, key, "other_route")
 		}

@@ -1,0 +1,125 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
+)
+
+// Scheduling metadata is advisory and never modifies a balance or guard.
+func diskSchedule(m diskFields, p *deepPolicy) {
+	if p.AccountsDir == "" || len(p.Accounts) == 0 {
+		return
+	}
+	var limits map[string]map[string]*float64
+	if !m.read("limits", &limits) {
+		return
+	}
+	value := func(name, realm string, def float64) float64 {
+		for _, k := range []string{realm, "global"} {
+			if v := limits[name][k]; v != nil {
+				return *v
+			}
+		}
+		if n := diskMediaNumber(m[name]); n != nil {
+			return *n
+		}
+		return def
+	}
+	docs := readCredentials(p.AccountsDir, "")
+	now := time.Now()
+	p.Accounts = slices.Clone(p.Accounts)
+	for i := range p.Accounts {
+		a := &p.Accounts[i]
+		doc, ok := docs[a.UID]
+		if !ok || doc.file.path == "" {
+			continue
+		}
+		raw, ok := localRead(doc.file.path)
+		if !ok || sha256.Sum256(raw) != doc.file.sum {
+			continue
+		}
+		var info diskAccountDetails
+		if json.Unmarshal(raw, &info) != nil {
+			continue
+		}
+		a.Schedule = creditSchedule(info.Credits, now, value("expiring_window_days", a.Realm, 7), value("expiring_share_cap", a.Realm, 70), p.RemainingPriority)
+	}
+}
+
+func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remaining bool) dispatch.CreditSchedule {
+	var c struct {
+		Remain, Used, Total float64
+		Updated             float64 `json:"updated_at"`
+		Packages            []struct {
+			Code      string   `json:"package_code"`
+			Expire    string   `json:"expire_time"`
+			End       string   `json:"cycle_end_time"`
+			Days      *float64 `json:"days_left"`
+			Expired   bool     `json:"is_expired"`
+			Perpetual bool     `json:"no_expiry"`
+			Status    int
+			Remain    float64
+		}
+	}
+	var s dispatch.CreditSchedule
+	if json.Unmarshal(raw, &c) != nil {
+		return s
+	}
+	if remaining && c.Remain > 0 {
+		total := c.Total
+		if total <= 0 {
+			total = c.Remain + c.Used
+		}
+		ratio := c.Remain / total
+		switch {
+		case ratio <= .05:
+			s.Weight = 4
+		case ratio <= .15:
+			s.Weight = 3
+		case ratio <= .30:
+			s.Weight = 2
+		}
+	}
+	if days <= 0 {
+		return s
+	}
+	window := min(days, 30) * 86400
+	for _, pkg := range c.Packages {
+		if pkg.Expired || pkg.Perpetual || pkg.Code == "enterprise" || pkg.Status != 0 || pkg.Remain <= 0 {
+			continue
+		}
+		stamp := pkg.Expire
+		if stamp == "" {
+			stamp = pkg.End
+		}
+		end, err := time.Parse(time.RFC3339, stamp)
+		if err != nil && len(stamp) >= 19 {
+			end, err = time.ParseInLocation("2006-01-02 15:04:05", stamp[:10]+" "+stamp[11:19], time.FixedZone("CST", 8*3600))
+		}
+		if err != nil {
+			if pkg.Days == nil || *pkg.Days < 0 {
+				continue
+			}
+			base := c.Updated
+			if base > 1e11 {
+				base /= 1000
+			}
+			if base <= 0 {
+				base = float64(now.Unix())
+			}
+			end = time.Unix(int64(base+*pkg.Days*86400), 0)
+		}
+		left := end.Sub(now).Seconds()
+		if left <= 0 || left > window || s.Until != 0 && end.Unix() >= s.Until {
+			continue
+		}
+		s.Until = end.Unix()
+		s.ShareCap = int(max(0, min(cap, 100)))
+		s.Urgency = int(min(20, window/left) + .5)
+	}
+	return s
+}
