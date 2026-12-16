@@ -9,7 +9,7 @@ import threading
 import time
 
 
-GATEWAY_VERSION = "2.7.4"
+GATEWAY_VERSION = "2.7.7"
 PROTOCOL_MAJOR = 1
 PROTOCOL_MINOR = 0
 _BUCKETS = ("delegate", "native", "rejected")
@@ -160,6 +160,14 @@ class GatewayControl:
         import wb_ledger
         store = wb_ledger.store(self.proxy.USAGE_LOG)
         return store.clear_hybrid_unresolved() if store is not None else 0
+
+    def refresh_account(self, uid):
+        if not self.managed_panel:
+            raise ValueError("managed panel required")
+        result = self._admin("/refresh-account", 40, {"epoch": self.epoch, "uid": str(uid or "")})
+        if result.get("epoch") != self.epoch:
+            raise ValueError("gateway epoch mismatch")
+        return bool(result.get("refreshed")), str(result.get("error") or "")
 
     def reload_settings(self):
         try:

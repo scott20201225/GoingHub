@@ -115,6 +115,8 @@ class GatewayDispatch:
             return self._get_panel_status()
         if path == "/console/state":
             return self._get_console_state()
+        if path == "/health/live":
+            return self._json(200, {"ok": True})
         if path == "/health":
             return self._get_health()
         if path == "/realm":
@@ -145,6 +147,8 @@ class GatewayDispatch:
             return self._get_media_models(query)
         if path in ("/usage", "/v1/usage"):
             return self._get_v1_usage(query)
+        if path == "/settings/gateway/onboarding":
+            return self._gateway_onboarding(False)
         if path == "/settings/gateway/wizard":
             return self._gateway_wizard(False)
         if path == "/settings/gateway":
@@ -353,6 +357,8 @@ class GatewayDispatch:
         if path == "/settings/gateway/selftest":
             import wb_gateway_selftest
             return wb_gateway_selftest.handle(self, app._GATEWAY_MANAGER)
+        if path == "/settings/gateway/onboarding":
+            return self._gateway_onboarding(True)
         if path == "/settings/gateway/wizard":
             return self._gateway_wizard(True)
         if path == "/settings/gateway":

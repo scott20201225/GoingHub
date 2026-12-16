@@ -234,3 +234,34 @@ func TestDiskRefreshFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskRefreshForceNonExpiring(t *testing.T) {
+	dir, path, doc := refreshFixture(t)
+	doc["expiresAt"] = time.Now().Unix() + 7200
+	doc["accessToken"] = refreshJWT("acct", time.Now().Unix()+7200)
+	refreshSave(t, path, doc)
+
+	reject := refreshMock(func(*http.Request) (*http.Response, error) {
+		t.Fatal("force=false must skip healthy token")
+		return nil, nil
+	})
+	if err := diskRefreshForceWith(context.Background(), dir, "acct", reject, false); err != nil {
+		t.Fatal("non-forced healthy skip:", err)
+	}
+
+	nextDeadline := time.Now().Unix() + 10800
+	nextToken := refreshJWT("acct", nextDeadline)
+	calls := 0
+	tr := refreshMock(func(*http.Request) (*http.Response, error) {
+		calls++
+		return refreshResponse(200, `{"data":{"data":{"accessToken":"`+nextToken+`","refreshToken":"mock-forced"}}}`), nil
+	})
+	if err := diskRefreshForceWith(context.Background(), dir, "acct", tr, true); err != nil {
+		t.Fatal("forced refresh:", err)
+	}
+	raw, ok := localRead(path)
+	var got refreshAccount
+	if !ok || calls != 1 || json.Unmarshal(raw, &got) != nil || got.RefreshToken != "mock-forced" || got.AccessToken != nextToken {
+		t.Fatal("forced rotation failed")
+	}
+}

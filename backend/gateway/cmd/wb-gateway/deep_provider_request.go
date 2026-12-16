@@ -302,6 +302,34 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 		if n := msgInt(dst["max_tokens"]); n > 0 && n < 2048 {
 			dst["max_tokens"] = 2048
 		}
+		opts := currentSanitizeOptions()
+		if !opts.preserveContract {
+			protoMsgs := make([]protocolObject, 0, len(messages))
+			for _, raw := range messages {
+				if m, ok := raw.(map[string]any); ok {
+					protoMsgs = append(protoMsgs, m)
+				} else if m, ok := raw.(providerObject); ok {
+					protoMsgs = append(protoMsgs, m)
+				}
+			}
+			if len(protoMsgs) > 0 {
+				cleaned := sanitizeProtocolMessagesWith(protoMsgs, opts)
+				out := make([]any, len(cleaned))
+				for i, m := range cleaned {
+					out[i] = m
+				}
+				dst["messages"] = out
+			}
+			if tools, ok := dst["tools"].([]any); ok && len(tools) > 0 {
+				for _, raw := range tools {
+					tm := chatMap(raw)
+					fn := chatMap(tm["function"])
+					if desc, ok := fn["description"].(string); ok && desc != "" {
+						fn["description"] = sanitizeToolDescription(desc, opts)
+					}
+				}
+			}
+		}
 	default:
 		dst["stream_options"] = providerObject{"include_usage": true}
 	}

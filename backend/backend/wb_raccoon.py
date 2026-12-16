@@ -84,13 +84,13 @@ MAX_IMAGE_PIXELS = 3840 * 2160
 MAX_IMAGE_EDIT_COUNT = 16
 MAX_TOKEN_LENGTH = 8192
 
-DEFAULT_CLIENT_VERSION = "v1.1.0"
+DEFAULT_CLIENT_VERSION = "v1.3.2"
 CLIENT_NAME = "@raccoon/office-desktop"
 CLIENT_PLATFORM = "desktop-windows-x64"
 CLIENT_CHANNEL = "official"
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) RaccoonDesktop/1.1.0 Chrome/130.0.6723.118 "
+    "(KHTML, like Gecko) RaccoonDesktop/1.3.2 Chrome/130.0.6723.118 "
     "Electron/33.2.0 Safari/537.36"
 )
 USER_AGENT = (os.environ.get("WB_RACCOON_USER_AGENT") or "").strip() or DEFAULT_USER_AGENT

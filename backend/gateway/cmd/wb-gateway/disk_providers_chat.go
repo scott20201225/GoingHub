@@ -17,7 +17,7 @@ var diskCodeArtsSeeds = []string{
 	"Qwen3-VL-235B", "Qwen3.5-397B-A17B-VL", "Qwen3.6-27B-VL",
 }
 
-const defaultRaccoonUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RaccoonDesktop/1.1.0 Chrome/130.0.6723.118 Electron/33.2.0 Safari/537.36"
+const defaultRaccoonUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RaccoonDesktop/1.3.2 Chrome/130.0.6723.118 Electron/33.2.0 Safari/537.36"
 
 func raccoonUserAgent() string {
 	if v := strings.TrimSpace(os.Getenv("WB_RACCOON_USER_AGENT")); v != "" {
@@ -62,7 +62,7 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		}
 		c.version = strings.TrimSpace(c.version)
 		if c.version == "" {
-			c.version = "v1.1.0"
+			c.version = "v1.3.2"
 		}
 		if !strings.HasPrefix(c.version, "v") {
 			c.version = "v" + c.version
@@ -126,6 +126,9 @@ func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (di
 		a.Headers = map[string]string{"Authorization": "Bearer " + token, "Accept": "application/json", "Cache-Control": "no-cache",
 			"x-client-name": "@raccoon/office-desktop", "x-client-platform": "desktop-windows-x64",
 			"x-client-version": c.version, "x-client-channel": "official", "User-Agent": raccoonUserAgent()}
+		if devID := strings.TrimSpace(d.ClientDeviceID); diskProviderText(devID) {
+			a.Headers["X-Client-Device-ID"] = devID
+		}
 	}
 	return a, true
 }

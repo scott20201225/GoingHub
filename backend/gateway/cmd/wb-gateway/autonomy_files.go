@@ -31,6 +31,7 @@ type diskCredential struct {
 	Expiration                                string
 	RaccoonToken                              string          `json:"access_token"`
 	RaccoonExpires                            json.RawMessage `json:"expires_at"`
+	ClientDeviceID                            string          `json:"client_device_id"`
 	Capped                                    bool            `json:"session_capped"`
 }
 

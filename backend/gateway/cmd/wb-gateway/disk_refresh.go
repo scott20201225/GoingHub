@@ -51,11 +51,15 @@ func refreshHeader(s string) bool {
 // Only the production entry point constructs it. Tests inject an in-memory
 // RoundTripper, never an endpoint or a switch changing certificate checks.
 func diskRefresh(ctx context.Context, dir, uid string) error {
+	return diskRefreshForce(ctx, dir, uid, false)
+}
+
+func diskRefreshForce(ctx context.Context, dir, uid string, force bool) error {
 	tr := newUpstreamTransport()
 	tr.DisableKeepAlives = true
 	tr.DisableCompression = true
 	defer tr.CloseIdleConnections()
-	return diskRefreshWith(ctx, dir, uid, tr)
+	return diskRefreshForceWith(ctx, dir, uid, tr, force)
 }
 
 // os.Stat on Windows may look up the file ID lazily by path, after a
@@ -70,6 +74,10 @@ func refreshIdentity(path string) (os.FileInfo, error) {
 }
 
 func diskRefreshWith(ctx context.Context, dir, uid string, tr http.RoundTripper) error {
+	return diskRefreshForceWith(ctx, dir, uid, tr, false)
+}
+
+func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTripper, force bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -105,7 +113,8 @@ func diskRefreshWith(ctx context.Context, dir, uid string, tr http.RoundTripper)
 	var a refreshAccount
 	var doc map[string]json.RawMessage
 	if json.Unmarshal(raw, &a) != nil || json.Unmarshal(raw, &doc) != nil ||
-		(a.Enabled != nil && !*a.Enabled) || a.APIKey || a.Source == "api-key" || a.RefreshRevoked || a.AccountBanned ||
+		(!force && ((a.Enabled != nil && !*a.Enabled) || a.RefreshRevoked)) ||
+		a.APIKey || a.Source == "api-key" || a.AccountBanned ||
 		!refreshHeader(a.RefreshToken) || !refreshHeader(a.AccessToken) || staticKey(a.AccessToken) {
 		return errRefreshAccount
 	}
@@ -146,12 +155,14 @@ func diskRefreshWith(ctx context.Context, dir, uid string, tr http.RoundTripper)
 	if exp != 0 && (expiry == 0 || exp < expiry) {
 		expiry = exp
 	}
-	if expiry <= 0 {
-		return errRefreshAccount
-	}
-	// A newer writer may already have rotated the account.
-	if expiry > time.Now().Unix()+180 {
-		return nil
+	if !force {
+		if expiry <= 0 {
+			return errRefreshAccount
+		}
+		// A newer writer may already have rotated the account.
+		if expiry > time.Now().Unix()+180 {
+			return nil
+		}
 	}
 	proxy, settings, err := diskRefreshProxy(dir, a)
 	if err != nil {

@@ -386,14 +386,15 @@ check(['retry','offline'].every(phase => {
   return state.warning && !state.complete && state.percent === null;
 }), '网络中断、转换失败与已完成状态必须区分');
 
-const upgradeDialog = html.slice(html.indexOf('<dialog id="usageUpgrade"'),
-                                 html.indexOf('</dialog>', html.indexOf('<dialog id="usageUpgrade"')));
-check(upgradeDialog.includes('id="usageLater" autofocus') &&
-      upgradeDialog.includes('decideUsageUpgrade(true)') &&
-      upgradeDialog.includes('decideUsageUpgrade(false)'), '升级要允许暂缓，启用或保留 JSONL');
-check(script.includes('opts.deferSecondary && data.usage_upgrade_bytes > 0 && PANEL_READY'),
-      '升级提示只在已登录并有旧账本的启动流程出现');
-check(script.includes("postJSON('/settings/save', {usage_db_upgrade:enable})"),
-      '升级的明确选择需持久化到服务端');
+const wizardDialog = html.slice(html.indexOf('<dialog id="gatewayWizard"'),
+                                html.indexOf('</dialog>', html.indexOf('<dialog id="gatewayWizard"')));
+check(!html.includes('<dialog id="goCoreNoticeDialog"') &&
+      !html.includes('<dialog id="usageUpgrade"'), '三个启动升级弹窗已合并为单一向导');
+check(wizardDialog.includes('id="gwChoosePython"') &&
+      wizardDialog.includes('id="gwChooseGo"') &&
+      wizardDialog.includes('id="gwKeepJsonl"') &&
+      wizardDialog.includes('id="gwConvertPython"'), '统一向导包含内核选择与存储转换操作');
+check(script.includes('if(PANEL_READY) window.gatewayWizard?.configure(data, !!opts?.deferSecondary);'),
+      '登录后只通过统一向导入口检查升级与内核状态');
 
 console.log('console shell assertions passed (' + checks + ' checks)');

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent
 REASONS = {
     "ready": "Go configuration accepted",
     "empty": "new installation",
+    "default_python": "Python selected by default for new installation",
     "forced": "engine selected by environment",
     "rollback": "Python selected, keeping the current ledger",
     "legacy": "Open the Python panel, enable SQLite conversion, then restart",
@@ -74,6 +75,21 @@ def status(accounts, usage):
                 backup=Path(env.get("WB_UPGRADE_BACKUP", "")).name)
 
 
+def write_choice(accounts, engine):
+    if engine not in ("go", "python"):
+        raise ValueError("engine selection unavailable")
+    target = backup._private_dir(_control(accounts)) / "next-engine"
+    fd, name = tempfile.mkstemp(dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(engine.encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, target)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
 def select(accounts, usage, engine):
     info = status(accounts, usage)
     if not info or info["locked"] or engine not in ("go", "python"):
@@ -92,16 +108,11 @@ def select(accounts, usage, engine):
     if engine == "go":
         if not (Path(usage) / wb_ledger.NAME).is_file() or _probe(accounts, usage) != "ready":
             raise ValueError("incompatible configuration")
-    target = backup._private_dir(_control(accounts)) / "next-engine"
-    fd, name = tempfile.mkstemp(dir=target.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(engine.encode())
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name, target)
-    finally:
-        Path(name).unlink(missing_ok=True)
+    write_choice(accounts, engine)
+    if Path(accounts).is_dir():
+        import wb_wizard
+        storage = "sqlite" if (Path(usage) / wb_ledger.NAME).is_file() else "jsonl"
+        wb_wizard.write_confirmed(accounts, engine, storage)
 
 
 def _binary():
@@ -213,13 +224,24 @@ def prepare(accounts, usage, forced="", convert=False, *, endpoint=None):
         if backup.apply_pending(roots) != "restored":
             raise Blocked("restore")
         (_control(accounts) / "wizard-v1.json").unlink(missing_ok=True)
+        (_control(accounts) / "engine-choice-v1.json").unlink(missing_ok=True)
     cfg = _settings(accounts)
     if endpoint is not None and not forced and not convert and state["phase"] not in ("pending", "applying"):
         import wb_wizard
         wizard = wb_wizard.plan(accounts, usage, cfg, endpoint)
         if wizard:
             return wizard
-    preference = forced or _choice(accounts)
+    import wb_wizard
+    fresh_install = (
+        not forced
+        and not convert
+        and state["phase"] not in ("pending", "applying")
+        and not (_control(accounts) / "next-engine").exists()
+        and wb_wizard._read(accounts) is None
+        and not wb_wizard._existing_profile(accounts, usage, cfg)
+        and not wb_wizard._is_go(accounts, usage, cfg)
+    )
+    preference = wb_wizard.recommended_engine() if fresh_install else (forced or _choice(accounts))
     native = _verify(usage, preference == "python")
     archive = _archive(accounts, usage)
     legacy = not native and (_legacy(usage) or cfg.get("usage_db_enabled") is False)
@@ -245,6 +267,10 @@ def prepare(accounts, usage, forced="", convert=False, *, endpoint=None):
             wb_ledger.retire_legacy(str(usage), str(accounts))
         except Exception:
             raise Blocked("conversion") from None
+    if fresh_install and (preference == "python" or result == "ready"):
+        write_choice(accounts, preference)
+        wb_wizard.write_confirmed(accounts, preference, "sqlite")
+        return (preference, "default_python" if preference == "python" else "ready", archive)
     if preference == "python":
         return "python", "forced" if forced else "rollback", archive
     if result == "ready":
@@ -328,7 +354,7 @@ def launch(args):
         with _exclusive(backup._private_dir(_control(accounts)) / "upgrade.lock"), \
                 _exclusive(usage / ".wb-gateway.lock"):
             mode, reason, archive = prepare(accounts, usage, forced, args.convert, endpoint=(host, args.port))
-    print("v2.7.4", mode, REASONS[reason], flush=True)
+    print("v2.7.7", mode, REASONS[reason], flush=True)
     if archive:
         print("Verified backup", Path(archive).name, flush=True)
     env = os.environ.copy()
@@ -404,7 +430,7 @@ def main():
         reason = str(exc) if isinstance(exc, Blocked) else "restore" if isinstance(exc, backup.BackupError) else "settings"
         if args.check:
             print(json.dumps(dict(ok=False, reason=reason)))
-        print("v2.7.4 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
+        print("v2.7.7 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
         return 1
 
 

@@ -81,3 +81,34 @@ class WizardState(unittest.TestCase):
         self.assertEqual(wizard._read(self.a)["reason"], "conversion")
         self.assertEqual(self.log.read_bytes(), original)
         self.assertFalse(self.db.exists())
+
+    def test_convert_python_and_confirmed_persistence(self):
+        self.log.write_bytes(b'{"at":123,"total_tokens":9,"credit":0.5}\n')
+        py_state = dict(self.state, target="python")
+        with patch("wb_upgrade_backup.ensure", return_value="verified.zip"), \
+                patch("wb_upgrade_progress.serving"), \
+                patch.object(wizard.gate, "_probe") as probe:
+            res = wizard._run(self.a, self.u, py_state, ("127.0.0.1", 0))
+            probe.assert_not_called()
+        self.assertEqual(res, ("python", "rollback", "verified.zip"))
+        self.assertTrue(self.db.is_file())
+        self.assertTrue(wizard._read(self.a).get("converted_jsonl"))
+        self.assertEqual((wizard.gate._control(self.a) / "next-engine").read_text(encoding="utf8"), "python")
+        self.assertEqual(wizard._read(self.a)["state"], "done")
+        # Re-running offline wizard on existing SQLite must record converted_jsonl=False.
+        sq_state = dict(wizard._offer(self.a, self.u, {"api_keys": []}), state="running", job="b" * 24, target="go")
+        with patch.object(wizard.gate, "_probe", return_value="ready"), \
+                patch("wb_upgrade_backup.ensure", return_value="verified2.zip"), \
+                patch("wb_upgrade_progress.serving"):
+            res2 = wizard._run(self.a, self.u, sq_state, ("127.0.0.1", 0))
+        self.assertEqual(res2[0], "go")
+        self.assertFalse(wizard._read(self.a).get("converted_jsonl"))
+        # Duplicate conversion via convert_python must be rejected.
+        with patch.dict(os.environ, WB_WIZARD_ENABLED="1", WB_UPGRADE_MODE="python", WB_UPGRADE_LOCKED="0"):
+            wizard._write(self.a, dict(self.state, state="offer"))
+            with self.assertRaisesRegex(ValueError, "already sqlite"):
+                wizard.decide(self.a, self.u, "convert_python", None)
+        # Server confirmation persists across version/browser changes.
+        self.assertFalse(wizard.is_confirmed(self.a)[0])
+        wizard.write_confirmed(self.a, "python", "sqlite")
+        self.assertEqual(wizard.is_confirmed(self.a), (True, "python"))

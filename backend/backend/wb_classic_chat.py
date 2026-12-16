@@ -1,6 +1,7 @@
 """ChatRoutes mixin for the public gateway. See wb_proxy for runtime composition."""
 
 import json
+import wb_workers
 import os
 import re
 import socket
@@ -279,6 +280,7 @@ class ChatRoutes:
             emitted = False
             content_emitted = False
             last_usage = None
+            frame_credit = 0.0
             first_ms = None
             streamed_text = []
             leak_filter = app.LeakedToolCallStreamFilter()
@@ -357,7 +359,7 @@ class ChatRoutes:
                             continue
                         maybe = None
                         try:
-                            maybe = json.loads(data)
+                            maybe = wb_workers.decode_event(data)
                         except Exception:
                             maybe = None
                         failure = app._sse_error_fields(maybe)
@@ -371,10 +373,24 @@ class ChatRoutes:
                                 message, code=code))
                             break
                         if isinstance(maybe, dict):
+                            try:
+                                reported = float(maybe.get("credit") or 0)
+                            except (TypeError, ValueError):
+                                reported = 0.0
+                            if reported > 0 and reported >= frame_credit:
+                                frame_credit = reported
+                                merged = dict(last_usage or {})
+                                merged["credit"] = reported
+                                merged["credit_source"] = "upstream_response"
+                                last_usage = merged
                             u = maybe.get("usage")
                             if u:
                                 if last_usage is None or (u.get("total_tokens") or 0) >= (last_usage.get("total_tokens") or 0):
-                                    last_usage = u
+                                    last_usage = dict(u)
+                                if frame_credit > 0 and float(last_usage.get("credit") or 0) < frame_credit:
+                                    last_usage = dict(last_usage)
+                                    last_usage["credit"] = frame_credit
+                                    last_usage.setdefault("credit_source", "upstream_response")
                                 # Usage belongs in a trailing choices-less frame (the
                                 # include_usage contract), not on a chunk that also
                                 # carries choices: strict clients and downstream
@@ -684,6 +700,13 @@ class ChatRoutes:
             if egress_on and egress_key:
                 wb_egress.note_success(egress_key)
             if isinstance(result, dict):
+                try:
+                    reported = float(result.get("credit") or 0)
+                except (TypeError, ValueError):
+                    reported = 0.0
+                if reported > 0 and isinstance(result.get("usage"), dict):
+                    result["usage"].setdefault("credit", reported)
+                    result["usage"].setdefault("credit_source", "upstream_response")
                 result["model"] = app.client_facing_model(
                     self, result.get("model") or model)
             wall = int((time.time() - t_start) * 1000)

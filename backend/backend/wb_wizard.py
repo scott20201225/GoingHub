@@ -19,10 +19,72 @@ _LOCK = threading.RLock()
 _FIELDS = ("state", "phase", "reason", "accounts", "storage", "backup", "requests",
            "tokens", "credit", "total", "processed", "percent")
 _HANDOFF = 73
+REPO_PROFILE = "hub"
+CHOICE_POLICY = "v1"
+
+
+def recommended_engine():
+    return "python" if REPO_PROFILE == "hub" else "go"
 
 
 def _path(accounts):
     return gate._control(accounts) / "wizard-v1.json"
+
+
+def _choice_path(accounts):
+    return gate._control(accounts) / "engine-choice-v1.json"
+
+
+def read_confirmed(accounts):
+    file = _choice_path(accounts)
+    if not file.exists():
+        return None
+    if backup._link(file.lstat()) or backup._link(file.parent.lstat()):
+        return None
+    try:
+        data = json.loads(file.read_bytes())
+    except (ValueError, OSError):
+        return None
+    if not isinstance(data, dict) or data.get("policy") != CHOICE_POLICY:
+        return None
+    if data.get("engine") not in ("python", "go"):
+        return None
+    return data
+
+
+def write_confirmed(accounts, engine, storage="sqlite"):
+    if engine not in ("python", "go"):
+        raise ValueError("invalid confirmed engine")
+    target = _choice_path(accounts)
+    backup._private_dir(target.parent)
+    payload = {"policy": CHOICE_POLICY, "engine": engine,
+               "storage": "sqlite" if storage == "sqlite" else "jsonl"}
+    fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf8") as out:
+            json.dump(payload, out, allow_nan=False)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, target)
+        wb_usage_io._sync_directory(target.parent)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return payload
+
+
+def is_confirmed(accounts):
+    choice = read_confirmed(accounts)
+    if choice:
+        return True, choice["engine"]
+    try:
+        state = _read(accounts)
+    except Exception:
+        return False, None
+    if state and state.get("state") in ("kept", "closed"):
+        engine = state.get("target") or ("python" if state["state"] == "kept" else "go")
+        if engine in ("python", "go"):
+            return True, engine
+    return False, None
 
 
 def _read(accounts):
@@ -87,13 +149,20 @@ def _is_go(accounts, usage, cfg):
                                "('hybrid_epoch','hybrid_settled') LIMIT 1").fetchone())
 
 
-def _inspect(accounts, usage, state):
+def _inspect_python(accounts, usage, state):
     state.update(accounts=_account_count(accounts),
                  storage="sqlite" if (Path(usage) / wb_ledger.NAME).is_file() else "jsonl")
     try:
         state.update(wb_ledger.measure_upgrade(str(usage)))
     except Exception:
         return "ledger"
+    return "ready"
+
+
+def _inspect(accounts, usage, state):
+    reason = _inspect_python(accounts, usage, state)
+    if reason != "ready":
+        return reason
     return gate._probe(accounts, usage)
 
 
@@ -138,6 +207,31 @@ def decide(accounts, usage, action, manager):
             raise ValueError("choice already made")
         elif action in ("later", "keep"):
             state["state"] = "later" if action == "later" else "kept"
+            if action == "keep" and Path(accounts).is_dir():
+                if not (Path(usage) / wb_ledger.NAME).exists():
+                    import wb_settings
+                    if "usage_db_enabled" not in wb_settings.load(str(accounts)):
+                        wb_settings.set_usage_db_enabled(str(accounts), False)
+        elif action == "convert_python":
+            if backup.status(backup.roots(accounts, usage))["phase"] in ("pending", "applying"):
+                raise ValueError("restore pending")
+            if (Path(usage) / wb_ledger.NAME).exists():
+                raise ValueError("already sqlite")
+            reason = _inspect_python(accounts, usage, state)
+            if reason != "ready":
+                state.update(state="failed", phase="failed", reason=reason)
+                _write(accounts, state)
+                return _public(state)
+            state.update(state="running", phase="check", reason="ready", percent=1,
+                         processed=0, target="python", job=secrets.token_hex(12))
+            _write(accounts, state)
+            try:
+                if manager is None or not manager.start_wizard():
+                    raise ValueError("busy")
+            except Exception:
+                fail(accounts, "busy")
+                raise
+            return _public(state)
         elif action == "start":
             if backup.status(backup.roots(accounts, usage))["phase"] in ("pending", "applying"):
                 raise ValueError("restore pending")
@@ -147,7 +241,7 @@ def decide(accounts, usage, action, manager):
                 _write(accounts, state)
                 return _public(state)
             state.update(state="running", phase="check", reason="ready", percent=1,
-                         processed=0, job=secrets.token_hex(12))
+                         processed=0, target="go", job=secrets.token_hex(12))
             _write(accounts, state)
             try:
                 if manager is None or not manager.start_wizard():
@@ -214,12 +308,19 @@ def _run(accounts, usage, state, endpoint):
     def rows(n):
         state.update(processed=n, percent=min(83, 20 + 63 * n // max(1, state["total"])))
 
+    target = state.get("target", "go")
     try:
         with wb_upgrade_progress.serving(*endpoint, lambda: state.copy()):
             step("check", 3)
-            reason = _inspect(accounts, usage, state)
+            if target == "python":
+                if (usage / wb_ledger.NAME).exists():
+                    raise gate.Blocked("ledger")
+                reason = _inspect_python(accounts, usage, state)
+            else:
+                reason = _inspect(accounts, usage, state)
             if reason != "ready":
                 raise gate.Blocked(reason)
+            state["converted_jsonl"] = state["storage"] == "jsonl"
             reason = "backup"
             step("backup", 10)
             state["backup"] = wb_upgrade_backup.ensure(accounts, usage, fresh=True)
@@ -240,6 +341,16 @@ def _run(accounts, usage, state, endpoint):
             if state["storage"] == "jsonl":
                 reason = "conversion"
                 wb_ledger.retire_legacy(str(usage), str(accounts))
+                if target == "python":
+                    import wb_settings
+                    wb_settings.set_usage_db_enabled(str(accounts), True)
+            if target == "python":
+                gate.write_choice(accounts, "python")
+                step("start", 93)
+                step("health", 97)
+                state.update(state="done", phase="done", percent=100, reason="ready", storage="sqlite")
+                _write(accounts, state)
+                return "python", "rollback", state["backup"]
             reason = "policy"
             step("start", 93)
             result = gate._probe(accounts, usage)
@@ -292,12 +403,14 @@ def plan(accounts, usage, cfg, endpoint):
 def environment(accounts, mode, env, explicit):
     for key in ("WB_WIZARD_RECOVERY", "WB_WIZARD_HANDOFF", "WB_WIZARD_PENDING", "WB_WIZARD_ENABLED", "WB_WIZARD_JOB"):
         env.pop(key, None)
-    if explicit or (gate._control(accounts) / "next-engine").exists():
+    if explicit:
         return
     state = _read(accounts)
+    if (gate._control(accounts) / "next-engine").exists() and not (state and state["state"] == "done"):
+        return
     if state and state["state"] != "closed":
         env["WB_WIZARD_ENABLED"] = "1"
-        if mode == "python":
+        if mode == "python" and not (gate._control(accounts) / "next-engine").exists():
             env["WB_WIZARD_PENDING"] = "1"
         elif state["state"] == "running":
             env["WB_WIZARD_JOB"] = state["job"]
@@ -318,3 +431,138 @@ def ready(accounts, control):
             raise RuntimeError("new Go parent is not ready")
         state.update(state="done", phase="done", percent=100, reason="ready")
         _write(accounts, state)
+
+
+def _usage_bytes(usage):
+    base = Path(usage)
+    log = str(base / "usage.jsonl")
+    total = int(wb_usage_io.log_key(log)[0] or 0)
+    pruned = wb_usage_io.pruned_stamp(log)
+    if pruned:
+        try:
+            total += int(pruned[2])
+        except (TypeError, ValueError, IndexError):
+            pass
+    return total
+
+
+def _has_existing_profile(accounts, usage, sqlite_exists, has_legacy):
+    if has_legacy or _account_count(accounts) > 0:
+        return True
+    sfile = Path(accounts) / "settings.json"
+    if sfile.exists() and not backup._link(sfile.lstat()):
+        try:
+            cfg = json.loads(sfile.read_text(encoding="utf-8-sig"))
+        except (ValueError, OSError):
+            return True
+        if isinstance(cfg, dict) and any(k not in ("launcher_key", "daily_chat_random") for k in cfg):
+            return True
+    if sqlite_exists:
+        db_path = Path(usage) / wb_ledger.NAME
+        if db_path.is_file() and not backup._link(db_path.lstat()):
+            try:
+                with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=2)) as cx:
+                    cx.execute("PRAGMA trusted_schema=OFF")
+                    if cx.execute("SELECT 1 FROM events LIMIT 1").fetchone():
+                        return True
+            except sqlite3.Error:
+                return True
+    return False
+
+
+def onboarding_view(accounts, usage, manager=None, detail=False):
+    """Return unified single-dialog onboarding and engine status snapshot."""
+    accounts_p = Path(accounts)
+    usage_p = Path(usage)
+    launch_mode = "unified" if os.environ.get("WB_UPGRADE_LAUNCH") == "1" else "direct"
+    active_fn = getattr(manager, "active_engine", None)
+    running_engine = active_fn() if callable(active_fn) else "unknown"
+    if running_engine not in ("python", "go"):
+        running_engine = "go" if os.environ.get("WB_UPGRADE_MODE") == "go" else "python"
+    if launch_mode == "unified":
+        locked = os.environ.get("WB_UPGRADE_LOCKED") == "1"
+        lock_reason = "env" if locked else None
+    else:
+        locked = bool(getattr(manager, "override", ""))
+        lock_reason = "override" if locked else None
+
+    wizard = view(accounts, usage)
+    try:
+        raw_state = _read(accounts) if wizard else None
+    except Exception:
+        raw_state = None
+    confirmed, confirmed_engine = is_confirmed(accounts)
+    sqlite_exists = (usage_p / wb_ledger.NAME).is_file()
+    has_legacy = (not sqlite_exists) and gate._legacy(usage_p)
+    storage = "sqlite" if sqlite_exists else ("jsonl" if has_legacy else "empty")
+
+    if wizard and wizard.get("state") in ("offer", "running", "done", "failed"):
+        required = True
+    elif confirmed:
+        required = False
+    else:
+        required = _has_existing_profile(accounts_p, usage_p, sqlite_exists, has_legacy)
+
+    bin_fn = getattr(manager, "binary", None)
+    go_avail = bool(bin_fn()) if callable(bin_fn) else bool(gate._binary())
+    snap = {
+        "required": bool(required),
+        "confirmed": bool(confirmed),
+        "confirmed_engine": confirmed_engine,
+        "repo_profile": REPO_PROFILE,
+        "recommended_engine": recommended_engine(),
+        "launch_mode": launch_mode,
+        "running_engine": running_engine,
+        "target_engine": (raw_state or {}).get("target") or running_engine,
+        "locked": locked,
+        "lock_reason": lock_reason,
+        "go_available": go_avail,
+        "go_reason": "ready",
+        "storage": storage,
+        "converted": sqlite_exists,
+        "wizard_converted": bool((raw_state or {}).get("converted_jsonl", False)),
+        "accounts": None,
+        "requests": None,
+        "tokens": None,
+        "credit": None,
+        "usage_bytes": 0,
+        "wizard": wizard,
+    }
+
+    if not required and not detail:
+        return snap
+
+    snap["accounts"] = _account_count(accounts)
+    if wizard and all(k in wizard for k in ("requests", "tokens", "credit")):
+        snap["requests"] = wizard["requests"]
+        snap["tokens"] = wizard["tokens"]
+        snap["credit"] = wizard["credit"]
+    else:
+        try:
+            measured = wb_ledger.measure_upgrade(str(usage))
+            snap["requests"] = measured["requests"]
+            snap["tokens"] = measured["tokens"]
+            snap["credit"] = measured["credit"]
+        except Exception:
+            snap["requests"] = 0
+            snap["tokens"] = 0
+            snap["credit"] = 0
+
+    if storage == "jsonl":
+        snap["usage_bytes"] = _usage_bytes(usage_p)
+
+    if wizard:
+        snap["go_reason"] = wizard.get("reason") or "ready"
+        snap["go_available"] = snap["go_reason"] != "missing_go"
+    elif running_engine == "go":
+        snap["go_available"] = True
+        snap["go_reason"] = "ready"
+    else:
+        if not snap["go_available"]:
+            snap["go_reason"] = "missing_go"
+        elif launch_mode == "unified":
+            snap["go_reason"] = gate._probe(accounts_p, usage_p)
+            snap["go_available"] = snap["go_reason"] != "missing_go"
+        else:
+            snap["go_reason"] = "ready"
+    return snap

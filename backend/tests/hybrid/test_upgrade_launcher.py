@@ -145,11 +145,14 @@ class Upgrade(unittest.TestCase):
             self.assertIsNone(wb_http_access.identify_key("retired"))
 
     def test_fresh_and_auth(self):
-        self.assertEqual(upgrade.prepare(self.a, self.u)[:2], ("go", "ready"))
+        import wb_wizard
+        expected = ("python", "default_python") if wb_wizard.recommended_engine() == "python" else ("go", "ready")
+        self.assertEqual(upgrade.prepare(self.a, self.u)[:2], expected)
         self.assertTrue(self.db.exists())
+        self.assertEqual(wb_wizard.is_confirmed(self.a), (True, expected[0]))
         self.cfg.write_text('{"auth_disabled":true}', encoding="utf8")
         with self.assertRaises(upgrade.Blocked):
-            upgrade.prepare(self.a, self.u)
+            upgrade.prepare(self.a, self.u, "go")
 
     def login(self, mode):
         deadline = time.monotonic() + 25

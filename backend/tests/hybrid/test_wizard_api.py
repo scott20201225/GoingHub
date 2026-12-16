@@ -70,10 +70,10 @@ class WizardAPI(unittest.TestCase):
         self.h.headers["Origin"] = "http://" + HOST
         self.h.headers["Sec-Fetch-Site"] = "same-origin"
         for action, state in (("later", "later"), ("keep", "kept"), ("start", "running"),
-                              ("dismiss", None), ("review", "offer")):
+                              ("convert_python", "running"), ("dismiss", None), ("review", "offer")):
             with self.subTest(action=action):
                 result = dict(REPORT, state=state) if state else None
-                if action == "start":
+                if action in ("start", "convert_python"):
                     result.update(storage="jsonl", percent=15, processed=6, phase="backup")
                 self.wizard.decide.reset_mock()
                 self.wizard.decide.return_value = result
@@ -167,6 +167,51 @@ class WizardAPI(unittest.TestCase):
             self.assertEqual(code, 200)
             self.assertIs(body["gateway_wizard"], value == "1")
         self.assertFalse(self.wizard.mock_calls)
+
+    def test_onboarding_get_and_validation(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            a, u = Path(tmp) / "a", Path(tmp) / "u"
+            a.mkdir()
+            u.mkdir()
+            self.app.ACCOUNTS_DIR = str(a)
+            self.app.USAGE_DIR = str(u)
+            self.enterContext(patch.dict(sys.modules, {"wb_wizard": wizard_service}))
+            self.h.path = "/settings/gateway/onboarding"
+            code, body = self.h.do_GET()
+            self.assertEqual(code, 200)
+            self.assertTrue(body["ok"])
+            self.assertFalse(body["onboarding"]["required"])
+            self.assertEqual(body["onboarding"]["recommended_engine"], wizard_service.recommended_engine())
+
+            del self.h.headers["X-Panel-Token"]
+            self.assertEqual(self.h.do_GET()[0], 401)
+            self.assertEqual(self.h.do_POST()[0], 401)
+            self.h.headers["X-Panel-Token"] = "panel-session"
+            self.assertEqual(self.h.do_POST()[0], 403)
+            self.h.headers["Origin"] = "http://" + HOST
+            for bad in ({}, {"action": "unknown"}, {"action": "dismiss", "extra": 1},
+                        {"action": "choose_python", "convert_sqlite": "yes"},
+                        {"action": "choose_go", "convert_sqlite": True}):
+                self.h._payload_or_error.return_value = bad
+                self.assertEqual(self.h.do_POST()[0], 400, bad)
+
+            # Choosing Python on existing JSONL saves server confirmation and forbids repeat SQLite conversion.
+            (u / "usage.jsonl").write_text('{"at":123,"total_tokens":5}\n', encoding="utf8")
+            self.h._payload_or_error.return_value = {"action": "choose_python", "convert_sqlite": False}
+            code, body = self.h.do_POST()
+            self.assertEqual(code, 200, body)
+            self.assertTrue(body["onboarding"]["confirmed"])
+            self.assertEqual(body["onboarding"]["confirmed_engine"], "python")
+            self.assertFalse(body["onboarding"]["required"])
+
+            # Existing sqlite must reject convert_sqlite=True (forbid repeat conversion).
+            (u / "usage.jsonl").unlink()
+            (u / "ledger.sqlite3").write_bytes(b"sqlite")
+            self.h._payload_or_error.return_value = {"action": "choose_python", "convert_sqlite": True}
+            code, body = self.h.do_POST()
+            self.assertEqual(code, 409, body)
+            self.assertEqual(body["message"], "already_sqlite")
 
 
 if __name__ == "__main__":

@@ -427,3 +427,60 @@ func TestDiskProvidersRaccoonError200109AndFailover(t *testing.T) {
 		t.Fatalf("expected 429 failover to succeed via 2nd account, got %d: %s", w3.Code, w3.Body.String())
 	}
 }
+
+func TestRaccoonClientAlignAndSanitize(t *testing.T) {
+	cfg, err := diskThirdPartySettings("raccoon", diskFields{})
+	if err != nil {
+		t.Fatalf("diskThirdPartySettings: %v", err)
+	}
+	if cfg.version != "v1.3.2" {
+		t.Fatalf("default version=%q, want v1.3.2", cfg.version)
+	}
+	acct, ok := cfg.account(diskCredential{
+		UID:            "rc-dev",
+		RaccoonToken:   "fixture-token",
+		ClientDeviceID: "57710567-a5a5-4e92-8f64-2b89cb45d74b",
+	}, "raccoon", "")
+	if !ok {
+		t.Fatal("expected valid raccoon account")
+	}
+	if acct.Headers["X-Client-Device-ID"] != "57710567-a5a5-4e92-8f64-2b89cb45d74b" {
+		t.Fatalf("X-Client-Device-ID=%q", acct.Headers["X-Client-Device-ID"])
+	}
+	if acct.Headers["x-client-version"] != "v1.3.2" {
+		t.Fatalf("x-client-version=%q", acct.Headers["x-client-version"])
+	}
+	if !strings.Contains(acct.Headers["User-Agent"], "RaccoonDesktop/1.3.2") {
+		t.Fatalf("User-Agent=%q, want RaccoonDesktop/1.3.2", acct.Headers["User-Agent"])
+	}
+
+	payload, err := providerChatBody("raccoon", "chat", "sn-deepseek-v4-1-flash-1214", providerObject{
+		"messages": []any{
+			map[string]any{"role": "system", "content": "You are Claude Code, Anthropic's official CLI for Claude."},
+			map[string]any{"role": "user", "content": "hello"},
+		},
+		"tools": []any{
+			map[string]any{
+				"type": "function",
+				"function": map[string]any{
+					"name":        "run_cmd",
+					"description": testClaudeIntro,
+					"parameters":  map[string]any{"type": "object"},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("providerChatBody: %v", err)
+	}
+	msgs, _ := payload["messages"].([]any)
+	sysText := chatString(chatMap(msgs[0])["content"])
+	if strings.Contains(strings.ToLower(sysText), "claude code") {
+		t.Fatalf("system prompt was not sanitized: %q", sysText)
+	}
+	tools, _ := payload["tools"].([]any)
+	toolDesc := chatString(chatMap(chatMap(tools[0])["function"])["description"])
+	if strings.Contains(strings.ToLower(toolDesc), "claude code") {
+		t.Fatalf("tool description was not sanitized: %q", toolDesc)
+	}
+}

@@ -29,12 +29,20 @@ def login(page, url):
     page.set_default_timeout(12000)
     page.goto(url + "/?tab=settings&group=kernel", wait_until="domcontentloaded")
     page.fill("#panelPwdInput", "admin")
-    page.locator("button:has-text('进入面板')").click()
+    with page.expect_response("**/settings/gateway/onboarding") as resp:
+        page.locator("button:has-text('进入面板')").click()
     page.wait_for_function("PANEL_READY")
-    page.wait_for_function("""() => document.querySelector('#goCoreNoticeDialog[open],#gatewayWizard[open]')
-        || localStorage.getItem('wb-engine-choice:maintenance-v4')""")
-    if page.locator('#goCoreNoticeDialog').is_visible():
-        page.locator('#goCoreNoticeDialog button:visible').filter(has_text='继续使用').click()
+    data = resp.value.json()
+    wiz = page.locator("#gatewayWizard")
+    if data.get("onboarding", {}).get("required"):
+        wiz.wait_for(state="visible")
+        wiz.locator("button:visible").filter(has_text="继续使用").click()
+        dismiss = wiz.locator('button[data-wiz="dismiss"]')
+        dismiss.wait_for(state="visible")
+        dismiss.click()
+        wiz.wait_for(state="hidden")
+    else:
+        expect(wiz).to_be_hidden()
     page.locator("#kernelPanel").wait_for(state="visible")
 
 

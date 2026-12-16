@@ -2,11 +2,13 @@
 
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import sys
 import threading
 import time
+from urllib.parse import parse_qs, urlparse
 import wb_chat_scheduling
 import wb_accounts
 import wb_activity
@@ -23,6 +25,22 @@ import wb_management_usage
 import wb_settings
 import wb_time
 import wb_upstream_pool
+
+
+_health_lock = threading.Lock()
+_health_last = None
+
+
+def _ready_snapshot():
+    global _health_last
+    with _health_lock:
+        pool, realm = app.POOL, app.CURRENT_REALM
+        if (_health_last and _health_last[0] is pool and _health_last[1] == realm
+                and time.monotonic() < _health_last[2]):
+            return _health_last[3]
+        data = app.pool_readiness()
+        _health_last = (pool, realm, time.monotonic() + 0.75, data)
+        return data
 
 
 def initialize(runtime):
@@ -203,7 +221,8 @@ class ManagementRoutes:
             if payload is None:
                 return
             if (not isinstance(payload, dict) or set(payload) != {"action"}
-                    or payload["action"] not in ("later", "keep", "start", "dismiss", "review")):
+                    or payload["action"] not in (
+                        "later", "keep", "start", "dismiss", "review", "convert_python")):
                 return self._error(400, "invalid_wizard_action", "invalid_request_error")
 
         # The wizard owns availability and transitions, including report
@@ -220,6 +239,228 @@ class ManagementRoutes:
         except Exception:
             return self._error(503, "wizard_unavailable", "server_error")
         return self._json(200, {"ok": True, "wizard": wizard})
+
+    def _gateway_onboarding(self, write):
+        if not self._panel_ok():
+            return self._error(401, "panel password required", "invalid_request_error")
+        if not write:
+            query = parse_qs(urlparse(self.path).query)
+            detail = query.get("detail", [""])[0] in ("1", "true", "yes")
+            try:
+                import wb_wizard
+                snap = wb_wizard.onboarding_view(
+                    app.ACCOUNTS_DIR, app.USAGE_DIR, getattr(app, "_GATEWAY_MANAGER", None),
+                    detail=detail)
+            except ValueError:
+                return self._error(409, "onboarding_conflict", "invalid_request_error")
+            except Exception:
+                return self._error(503, "onboarding_unavailable", "server_error")
+            return self._json(200, {"ok": True, "onboarding": snap})
+
+        if not _gateway_same_origin(self.headers):
+            return self._error(403, "same_origin_required", "invalid_request_error")
+        payload = self._payload_or_error()
+        if payload is None:
+            return
+        if not isinstance(payload, dict) or "action" not in payload:
+            return self._error(400, "invalid_onboarding_action", "invalid_request_error")
+        action = payload["action"]
+        if action not in ("choose_python", "choose_go", "dismiss", "review"):
+            return self._error(400, "invalid_onboarding_action", "invalid_request_error")
+        if action == "choose_python":
+            if not set(payload).issubset({"action", "convert_sqlite"}):
+                return self._error(400, "invalid_onboarding_action", "invalid_request_error")
+            if "convert_sqlite" in payload and type(payload["convert_sqlite"]) is not bool:
+                return self._error(400, "invalid_onboarding_action", "invalid_request_error")
+        elif set(payload) != {"action"}:
+            return self._error(400, "invalid_onboarding_action", "invalid_request_error")
+
+        try:
+            import wb_gateway_manager
+            import wb_ledger
+            import wb_settings
+            import wb_upgrade
+            import wb_wizard
+
+            manager = getattr(app, "_GATEWAY_MANAGER", None)
+            wizard_enabled = os.environ.get("WB_WIZARD_ENABLED") == "1"
+
+            def _snap(with_detail=True):
+                return wb_wizard.onboarding_view(
+                    app.ACCOUNTS_DIR, app.USAGE_DIR, manager, detail=with_detail)
+
+            if action == "review":
+                if wizard_enabled:
+                    cur = wb_wizard.view(app.ACCOUNTS_DIR, app.USAGE_DIR)
+                    if cur and cur.get("state") in ("kept", "later", "failed", "offer"):
+                        wb_wizard.decide(app.ACCOUNTS_DIR, app.USAGE_DIR, "review", manager)
+                return self._json(200, {"ok": True, "result": "review",
+                                        "onboarding": _snap(True)})
+
+            if action == "dismiss":
+                snap_cur = _snap(False)
+                if wizard_enabled:
+                    cur = wb_wizard.view(app.ACCOUNTS_DIR, app.USAGE_DIR)
+                    if cur and cur.get("state") in ("done", "failed"):
+                        wb_wizard.decide(app.ACCOUNTS_DIR, app.USAGE_DIR, "dismiss", manager)
+                        if Path(app.ACCOUNTS_DIR).is_dir():
+                            engine = snap_cur["target_engine"] if cur["state"] == "done" else "python"
+                            storage_val = cur.get("storage") or snap_cur["storage"]
+                            wb_wizard.write_confirmed(
+                                app.ACCOUNTS_DIR, engine,
+                                "sqlite" if storage_val == "sqlite" else "jsonl")
+                return self._json(200, {"ok": True, "result": "done",
+                                        "onboarding": _snap(False)})
+
+            snap = _snap(True)
+            running = snap["running_engine"]
+            storage = snap["storage"]
+            launch_mode = snap["launch_mode"]
+
+            if action == "choose_python":
+                convert_sqlite = bool(payload.get("convert_sqlite", False))
+                if convert_sqlite and storage == "sqlite":
+                    return self._error(409, "already_sqlite", "invalid_request_error")
+                if running == "go":
+                    if snap["locked"]:
+                        return self._error(409, "engine_locked", "invalid_request_error")
+                    if launch_mode == "unified":
+                        wb_upgrade.select(app.ACCOUNTS_DIR, app.USAGE_DIR, "python")
+                        control = getattr(app, "_HYBRID_CONTROL", None)
+                        if getattr(control, "managed_panel", False) is True:
+                            try:
+                                control.panel_action("switch-python")
+                            except Exception:
+                                pass
+                            else:
+                                return self._json(200, {
+                                    "ok": True, "result": "switching",
+                                    "switching": True, "restart_required": False,
+                                    "onboarding": _snap(True),
+                                })
+                        return self._json(200, {
+                            "ok": True, "result": "restart_required",
+                            "switching": False, "restart_required": True,
+                            "onboarding": _snap(True),
+                        })
+                    if manager is None:
+                        return self._error(503, "onboarding_unavailable", "server_error")
+                    code, err = manager.configure({
+                        "mode": "python", "apply": True,
+                        "fallback": manager.fallback(), "generation": manager.generation,
+                    })
+                    if err:
+                        return self._error(code, err, "invalid_request_error")
+                    wb_wizard.write_confirmed(app.ACCOUNTS_DIR, "python", "sqlite")
+                    switching = code == 202
+                    return self._json(200, {
+                        "ok": True,
+                        "result": "switching" if switching else "restart_required",
+                        "switching": switching,
+                        "restart_required": not switching,
+                        "onboarding": _snap(True),
+                    })
+
+                if storage == "jsonl" and convert_sqlite:
+                    if launch_mode == "unified" and wizard_enabled and snap.get("wizard") and not snap["locked"]:
+                        wiz = wb_wizard.decide(
+                            app.ACCOUNTS_DIR, app.USAGE_DIR, "convert_python", manager)
+                        snap["wizard"] = wiz
+                        if wiz.get("state") == "running":
+                            snap["target_engine"] = "python"
+                        return self._json(200, {
+                            "ok": True,
+                            "result": "converting" if wiz["state"] == "running" else "failed",
+                            "wizard": wiz,
+                            "onboarding": snap,
+                        })
+                    wb_settings.set_usage_db_enabled(app.ACCOUNTS_DIR, True)
+                    app._USAGE_UPGRADE_BYTES = 0
+                    wb_wizard.write_confirmed(app.ACCOUNTS_DIR, "python", "sqlite")
+                    return self._json(200, {
+                        "ok": True, "result": "restart_required",
+                        "restart_required": True, "switching": False,
+                        "storage_pending": "sqlite",
+                        "onboarding": _snap(True),
+                    })
+
+                if storage == "jsonl":
+                    wb_settings.set_usage_db_enabled(app.ACCOUNTS_DIR, False)
+                    app._USAGE_UPGRADE_BYTES = 0
+                if wizard_enabled and snap.get("wizard") and snap["wizard"].get("state") in ("offer", "later", "failed"):
+                    wb_wizard.decide(app.ACCOUNTS_DIR, app.USAGE_DIR, "keep", manager)
+                wb_wizard.write_confirmed(
+                    app.ACCOUNTS_DIR, "python", "sqlite" if storage == "sqlite" else "jsonl")
+                return self._json(200, {
+                    "ok": True, "result": "done",
+                    "restart_required": False, "switching": False,
+                    "onboarding": _snap(False),
+                })
+
+            # action == "choose_go"
+            if running == "go":
+                if wizard_enabled and snap.get("wizard") and snap["wizard"].get("state") == "done":
+                    wb_wizard.decide(app.ACCOUNTS_DIR, app.USAGE_DIR, "dismiss", manager)
+                wb_wizard.write_confirmed(app.ACCOUNTS_DIR, "go", "sqlite")
+                return self._json(200, {
+                    "ok": True, "result": "done",
+                    "restart_required": False, "switching": False,
+                    "onboarding": _snap(False),
+                })
+
+            if snap["locked"]:
+                return self._error(409, "engine_locked", "invalid_request_error")
+            if launch_mode == "unified" and wizard_enabled and snap.get("wizard"):
+                wiz = wb_wizard.decide(app.ACCOUNTS_DIR, app.USAGE_DIR, "start", manager)
+                snap["wizard"] = wiz
+                if wiz.get("state") == "running":
+                    snap["target_engine"] = "go"
+                return self._json(200, {
+                    "ok": True,
+                    "result": "converting" if wiz["state"] == "running" else "failed",
+                    "wizard": wiz,
+                    "onboarding": snap,
+                })
+            if launch_mode == "unified":
+                wb_upgrade.select(app.ACCOUNTS_DIR, app.USAGE_DIR, "go")
+                return self._json(200, {
+                    "ok": True, "result": "restart_required",
+                    "restart_required": True, "switching": False,
+                    "onboarding": _snap(True),
+                })
+            if manager is None or not manager.binary():
+                return self._error(409, "missing_go", "invalid_request_error")
+            if storage == "jsonl" or (storage == "empty" and not (Path(app.USAGE_DIR) / wb_ledger.NAME).is_file()):
+                wb_settings.set_usage_db_enabled(app.ACCOUNTS_DIR, True)
+                app._USAGE_UPGRADE_BYTES = 0
+                wb_settings.save_gateway_mode(
+                    app.ACCOUNTS_DIR, "go", list(wb_gateway_manager.ROUTES), manager.fallback())
+                wb_wizard.write_confirmed(app.ACCOUNTS_DIR, "go", "sqlite")
+                return self._json(200, {
+                    "ok": True, "result": "restart_required",
+                    "restart_required": True, "switching": False,
+                    "storage_pending": "sqlite",
+                    "onboarding": _snap(True),
+                })
+            code, err = manager.configure({
+                "mode": "native", "apply": True,
+                "fallback": manager.fallback(), "generation": manager.generation,
+            })
+            if err:
+                return self._error(code, err, "invalid_request_error")
+            wb_wizard.write_confirmed(app.ACCOUNTS_DIR, "go", "sqlite")
+            switching = code == 202
+            return self._json(200, {
+                "ok": True,
+                "result": "switching" if switching else "restart_required",
+                "switching": switching,
+                "restart_required": not switching,
+                "onboarding": _snap(True),
+            })
+        except ValueError:
+            return self._error(409, "onboarding_conflict", "invalid_request_error")
+        except Exception:
+            return self._error(503, "onboarding_unavailable", "server_error")
 
     def _gateway_next_engine(self):
         if not self._panel_ok():
@@ -328,7 +569,7 @@ class ManagementRoutes:
         # accounts / accounts_ready keep their old meaning (whole pool, any
         # model); the per-realm and per-model counts say which combinations
         # are actually servable (issue #667).
-        info.update(app.pool_readiness())
+        info.update(_ready_snapshot())
         info["api_key_required"] = app.auth_required()
         info["settings_parse_error"] = wb_settings.settings_load_error(app.ACCOUNTS_DIR)
         try:
@@ -814,6 +1055,18 @@ class ManagementRoutes:
                 managed = getattr(control, "managed_panel", False) is True
                 pending = managed and not control.reload_settings()
                 return self._json(200, {"ok": True, "policy_pending": pending, **options})
+            if "python_workers" in payload:
+                if len(payload) != 1:
+                    return self._error(400, "save python_workers separately", "invalid_request_error")
+                try:
+                    wb_settings.set_python_workers(app.ACCOUNTS_DIR, payload["python_workers"])
+                except wb_settings.SettingsCorrupt:
+                    raise
+                except ValueError as exc:
+                    return self._error(400, str(exc), "invalid_request_error")
+                except OSError:
+                    return self._error(500, "cannot save workers", "settings_io")
+                return self._json(200, {"ok": True, "python_workers": payload["python_workers"]})
             if "chat_concurrency" in payload:
                 return wb_chat_scheduling.save(app, self, payload)
             if "usage_db_upgrade" in payload:
@@ -1134,7 +1387,10 @@ class ManagementRoutes:
         return wb_management_accounts.realm(app, self, payload)
 
     def _route_accounts_checkin(self, payload):
-        result = wb_management_accounts.accounts_checkin(app, payload)
+        try:
+            result = wb_management_accounts.accounts_checkin(app, payload)
+        except wb_management_accounts.AccountRequestError as exc:
+            return self._error(*exc.args)
         return self._json_panel(200, result)
 
     def _route_accounts_daily_chat(self, payload):

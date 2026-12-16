@@ -75,6 +75,7 @@ function gatewayActiveEngine(status){
     ['policy','请检查调度策略和模型权限。'],
     ['restore','请先完成数据恢复。'],
     ['rollback','已选择回退到 Python。'],
+    ['default_python','新装默认使用 Python 经典内核，可随时切换至 Go。'],
     ['forced','启动配置已指定内核。'],
     ['empty','尚未完成初始配置。']
   ]);
@@ -88,7 +89,7 @@ function gatewayActiveEngine(status){
   }
   function canUseGo(){
     return upgrade?.mode==='python' && upgrade.locked===false &&
-      ['ready','rollback'].includes(upgrade.reason);
+      ['ready','rollback','default_python'].includes(upgrade.reason);
   }
   function showUpgrade(u){
     upgrade=u?.enabled===true ? u : null;
@@ -452,7 +453,19 @@ function gatewayActiveEngine(status){
   el('Refresh').onclick=()=>{dirty=false;stale=false;upgradeMessage='';upgradeError=false;unresolvedMsg='';unresolvedError=false;refresh();};
   el('Save').onclick=()=>save(false);
   el('Apply').onclick=()=>save(true);
-  const wake=()=>{if(visible())refresh();else if(!switching)clearTimeout(timer);};
+  let wasVisible=false;
+  const wake=()=>{
+    const nowVisible=visible();
+    if(nowVisible){
+      if(!wasVisible){
+        wasVisible=true;
+        refresh();
+      }
+    }else{
+      wasVisible=false;
+      if(!switching) clearTimeout(timer);
+    }
+  };
   document.addEventListener('visibilitychange',wake);
   const observer=new MutationObserver(wake);
   for(const target of [panel,document.getElementById('pageSettings')]){
@@ -465,385 +478,693 @@ function gatewayActiveEngine(status){
   setTimeout(wake,500);
 })();
 
-// The management session belongs to the old process. Progress and health
-// remain public on the same origin during the handoff.
+// Unified first-login upgrade and gateway engine wizard.
 (function installGatewayWizard(){
   const dialog = document.getElementById('gatewayWizard');
   const el = name => document.getElementById('gw'+name);
   const review = el('Review');
   if(!dialog?.showModal || !review || typeof MutationObserver !== 'function') return;
+
   const words = {
-    review:['重新打开 Go 升级向导','重新開啟 Go 升級精靈','Review Go upgrade'],
-    offer:['切换到 Go 内核','切換到 Go 核心','Switch to the Go engine'],
-    running:['正在升级，请保持页面打开','正在升級，請保持頁面開啟','Upgrading • keep this page open'],
-    done:['升级成功','升級成功','Upgrade complete'],
-    failed:['升级未完成','升級未完成','Upgrade failed'],
-    sqlite:['沿用当前 SQLite 账本，无需转换。','沿用目前的 SQLite 帳本，無需轉換。','Keep the current SQLite ledger without conversion.'],
-    jsonl:['先备份历史记录，再将 JSONL 转为 SQLite。','先備份歷史紀錄，再將 JSONL 轉為 SQLite。','Back up the history, then convert JSONL to SQLite.'],
-    notice:['切换时会等待在途请求结束，服务将短暂中断。恢复后请重新登录。', '切換時會等待進行中的請求結束，服務將短暫中斷。恢復後請重新登入。', 'Active requests will finish before a brief interruption. Sign in again when service resumes.'],
-    report:['升级报告','升級報告','Upgrade report'],
-    accounts:['账号数','帳號數','Accounts'],requests:['历史请求','歷史請求','Historical requests'],credit:['积分','點數','Credits'],
-    backup:['备份文件','備份檔案','Backup file'],
-    later:['稍后再说','稍後再說','Later'],keep:['保留 Python，不再提醒','保留 Python，不再提醒','Keep Python and stop reminders'],
-    toGo:['启用 Go','啟用 Go','Enable Go'],
-    start:['转换并启用 Go','轉換並啟用 Go','Convert and enable Go'],dismiss:['已查看报告','已檢視報告','Dismiss report'],
+    review:['重新打开升级与内核向导','重新開啟升級與核心精靈','Open upgrade & engine wizard'],
+    badgeSelect:['升级与内核向导','升級與核心精靈','Upgrade & engine wizard'],
+    badgeRunning:['正在升级，请保持页面打开','正在升級，請保持頁面開啟','Upgrading • keep this page open'],
+    badgeDone:['升级报告','升級報告','Upgrade report'],
+    badgeFailed:['升级未完成','升級未完成','Upgrade failed'],
+    titleHub:['欢迎升级 WorkBuddy2API-Hub','歡迎升級 WorkBuddy2API-Hub','Welcome to WorkBuddy2API-Hub'],
+    titleGo:['欢迎升级 WorkBuddy2API-Hub-go','歡迎升級 WorkBuddy2API-Hub-go','Welcome to WorkBuddy2API-Hub-go'],
+    titleRunning:['正在备份并迁移数据','正在備份並遷移資料','Backing up and migrating data'],
+    titleDone:['升级完成','升級完成','Upgrade complete'],
+    titleFailed:['升级未完成','升級未完成','Upgrade failed'],
+    infoSelect:['已检测到您的历史运行环境，请选择要使用的网关内核。后续可在「设置 → 网关内核」随时切换。',
+      '已偵測到您的歷史執行環境，請選擇要使用的閘道核心。後續可在「設定 → 閘道核心」隨時切換。',
+      'Your existing environment has been detected. Choose your gateway engine below; you can switch anytime in Settings.'],
+    infoRunning:['正在等待在途请求结束并执行迁移，完成后页面将自动重新连接。',
+      '正在等待進行中的請求結束並執行遷移，完成後頁面將自動重新連線。',
+      'Draining active requests and migrating data. The page will reconnect automatically when done.'],
+    infoDone:['以下检查项已完成确认，您可以立即开始使用。',
+      '以下檢查項目已完成確認，您可以立即開始使用。',
+      'All checks have completed. Review the summary below to continue.'],
+    infoFailed:['原历史数据与配置已保留，未发生覆盖。您可以重试，或继续使用 Python 内核。',
+      '原歷史資料與設定已保留，未發生覆寫。您可以重試，或繼續使用 Python 核心。',
+      'Your original history and settings are intact. Retry the check or continue using Python.'],
+    lblEngine:['当前内核','目前核心','Current engine'],
+    lblStorage:['数据存储','資料儲存','Storage'],
+    lblAccounts:['账号数量','帳號數量','Accounts'],
+    lblRequests:['历史请求','歷史請求','Requests'],
+    lblConverted:['数据转换','資料轉換','Conversion'],
+    pyEngine:['Python 经典内核','Python 經典核心','Python classic'],
+    goEngine:['Go 原生内核','Go 原生核心','Go native'],
+    emptyStorage:['无历史数据','無歷史資料','No history'],
+    convDone:['已完成','已完成','Completed'],
+    convNone:['无需转换','無需轉換','Not needed'],
+    convPending:['尚未完成','尚未完成','Pending'],
+    recommended:['推荐','推薦','Recommended'],
+    pyBadgeHub:['稳定 · 推荐','穩定 · 推薦','Stable · Recommended'],
+    goBadgeHub:['性能好','效能佳','High performance'],
+    pyBulletsHub:[
+      '成熟稳定，兼容性最佳，支持智能多进程与多线程调度',
+      '兼容现有 JSONL 与 SQLite 数据格式',
+      '本项目持续维护'
+    ],
+    pyBulletsHubHant:[
+      '成熟穩定，相容性最佳，支援智慧多程序與多執行緒排程',
+      '相容現有 JSONL 與 SQLite 資料格式',
+      '本專案持續維護'
+    ],
+    pyBulletsHubEn:[
+      'Mature and stable with broad compatibility; smart multi-process & multi-thread workers',
+      'Supports both JSONL and SQLite storage',
+      'Actively maintained in this repository'
+    ],
+    pyBulletsGo:[
+      '兼容现有 JSONL 与 SQLite 数据格式',
+      '出现 Go 兼容问题时可随时切换使用',
+      '后续 Python 特性更新由 WorkBuddy2API-Hub 主项目提供'
+    ],
+    pyBulletsGoHant:[
+      '相容現有 JSONL 與 SQLite 資料格式',
+      '遇到 Go 相容問題時可隨時切換使用',
+      '後續 Python 特性更新由 WorkBuddy2API-Hub 主專案提供'
+    ],
+    pyBulletsGoEn:[
+      'Compatible with JSONL and SQLite storage',
+      'Fallback option if Go encounters compatibility issues',
+      'Python features maintained at WorkBuddy2API-Hub'
+    ],
+    goBulletsBase:[
+      '高性能 Go 原生并发网关，并发性能更好、内存占用更低',
+      '仍可能存在少量 Bug，整体稳定性不如 Python 内核',
+      '需要使用 SQLite 数据存储（可自动备份并转换），可随时切回 Python'
+    ],
+    goBulletsBaseHant:[
+      '高效能 Go 原生並發閘道，並發效能更佳、記憶體佔用更低',
+      '仍可能存在少量 Bug，整體穩定性不如 Python 核心',
+      '需要使用 SQLite 資料儲存（可自動備份並轉換），可隨時切回 Python'
+    ],
+    goBulletsBaseEn:[
+      'High-concurrency Go native gateway with lower memory usage',
+      'May still have minor bugs; overall stability is below Python classic',
+      'Requires SQLite storage (auto backup & conversion); switch back to Python anytime'
+    ],
+    goBulletsRepo:[
+      '高性能 Go 原生并发网关',
+      '需要使用 SQLite 数据存储（可自动备份并转换）',
+      '本仓库（WorkBuddy2API-Hub-go）核心维护'
+    ],
+    goBulletsRepoHant:[
+      '高效能 Go 原生並發閘道',
+      '需要使用 SQLite 資料儲存（可自動備份並轉換）',
+      '本儲存庫（WorkBuddy2API-Hub-go）核心維護'
+    ],
+    goBulletsRepoEn:[
+      'High-concurrency Go native gateway',
+      'Requires SQLite storage (automatic backup & conversion)',
+      'Core engine maintained in this repository'
+    ],
+    hubLink:['查看 WorkBuddy2API-Hub 主项目 ↗','查看 WorkBuddy2API-Hub 主專案 ↗','View WorkBuddy2API-Hub ↗'],
+    goLink:['查看 WorkBuddy2API-Hub-go 项目 ↗','查看 WorkBuddy2API-Hub-go 專案 ↗','View WorkBuddy2API-Hub-go ↗'],
+    usePython:['使用 Python 内核','使用 Python 核心','Use Python engine'],
+    keepPythonBtn:['继续使用 Python 内核','繼續使用 Python 核心','Keep Python engine'],
+    useGo:['使用 Go 内核','使用 Go 核心','Use Go engine'],
+    keepGoBtn:['继续使用 Go 内核','繼續使用 Go 核心','Keep Go engine'],
+    convertGo:['转换并启用 Go','轉換並啟用 Go','Convert & enable Go'],
+    storageTitle:['选择 Python 内核的用量存储方式','選擇 Python 核心的用量儲存方式','Choose storage format for Python'],
+    storageHintUnified:['检测到现有 JSONL 历史记录。Python 内核可直接沿用 JSONL，也可在此一并备份并转为 SQLite（不可重复转换）。',
+      '偵測到現有 JSONL 歷史紀錄。Python 核心可直接沿用 JSONL，也可在此一併備份並轉為 SQLite（不可重複轉換）。',
+      'Existing JSONL history found. Python can keep JSONL directly, or back up and convert to SQLite once.'],
+    storageHintDirect:['检测到现有 JSONL 历史记录。可直接沿用 JSONL；若选择转为 SQLite，将在下次重启时执行转换。',
+      '偵測到現有 JSONL 歷史紀錄。可直接沿用 JSONL；若選擇轉為 SQLite，將在下次重啟時執行轉換。',
+      'Existing JSONL history found. Keep JSONL now, or schedule SQLite conversion for the next restart.'],
+    storageBack:['上一步','上一步','Back'],
+    keepJsonl:['继续使用 JSONL','繼續使用 JSONL','Keep JSONL'],
+    convertPy:['备份并转为 SQLite','備份並轉為 SQLite','Convert to SQLite'],
+    backup:['备份文件','備份檔案','Backup archive'],
+    checkEngine:['✓ 内核选择完成','✓ 核心選擇完成','✓ Engine selection saved'],
+    checkBackup:['✓ 原始数据备份完成','✓ 原始資料備份完成','✓ Original data backed up'],
+    checkConvert:['✓ SQLite 转换完成','✓ SQLite 轉換完成','✓ SQLite conversion complete'],
+    checkRequests:['✓ 历史请求数量校验通过','✓ 歷史請求數量校驗通過','✓ Request count verified'],
+    checkTokens:['✓ Token 数量校验通过','✓ Token 數量校驗通過','✓ Token total verified'],
+    checkCredit:['✓ 积分总额校验通过','✓ 點數總額校驗通過','✓ Credit total verified'],
+    checkKeepJsonl:['✓ 已确认保留原有 JSONL 存储，后续不再重复提示','✓ 已確認保留原有 JSONL 儲存，後續不再重複提示','✓ Confirmed keeping JSONL storage without further prompts'],
+    checkSqliteReady:['✓ 已确认沿用现有 SQLite 账本，未重复转换','✓ 已確認沿用現有 SQLite 帳本，未重複轉換','✓ Confirmed existing SQLite ledger without re-conversion'],
+    checkPendingSqlite:['⏳ 重启网关后将自动把 JSONL 转换为 SQLite','⏳ 重啟閘道後將自動把 JSONL 轉換為 SQLite','⏳ JSONL will be converted to SQLite on next restart'],
+    restartUnified:['配置已保存，请重启网关使其生效。','設定已儲存，請重啟閘道使其生效。','Choice saved. Restart your gateway or container to apply it.'],
+    restartDirect:['升级选择已保存，请重启网关完成后续步骤。','升級選擇已儲存，請重啟閘道完成後續步驟。','Choice saved. Restart the gateway to apply pending changes.'],
+    switchingMsg:['正在等待在途请求完成并切换内核…','正在等待進行中的請求完成並切換核心…','Draining active requests and switching engine…'],
+    dismiss:['完成并进入面板','完成並進入面板','Done'],
+    retry:['重新检测','重新偵測','Check again'],
+    keepOnFail:['保留 Python，不再提醒','保留 Python，不再提醒','Keep Python and stop reminders'],
+    unitAcct:[' 个',' 個',''],
+    unitReq:[' 条',' 條',''],
     error:['操作未确认，请刷新查看状态。','操作未確認，請重新整理查看狀態。','Action unconfirmed. Refresh to check the status.'],
     reconnect:['正在重新连接…','正在重新連線…','Reconnecting…'],
+    rollback:[
+      '如遇兼容性问题，可以直接回退至 v2.6.1，即使当前使用的是 Go 内核，也不需要先切换到 Python 内核。',
+      '如遇相容性問題，可以直接回退至 v2.6.1，即使目前使用的是 Go 核心，也不需要先切換到 Python 核心。',
+      'You can roll back to v2.6.1 directly from Go without switching to Python first.'
+    ],
+    evidence:[
+      '此前测试过程中没有发现历史数据丢失、重复记账或配置被自动覆盖的问题。',
+      '此前測試過程中沒有發現歷史資料遺失、重複記帳或設定被自動覆寫的問題。',
+      'Isolated tests found no lost history, duplicate charges or overwritten settings.'
+    ],
+    backupHint:[
+      '仍建议回退前先停止网关并完整备份账号、配置和用量数据。',
+      '仍建議回退前先停止閘道並完整備份帳號、設定和用量資料。',
+      'Before rolling back, stop the gateway and back up all accounts, settings and usage data.'
+    ],
     check:['检查兼容性','檢查相容性','Checking compatibility'],
-    p_backup:['正在备份','正在備份','Backing up'],convert:['转换账本','轉換帳本','Converting ledger'],
-    verify:['核对记录','核對紀錄','Verifying records'],p_start:['启动服务','啟動服務','Starting service'],
+    p_backup:['正在备份','正在備份','Backing up'],
+    convert:['转换账本','轉換帳本','Converting ledger'],
+    verify:['核对记录','核對紀錄','Verifying records'],
+    p_start:['启动服务','啟動服務','Starting service'],
     health:['等待服务恢复','等待服務恢復','Waiting for service'],
     ready:['兼容性检查通过','相容性檢查通過','Compatibility check passed'],
-    auth:['请检查认证设置','請檢查驗證設定','Check authentication settings'],
-    policy:['策略不兼容','策略不相容','Incompatible policy'],
+    auth:['请检查认证设置（启用 Go 不可关闭 API Key 认证）','請檢查驗證設定（啟用 Go 不可關閉 API Key 驗證）','Check authentication settings'],
+    policy:['策略不兼容 Go，请检查调度或模型设置','策略不相容 Go，請檢查排程或模型設定','Incompatible Go policy'],
     r_accounts:['请检查账号配置','請檢查帳號設定','Check account configuration'],
-    media:['媒体设置不兼容','媒體設定不相容','Incompatible media settings'],
-    providers:['供应商配置不兼容','供應商設定不相容','Incompatible provider settings'],
+    media:['媒体设置暂不支持 Go','媒體設定暫不支援 Go','Incompatible media settings'],
+    providers:['供应商配置暂不支持 Go','供應商設定暫不支援 Go','Incompatible provider settings'],
     settings:['请检查网关设置','請檢查閘道設定','Check gateway settings'],
-    missing_go:['未找到 Go 内核','找不到 Go 核心','Go engine missing'],
-    restore:['请检查恢复状态','請檢查還原狀態','Check restore status'],
-    r_backup:['备份失败','備份失敗','Backup failed'],conversion:['转换失败','轉換失敗','Conversion failed'],
-    ledger:['账本检查失败','帳本檢查失敗','Ledger check failed'],
-    busy:['服务繁忙，请稍后重试','服務忙碌，請稍後再試','Service busy. Try again later.'],
-    interrupted:['升级中断','升級中斷','Upgrade interrupted']
+    missing_go:['未检测到匹配的 Go 内核程序','未偵測到匹配的 Go 核心程式','Go engine binary missing'],
+    restore:['请先完成待处理的数据恢复','請先完成待處理的資料還原','Finish pending restore first'],
+    r_backup:['备份失败，请检查磁盘空间与权限','備份失敗，請檢查磁碟空間與權限','Backup failed'],
+    conversion:['转换失败，原数据已保留','轉換失敗，原資料已保留','Conversion failed; original data kept'],
+    ledger:['账本校验未通过，请检查用量数据','帳本校驗未通過，請檢查用量資料','Ledger check failed'],
+    busy:['服务繁忙或端口被占用，请稍后重试','服務忙碌或連接埠被佔用，請稍後重試','Service busy. Try again later'],
+    interrupted:['升级过程被中断，已保留原状态','升級過程中斷，已保留原狀態','Upgrade interrupted'],
+    locked:['当前启动环境变量已锁定内核；Docker 用户可移除 WB_GATEWAY_ENGINE 后重建容器以切换。','目前啟動環境變數已鎖定核心；Docker 使用者可移除 WB_GATEWAY_ENGINE 後重建容器切換。','Engine is locked by launcher environment. Remove WB_GATEWAY_ENGINE to unlock switching.']
   };
-  const endpoint = '/settings/gateway/wizard';
-  const actions = [...dialog.querySelectorAll('button[data-wiz]')];
-  let state, unavailable=false, busy=false, requested=false, generation=0, reconnect=false;
-  function render(){
-    const lang=window.WB_I18N?.current();
-    const t=k=>words[k]?.[lang==='en'?2:lang==='zh-Hant'?1:0] || '—';
-    review.textContent=t('review');
-    review.disabled=busy;
-    if(!state) return;
-    const s=state, running=s.state==='running', report=['done','failed'].includes(s.state);
-    const fmt=new Intl.NumberFormat(lang,{maximumFractionDigits:10});
-    const number=n=>Number.isFinite(n)?fmt.format(n):'—';
-    dialog.querySelectorAll('[data-wiz]').forEach(node=>node.textContent=t(node.dataset.wiz==='start' && s.storage==='sqlite'?'toGo':node.dataset.wiz));
-    el('Storage').textContent=(report?t('report'):'Go')+' · '+(s.storage==='sqlite'?'SQLite':s.state==='done'?'JSONL → SQLite':'JSONL');
-    el('Title').textContent=t(s.state);
-    el('Info').textContent=report?'':t(s.storage)+' '+t('notice');
-    for(const key of ['Accounts','Requests','Tokens','Credit']) el(key).textContent=number(s[key.toLowerCase()]);
-    el('Backup').textContent=s.backup || '—';
-    dialog.querySelector('summary').textContent=t('backup')+' · '+(s.backup?.length>34?s.backup.slice(0,18)+'…'+s.backup.slice(-12):s.backup || '—');
-    el('Result').textContent=t(['accounts','backup'].includes(s.reason)?'r_'+s.reason:s.reason);
-    el('Result').classList.toggle('blocked',s.reason!=='ready');
-    el('Progress').hidden=!running;
-    if(running){
-      const percent=Math.max(0,Math.min(100,Number(s.percent)||0));
-      el('Progress').querySelector('progress').value=percent;
-      const phase=['start','backup'].includes(s.phase)?'p_'+s.phase:s.phase;
-      el('Phase').textContent=(reconnect?t('reconnect'):t(phase))+' · '+percent+'%'+
-        (s.total>0?' · '+number(s.processed)+' / '+number(s.total):'');
-    }
-    for(const b of actions){
-      const action=b.dataset.wiz;
-      b.hidden=running || (report !== (action==='dismiss'));
-      b.disabled=busy || (action==='start' && s.reason!=='ready');
-    }
+
+  const t = key => {
+    const lang = window.WB_I18N?.current();
+    const row = words[key];
+    if(!row) return '—';
+    return row[lang==='en' ? 2 : lang==='zh-Hant' ? 1 : 0];
+  };
+
+  const endpoint = '/settings/gateway/onboarding';
+  const stepSelect = el('StepSelect');
+  const stepStorage = el('StepStorage');
+  const progressBox = el('Progress');
+  const stepDone = el('StepDone');
+  const footer = el('Footer');
+  const footerBtns = [...footer.querySelectorAll('button[data-wiz]')];
+
+  let snap = null;
+  let mode = 'select'; // 'select' | 'storage' | 'running' | 'done' | 'failed'
+  let doneMeta = null; // { targetEngine, storageAfter, converted, restartRequired, backup }
+  let busy = false;
+  let reconnect = false;
+  let requested = false;
+  let generation = 0;
+  let job = '';
+
+  function setBullets(node, items){
+    node.replaceChildren(...items.map(line => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      return li;
+    }));
   }
-  let job='';
+
+  function setChecklist(items){
+    el('Checklist').replaceChildren(...items.map(line => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      return li;
+    }));
+  }
+
   function ticket(value){
-    job=/^[a-f0-9]{24}$/i.test(value)?value:'';
+    job = /^[a-f0-9]{24}$/i.test(value || '') ? value : '';
     try {
-      if(job) sessionStorage.setItem('wbUpgradeJob',job);
+      if(job) sessionStorage.setItem('wbUpgradeJob', job);
       else sessionStorage.removeItem('wbUpgradeJob');
     } catch {}
   }
-  async function probe(path){
-    const headers=path==='/upgrade/progress' && job?{'X-WB-Upgrade-ID':job}:{};
-    return fetch(path,{headers,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4500)});
+
+  function render(){
+    const lang = window.WB_I18N?.current();
+    const fmt = new Intl.NumberFormat(lang || undefined, {maximumFractionDigits:10});
+    const number = n => Number.isFinite(n) ? fmt.format(n) : '—';
+    review.textContent = t('review');
+    review.disabled = busy;
+    if(!snap) return;
+
+    const wiz = snap.wizard;
+    const isHub = snap.repo_profile !== 'go';
+    const rec = snap.recommended_engine === 'go' ? 'go' : 'python';
+
+    el('Rollback').textContent = t('rollback');
+    el('Evidence').textContent = t('evidence');
+    el('BackupHint').textContent = t('backupHint');
+
+    stepSelect.hidden = mode !== 'select';
+    stepStorage.hidden = mode !== 'storage';
+    progressBox.hidden = mode !== 'running';
+    stepDone.hidden = mode !== 'done';
+    footer.hidden = !['done', 'failed'].includes(mode);
+
+    el('Error').textContent = '';
+
+    if(mode === 'select'){
+      el('Storage').textContent = t('badgeSelect');
+      el('Title').textContent = t(isHub ? 'titleHub' : 'titleGo');
+      el('Info').textContent = t('infoSelect');
+      el('LblEngine').textContent = t('lblEngine');
+      el('LblStorage').textContent = t('lblStorage');
+      el('LblAccounts').textContent = t('lblAccounts');
+      el('LblRequests').textContent = t('lblRequests');
+      el('LblConverted').textContent = t('lblConverted');
+
+      el('CurrentEngine').textContent = t(snap.running_engine === 'go' ? 'goEngine' : 'pyEngine');
+      el('CurrentStorage').textContent = snap.storage === 'sqlite' ? 'SQLite'
+        : snap.storage === 'jsonl' ? 'JSONL' : t('emptyStorage');
+      el('Accounts').textContent = number(snap.accounts) + t('unitAcct');
+      el('Requests').textContent = number(snap.requests) + t('unitReq');
+      el('Tokens').textContent = number(snap.tokens);
+      el('Credit').textContent = number(snap.credit);
+      el('ConvertState').textContent = t(snap.converted ? 'convDone'
+        : snap.storage === 'empty' ? 'convNone' : 'convPending');
+
+      el('PyTitle').textContent = '🐍 ' + t('pyEngine');
+      el('GoTitle').textContent = '⚡ ' + t('goEngine');
+      el('CardPython').classList.toggle('recommended', rec === 'python');
+      el('CardGo').classList.toggle('recommended', rec === 'go');
+      if(isHub){
+        el('RecPython').hidden = false;
+        el('RecGo').hidden = false;
+        el('RecPython').classList.remove('perf');
+        el('RecGo').classList.toggle('perf', rec !== 'go');
+        el('RecPython').textContent = t('pyBadgeHub');
+        el('RecGo').textContent = t('goBadgeHub');
+      }else{
+        el('RecPython').hidden = rec !== 'python';
+        el('RecGo').hidden = rec !== 'go';
+        el('RecPython').classList.remove('perf');
+        el('RecGo').classList.remove('perf');
+        el('RecPython').textContent = t('recommended');
+        el('RecGo').textContent = t('recommended');
+      }
+
+      const pyKey = isHub
+        ? (lang==='en' ? 'pyBulletsHubEn' : lang==='zh-Hant' ? 'pyBulletsHubHant' : 'pyBulletsHub')
+        : (lang==='en' ? 'pyBulletsGoEn' : lang==='zh-Hant' ? 'pyBulletsGoHant' : 'pyBulletsGo');
+      const goKey = isHub
+        ? (lang==='en' ? 'goBulletsBaseEn' : lang==='zh-Hant' ? 'goBulletsBaseHant' : 'goBulletsBase')
+        : (lang==='en' ? 'goBulletsRepoEn' : lang==='zh-Hant' ? 'goBulletsRepoHant' : 'goBulletsRepo');
+      setBullets(el('PythonBullets'), words[pyKey]);
+      setBullets(el('GoBullets'), words[goKey]);
+
+      el('HubLink').hidden = isHub;
+      el('HubLink').textContent = t('hubLink');
+      el('GoLink').hidden = true;
+
+      const btnPy = el('ChoosePython');
+      const btnGo = el('ChooseGo');
+      btnPy.className = rec === 'python' ? 'primary' : 'sec';
+      btnGo.className = rec === 'go' ? 'primary' : 'sec';
+      btnPy.textContent = t(snap.running_engine === 'python' ? 'keepPythonBtn' : 'usePython');
+      if(snap.running_engine === 'go') btnGo.textContent = t('keepGoBtn');
+      else btnGo.textContent = t(snap.storage === 'jsonl' && snap.launch_mode === 'unified' ? 'convertGo' : 'useGo');
+
+      const lockedGo = snap.locked && snap.running_engine !== 'go';
+      const lockedPy = snap.locked && snap.running_engine !== 'python';
+      const goBlocked = snap.running_engine !== 'go' && (!snap.go_available
+        || (snap.launch_mode === 'unified' && snap.go_reason && snap.go_reason !== 'ready'));
+      btnPy.disabled = busy || lockedPy;
+      btnGo.disabled = busy || lockedGo || goBlocked;
+
+      const reasonKey = snap.locked ? 'locked'
+        : (snap.running_engine !== 'go' && snap.go_reason && snap.go_reason !== 'ready')
+          ? (['accounts','backup'].includes(snap.go_reason) ? 'r_'+snap.go_reason : snap.go_reason)
+          : '';
+      el('Result').textContent = reasonKey ? t(reasonKey) : '';
+      el('Result').classList.toggle('blocked', !!reasonKey);
+      return;
+    }
+
+    if(mode === 'storage'){
+      el('Storage').textContent = t('badgeSelect');
+      el('Title').textContent = t('storageTitle');
+      el('Info').textContent = '';
+      el('StorageTitle').textContent = t('pyEngine') + ' · JSONL / SQLite';
+      el('StorageHint').textContent = t(snap.launch_mode === 'unified' ? 'storageHintUnified' : 'storageHintDirect');
+      el('StorageStats').textContent = number(snap.requests) + t('unitReq') + ' · '
+        + number(snap.tokens) + ' Tokens · ' + number(snap.credit);
+      el('StorageBack').textContent = t('storageBack');
+      el('KeepJsonl').textContent = t('keepJsonl');
+      el('ConvertPython').textContent = t('convertPy');
+      el('StorageBack').disabled = busy;
+      el('KeepJsonl').disabled = busy;
+      el('ConvertPython').disabled = busy;
+      el('Result').textContent = '';
+      el('Result').classList.remove('blocked');
+      return;
+    }
+
+    if(mode === 'running'){
+      el('Storage').textContent = t('badgeRunning');
+      el('Title').textContent = t('titleRunning');
+      el('Info').textContent = t('infoRunning');
+      el('Result').textContent = '';
+      el('Result').classList.remove('blocked');
+      if(wiz && wiz.state === 'running'){
+        const percent = Math.max(0, Math.min(100, Number(wiz.percent) || 0));
+        progressBox.querySelector('progress').removeAttribute('value');
+        progressBox.querySelector('progress').value = percent;
+        const phase = ['start','backup'].includes(wiz.phase) ? 'p_'+wiz.phase : wiz.phase;
+        el('Phase').textContent = (reconnect ? t('reconnect') : t(phase)) + ' · ' + percent + '%'
+          + (wiz.total > 0 ? ' · ' + number(wiz.processed) + ' / ' + number(wiz.total) : '');
+      }else{
+        progressBox.querySelector('progress').removeAttribute('value');
+        el('Phase').textContent = t('switchingMsg');
+      }
+      return;
+    }
+
+    if(mode === 'done'){
+      const meta = doneMeta || {};
+      const targetEngine = meta.targetEngine || snap.target_engine || snap.running_engine;
+      const converted = !!meta.converted;
+      const backupFile = meta.backup ?? wiz?.backup ?? '';
+      const paren = val => (lang === 'en' ? ' (' + val + ')' : '（' + val + '）');
+      el('Storage').textContent = t('badgeDone') + ' · ' + (targetEngine === 'go' ? 'Go' : 'Python');
+      el('Title').textContent = t('titleDone');
+      el('Info').textContent = t('infoDone');
+      const items = [t('checkEngine')];
+      if(meta.verified){
+        if(backupFile) items.push(t('checkBackup'));
+        items.push(converted ? t('checkConvert') : t('checkSqliteReady'));
+        items.push(
+          t('checkRequests') + paren(number(meta.requests) + t('unitReq')),
+          t('checkTokens') + paren(number(meta.tokens)),
+          t('checkCredit') + paren(number(meta.credit))
+        );
+      }else if(meta.storagePending === 'sqlite'){
+        items.push(t('checkPendingSqlite'));
+      }else if(meta.storageAfter === 'sqlite' || snap.storage === 'sqlite'){
+        items.push(t('checkSqliteReady'));
+      }else if(meta.storageAfter === 'jsonl' || snap.storage === 'jsonl'){
+        items.push(t('checkKeepJsonl'));
+      }
+      setChecklist(items);
+      el('RestartNote').hidden = !meta.restartRequired;
+      el('RestartNote').textContent = meta.restartRequired
+        ? t(snap.launch_mode === 'unified' ? 'restartUnified' : 'restartDirect') : '';
+      el('BackupBox').hidden = !backupFile;
+      if(backupFile){
+        el('Backup').textContent = backupFile;
+        el('BackupSummary').textContent = t('backup') + ' · '
+          + (backupFile.length > 34 ? backupFile.slice(0,18) + '…' + backupFile.slice(-12) : backupFile);
+      }
+      el('Result').textContent = '';
+      el('Result').classList.remove('blocked');
+      for(const b of footerBtns){
+        const act = b.dataset.wiz;
+        b.hidden = act !== 'dismiss';
+        b.textContent = t('dismiss');
+        b.disabled = busy;
+      }
+      return;
+    }
+
+    if(mode === 'failed'){
+      const reason = wiz?.reason || 'policy';
+      const rKey = ['accounts','backup'].includes(reason) ? 'r_'+reason : reason;
+      el('Storage').textContent = t('badgeFailed');
+      el('Title').textContent = t('titleFailed');
+      el('Info').textContent = t('infoFailed');
+      el('Result').textContent = t(rKey);
+      el('Result').classList.add('blocked');
+      const backupFile = wiz?.backup || '';
+      el('BackupBox').hidden = !backupFile;
+      stepDone.hidden = !backupFile;
+      el('Checklist').replaceChildren();
+      el('RestartNote').hidden = true;
+      if(backupFile){
+        el('Backup').textContent = backupFile;
+        el('BackupSummary').textContent = t('backup') + ' · '
+          + (backupFile.length > 34 ? backupFile.slice(0,18) + '…' + backupFile.slice(-12) : backupFile);
+      }
+      for(const b of footerBtns){
+        const act = b.dataset.wiz;
+        b.hidden = act === 'dismiss';
+        b.textContent = t(act === 'review' ? 'retry' : 'keepOnFail');
+        b.disabled = busy;
+      }
+    }
   }
+
+  async function probe(path){
+    const headers = path === '/upgrade/progress' && job ? {'X-WB-Upgrade-ID': job} : {};
+    return fetch(path, {headers, cache:'no-store', credentials:'omit', redirect:'error',
+                        signal:AbortSignal.timeout(4500)});
+  }
+
   async function follow(){
-    let seen=false, misses=0;
-    while(state?.state==='running'){
-      await new Promise(resolve=>setTimeout(resolve,1200));
+    let seen = false, misses = 0;
+    const currentGen = generation;
+    while(mode === 'running' && currentGen === generation){
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      if(currentGen !== generation) return;
       try {
-        const res=await probe('/upgrade/progress');
+        const res = await probe('/upgrade/progress');
         if(!res.ok) throw Error();
-        const {phase,percent,processed,total}=await res.json();
+        const {phase, percent, processed, total} = await res.json();
         if(!phase || !Number.isFinite(percent)) throw Error();
-        Object.assign(state,{phase,percent,processed,total});
-        seen=true; misses=0; reconnect=false;
+        if(snap?.wizard) Object.assign(snap.wizard, {phase, percent, processed, total});
+        seen = true; misses = 0; reconnect = false;
         render();
         if(!['done','failed'].includes(phase)) continue;
       } catch {
-        reconnect=true; misses++; render();
-        if(misses<2) continue;
+        reconnect = true; misses++; render();
+        if(misses < 2) continue;
       }
       try {
-        const response=await probe('/health');
-        if(response.status!==200) continue;
-        const health=await response.json().catch(()=>null);
-        if(health?.upgrading || health?.ok===false) continue;
-        // A fast switch can finish between polls. If the progress server
-        // was never seen, first rule out the original, still draining host.
+        const response = await probe('/health');
+        if(response.status !== 200) continue;
+        const health = await response.json().catch(() => null);
+        if(health?.upgrading || health?.ok === false) continue;
         if(!seen && PANEL_READY){
           try {
-            const result=await getJSON(endpoint);
-            if(!['done','failed'].includes(result.wizard?.state)) continue;
+            const check = await getJSON(endpoint);
+            const ws = check.onboarding?.wizard?.state;
+            if(!['done','failed'].includes(ws)) continue;
           } catch { if(PANEL_READY) continue; }
         }
         ticket('');
         panelClearToken();
         window.location.reload();
         return;
-      } catch { /* The temporary listener may just have closed. */ }
+      } catch {}
     }
   }
-  async function request(action){
-    if(busy || review.hidden || state?.state==='running') return;
-    const current=generation;
-    busy=true; el('Error').textContent=''; render();
-    try {
-      const result=await (action?postJSON(endpoint,{action}):getJSON(endpoint));
-      if(current!==generation || !PANEL_READY) return;
-      if(!result.ok) throw Error();
-      state=result.wizard;
-      unavailable=!state;
-      review.hidden=unavailable;
-      if(state?.state==='running'){
-        let id=state.job;
-        try { id ||= sessionStorage.getItem('wbUpgradeJob'); } catch {}
-        ticket(id);
-      } else ticket('');
-      if(!['offer','running','done','failed'].includes(state?.state)){
-        state=null;
-        if(dialog.open) dialog.close();
-        return;
-      }
+
+  function applySnapshot(nextSnap, openIfNeeded){
+    snap = nextSnap;
+    const lockHidden = !snap || (snap.locked && !snap.wizard && snap.storage !== 'jsonl');
+    review.hidden = !PANEL_READY || lockHidden;
+    if(!snap) return;
+
+    const wiz = snap.wizard;
+    if(wiz?.state === 'running'){
+      let id = wiz.job;
+      try { id ||= sessionStorage.getItem('wbUpgradeJob'); } catch {}
+      ticket(id);
+      mode = 'running';
       render();
       if(!dialog.open){ dialog.showModal(); el('Title').focus(); }
-      if(state.state==='running') follow();
-    } catch {
-      if(current!==generation) return;
-      const lang=window.WB_I18N?.current();
-      const msg=words.error[lang==='en'?2:lang==='zh-Hant'?1:0];
-      if(dialog.open) el('Error').textContent=msg;
-      else toast(msg,'error');
-    } finally {
-      if(current===generation){busy=false;render();}
+      follow();
+      return;
+    }
+    ticket('');
+    if(wiz?.state === 'done'){
+      mode = 'done';
+      doneMeta = {
+        targetEngine: snap.target_engine || snap.running_engine,
+        storageAfter: wiz.storage || snap.storage,
+        converted: snap.wizard_converted === true,
+        verified: true,
+        requests: wiz.requests,
+        tokens: wiz.tokens,
+        credit: wiz.credit,
+        restartRequired: false,
+        backup: wiz.backup || '',
+      };
+      render();
+      if(!dialog.open){ dialog.showModal(); el('Title').focus(); }
+      return;
+    }
+    if(wiz?.state === 'failed'){
+      mode = 'failed';
+      render();
+      if(!dialog.open){ dialog.showModal(); el('Title').focus(); }
+      return;
+    }
+    if(openIfNeeded){
+      mode = 'select';
+      doneMeta = null;
+      render();
+      if(!dialog.open){ dialog.showModal(); el('Title').focus(); }
     }
   }
-  review.onclick=()=>request('review');
-  actions.forEach(b=>b.onclick=()=>request(b.dataset.wiz));
-  dialog.addEventListener('cancel',event=>{
-    event.preventDefault();
-    if(state?.state==='offer') request('later');
-    else if(state?.state!=='running') request('dismiss');
-  });
-  new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['data-lang']});
-  window.gatewayWizard={
-    review(){return request('review');},
-    configure(enabled,initial){
-      review.hidden=!enabled || unavailable;
-      if(enabled && initial && !requested){requested=true;return request();}
-    },
-    reset(){
-      if(state?.state==='running') return;
-      generation++; unavailable=false; requested=false; busy=false; state=null; review.hidden=true;
-      if(dialog.open) dialog.close();
-    }
-  };
-  render();
-})();
 
-(function installGoCoreNotice(){
-  const el = name => document.getElementById('gcn'+name);
-  const dialog = document.getElementById('goCoreNoticeDialog');
-  if(!dialog?.showModal) return;
-  const python = el('SwitchPython'), go = el('Go'), ack = el('Ack');
-  const copy = {
-    badge:['网关内核', '閘道核心', 'Gateway engine'],
-    title:['请选择要使用的网关内核','請選擇要使用的閘道核心','Choose your gateway engine'],
-    desc:[
-      '两个项目目前同步维护 Python 和 Go 内核。如果使用 Go 时出现兼容问题，可以切换到 Python。',
-      '兩個專案目前同步維護 Python 和 Go 核心。如果使用 Go 時遇到相容性問題，可以切換到 Python。',
-      'Both projects currently maintain the Python and Go engines. If you encounter compatibility issues with Go, you can switch to Python.'
-    ],
-    project:['查看 Go 独立项目 ↗','查看 Go 獨立專案 ↗','View Go project ↗'],
-    rollback:[
-      '即使当前使用 Go 内核，也可以直接回退到 v2.6.1，无需先切换到 Python 内核。',
-      '即使目前使用 Go 核心，也可以直接回退至 v2.6.1，無需先切換至 Python 核心。',
-      'You can roll back to v2.6.1 directly from Go without switching to Python first.'
-    ],
-    evidence:[
-      '在使用模拟数据的隔离测试中，未发现历史数据丢失、重复记账或配置被自动覆盖。',
-      '在使用模擬資料的隔離測試中，未發現歷史資料遺失、重複記帳或設定遭自動覆寫。',
-      'In isolated tests with simulated data, we saw no lost history, duplicate charges or overwritten settings.'
-    ],
-    backup:[
-      '建议回退前先停止网关，完整备份账号、配置和用量账本。',
-      '建議回退前先停止閘道，完整備份帳號、設定和用量帳本。',
-      'Before rolling back, stop the gateway and back up all accounts, settings and usage data.'
-    ],
-    currentGo:['当前使用 Go 原生内核','目前使用 Go 原生核心','Running Go native'],
-    currentPython:['当前使用 Python 经典内核','目前使用 Python 經典核心','Running Python classic'],
-    checking:['正在检测当前内核…','正在偵測目前核心…','Checking the running engine…'],
-    unavailable:['暂时无法确认当前内核','暫時無法確認目前核心','Unable to confirm the running engine'],
-    retry:['重新检测','重新偵測','Check again'],
-    pendingGo:['下次启动已选择 Go。','下次啟動已選擇 Go。','Go is selected for the next start.'],
-    pendingPython:['下次启动已选择 Python。','下次啟動已選擇 Python。','Python is selected for the next start.'],
-    settings:['请在设置中的网关内核页面查看切换选项。','請在設定中的閘道核心頁面查看切換選項。','See Gateway engine in Settings for switching options.'],
-    fromGo:['切换到 Python 时，网关会等待在途请求结束并重启。账号、配置和 SQLite 账本继续沿用。','切換到 Python 時，閘道會等待進行中的請求結束並重新啟動。帳號、設定與 SQLite 帳本繼續沿用。','Switching to Python drains active requests and restarts the gateway. Your accounts, settings and SQLite ledger are retained.'],
-    fromPython:['切换到 Go 需要兼容的 SQLite 账本。保存选择后，请手动重启启动器或容器。','切換到 Go 需要相容的 SQLite 帳本。儲存選擇後，請手動重新啟動啟動器或容器。','Go requires a compatible SQLite ledger. Restart the launcher or container after saving.'],
-    locked:['启动方式已锁定内核。可确认继续使用当前内核。Docker 用户如需切换，请移除 WB_GATEWAY_ENGINE 并保留原数据挂载重建容器。','啟動方式已鎖定核心。可確認繼續使用目前核心。Docker 使用者如需切換，請移除 WB_GATEWAY_ENGINE 並保留原資料掛載重建容器。','Your launcher controls the engine. Confirm the current engine to continue. For Docker, remove WB_GATEWAY_ENGINE and recreate the container with its existing data mounts to enable switching.'],
-    wizard:['如需使用 Go，请先在升级向导中检查数据并确认转换。','如需使用 Go，請先在升級精靈中檢查資料並確認轉換。','Review your data in the upgrade wizard before switching to Go.'],
-    review:['打开 Go 升级向导','開啟 Go 升級精靈','Review Go upgrade'],
-    keepGo:['继续使用 Go','繼續使用 Go','Keep using Go'],
-    keepPython:['继续使用 Python','繼續使用 Python','Keep using Python'],
-    toGo:['切换到 Go','切換到 Go','Switch to Go'],
-    toPython:['切换到 Python','切換到 Python','Switch to Python'],
-    confirmPython:['确定切换到 Python 吗？请先保存其他修改。网关将短暂重启，恢复后请重新登录。','確定切換到 Python 嗎？請先儲存其他修改。閘道將短暫重新啟動，恢復後請重新登入。','Switch to Python? Save other changes first. The gateway will restart and you will need to sign in again.'],
-    confirmGo:['确定下次启动使用 Go 吗？保存后请手动重启。', '確定下次啟動使用 Go 嗎？儲存後請手動重新啟動。', 'Use Go on the next start? Restart manually after saving.'],
-    switching:['正在等待请求结束并切换到 Python…','正在等待請求結束並切換到 Python…','Finishing active requests and switching to Python…'],
-    restart:['已保存选择。请手动重启启动器或容器使其生效。','已儲存選擇。請手動重新啟動啟動器或容器使其生效。','Choice saved. Restart your launcher or container to apply it.'],
-    failed:['无法保存选择。请检查账本及启动条件，或选择继续使用当前内核。','無法儲存選擇。請檢查帳本及啟動條件，或選擇繼續使用目前核心。','Unable to save. Check the ledger and startup requirements or keep the current engine.'],
-    ack:['我知道了','我知道了','Got it']
-  };
-  const t = key => {
-    const lang = window.WB_I18N?.current();
-    return copy[key][lang==='en' ? 2 : lang==='zh-Hant' ? 1 : 0];
-  };
-  const key = 'wb-engine-choice:maintenance-v4';
-  let state = null, completed = false;
-  function render(){
-    if(!state) return;
-    const {isGo,locked,wizard,busy,status,error} = state;
-    el('Badge').textContent = t('badge');
-    el('Title').textContent = t('title');
-    el('Desc').textContent = t('desc');
-    el('Rollback').textContent = t('rollback');
-    el('Evidence').textContent = t('evidence');
-    el('Backup').textContent = t('backup');
-    el('Project').textContent = t('project');
-    if(!state.engine){
-      el('Current').textContent = t(state.checking ? 'checking' : 'unavailable');
-      el('Detail').textContent = '';
-      python.hidden = go.hidden = el('Status').hidden = el('Error').hidden = true;
-      ack.hidden = state.checking;
-      ack.textContent = t('retry');
-      return;
-    }
-    el('Current').textContent = t(isGo ? 'currentGo' : 'currentPython');
-    const detail = locked ? (state.panelSwitch ? 'settings' : 'locked') : wizard ? 'wizard' : isGo ? 'fromGo' : 'fromPython';
-    el('Detail').textContent = (state.pending ? t(state.pending)+' ' : '') + t(detail);
-    python.textContent = t(isGo ? 'toPython' : 'keepPython');
-    go.textContent = t(isGo ? 'keepGo' : wizard ? 'review' : 'toGo');
-    python.disabled = busy || (locked && isGo);
-    go.disabled = busy || (locked && !isGo);
-    python.hidden = go.hidden = status==='restart';
-    ack.hidden = status!=='restart';
-    ack.textContent = t('ack');
-    el('Status').hidden = !status;
-    el('Status').textContent = status ? t(status) : '';
-    el('Error').hidden = !error;
-    el('Error').textContent = error ? t('failed') : '';
+  async function load(openInitial){
+    const current = generation;
+    try {
+      const res = await getJSON(endpoint + (openInitial ? '?detail=1' : ''));
+      if(current !== generation || !PANEL_READY || !res?.ok) return;
+      const s = res.onboarding;
+      applySnapshot(s, !!openInitial || !!s?.required);
+    } catch {}
   }
-  async function detect(){
-    const current=state;
-    if(!current || current.checking || current.busy || completed) return;
-    current.checking=true;
-    current.engine=null;
-    render();
-    const controller=current.controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),8000);
-    let d;
-    try { d=await getJSON('/settings/gateway',{signal:controller.signal}); }
-    catch {}
-    finally { clearTimeout(timer); current.controller=null; }
-    if(state!==current || !PANEL_READY) return;
-    current.checking=false;
-    current.engine=gatewayActiveEngine(d);
-    if(current.engine){
-      current.isGo=current.engine==='go';
-      current.wizard=!current.isGo && current.wizardEnabled;
-      current.locked=!current.switchable || d.upgrade?.locked===true;
-      current.panelSwitch=!d.upgrade && !d.override && !d.runtime.managed_panel;
-      const next=d.upgrade ? d.upgrade.next : current.panelSwitch && d.pending
-        ? ({native:'go',python:'python'})[d.saved?.mode] : null;
-      current.pending=next && next!==current.engine && ['go','python'].includes(next)
-        ? (next==='go' ? 'pendingGo' : 'pendingPython') : null;
-    }
-    render();
-  }
-  function show(){
-    if(!PANEL_READY || !state?.ready || completed || document.querySelector('dialog[open]')) return;
-    detect();
-    dialog.showModal();
-    el('Title').focus();
-  }
-  function remember(engine){
-    completed = true;
-    try { localStorage.setItem(key, state.version + ':' + engine); } catch {}
-  }
-  async function choose(engine){
-    const current = state;
-    if(!current?.engine || current.busy || completed) return;
-    if(engine===current.engine){
-      remember(engine);
-      dialog.close();
-      return;
-    }
-    if(current.locked) return;
-    if(current.wizard){
-      current.ready = false;
-      dialog.close();
-      await window.gatewayWizard.review();
-      if(state===current){current.ready=true;show();}
-      return;
-    }
-    if(!confirm(t(current.isGo ? 'confirmPython' : 'confirmGo'))) return;
-    current.busy = true;
-    current.error = false;
+
+  async function submitAction(body){
+    if(busy || !snap) return;
+    const current = generation;
+    busy = true;
     render();
     try {
-      const result = await postJSON('/settings/gateway/next-engine',{engine});
-      if(state!==current) return;
-      if(!result?.ok || !(result.restart_required || result.switching)) throw Error();
-      remember(engine);
-      if(result.restart_required){
-        current.status = 'restart';
-      }else{
-        current.status = 'switching';
-        setTimeout(()=>{
-          if(state===current || !PANEL_READY){
+      const res = await postJSON(endpoint, body);
+      if(current !== generation || !PANEL_READY) return;
+      if(!res?.ok) throw Error();
+      if(res.onboarding) snap = res.onboarding;
+      if(res.wizard && snap) snap.wizard = res.wizard;
+      review.hidden = !PANEL_READY || !snap || (snap.locked && !snap.wizard && snap.storage !== 'jsonl');
+
+      if(res.result === 'converting' && res.wizard?.state === 'running'){
+        ticket(res.wizard.job);
+        mode = 'running';
+        render();
+        follow();
+        return;
+      }
+      if(res.result === 'failed' || res.wizard?.state === 'failed'){
+        mode = 'failed';
+        render();
+        return;
+      }
+      if(res.result === 'switching' || res.switching){
+        mode = 'running';
+        render();
+        setTimeout(() => {
+          if(current === generation || !PANEL_READY){
             panelClearToken();
             window.location.reload();
           }
-        },5000);
+        }, 5000);
+        return;
       }
-    }catch{
-      current.error = true;
-      current.busy = false;
-    }
-    if(state===current) render();
-  }
-  python.onclick=()=>choose('python');
-  go.onclick=()=>choose('go');
-  ack.onclick=()=>state?.engine ? dialog.close() : detect();
-  dialog.addEventListener('cancel',event=>event.preventDefault());
-  document.addEventListener('close',show,true);
-  new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['data-lang']});
-  window.goCoreNotice = {
-    async schedule(settings,wizardReady){
-      if(state || completed || !settings) return;
-      const version = String(settings.version || 'unknown');
-      try {
-        const saved = localStorage.getItem(key);
-        if(saved===version+':go' || saved===version+':python'){completed=true;return;}
-      } catch {}
-      const current = state = {
-        version,switchable:settings.gateway_upgrade_switchable===true,
-        wizardEnabled:settings.gateway_wizard===true
+      if(res.result === 'restart_required' || res.restart_required){
+        mode = 'done';
+        doneMeta = {
+          targetEngine: body.action === 'choose_go' ? 'go' : 'python',
+          storageAfter: res.storage_pending || snap?.storage,
+          storagePending: res.storage_pending || '',
+          converted: false,
+          restartRequired: true,
+          backup: '',
+        };
+        render();
+        return;
+      }
+      if(res.result === 'review'){
+        mode = 'select';
+        doneMeta = null;
+        render();
+        if(!dialog.open){ dialog.showModal(); el('Title').focus(); }
+        return;
+      }
+      if(body.action === 'dismiss'){
+        mode = 'select';
+        doneMeta = null;
+        if(dialog.open) dialog.close();
+        return;
+      }
+      mode = 'done';
+      doneMeta = {
+        targetEngine: body.action === 'choose_go' ? 'go' : 'python',
+        storageAfter: body.convert_sqlite ? 'sqlite' : (snap?.storage || 'jsonl'),
+        converted: !!body.convert_sqlite,
+        restartRequired: false,
+        backup: '',
       };
-      await wizardReady;
-      if(state===current){current.ready=true;show();}
+      render();
+    } catch {
+      if(current !== generation) return;
+      el('Error').textContent = t('error');
+    } finally {
+      if(current === generation){
+        busy = false;
+        render();
+      }
+    }
+  }
+
+  el('ChoosePython').onclick = () => {
+    if(busy || !snap) return;
+    if(snap.running_engine === 'python' && snap.storage === 'jsonl'){
+      mode = 'storage';
+      render();
+      return;
+    }
+    submitAction({action:'choose_python', convert_sqlite:false});
+  };
+  el('ChooseGo').onclick = () => {
+    if(busy || !snap) return;
+    submitAction({action:'choose_go'});
+  };
+  el('StorageBack').onclick = () => {
+    if(busy) return;
+    mode = 'select';
+    render();
+  };
+  el('KeepJsonl').onclick = () => submitAction({action:'choose_python', convert_sqlite:false});
+  el('ConvertPython').onclick = () => submitAction({action:'choose_python', convert_sqlite:true});
+
+  review.onclick = () => submitAction({action:'review'});
+  footerBtns.forEach(btn => {
+    btn.onclick = () => {
+      const act = btn.dataset.wiz;
+      if(act === 'review') submitAction({action:'review'});
+      else if(act === 'keep') submitAction({action:'choose_python', convert_sqlite:false});
+      else if(act === 'dismiss') submitAction({action:'dismiss'});
+    };
+  });
+
+  dialog.addEventListener('cancel', event => {
+    if(mode === 'running' || !snap?.confirmed){
+      event.preventDefault();
+      return;
+    }
+    if(mode === 'done'){
+      event.preventDefault();
+      submitAction({action:'dismiss'});
+    }
+  });
+
+  new MutationObserver(render).observe(document.documentElement, {attributes:true, attributeFilter:['data-lang']});
+
+  window.gatewayWizard = {
+    review(){ return submitAction({action:'review'}); },
+    configure(settings, initial){
+      if(!PANEL_READY) return;
+      if(initial && !requested){
+        requested = true;
+        return load(false);
+      }
+      if(!snap && !requested){
+        requested = true;
+        return load(false);
+      }
     },
     reset(){
-      state?.controller?.abort();
-      state=null;
-      completed=false;
+      if(mode === 'running') return;
+      generation++; requested = false; busy = false; snap = null; doneMeta = null; mode = 'select';
+      review.hidden = true;
       if(dialog.open) dialog.close();
     }
   };

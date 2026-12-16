@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	version     = "2.7.4"
+	version     = "2.7.7"
 	major       = 1
 	minor       = 0
 	tokenHeader = "X-WB-Internal-Token"
@@ -184,6 +184,25 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && r.URL.Path == "/probe" && g.deep != nil:
 		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 		g.probe(w, r)
+	case r.Method == "POST" && g.panel != nil && r.URL.Path == "/refresh-account":
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
+		var req struct {
+			Epoch string `json:"epoch"`
+			UID   string `json:"uid"`
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFrame))
+		if err != nil || json.Unmarshal(data, &req) != nil || req.Epoch != g.cfg.Epoch || strings.TrimSpace(req.UID) == "" {
+			http.Error(w, "invalid refresh request", 400)
+			return
+		}
+		if err := diskRefreshForce(r.Context(), g.panel.accounts, req.UID, true); err != nil {
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": g.cfg.Epoch, "refreshed": false, "error": err.Error()})
+			return
+		}
+		if g.panel.watcher != nil {
+			g.panel.watcher.reload(time.Now())
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": g.cfg.Epoch, "refreshed": true})
 	case r.Method == "POST" && g.panel != nil && r.URL.Path == "/switch-python":
 		if os.Getenv("WB_UPGRADE_LAUNCH") != "1" || os.Getenv("WB_UPGRADE_LOCKED") != "0" || os.Getenv("WB_UPGRADE_MODE") != "go" || !g.panel.switchPython.CompareAndSwap(false, true) {
 			w.WriteHeader(409)

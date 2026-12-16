@@ -3,6 +3,7 @@
 The proxy supplies live application state explicitly; this module never imports the launcher.
 """
 
+import http.client
 import os
 import random
 import time
@@ -205,16 +206,23 @@ def realm(app, handler, payload):
 
 def accounts_checkin(app, payload):
     uid = payload.get("uid")
+    # 批量默认仍是国内版（老面板的「一键国内版签到」不带 realm）；国际版入口
+    # 显式传 realm=intl，只处理国际版账号。
+    realm_filter = str(payload.get("realm", "cn")).strip().lower()
+    if realm_filter not in ("cn", "intl"):
+        raise AccountRequestError(400, "realm must be cn or intl", "invalid_request_error")
     app.invalidate_tasks_cache()          # 签到会改连续打卡状态，成长任务快照随之作废
     # 只挑有个人成长体系的号：静态 API Key 与企业号都没有，签到端点对它们
     # 一律拒绝，发过去只是白烧一次上游请求。
     # 任务开关（#521）同样要遵守：停用任务参与的号不跑签到。
     targets = ([app.POOL.get(uid)] if uid
                else [a for a in (app.POOL.accounts if app.POOL else [])
-                     if a.realm == "cn"
+                     if a.realm == realm_filter
                      and a.task_active()
                      and not a.uses_enterprise_billing()])
     targets = [a for a in targets if a is not None]
+    if uid and "realm" in payload and targets and targets[0].realm != realm_filter:
+        raise AccountRequestError(400, "account realm mismatch", "invalid_request_error")
     results = []
     if uid:
         for account in targets:
@@ -436,26 +444,42 @@ def accounts_refresh(app, payload):
     work_targets = list(orig_targets)
     if not uid and len(work_targets) > 1:
         random.shuffle(work_targets)
-    results_by_id = {}
-    upstream_sent = False
-    for account in work_targets:
-        will_call_upstream = (
-            not getattr(account, "is_api_key", False)
-            and getattr(account, "refresh_token", True) not in ("", None)
-        )
-        if not uid and will_call_upstream and upstream_sent:
-            delay = wb_settings.sample_checkin_delay(app.ACCOUNTS_DIR)
-            if delay > 0:
-                time.sleep(delay)
+    import wb_workers
+
+    def refresh(account):
+        if os.environ.get("WB_GO_PARENT") == "1":
+            if getattr(account, "is_api_key", False):
+                return {"uid": account.uid, "ok": False, "error": "静态 API Key 无需刷新凭证"}
+            if not getattr(account, "refresh_token", ""):
+                return {"uid": account.uid, "ok": False, "error": "缺少 refresh_token，请重新登录"}
+            ctl = getattr(app, "_HYBRID_CONTROL", None)
+            if ctl and getattr(ctl, "managed_panel", False):
+                try:
+                    ok, err = ctl.refresh_account(account.uid)
+                except (OSError, http.client.HTTPException, ValueError, RecursionError):
+                    ok, err = False, "Go 网关刷新请求失败，凭证仍会到期自动刷新"
+                account.sync_managed_credential()
+                return {"uid": account.uid, "ok": ok, "error": err}
+            account.sync_managed_credential()
+            return {"uid": account.uid, "ok": False, "error": "Go 自主模式下凭证由 Go 内核自动托管刷新"}
         ok = account.refresh()
         account.save(app.ACCOUNTS_DIR)
-        results_by_id[id(account)] = {
-            "uid": account.uid,
-            "ok": ok,
-            "error": account.last_error,
-        }
-        if will_call_upstream:
-            upstream_sent = True
+        return {"uid": account.uid, "ok": ok, "error": account.last_error}
+
+    def paced_targets():
+        upstream_sent = False
+        for account in work_targets:
+            will_call = (not getattr(account, "is_api_key", False)
+                         and getattr(account, "refresh_token", True) not in ("", None))
+            if not uid and will_call and upstream_sent:
+                delay = wb_settings.sample_checkin_delay(app.ACCOUNTS_DIR)
+                if delay > 0:
+                    time.sleep(delay)
+            yield account
+            upstream_sent |= will_call
+
+    rows = wb_workers.paced_map(refresh, paced_targets(), lambda: None, size=len(work_targets), kind="refresh")
+    results_by_id = dict(zip(map(id, work_targets), rows))
     results = [results_by_id[id(a)] for a in orig_targets]
     return {"results": results}
 

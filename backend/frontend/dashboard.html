@@ -2537,6 +2537,35 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   var ATTRS = ['title', 'placeholder', 'aria-label', 'data-label', 'alt'];
   var SKIP = {SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1};
   var DICT = {
+    "Python 运行模式": "Python runtime",
+    "智能自动（推荐）": "Automatic (recommended)",
+    "节能模式": "Power saver",
+    "高性能模式": "High performance",
+    "保存运行模式": "Save mode",
+    "当前运行模式": "Running mode",
+    "计算子进程": "Compute workers",
+    "网络并发上限": "Network limit",
+    "积分查询中": "Balance queries",
+    "账号刷新中": "Account refreshes",
+    "按需并行查询。持续计算拥堵时增加子进程，空闲三分钟后全部释放。": "Queries run in parallel on demand. Workers scale up under sustained contention and stop after three idle minutes.",
+    "不启动计算子进程，积分和账号逐个刷新。": "No compute workers. Refresh accounts and balances one at a time.",
+    "根据可用资源预启动最多四个计算子进程，适合持续高负载。": "Start up to four workers based on available resources for sustained load.",
+    "分别设置额外的计算进程数和网络并发上限。": "Set compute workers and network concurrency separately.",
+    "仅 Python 经典内核生效，保存后请重启网关。积分查询和账号刷新共享网络并发上限。": "Restart Python Classic after saving. Balance and account refreshes share the network limit.",
+
+    "采样时长":"Sample window", "总内存峰值":"Peak total RSS", "主进程变化":"Parent RSS change",
+    "回收次数":"Recycles",
+    "Python 计算进程": "Python compute workers",
+    "已保存，重启 Python 网关后生效": "Saved. Restart the Python gateway to apply.",
+    "进程设置保存失败": "Could not save worker settings",
+    "主进程": "Parent",
+    "计算进程": "Worker",
+    "执行中": "Active",
+    "完成任务": "Tasks done",
+    "故障": "Faults",
+    "主进程显示对话并发，子进程显示计算任务。CPU 按单核计算。": "Parent shows active chats, workers show compute tasks. CPU is per core.",
+    "未运行 Python 经典内核": "Python Classic is inactive",
+
     "并发与调度设置": "Concurrency and scheduling settings",
     "等待实时数据": "Waiting for live data",
     "并发中 / 全局上限": "Active / global limit",
@@ -2655,7 +2684,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "未提供的指标显示为 —。": "Unavailable metrics are shown as —.",
     "Go 原生": "Go native",
     "Go 原生 · 实验性": "Go native · Experimental",
-    "两个项目目前同步维护 Python 和 Go 内核。查看": "Both projects currently maintain Python and Go. See",
+    "本项目同时维护 Python 经典内核（更稳定）与 Go 原生内核（性能更好），共用账号、配置与 SQLite 账本，可随时切换。": "Both Python classic (more stable) and Go native (faster) engines are maintained here, sharing accounts, settings, and the SQLite ledger.",
     "沿用完整 Python 处理流程，默认模式。": "Default mode. Python handles all requests.",
     "Go 异常退出时自动切回 Python，不重放已发出的请求": "Switch to Python if Go exits unexpectedly. Sent requests are never replayed.",
     "仅保存": "Save only",
@@ -3286,6 +3315,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '需关注': 'Needs attention',
     '本地停用': 'Disabled locally',
     '用量趋势': 'Usage trend',
+    '实时积分扣减': 'Realtime credit deduction',
     '完成请求': 'Completed',
     '未完成请求': 'Incomplete',
     '按网关时间': 'Gateway time',
@@ -3361,6 +3391,12 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '每日任务': 'Daily tasks',
     '一次性 / 活动福利': 'One-time / event rewards',
     '国际版每日签到': 'Daily check-in (Global)',
+    '国际版每日活跃': 'Daily activity (Global)',
+    '一键国际版活跃打卡': 'One-click Global activity check-in',
+    '每日签到领取官方签到积分（Free 25 / Pro 50 / Pro+ 100 / Ultra 200），每天一次。': 'Check in daily for official check-in credits (Free 25 / Pro 50 / Pro+ 100 / Ultra 200), once per day.',
+    '定时自动签到': 'Automatic daily check-in',
+    '默认开启。调度器在签到时段为国际版账号领取每日签到积分。关闭后仍可手动签到。': 'Enabled by default. The scheduler claims daily credits for Global accounts during check-in hours. Manual check-in remains available when disabled.',
+    '今日签到状态': "Today's check-in",
     '国内版每日签到': 'Daily check-in (China)',
     '国内版每日福利': 'Daily rewards (China)',
     '国内版福利随机排程': 'Random schedule for China daily rewards',
@@ -3385,6 +3421,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '国际版每日活跃福利': 'Daily activity rewards (Global)',
     '已获取福利总积分': 'Total reward credits earned',
     '国际版每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。': 'Global daily check-in and China daily rewards; each runs independently or as one sequence.',
+    '国际版每日活跃、每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。': 'Global daily activity, daily check-in and China daily rewards; each runs independently or as one sequence.',
     '批量接取、事件上报并领取成长任务、活动任务与小程序任务奖励；不包含任何每日福利。': 'Batch-accept, report events and claim growth, event and mini-program rewards; daily rewards are not included.',
     '福利': 'rewards',
     '国内版签到': 'China check-in',
@@ -4821,6 +4858,35 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '小浣熊禁用总览': 'Raccoon disabled overview'
   };
   var HANT_PHRASES = {
+    "Python 运行模式": "Python 執行模式",
+    "智能自动（推荐）": "智慧自動（建議）",
+    "节能模式": "節能模式",
+    "高性能模式": "高效能模式",
+    "保存运行模式": "儲存執行模式",
+    "当前运行模式": "目前執行模式",
+    "计算子进程": "計算子進程",
+    "网络并发上限": "網路並發上限",
+    "积分查询中": "積分查詢中",
+    "账号刷新中": "帳號重新整理中",
+    "按需并行查询。持续计算拥堵时增加子进程，空闲三分钟后全部释放。": "按需並行查詢。持續計算擁堵時增加子進程，閒置三分鐘後全部釋放。",
+    "不启动计算子进程，积分和账号逐个刷新。": "不啟動計算子進程，積分和帳號逐個重新整理。",
+    "根据可用资源预启动最多四个计算子进程，适合持续高负载。": "根據可用資源預先啟動最多四個計算子進程，適合持續高負載。",
+    "分别设置额外的计算进程数和网络并发上限。": "分別設定額外的計算進程數和網路並發上限。",
+    "仅 Python 经典内核生效，保存后请重启网关。积分查询和账号刷新共享网络并发上限。": "僅 Python 經典核心生效，儲存後請重新啟動閘道。積分查詢和帳號重新整理共享網路並發上限。",
+
+    "采样时长":"採樣時長", "总内存峰值":"總記憶體峰值", "主进程变化":"主進程變化",
+    "回收次数":"回收次數",
+    "Python 计算进程": "Python 計算進程",
+    "已保存，重启 Python 网关后生效": "已儲存，重新啟動 Python 閘道後生效",
+    "进程设置保存失败": "進程設定儲存失敗",
+    "主进程": "主進程",
+    "计算进程": "計算進程",
+    "执行中": "執行中",
+    "完成任务": "完成任務",
+    "故障": "故障",
+    "主进程显示对话并发，子进程显示计算任务。CPU 按单核计算。": "主進程顯示對話並發，子進程顯示計算任務。CPU 按單核計算。",
+    "未运行 Python 经典内核": "未執行 Python 經典核心",
+
     '账号和用量数据备份未通过校验，已取消安装': '帳號和用量資料備份未通過驗證，已取消安裝',
     '便携包会先备份程序文件，停机后备份账号和用量数据，再安装并重启。请保持页面打开，断线后会自动重连。': '可攜版會先備份程式檔案，停機後備份帳號和用量資料，再安裝並重新啟動。請保持頁面開啟，斷線後會自動重新連線。',
     '重启后请重新登录。仅当新版包含 Go 且符合升级条件时，面板才会显示内核升级向导。': '重新啟動後請重新登入。僅在新版包含 Go 且符合升級條件時，面板才會顯示核心升級精靈。',
@@ -4953,7 +5019,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "未提供的指标显示为 —。": "未提供的指標顯示為 —。",
     "Go 原生": "Go 原生",
     "Go 原生 · 实验性": "Go 原生 · 實驗性",
-    "两个项目目前同步维护 Python 和 Go 内核。查看": "兩個專案目前同步維護 Python 和 Go 核心。查看",
+    "本项目同时维护 Python 经典内核（更稳定）与 Go 原生内核（性能更好），共用账号、配置与 SQLite 账本，可随时切换。": "本專案同時維護 Python 經典核心（更穩定）與 Go 原生核心（效能更好），共用帳號、設定與 SQLite 帳本，可隨時切換。",
     "沿用完整 Python 处理流程，默认模式。": "沿用完整 Python 處理流程，預設模式。",
     "Go 异常退出时自动切回 Python，不重放已发出的请求": "Go 意外結束時自動切回 Python，不重送已發出的請求",
     "仅保存": "僅儲存",
@@ -5125,6 +5191,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "完成": "完成",
 
     "用量趋势": "用量趨勢",
+    "实时积分扣减": "即時積分扣減",
     "完成请求": "完成請求",
     "未完成请求": "未完成請求",
     "按网关时间": "依閘道時間",
@@ -5242,6 +5309,12 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "关闭 · 直接使用免费模型": "關閉 · 直接使用免費模型",
     "一次性 / 活动福利": "一次性 / 活動福利",
     "国际版每日签到": "國際版每日簽到",
+    "国际版每日活跃": "國際版每日活躍",
+    "一键国际版活跃打卡": "一鍵國際版活躍打卡",
+    "每日签到领取官方签到积分（Free 25 / Pro 50 / Pro+ 100 / Ultra 200），每天一次。": "每日簽到領取官方簽到積分（Free 25 / Pro 50 / Pro+ 100 / Ultra 200），每天一次。",
+    "定时自动签到": "定時自動簽到",
+    "默认开启。调度器在签到时段为国际版账号领取每日签到积分。关闭后仍可手动签到。": "預設開啟。排程器在簽到時段為國際版帳號領取每日簽到積分。關閉後仍可手動簽到。",
+    "今日签到状态": "今日簽到狀態",
     "国内版每日福利": "國內版每日福利",
     "国内版福利随机排程": "國內版福利隨機排程",
     "北京时间 08:00–10:00 随机执行，21:00 仅补领旅行奖励。自定义时段优先。": "北京時間 08:00–10:00 隨機執行，21:00 僅補領旅行獎勵。自訂時段優先。",
@@ -5268,6 +5341,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
       "Buddy 加油站簽到、貓貓旅行、連登管家與抽獎、夜貓子任務；各項每日額度互不佔用。",
     "国际版每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。":
       "國際版每日簽到與國內版每日福利；按天刷新，可單項執行，也可一鍵跑完。",
+    "国际版每日活跃、每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。":
+      "國際版每日活躍、每日簽到與國內版每日福利；按天刷新，可單項執行，也可一鍵跑完。",
     "批量接取、事件上报并领取成长任务、活动任务与小程序任务奖励；不包含任何每日福利。":
       "批次接取、事件上報並領取成長任務、活動任務與小程式任務獎勵；不包含任何每日福利。",
     "国内任务执行中...": "國內任務執行中...",
@@ -6831,37 +6906,32 @@ html[data-ui="next"] .theme-style-group + .theme-sep{display:none!important}
 @media(max-width:820px){
   #conversionNotice { right:12px; bottom:calc(78px + env(safe-area-inset-bottom)); width:min(364px,calc(100vw - 24px)); }
 }
-:is(#usageUpgrade,#legacyRestore) {
+#legacyRestore {
   padding:24px; width:min(492px,calc(100vw - 28px)); box-sizing:border-box;
   max-height:calc(100dvh - 36px); overflow:auto; color:var(--fg);
   background:var(--panel); border:1px solid var(--line); border-radius:18px;
   box-shadow:0 18px 80px rgba(10,20,46,.22); font-size:14px; line-height:1.65;
 }
-:is(#usageUpgrade,#legacyRestore)::backdrop { background:rgba(16,24,40,.48); backdrop-filter:blur(3px); }
-:is(#usageUpgrade,#legacyRestore) .upgrade-kicker { display:flex;align-items:center;gap:8px;color:var(--accent);font-size:13px;font-weight:600; }
-:is(#usageUpgrade,#legacyRestore) h2 { margin:12px 0 8px; font-size:21px; letter-spacing:0; line-height:1.35; }
-:is(#usageUpgrade,#legacyRestore) p { margin:0; color:var(--dim); }
-:is(#usageUpgrade,#legacyRestore) .upgrade-summary {
+#legacyRestore::backdrop { background:rgba(16,24,40,.48); backdrop-filter:blur(3px); }
+#legacyRestore .upgrade-kicker { display:flex;align-items:center;gap:8px;color:var(--accent);font-size:13px;font-weight:600; }
+#legacyRestore h2 { margin:12px 0 8px; font-size:21px; letter-spacing:0; line-height:1.35; }
+#legacyRestore p { margin:0; color:var(--dim); }
+#legacyRestore .upgrade-summary {
   padding:14px 16px; margin:18px 0 12px; border-radius:12px; background:var(--panel2);
   border:1px solid var(--line); font-size:13px;
 }
-:is(#usageUpgrade,#legacyRestore) .upgrade-summary > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
-:is(#usageUpgrade,#legacyRestore) .upgrade-summary b { font-variant-numeric:tabular-nums; }
-:is(#usageUpgrade,#legacyRestore) .upgrade-keep { margin-left:auto; padding:1px 8px; border-radius:6px; font-size:12px; background:var(--accent-soft); color:var(--accent); }
-:is(#usageUpgrade,#legacyRestore) .upgrade-scope { font-size:12px; }
-:is(#usageUpgrade,#legacyRestore) .upgrade-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:22px; }
-:is(#usageUpgrade,#legacyRestore) .upgrade-actions button { font-size:13px; min-height:38px; padding:8px 13px; }
-:is(#usageUpgrade,#legacyRestore) #usageLater { margin-right:auto; background:transparent; border:0; box-shadow:none; color:var(--dim); }
-:is(#usageUpgrade,#legacyRestore) button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-:is(#usageUpgrade,#legacyRestore) #usageLater:hover { color:var(--fg); background:var(--panel2); }
-:is(#usageUpgrade,#legacyRestore) #usageUpgradeMsg { color:var(--bad); font-size:13px; }
-:is(#usageUpgrade,#legacyRestore) #usageUpgradeMsg:empty { display:none; }
-:is(#usageUpgrade,#legacyRestore)[aria-busy="true"] #usageUpgradeMsg { color:var(--dim); }
+#legacyRestore .upgrade-summary > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px; }
+#legacyRestore .upgrade-summary b { font-variant-numeric:tabular-nums; }
+#legacyRestore .upgrade-keep { margin-left:auto; padding:1px 8px; border-radius:6px; font-size:12px; background:var(--accent-soft); color:var(--accent); }
+#legacyRestore .upgrade-scope { font-size:12px; }
+#legacyRestore .upgrade-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:22px; }
+#legacyRestore .upgrade-actions button { font-size:13px; min-height:38px; padding:8px 13px; }
+#legacyRestore button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media(max-width:520px){
-  :is(#usageUpgrade,#legacyRestore) { padding:20px; }
-  :is(#usageUpgrade,#legacyRestore) h2 { font-size:19px; }
-  :is(#usageUpgrade,#legacyRestore) .upgrade-actions { flex-direction:column-reverse; margin-top:16px; }
-  :is(#usageUpgrade,#legacyRestore) .upgrade-actions button { width:100%; }
+  #legacyRestore { padding:20px; }
+  #legacyRestore h2 { font-size:19px; }
+  #legacyRestore .upgrade-actions { flex-direction:column-reverse; margin-top:16px; }
+  #legacyRestore .upgrade-actions button { width:100%; }
 }
 #usageDbDetails { margin-top: 14px; font-variant-numeric: tabular-nums; }
 #usageDbDetails[hidden], #usageDbDetails [hidden] { display: none !important; }
@@ -10601,61 +10671,99 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
 </style>
 <style>
 #gatewayWizard {
-  box-sizing:border-box; width:min(536px,94vw); max-height:90dvh; overflow:auto;
-  padding:clamp(16px,4vw,28px); border:1px solid var(--line); border-radius:20px;
-  background:var(--panel); color:var(--fg); box-shadow:0 24px 90px #07153240;
-  line-height:1.6; overflow-wrap:anywhere; margin:auto;
-}
-#gatewayWizard::backdrop {background:#10182880;backdrop-filter:blur(4px)}
-#gatewayWizard h2 {margin:4px 0 8px;font-size:22px;line-height:1.35}
-#gatewayWizard p {margin:6px 0;color:var(--dim);font-size:14px}
-#gatewayWizard strong, #gatewayWizard #gwResult {color:var(--accent)}
-#gatewayWizard #gwResult.blocked,#gatewayWizard #gwError {color:var(--bad)}
-#gatewayWizard dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px;border-radius:14px;background:var(--panel2);margin:16px 0}
-#gatewayWizard dt {font-size:12px;color:var(--dim)}
-#gatewayWizard dd {margin:0;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
-#gatewayWizard progress {width:100%;accent-color:var(--accent)}
-#gatewayWizard footer {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
-#gatewayWizard details {color:var(--dim);font-size:13px}
-#gatewayWizard summary {cursor:pointer}
-#gatewayWizard #gwBackup {font:12px/1.6 monospace;user-select:all}
-#gatewayWizard button[data-wiz="later"] {background:transparent;color:var(--dim);box-shadow:none}
-#gatewayWizard button[data-wiz="keep"] {background:var(--panel2);color:var(--fg);border:1px solid var(--line);box-shadow:none}
-#gatewayWizard button[data-wiz="keep"]:hover,#gatewayWizard button[data-wiz="later"]:hover {color:var(--accent);background:var(--panel2)}
-#gatewayWizard button,#gwReview {min-height:40px;white-space:normal}
-#gatewayWizard [hidden],#gwReview[hidden] {display:none!important}
-@media(max-width:540px){#gatewayWizard footer{flex-direction:column-reverse}}
-#goCoreNoticeDialog {
-  box-sizing:border-box; width:min(548px,94vw); max-height:90dvh; overflow:auto;
+  box-sizing:border-box; width:min(680px,94vw); max-height:92dvh; overflow:auto;
   padding:clamp(16px,4vw,26px); border:1px solid var(--line); border-radius:20px;
   background:var(--panel); color:var(--fg); box-shadow:0 24px 90px #07153240;
-  line-height:1.6; overflow-wrap:anywhere; margin:auto;
+  line-height:1.55; overflow-wrap:anywhere; margin:auto;
 }
-#goCoreNoticeDialog::backdrop {background:#10182880;backdrop-filter:blur(4px)}
-#goCoreNoticeDialog .gcn-badge {
+#gatewayWizard::backdrop {background:#10182880;backdrop-filter:blur(4px)}
+#gatewayWizard h2 {margin:6px 0 6px;font-size:21px;line-height:1.35}
+#gatewayWizard p {margin:6px 0;color:var(--dim);font-size:13.5px}
+#gatewayWizard #gwStorage {
   display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px;
-  font-size:12px; font-weight:600; background:rgba(217,119,6,.14); color:var(--warn);
+  font-size:12px; font-weight:600; background:var(--accent-soft); color:var(--accent);
 }
-#goCoreNoticeDialog h2 {margin:10px 0 8px;font-size:21px;line-height:1.35}
-#goCoreNoticeDialog p {margin:6px 0;color:var(--dim);font-size:14px}
-#goCoreNoticeDialog .gcn-card {
-  margin:14px 0; padding:12px 14px; border-radius:14px;
-  background:var(--panel2); border:1px solid var(--line); font-size:13px;
+#gatewayWizard #gwResult {color:var(--accent); font-size:13.5px; font-weight:500}
+#gatewayWizard #gwResult.blocked,#gatewayWizard #gwError {color:var(--bad); font-size:13.5px}
+#gatewayWizard dl.gw-env {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 14px;
+  padding:13px 15px; border-radius:14px; background:var(--panel2); margin:12px 0;
+  border:1px solid var(--line);
 }
-#goCoreNoticeDialog .gcn-card strong {display:block;color:var(--fg);margin-bottom:4px}
-#goCoreNoticeDialog .gcn-card span {color:var(--dim)}
-#goCoreNoticeDialog .gcn-rollback {font-size:13px;line-height:1.55;color:var(--fg)}
-#goCoreNoticeDialog #gcnEvidence {display:block;margin:4px 0;color:var(--dim)}
-#goCoreNoticeDialog #gcnBackup {display:block}
-#goCoreNoticeDialog #gcnStatus {color:var(--accent);font-weight:500}
-#goCoreNoticeDialog #gcnError {color:var(--bad)}
-#goCoreNoticeDialog #gcnProject {display:inline-block;margin-top:8px;color:var(--accent);font-size:13px}
-#goCoreNoticeDialog [hidden] {display:none!important}
-#goCoreNoticeDialog footer {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
-#goCoreNoticeDialog footer button {min-height:40px;white-space:normal}
-#goCoreNoticeDialog #gcnGo {background:var(--panel2);color:var(--fg);border:1px solid var(--line);box-shadow:none}
-#goCoreNoticeDialog #gcnGo:hover {color:var(--accent);background:var(--panel2)}
-@media(max-width:540px){#goCoreNoticeDialog footer{flex-direction:column-reverse}}
+#gatewayWizard dl.gw-env > div {min-width:0}
+#gatewayWizard dt {font-size:11.5px;color:var(--dim)}
+#gatewayWizard dd {margin:2px 0 0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg)}
+#gatewayWizard .gw-cards {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:14px 0;
+}
+#gatewayWizard .gw-card {
+  display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:14px;
+  background:var(--panel2); border:1px solid var(--line); min-width:0;
+}
+#gatewayWizard .gw-card.recommended {border-color:var(--accent); box-shadow:0 0 0 1px var(--accent-soft)}
+#gatewayWizard .gw-card-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#gatewayWizard .gw-card-head strong {font-size:15px;color:var(--fg)}
+#gatewayWizard .gw-rec {
+  padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600;
+  background:var(--accent-soft); color:var(--accent);
+}
+#gatewayWizard .gw-rec.perf {
+  background:var(--bg2, rgba(128,128,128,.14)); color:var(--fg, inherit);
+}
+#gatewayWizard .gw-bullets {
+  margin:0; padding-left:18px; color:var(--dim); font-size:12.5px; line-height:1.55;
+  flex:1;
+}
+#gatewayWizard .gw-bullets li {margin:2px 0}
+#gatewayWizard .gw-card-link {font-size:12px; color:var(--accent); text-decoration:none}
+#gatewayWizard .gw-card-link:hover {text-decoration:underline}
+#gatewayWizard .gw-card button {width:100%; margin-top:4px}
+#gatewayWizard .gw-card button.sec,
+#gatewayWizard button[data-wiz="keep"],
+#gatewayWizard #gwStorageBack,
+#gatewayWizard #gwKeepJsonl {
+  background:var(--panel); color:var(--fg); border:1px solid var(--line); box-shadow:none;
+}
+#gatewayWizard .gw-card button.sec:hover,
+#gatewayWizard button[data-wiz="keep"]:hover,
+#gatewayWizard #gwStorageBack:hover,
+#gatewayWizard #gwKeepJsonl:hover {color:var(--accent); border-color:var(--accent)}
+#gatewayWizard .gw-storage-box {
+  padding:14px 16px; border-radius:14px; background:var(--panel2); border:1px solid var(--line); margin:12px 0;
+}
+#gatewayWizard .gw-storage-actions {
+  display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; margin-top:14px;
+}
+#gatewayWizard #gwStorageBack {margin-right:auto}
+#gatewayWizard progress {width:100%;accent-color:var(--accent);height:10px}
+#gatewayWizard .gw-checklist {
+  list-style:none; margin:12px 0; padding:12px 14px; border-radius:14px;
+  background:var(--panel2); border:1px solid var(--line); font-size:13.5px;
+}
+#gatewayWizard .gw-checklist li {padding:3px 0; color:var(--fg)}
+#gatewayWizard .gw-restart {
+  padding:10px 12px; border-radius:10px; background:rgba(217,119,6,.12);
+  color:var(--warn); font-size:13px; font-weight:500;
+}
+#gatewayWizard details {color:var(--dim);font-size:13px;margin:10px 0}
+#gatewayWizard summary {cursor:pointer}
+#gatewayWizard #gwBackup {font:12px/1.6 monospace;user-select:all}
+#gatewayWizard .gw-rollback {
+  margin-top:12px; padding:10px 12px; border-radius:12px; background:var(--panel2);
+  border:1px solid var(--line); font-size:12.5px; line-height:1.5; color:var(--dim);
+}
+#gatewayWizard .gw-rollback p {margin:2px 0; font-size:12.5px}
+#gatewayWizard .gw-rollback strong {display:block; margin-top:4px; color:var(--fg); font-size:12.5px}
+#gatewayWizard footer {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:16px}
+#gatewayWizard button,#gwReview {min-height:40px;white-space:normal}
+#gatewayWizard [hidden],#gwReview[hidden] {display:none!important}
+@media(max-width:560px){
+  #gatewayWizard dl.gw-env {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #gatewayWizard .gw-cards {grid-template-columns:1fr}
+  #gatewayWizard .gw-storage-actions,#gatewayWizard footer {flex-direction:column-reverse}
+  #gatewayWizard .gw-storage-actions button,#gatewayWizard footer button {width:100%}
+  #gatewayWizard #gwStorageBack {margin-right:0}
+}
 <!--wb-panel:kernel.css-->
 <!--wb-panel:selftest.css-->
 </style>
@@ -10857,69 +10965,70 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   <strong id="gwStorage"></strong>
   <h2 id="gwTitle" tabindex="-1"></h2>
   <p id="gwInfo"></p>
-  <dl>
-    <div><dt data-wiz="accounts"></dt><dd id="gwAccounts"></dd></div>
-    <div><dt data-wiz="requests"></dt><dd id="gwRequests"></dd></div>
-    <div><dt>Tokens</dt><dd id="gwTokens"></dd></div>
-    <div><dt data-wiz="credit"></dt><dd id="gwCredit"></dd></div>
-  </dl>
-  <details><summary data-wiz="backup"></summary><p id="gwBackup"></p></details>
-  <p id="gwResult"></p>
+  <div id="gwStepSelect">
+    <dl class="gw-env">
+      <div><dt id="gwLblEngine"></dt><dd id="gwCurrentEngine"></dd></div>
+      <div><dt id="gwLblStorage"></dt><dd id="gwCurrentStorage"></dd></div>
+      <div><dt id="gwLblAccounts"></dt><dd id="gwAccounts"></dd></div>
+      <div><dt id="gwLblRequests"></dt><dd id="gwRequests"></dd></div>
+      <div><dt>Tokens</dt><dd id="gwTokens"></dd></div>
+      <div><dt id="gwLblConverted"></dt><dd id="gwConvertState"></dd></div>
+    </dl>
+    <span id="gwCredit" hidden></span>
+    <div class="gw-cards">
+      <div id="gwCardPython" class="gw-card">
+        <div class="gw-card-head">
+          <strong id="gwPyTitle"></strong>
+          <span id="gwRecPython" class="gw-rec" hidden></span>
+        </div>
+        <ul id="gwPythonBullets" class="gw-bullets"></ul>
+        <a id="gwHubLink" class="gw-card-link" href="https://github.com/niyouqianma/workbuddy2api-hub" target="_blank" rel="noopener noreferrer" hidden></a>
+        <button type="button" id="gwChoosePython" data-wiz="choose_python"></button>
+      </div>
+      <div id="gwCardGo" class="gw-card">
+        <div class="gw-card-head">
+          <strong id="gwGoTitle"></strong>
+          <span id="gwRecGo" class="gw-rec" hidden></span>
+        </div>
+        <ul id="gwGoBullets" class="gw-bullets"></ul>
+        <a id="gwGoLink" class="gw-card-link" href="https://github.com/niyouqianma/workbuddy2api-hub-go" target="_blank" rel="noopener noreferrer" hidden></a>
+        <button type="button" id="gwChooseGo" data-wiz="choose_go"></button>
+      </div>
+    </div>
+  </div>
+  <div id="gwStepStorage" hidden>
+    <div class="gw-storage-box">
+      <strong id="gwStorageTitle"></strong>
+      <p id="gwStorageHint"></p>
+      <p id="gwStorageStats"></p>
+    </div>
+    <div class="gw-storage-actions">
+      <button type="button" id="gwStorageBack"></button>
+      <button type="button" id="gwKeepJsonl"></button>
+      <button type="button" id="gwConvertPython" class="primary"></button>
+    </div>
+  </div>
   <div id="gwProgress" hidden>
     <progress max="100" aria-labelledby="gwPhase"></progress>
     <p id="gwPhase" role="status"></p>
   </div>
+  <div id="gwStepDone" hidden>
+    <ul id="gwChecklist" class="gw-checklist"></ul>
+    <p id="gwRestartNote" class="gw-restart" hidden></p>
+    <details id="gwBackupBox" hidden><summary id="gwBackupSummary"></summary><p id="gwBackup"></p></details>
+  </div>
+  <p id="gwResult"></p>
+  <div id="gwRollbackBox" class="gw-rollback">
+    <p id="gwRollback"></p>
+    <p id="gwEvidence"></p>
+    <strong id="gwBackupHint"></strong>
+  </div>
   <p role="alert" id="gwError"></p>
-  <footer>
-    <button data-wiz="later" type="button"></button>
+  <footer id="gwFooter" hidden>
+    <button data-wiz="review" type="button"></button>
     <button data-wiz="keep" type="button"></button>
-    <button data-wiz="start" type="button" class="primary"></button>
     <button data-wiz="dismiss" type="button" class="primary"></button>
   </footer>
-</dialog>
-<dialog id="goCoreNoticeDialog" data-no-i18n aria-labelledby="gcnTitle" aria-describedby="gcnDesc gcnRollback gcnBackup">
-  <span class="gcn-badge" id="gcnBadge"></span>
-  <h2 id="gcnTitle" tabindex="-1"></h2>
-  <p id="gcnDesc"></p>
-  <div class="gcn-card">
-    <strong id="gcnCurrent"></strong>
-    <span id="gcnDetail"></span>
-  </div>
-  <div class="gcn-rollback">
-    <span id="gcnRollback"></span>
-    <span id="gcnEvidence"></span>
-    <strong id="gcnBackup"></strong>
-  </div>
-  <p id="gcnStatus" role="status" hidden></p>
-  <p id="gcnError" role="alert" hidden></p>
-  <a id="gcnProject" href="https://github.com/niyouqianma/workbuddy2api-hub-go" target="_blank" rel="noopener noreferrer"></a>
-  <footer>
-    <button type="button" id="gcnGo"></button>
-    <button type="button" id="gcnSwitchPython" class="primary"></button>
-    <button type="button" id="gcnAck" class="primary" hidden></button>
-  </footer>
-</dialog>
-<dialog id="usageUpgrade" aria-labelledby="usageUpgradeTitle" aria-describedby="usageUpgradeDesc usageUpgradeBackup">
-  <div class="upgrade-kicker">
-    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-      <ellipse cx="12" cy="5" rx="8" ry="3.5"/>
-      <path d="M4 5v14c0 4.6 16 4.6 16 0V5M4 12c0 4.6 16 4.6 16 0"/>
-    </svg>
-    <span>用量存储升级</span>
-  </div>
-  <h2 id="usageUpgradeTitle">将全部用量记录转为 SQLite？</h2>
-  <p id="usageUpgradeDesc">重启时转换历史请求、Token 和积分，后续只写入 SQLite。</p>
-  <div class="upgrade-summary">
-    <div><span>已有用量记录</span><b id="usageUpgradeSize"></b><span class="upgrade-keep">保留原文件</span></div>
-    <p id="usageUpgradeBackup">原文件将保留为回退副本，请预留数据库所需空间。</p>
-  </div>
-  <p class="upgrade-scope">此选择对整个网关生效。转换前请先导出全量备份。</p>
-  <div id="usageUpgradeMsg" role="status"></div>
-  <div class="upgrade-actions">
-    <button type="button" class="sec" id="usageLater" autofocus onclick="this.closest('dialog').close()">下次再说</button>
-    <button type="button" class="sec" id="usageKeep" onclick="decideUsageUpgrade(false)">继续使用 JSONL</button>
-    <button type="button" id="usageConvert" onclick="decideUsageUpgrade(true)">转换并启用</button>
-  </div>
 </dialog>
 <!-- 面板闸门默认可见（fail-closed）。看板骨架是静态标记，闸门若初始 display:none，
      首帧会先把整块看板画出来、等 /panel/status 回来才盖住：无痕窗口 / 首次访问每次
@@ -11687,13 +11796,13 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
       <div class="tw-page-desc">每日活跃打卡、Buddy 加油站、成长任务与签到活跃记录。</div>
     </div>
   </div>
-  <!-- 每日任务：国际版签到与国内版每日福利放在同一块，但每个动作仍有独立
+  <!-- 每日任务：国际版每日活跃、每日签到与国内版每日福利放在同一块，但每个动作仍有独立
        入口；一键执行每日任务只是把它们串起来，不改变单项语义。 -->
   <section id="sectionDailyTasks" style="margin-bottom:24px">
     <div class="tw-section-head">
       <div class="tw-section-lead">
         <h2 class="tw-section-title">每日任务</h2>
-        <div class="tw-help-tight">国际版每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。</div>
+        <div class="tw-help-tight">国际版每日活跃、每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。</div>
         <p class="layout-muted daily-target"><span>一键执行范围：国际版未完成账号 · 国内版</span> <strong id="dailyTaskTarget">全部国内账号 (批量)</strong></p>
       </div>
       <div class="tw-actions-tight">
@@ -11705,10 +11814,34 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
       <div class="tw-section-head">
         <div>
           <h3 class="tw-subtitle">国际版每日签到</h3>
+          <div class="tw-help">每日签到领取官方签到积分（Free 25 / Pro 50 / Pro+ 100 / Ultra 200），每天一次。</div>
+        </div>
+        <div class="tw-inline-actions">
+          <button class="primary" id="btnPageIntlCheckin" onclick="doIntlCheckin(this)">一键国际版签到</button>
+        </div>
+      </div>
+      <label class="tw-check-row tw-mb-1.5">
+        <input type="checkbox" id="setIntlCheckin" onchange="saveIntlCheckin(this)">
+        <span>定时自动签到</span>
+        <em id="setIntlCheckinState" class="tw-inline-note"></em>
+      </label>
+      <div class="tw-help tw-mb-3">默认开启。调度器在签到时段为国际版账号领取每日签到积分。关闭后仍可手动签到。</div>
+      <div class="cards tw-task-cards">
+        <div class="card accent2" id="cardIntlTodayCheckin">
+          <div class="k">今日签到状态</div>
+          <div class="v" id="intlTodayCheckinState" style="font-size:20px">-</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tw-separator tw-mt-4">
+      <div class="tw-section-head">
+        <div>
+          <h3 class="tw-subtitle">国际版每日活跃</h3>
           <div class="tw-help">每日轻量会话与网页通道打卡，触发官方发放每日活跃 Bonus Pack (+30/+50 积分)</div>
         </div>
         <div class="tw-inline-actions">
-          <button class="primary" id="btnPageDailyChat" onclick="doDailyChat(this)">一键国际版签到</button>
+          <button class="primary" id="btnPageDailyChat" onclick="doDailyChat(this)">一键国际版活跃打卡</button>
           <!-- 只补跑今天还没有活跃打卡记录的国际版账号，名单与下方状态卡片同源。 -->
           <button class="primary" id="btnPageDailyChatPending" onclick="doDailyChatPending(this)">未活跃打卡一键打卡</button>
         </div>
@@ -12888,6 +13021,14 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
                          class="tw-control tw-control-compact tw-input-90">
                   <button class="sec" onclick="saveCreditsRefreshHours(this)">保存</button>
                 </div>
+                <label class="switch tw-mt-1.5">
+                  <input id="setRealtimeCreditDeduct" type="checkbox" onchange="saveRealtimeCreditDeduct(this)">
+                  <span class="switch-track"></span>
+                  <span class="tw-inline-note">实时积分扣减</span>
+                </label>
+                <div class="tw-meta tw-mt-0.5">
+                  开启后，WorkBuddy 国内版/国际版响应中的 <code>credit</code> 会在请求结束时立即扣到对应账号；CodeArts 沿用累计差值，小浣熊沿用余额刷新。后台刷新仍是最终校准来源，本地值只是两次刷新之间的估算。
+                </div>
               </td>
               <td data-label="全局默认"><input id="limitGlobalExpiringWindow" class="limit-input" type="number" min="0" step="1" value="7"></td>
               <td class="limit-realm-col" style="display:none" data-label="国际版"><input id="limitIntlExpiringWindow" class="limit-input" type="number" min="0" step="1" placeholder="继承全局"></td>
@@ -13986,6 +14127,50 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
             <button id="saveChatSchedule" type="submit" disabled>保存调度设置</button>
           </div>
         </form>
+        <div class="tw-section-head" style="margin-top:22px">
+          <h3 class="tw-section-title"><label for="pythonWorkers">Python 运行模式</label></h3>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <select id="pythonWorkers" disabled onchange="updateWorkerControls(true)">
+              <option value="auto">智能自动（推荐）</option>
+              <option value="eco">节能模式</option>
+              <option value="performance">高性能模式</option>
+              <option value="manual">自定义</option>
+            </select>
+            <button class="btn" type="button" id="savePythonWorkers" disabled onclick="savePythonWorkersSetting()">保存运行模式</button>
+          </div>
+        </div>
+        <div id="workerCustom" hidden>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:12px 0">
+            <label><span>计算子进程</span> <select id="workerProcesses" onchange="updateWorkerControls(true)">
+              <option value="1">0</option><option>2</option><option>4</option><option>8</option>
+            </select></label>
+            <label><span>网络并发上限</span> <select id="workerThreads" onchange="updateWorkerControls(true)">
+              <option>1</option><option>2</option><option>3</option><option>4</option>
+            </select></label>
+          </div>
+        </div>
+        <div class="tw-help" id="workerHint"></div>
+        <div class="tw-help">仅 Python 经典内核生效，保存后请重启网关。积分查询和账号刷新共享网络并发上限。</div>
+        <div id="workerMonitor" style="overflow-x:auto;margin-top:10px" hidden>
+          <div class="tw-help"><span>当前运行模式</span> · <strong id="workerMode"></strong> · CPU <strong id="workerCores"></strong></div>
+          <div class="schedule-metrics" style="margin:10px 0">
+            <div><span>计算子进程</span><strong id="workerCount"></strong></div>
+            <div><span>积分查询中</span><strong id="workerCredits"></strong></div>
+            <div><span>账号刷新中</span><strong id="workerRefresh"></strong></div>
+            <div><span>网络并发上限</span><strong id="workerNet"></strong></div>
+          </div>
+          <table style="width:100%;white-space:nowrap;font-variant-numeric:tabular-nums">
+            <thead><tr><th>PID</th><th>CPU</th><th>RSS (MiB)</th><th>执行中</th><th>完成任务</th><th>故障</th><th>回收次数</th></tr></thead>
+            <tbody id="workerRows"></tbody>
+          </table>
+          <div class="tw-help" id="workerTrend" hidden>
+            <span>采样时长</span> <b id="workerWindow"></b> min ·
+            <span>总内存峰值</span> <b id="workerPeak"></b> MiB ·
+            <span>主进程变化</span> <b id="workerGrowth"></b> MiB
+          </div>
+          <small>主进程显示对话并发，子进程显示计算任务。CPU 按单核计算。</small>
+        </div>
+        <div class="tw-help" id="workerInactive" hidden>未运行 Python 经典内核</div>
       </section>
 
       <section data-cat="models" data-settings-group="stability">
@@ -14858,7 +15043,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
         <select id="actUid" onchange="setActivityFilter('uid', this.value)" title="账号" style="max-width:180px"></select>
         <select id="actTask" onchange="setActivityFilter('task', this.value)" title="任务">
           <option value="">全部任务</option>
-          <option value="checkin">国内签到</option>
+          <option value="checkin">每日签到</option>
           <option value="daily_chat">国际活跃</option>
         </select>
         <select id="actResult" onchange="setActivityFilter('result', this.value)" title="结果">
@@ -15444,7 +15629,7 @@ async function switchViewRealm(r){
   RECENT_PAGE = 1;
   window.updateUI();
   if(r === "all"){
-    await Promise.all([loadModels(), loadAnalytics(), refresh(),
+    await Promise.all([loadModels(), (window.wbaReloadUsage ? window.wbaReloadUsage() : loadAnalytics()), refresh(),
                        loadCodeartsOverview(true), loadRaccoonOverview(true)]);
     return;
   }
@@ -15455,19 +15640,19 @@ async function switchViewRealm(r){
   if(r === "codearts"){
     // CodeArts 没有 WorkBuddy 的账号池/成长任务/调度器，别拿空数据去刷那些接口。
     await Promise.all([loadCodeartsOverview(true), loadModels(),
-                       loadAnalytics(), refresh()]);
+                       (window.wbaReloadUsage ? window.wbaReloadUsage() : loadAnalytics()), refresh()]);
     return;
   }
   if(r === "raccoon"){
     // 小浣熊独立账号池与目录，单独拉概览。
     await Promise.all([loadRaccoonOverview(true), loadModels(),
-                       loadAnalytics(), refresh()]);
+                       (window.wbaReloadUsage ? window.wbaReloadUsage() : loadAnalytics()), refresh()]);
     return;
   }
   // 并行发起，不要逐个 await：国内版的成长任务一次要约 2 秒（上游两个接口），
   // 串行排队时后面那些毫秒级的用量接口全被它堵着，切过去看着就是"过几秒才刷新"。
   await Promise.all([loadAccounts(), loadModels(), loadGrowthTasks(),
-                     loadSchedulerStatus(), loadAnalytics(), refresh()]);
+                     loadSchedulerStatus(), (window.wbaReloadUsage ? window.wbaReloadUsage() : loadAnalytics()), refresh()]);
 };
 
 function realmLabel(r){
@@ -15519,6 +15704,9 @@ async function setActiveGatewayRealm(realm, followView = false){
   toast("网关默认上游已切换并永久保存为: " + realmLabel(active));
   if(followView && window.VIEW_REALM !== active) return switchViewRealm(active);
   window.updateUI();
+  if(currentMainTab === 'analytics' && window.wbaReloadUsage){
+    return Promise.all([refresh(), window.wbaReloadUsage()]);
+  }
   return refresh();
 }
 
@@ -18704,6 +18892,35 @@ async function saveCnRewardsRandom(input){
   }
 }
 
+function applyIntlCheckin(enabled){
+  const input = document.getElementById('setIntlCheckin');
+  if(input) input.checked = !!enabled;
+  const state = document.getElementById('setIntlCheckinState');
+  if(state){
+    state.textContent = enabled ? '(已启用)' : '(未启用)';
+    state.style.color = enabled ? 'var(--accent2)' : 'var(--dim)';
+  }
+}
+
+async function saveIntlCheckin(input){
+  const enabled = !!(input && input.checked);
+  if(input) input.disabled = true;
+  try{
+    const result = await postJSON('/settings/save', {intl_checkin: enabled});
+    const saved = result.intl_checkin === true;
+    applyIntlCheckin(saved);
+    if(window.CURRENT_SETTINGS){
+      window.CURRENT_SETTINGS.intl_checkin = saved;
+    }
+    loadSchedulerStatus();
+  }catch(e){
+    applyIntlCheckin(!enabled);
+    toast('保存国际版签到设置失败: ' + e.message, 'bad');
+  }finally{
+    if(input) input.disabled = false;
+  }
+}
+
 async function saveCheckinStagger(btn){
   const minEl = document.getElementById('setCheckinDelayMin');
   const maxEl = document.getElementById('setCheckinDelayMax');
@@ -18932,13 +19149,15 @@ async function runAllDailyTasks(btn, uidOverride, opts){
   const streakBtn = document.getElementById('btnRunStreakBonus');
   const nightBtn = document.getElementById('btnRunNightTask');
   const checkinBtn = document.getElementById('btnPageCheckin');
+  const intlCheckinBtn = document.getElementById('btnPageIntlCheckin');
   const targets = Array.isArray(uidOverride)
     ? uidOverride.filter(Boolean)
     : [uidOverride];
   try {
     if(Array.isArray(uidOverride) && !targets.length) return;
     if(!opts.skipIntl){
-      await step('国际版签到', doDailyChatPending,
+      await step('国际版签到', doIntlCheckin, intlCheckinBtn, null);
+      await step('国际版活跃', doDailyChatPending,
         document.getElementById('btnPageDailyChatPending'), null);
     }
     for(const uid of targets){
@@ -19200,6 +19419,28 @@ async function doCheckin(btn){
     await refreshActiveRealm(); window.updateUI(); loadAccounts(); loadModels();
   }catch(e){ toast("签到失败: " + e.message, "bad"); }
   finally { btn.disabled = false; btn.textContent = ot; }
+}
+
+async function doIntlCheckin(btn){
+  const ot = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = '签到中...'; }
+  try {
+    const r = await postJSON("/accounts/checkin", {realm: 'intl'});
+    const res = r.results || [];
+    let ok = false;
+    if(!res.length) toast("未发现国际版账号", "warn");
+    else {
+      const fresh = res.some(x => x.ok && x.state !== 'already');
+      const anyOk = res.some(x => x.ok);
+      ok = fresh || anyOk;
+      toast("国际版签到: " + res.map(checkinResultText).join("；"),
+            fresh ? "ok" : (anyOk ? "info" : "warn"));
+    }
+    await refreshActiveRealm(); window.updateUI(); loadAccounts(); loadModels();
+    refreshActivityBoardOnTasks();
+    return ok;
+  }catch(e){ toast("国际版签到失败: " + e.message, "bad"); return false; }
+  finally { if(btn){ btn.disabled = false; btn.textContent = ot; } }
 }
 
 async function doDailyChat(btn){
@@ -20063,6 +20304,78 @@ async function getJSON(url, opts){
 // 只有真的会被轮询、且服务端确实发 ETag 的只读接口才用它；其余读取保持默认的
 // no-store，免得"顺手加上"之后把必须每次都新的响应也变成可缓存校验的。
 const POLL_READ = {revalidate: true};
+function updateWorkerControls(edited=false){
+  const mode=document.getElementById('pythonWorkers');
+  if(edited) mode.dataset.edited='1';
+  document.getElementById('workerCustom').hidden=mode.value!=='manual';
+  document.getElementById('workerHint').textContent={
+    auto:'按需并行查询。持续计算拥堵时增加子进程，空闲三分钟后全部释放。',
+    eco:'不启动计算子进程，积分和账号逐个刷新。',
+    performance:'根据可用资源预启动最多四个计算子进程，适合持续高负载。',
+    manual:'分别设置额外的计算进程数和网络并发上限。'
+  }[mode.value];
+}
+function loadWorkerControls(cfg){
+  const select=document.getElementById('pythonWorkers');
+  if(!select || select.dataset.edited) return;
+  const saved=typeof cfg==='number'?{processes:cfg,threads:Math.min(cfg,4)}:cfg;
+  if(['auto','eco','performance'].includes(saved)){
+    select.value=saved;
+  }else if([1,2,4,8].includes(saved?.processes) && [1,2,3,4].includes(saved?.threads)){
+    select.value='manual';
+    document.getElementById('workerProcesses').value=String(saved.processes);
+    document.getElementById('workerThreads').value=String(saved.threads);
+  }else return;
+  select.disabled=document.getElementById('savePythonWorkers').disabled=false;
+  updateWorkerControls();
+}
+async function savePythonWorkersSetting(){
+  const select=document.getElementById('pythonWorkers'), button=document.getElementById('savePythonWorkers');
+  const proc=document.getElementById('workerProcesses'), io=document.getElementById('workerThreads');
+  const python_workers=select.value==='manual'?{processes:Number(proc.value),threads:Number(io.value)}:select.value;
+  proc.disabled=io.disabled=button.disabled=select.disabled=true;
+  try{
+    const res=await postJSON('/settings/save',{python_workers});
+    if(!res.ok) throw Error();
+    delete select.dataset.edited;
+    loadWorkerControls(res.python_workers);
+    toast('已保存，重启 Python 网关后生效','ok');
+  }catch(e){toast('进程设置保存失败','err');}
+  finally{proc.disabled=io.disabled=button.disabled=select.disabled=false;}
+}
+function renderPythonWorkers(pool){
+  const monitor=document.getElementById('workerMonitor');
+  if(!monitor) return;
+  monitor.hidden=!pool?.running;
+  document.getElementById('workerInactive').hidden=!pool || pool.running;
+  if(monitor.hidden) return;
+  const label=document.querySelector('#pythonWorkers option[value="'+pool.mode+'"]');
+  document.getElementById('workerMode').textContent=label?.textContent || '—';
+  document.getElementById('workerCores').textContent=pool.cores;
+  document.getElementById('workerCount').textContent=pool.workers.length+' / '+pool.capacity;
+  document.getElementById('workerCredits').textContent=pool.io.credits;
+  document.getElementById('workerRefresh').textContent=pool.io.refresh;
+  document.getElementById('workerNet').textContent=pool.io.limit;
+  const mem=pool.memory;
+  document.getElementById('workerTrend').hidden=!mem;
+  if(mem){
+    document.getElementById('workerWindow').textContent=mem.minutes;
+    document.getElementById('workerPeak').textContent=(mem.peak/1048576).toFixed(1);
+    document.getElementById('workerGrowth').textContent=(mem.parent_delta>0?'+':'')+(mem.parent_delta/1048576).toFixed(1);
+  }
+  const rows=document.getElementById('workerRows');
+  rows.replaceChildren();
+  [pool.parent,...pool.workers].forEach((item,i)=>{
+    const row=rows.insertRow();
+    const label=document.createElement('span');
+    label.textContent=i?'计算进程':'主进程';
+    row.insertCell().append(label,' · '+(item.pid || '—'));
+    for(const val of [item.cpu==null?'—':item.cpu+'%',item.rss==null?'—':(item.rss/1048576).toFixed(1),
+                      item.active,i?item.completed:'—',i?item.errors:'—',i?item.recycles:pool.recycled]){
+      row.insertCell().textContent=val??'—';
+    }
+  });
+}
 async function postJSON(url, body, opts){
   if(GATEWAY_DOWN) throw new Error('服务已关闭');
   const sentToken = PANEL_TOKEN;
@@ -20197,10 +20510,10 @@ function limitRow(a){
 //
 // 关联键始终是 uid：切区域、刷新账号都只是重画同一份按 uid 建的表，另一个账号的
 // 事件不会画到这一行上。
-let ACTIVITY_TODAY = {byUid: {}, error: '', loaded: false};
+let ACTIVITY_TODAY = {byUid: {}, byUidTask: {}, error: '', loaded: false};
 const ACT_FILTER = {range: '7d', uid: '', task: '', result: ''};
 
-const ACTIVITY_TASKS = {checkin: '国内签到', daily_chat: '国际活跃'};
+const ACTIVITY_TASKS = {checkin: '每日签到', daily_chat: '国际活跃'};
 const ACTIVITY_TRIGGERS = {scheduler: '定时', manual: '手动',
                            account_add: '添加账号', account_import: '导入账号'};
 
@@ -20211,41 +20524,48 @@ function todayStamp(){
 }
 
 // 一个账号今天的活动状态。
-// 国际版只有一项：今日活跃（daily_chat 流水或 lastDailyChat）。
+// 国际版有两项独立活动：
+//   1. 每日签到（checkin 流水或 lastCheckin）
+//   2. 每日活跃（daily_chat 流水或 lastDailyChat）
 // 国内版有两项独立活动：
 //   1. Buddy 加油站（checkin 流水或 lastCheckin）
 //   2. 成长计划签到（连登活跃上报 lastActivityReport）
 function activityStatusOf(a){
   const uid = String((a && a.uid) || '');
   const isCn = (a && a.realm) === 'cn';
+  const events = ACTIVITY_TODAY.byUidTask || {};
+  const checkinEvent = events[uid + '\u0000checkin'];
+  const gasDone = a && a.lastCheckin;
+  let checkin = {kind: 'none', state: '无本地记录', at: '', message: ''};
+  if(checkinEvent){
+    checkin = {kind: checkinEvent.ok ? 'ok' : 'failed',
+               state: checkinEvent.ok ? '已领' : '失败',
+               at: String(checkinEvent.ts || '').replace('T', ' ').slice(0, 19),
+               message: String(checkinEvent.message || '')};
+  } else if(gasDone && String(gasDone).startsWith(todayStamp())){
+    checkin = {kind: 'done', state: '已领', at: '', message: ''};
+  }
+
   if(!isCn){
-    const label = '今日活跃';
+    const activeEvent = events[uid + '\u0000daily_chat'];
     const done = a && a.lastDailyChat;
-    const event = ACTIVITY_TODAY.byUid[uid];
-    if(event){
-      return {kind: event.ok ? 'ok' : 'failed', label: label,
-              state: event.ok ? '成功' : '失败',
-              at: String(event.ts || '').replace('T', ' ').slice(0, 19),
-              message: String(event.message || '')};
+    let active = {kind: 'none', state: '无记录', at: '', message: ''};
+    if(activeEvent){
+      active = {kind: activeEvent.ok ? 'ok' : 'failed',
+                state: activeEvent.ok ? '成功' : '失败',
+                at: String(activeEvent.ts || '').replace('T', ' ').slice(0, 19),
+                message: String(activeEvent.message || '')};
+    } else if(done && String(done).startsWith(todayStamp())){
+      active = {kind: 'done', state: '已完成', at: '', message: ''};
     }
-    if(done && String(done).startsWith(todayStamp())){
-      return {kind: 'done', label: label, state: '已完成', at: '', message: ''};
-    }
-    return {kind: 'none', label: label, state: '无记录', at: '', message: ''};
+    return {isCn: false, checkin: checkin, active: active,
+            kind: active.kind, label: '今日活跃', state: active.state,
+            at: active.at, message: active.message};
   }
 
   // 国内版：加油站
-  const event = ACTIVITY_TODAY.byUid[uid];
-  const gasDone = a && a.lastCheckin;
-  let gas = {kind: 'none', label: '加油站', state: '无本地记录', at: '', message: ''};
-  if(event && event.task === 'checkin'){
-    gas = {kind: event.ok ? 'ok' : 'failed', label: '加油站',
-           state: event.ok ? '已领' : '失败',
-           at: String(event.ts || '').replace('T', ' ').slice(0, 19),
-           message: String(event.message || '')};
-  } else if(gasDone && String(gasDone).startsWith(todayStamp())){
-    gas = {kind: 'done', label: '加油站', state: '已领', at: '', message: ''};
-  }
+  const gas = {kind: checkin.kind, label: '加油站', state: checkin.state,
+               at: checkin.at, message: checkin.message};
 
   // 国内版：成长计划连登打卡
   const streakDone = a && a.lastActivityReport;
@@ -20263,17 +20583,25 @@ function activityStatusChip(a){
   const status = activityStatusOf(a);
   const uidAttr = esc(String((a && a.uid) || '').replace(/[^\w.@-]/g, ''));
   if(!status.isCn){
-    const cls = status.kind === 'ok' ? 'badge ok'
-              : status.kind === 'failed' ? 'badge bad'
-              : status.kind === 'done' ? 'badge ok' : 'badge off';
-    const tip = status.kind === 'none'
-      ? status.label + '：今天还没有记录（没有记录不等于失败）'
-      : (status.label + '：' + status.state
-         + (status.at ? ' · ' + status.at : '')
-         + (status.message ? ' · ' + status.message : ''));
-    return '<span class="' + cls + '" style="cursor:pointer" title="' + esc(tip) + '"'
-      + ' onclick="openActivityHistory(&quot;' + uidAttr + '&quot;)">'
-      + esc(status.label + ' · ' + status.state) + '</span>';
+    const badge = (st, label) => {
+      const cls = st.kind === 'ok' ? 'badge ok'
+                : st.kind === 'failed' ? 'badge bad'
+                : st.kind === 'done' ? 'badge ok' : 'badge off';
+      const text = st.kind === 'ok' ? '成功'
+                 : st.kind === 'failed' ? '失败'
+                 : st.kind === 'done' ? '已完成' : '无记录';
+      const tip = st.kind === 'none'
+        ? label + '：今天还没有记录（没有记录不等于失败）'
+        : (label + '：' + st.state
+           + (st.at ? ' · ' + st.at : '')
+           + (st.message ? ' · ' + st.message : ''));
+      return '<span class="' + cls + '" style="cursor:pointer;white-space:nowrap" title="' + esc(tip) + '"'
+        + ' onclick="openActivityHistory(&quot;' + uidAttr + '&quot;)">'
+        + esc(label + ' · ' + text) + '</span>';
+    };
+    return '<div style="display:inline-flex;flex-direction:column;gap:4px;align-items:center">'
+      + badge(status.checkin, '今日签到') + badge(status.active, '今日活跃')
+      + '</div>';
   }
 
   // 国内版双徽章渲染：主徽章保持「今日签到 · 成功/失败/已完成/无记录」，保证历史兼容；副徽章标明「成长计划」连登状态
@@ -20308,13 +20636,16 @@ async function loadActivityToday(){
     const payload = await getJSON('/activity/history?range=today&limit=200');
     const rows = (payload && Array.isArray(payload.rows)) ? payload.rows : [];
     const byUid = {};
+    const byUidTask = {};
     rows.forEach(row => {
       const uid = String((row && row.uid) || '');
       if(uid && !byUid[uid]) byUid[uid] = row;
+      const task = String((row && row.task) || '');
+      if(uid && task && !byUidTask[uid + '\u0000' + task]) byUidTask[uid + '\u0000' + task] = row;
     });
-    ACTIVITY_TODAY = {byUid: byUid, error: '', loaded: true};
+    ACTIVITY_TODAY = {byUid: byUid, byUidTask: byUidTask, error: '', loaded: true};
   }catch(e){
-    ACTIVITY_TODAY = {byUid: {}, error: (e && e.message) || '读取失败', loaded: true};
+    ACTIVITY_TODAY = {byUid: {}, byUidTask: {}, error: (e && e.message) || '读取失败', loaded: true};
   }
 }
 
@@ -20382,7 +20713,8 @@ async function renderDailyChatPanel(pending, intlAccts){
     const rows = list.map(function(a){
       const uid8 = String(a.uid || '').slice(0, 8);
       const nick = a.nickname || '';
-      const row = (ACTIVITY_TODAY && ACTIVITY_TODAY.byUid) ? ACTIVITY_TODAY.byUid[a.uid] : null;
+      const row = (ACTIVITY_TODAY && ACTIVITY_TODAY.byUidTask)
+        ? ACTIVITY_TODAY.byUidTask[a.uid + '\u0000daily_chat'] : null;
       let reason = '未到时段';
       if(row && row.message){
         reason = (row.ok === false ? '失败：' : '') + String(row.message);
@@ -20399,6 +20731,37 @@ async function renderDailyChatPanel(pending, intlAccts){
 // 统一通过 activityStatusOf(a) 判定（以今天真实流水为准，回落到本日本地时间前缀）。
 function updateTaskPageCheckinCards(){
   const allList = window.ACCOUNTS || [];
+  const checkinEligible = a => taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned;
+  const intlChkStateEl = document.getElementById("intlTodayCheckinState");
+  const intlChkCard = document.getElementById("cardIntlTodayCheckin");
+  if(intlChkStateEl){
+    const setChkTip = tip => {
+      intlChkStateEl.title = tip;
+      if(intlChkCard) intlChkCard.title = tip;
+    };
+    const intlAccts = allList.filter(a => a.realm === 'intl' && checkinEligible(a));
+    if(!intlAccts.length){
+      intlChkStateEl.textContent = '无国际账号';
+      setChkTip('');
+    } else {
+      const isDone = a => {
+        const s = activityStatusOf(a);
+        return !!(s.checkin && (s.checkin.kind === 'ok' || s.checkin.kind === 'done'));
+      };
+      const pending = intlAccts.filter(a => !isDone(a));
+      const doneCount = intlAccts.length - pending.length;
+      if(doneCount === intlAccts.length){
+        intlChkStateEl.innerHTML = '<span style="color:var(--accent2)">今日已签 (' + doneCount + '/' + intlAccts.length + ')</span>';
+      } else if(doneCount > 0){
+        intlChkStateEl.innerHTML = '<span style="color:var(--accent)">部分已签 (' + doneCount + '/' + intlAccts.length + ')</span>';
+      } else {
+        intlChkStateEl.innerHTML = '<span style="color:var(--warn)">今日未签 (0/' + intlAccts.length + ')</span>';
+      }
+      setChkTip(pending.length
+        ? ('未签到：' + pending.map(a => a.nickname || String(a.uid || '').slice(0, 8)).join('、'))
+        : '国际版账号今天都已签到');
+    }
+  }
   const stateEl = document.getElementById("intlTodayActiveState");
   const intlCard = document.getElementById("cardIntlTodayActive");
   if(stateEl){
@@ -20407,7 +20770,7 @@ function updateTaskPageCheckinCards(){
       stateEl.title = tip;
       if(intlCard) intlCard.title = tip;
     };
-    const intlAccts = allList.filter(a => a.realm === 'intl' && taskActive(a));
+    const intlAccts = allList.filter(a => a.realm === 'intl' && taskActive(a) && !a.accountBanned);
     if(!intlAccts.length){
       stateEl.textContent = '无国际账号';
       setCardTip('');
@@ -20433,7 +20796,7 @@ function updateTaskPageCheckinCards(){
 
   const chkStateEl = document.getElementById("cnTodayCheckinState");
   if(chkStateEl){
-    let targetAccts = allList.filter(a => a.realm === 'cn' && taskActive(a));
+    let targetAccts = allList.filter(a => a.realm === 'cn' && checkinEligible(a));
     if(typeof CURRENT_GROWTH_UID !== 'undefined' && CURRENT_GROWTH_UID && CURRENT_GROWTH_UID !== 'all'){
       targetAccts = targetAccts.filter(a => a.uid === CURRENT_GROWTH_UID);
     }
@@ -24315,8 +24678,6 @@ function panelNeedsLogin(){
 function panelSessionLost(){
   if(window.stopUsageNotice) window.stopUsageNotice();
   if(window.clearUsageBoard) window.clearUsageBoard();
-  const upgrade = document.getElementById('usageUpgrade');
-  if(upgrade && upgrade.hasAttribute('open')) upgrade.close();
   if(window.closeQuickTools) window.closeQuickTools();
   if(window.clearLiveUsage) window.clearLiveUsage();
   if(window.clearPulse) window.clearPulse();
@@ -24326,7 +24687,6 @@ function panelSessionLost(){
   // server-side, which is how a stale tab ends up filling the log.
   PANEL_READY = false;
   window.gatewayWizard?.reset();
-  window.goCoreNotice?.reset();
   PANEL_TIMERS.forEach(t => clearInterval(t));
   PANEL_TIMERS = [];
   if(typeof stopLogPolling === 'function') stopLogPolling();
@@ -24408,7 +24768,6 @@ async function panelLogout(){
   try { await postJSON('/panel/logout', {}); } catch(e) {}
   PANEL_READY = false;
   window.gatewayWizard?.reset();
-  window.goCoreNotice?.reset();
   PANEL_TIMERS.forEach(t => clearInterval(t));
   PANEL_TIMERS = [];
   panelClearToken();
@@ -26075,11 +26434,8 @@ async function loadSettings(showToast, opts){
     const data = await getJSON('/settings');
     creditAutoSyncEnabled = data.credit_auto_sync === true;
     if(scheduleRevision === chatSchedule.revision) chatSchedule.load(data.chat_concurrency);
-    const wizardReady = PANEL_READY && window.gatewayWizard?.configure(data.gateway_wizard === true, !!opts?.deferSecondary);
-    if(data.gateway_wizard !== true && opts && opts.deferSecondary && data.usage_upgrade_bytes > 0 && PANEL_READY){
-      offerUsageUpgrade(data.usage_upgrade_bytes);
-    }
-    if(PANEL_READY) window.goCoreNotice?.schedule(data, wizardReady);
+    loadWorkerControls(data.python_workers);
+    if(PANEL_READY) window.gatewayWizard?.configure(data, !!opts?.deferSecondary);
     applyOutboundTlsStatus(data.outbound_tls);
     const pwdState = document.getElementById('setPwdState');
     if(pwdState){
@@ -26136,6 +26492,8 @@ async function loadSettings(showToast, opts){
       if(creditsHoursInput && data.credits_refresh_hours !== undefined){
         creditsHoursInput.value = String(Number(data.credits_refresh_hours || 0));
       }
+      const realtimeCreditInput = document.getElementById('setRealtimeCreditDeduct');
+      if(realtimeCreditInput) realtimeCreditInput.checked = data.realtime_credit_deduct !== false;
 
       const pricingOn = data.pricing_enabled !== false;
       const pricingEnabledInput = document.getElementById('setPricingEnabled');
@@ -26286,6 +26644,7 @@ async function loadSettings(showToast, opts){
         dailyActivityState.textContent = dailyActivity ? '(已启用)' : '(未启用)';
         dailyActivityState.style.color = dailyActivity ? 'var(--accent2)' : 'var(--dim)';
       }
+      applyIntlCheckin(data.intl_checkin === true);
       const dailyWeb = data.daily_chat_web !== false;
       const dailyWebInput = document.getElementById('setDailyChatWeb');
       if(dailyWebInput) dailyWebInput.checked = dailyWeb;
@@ -27062,6 +27421,17 @@ async function toggleExpiringWindow(el){
 /* 积分数据的后台刷新间隔。分派读的是账号上缓存的积分余额，只有签到/每日活跃
    会刷新它；这里给一个 TTL，超时的账号由后台每十分钟挑最旧的一个刷一次，填 0
    关闭后台刷新。 */
+async function saveRealtimeCreditDeduct(input){
+  const value = !!(input && input.checked);
+  try {
+    await postJSON('/settings/save', {realtime_credit_deduct: value});
+    toast(value ? '已开启实时积分扣减' : '已关闭实时积分扣减', 'ok');
+  } catch(e) {
+    if(input) input.checked = !value;
+    toast('保存失败: ' + e.message, 'bad');
+  }
+}
+
 async function saveCreditsRefreshHours(btn){
   const input = document.getElementById('setCreditsRefreshHours');
   const value = Number(input && input.value);
@@ -28776,44 +29146,6 @@ function fillCapInputMB(id, bytes){
   if(!el) return;
   el.value = (bytes === null || bytes === undefined || bytes === '' || bytes <= 0)
     ? '' : String(Math.max(1, Math.round(bytes / 1048576)));
-}
-function offerUsageUpgrade(bytes){
-  const dialog = document.getElementById('usageUpgrade');
-  if(!dialog || dialog.open || typeof dialog.showModal !== 'function') return;
-  document.getElementById('usageUpgradeSize').textContent = usageIndexBytes(bytes);
-  document.getElementById('usageUpgradeMsg').textContent = '';
-  dialog.oncancel = event => {
-    if(dialog.getAttribute('aria-busy') === 'true') event.preventDefault();
-  };
-  dialog.showModal();
-}
-
-async function decideUsageUpgrade(enable){
-  const dialog = document.getElementById('usageUpgrade');
-  if(!PANEL_READY || !dialog.open || dialog.getAttribute('aria-busy') === 'true') return;
-  const msg = document.getElementById('usageUpgradeMsg');
-  const controls = dialog.querySelectorAll('button');
-  dialog.setAttribute('aria-busy','true');
-  controls.forEach(btn => { btn.disabled = true; });
-  msg.textContent = '正在保存选择…';
-  try {
-    const result = await postJSON('/settings/save', {usage_db_upgrade:enable});
-    if(!dialog.open || !PANEL_READY) return;
-    if(typeof result.usage_db_enabled !== 'boolean' || !result.usage_db) throw new Error();
-    const active = result.usage_db_enabled;
-    document.getElementById('usageDbEnabled').checked = active;
-    showUsageIndex(result.usage_db, active, enable && active);
-    dialog.close();
-    if(active !== enable) toast('其他页面已保存选择，已更新当前状态。', 'ok');
-    else if(!active) toast('已保留 JSONL，今后不再提示。', 'ok');
-    else if(result.usage_db.state === 'off') toast('已保存，请重启服务', 'ok');
-
-  } catch(e) {
-    msg.textContent = '未能保存选择，请重试。';
-  } finally {
-    dialog.removeAttribute('aria-busy');
-    controls.forEach(btn => { btn.disabled = false; });
-  }
 }
 
 function usageIndexBytes(bytes){
@@ -34640,6 +34972,13 @@ window.wbaReloadUsage = function(){
   recentListSeq++;
   recentListRevision = '';
   recentListRows = [];
+  if(currentMainTab !== 'analytics'){
+    boardRecentAt = 0;
+    const list = $('recentList');
+    if(list) list.innerHTML = '<div class="empty">正在按所选出口加载…</div>';
+    return Promise.resolve();
+  }
+  boardRecentAt = Date.now();
   $('recentList').innerHTML = '<div class="empty">正在按所选出口加载…</div>';
   return Promise.all([loadRange(false, true), loadRecent()]);
 };
@@ -37471,6 +37810,22 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     return !!(search && searchResults);
   }
 
+  function addClassOnce(el, cls){
+    if(el && el.classList && !el.classList.contains(cls)) el.classList.add(cls);
+  }
+  function removeClassOnce(el, cls){
+    if(el && el.classList && el.classList.contains(cls)) el.classList.remove(cls);
+  }
+  function setAttrOnce(el, name, val){
+    if(el && el.getAttribute(name) !== val) el.setAttribute(name, val);
+  }
+  function removeAttrOnce(el, name){
+    if(el && el.hasAttribute(name)) el.removeAttribute(name);
+  }
+  function setTextOnce(el, val){
+    if(el && el.textContent !== val) el.textContent = val;
+  }
+
   function markDescription(section, heading){
     if(!section || !heading) return;
     var siblings = directChildren(section);
@@ -37484,7 +37839,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       if(!seenHeading || node.classList.contains('next-setting-compact-controls')) continue;
       if(node.matches && node.matches('input, select, textarea, button, label, table, details, .help-detail')) continue;
       if(!containsControl(node)){
-        node.classList.add('next-setting-compact-desc');
+        addClassOnce(node, 'next-setting-compact-desc');
         return;
       }
     }
@@ -37519,14 +37874,14 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     );
     var compact = !!COMPACT_KEYS[key] || (!COMPLEX_KEYS[key] && !hasComplexMarkup && primary.length === 1);
     if(!compact || !heading){
-      section.classList.remove('next-setting-compact');
-      section.removeAttribute('data-setting-compact');
+      removeClassOnce(section, 'next-setting-compact');
+      removeAttrOnce(section, 'data-setting-compact');
       return;
     }
 
-    section.classList.add('next-setting-compact');
-    section.setAttribute('data-setting-compact', '1');
-    heading.classList.add('next-setting-compact-title');
+    addClassOnce(section, 'next-setting-compact');
+    setAttrOnce(section, 'data-setting-compact', '1');
+    addClassOnce(heading, 'next-setting-compact-title');
 
     var copy = heading.parentElement;
     if(copy === section){
@@ -37539,19 +37894,19 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
           !node.querySelector('textarea, table');
       });
       if(controls){
-        controls.classList.add('next-setting-compact-controls');
+        addClassOnce(controls, 'next-setting-compact-controls');
       } else {
         wrapLooseControls(section, heading);
       }
     } else if(copy && copy.parentElement === section){
-      copy.classList.add('next-setting-compact-copy');
+      addClassOnce(copy, 'next-setting-compact-copy');
       var main = copy.parentElement;
-      main.classList.add('next-setting-compact-main');
+      addClassOnce(main, 'next-setting-compact-main');
       var siblings = directChildren(main);
       for(var i = 0; i < siblings.length; i++){
         if(siblings[i] === copy) continue;
         if(containsControl(siblings[i])){
-          siblings[i].classList.add('next-setting-compact-controls');
+          addClassOnce(siblings[i], 'next-setting-compact-controls');
           break;
         }
       }
@@ -37601,9 +37956,9 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
         count.className = 'next-settings-group-count';
         button.appendChild(count);
       }
-      count.textContent = String(counts[key] || 0);
+      setTextOnce(count, String(counts[key] || 0));
       var label = button.querySelector('.next-settings-group-label');
-      if(label && GROUPS[key]) label.textContent = GROUPS[key].title;
+      if(label && GROUPS[key]) setTextOnce(label, GROUPS[key].title);
     }
   }
 
@@ -37612,8 +37967,9 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     for(var i = 0; i < buttons.length; i++){
       var key = normalizeGroup(buttons[i].getAttribute('data-settings-group'));
       var active = key === group;
-      buttons[i].classList.toggle('active', active);
-      buttons[i].setAttribute('aria-pressed', String(active));
+      if(active) addClassOnce(buttons[i], 'active');
+      else removeClassOnce(buttons[i], 'active');
+      setAttrOnce(buttons[i], 'aria-pressed', String(active));
     }
   }
 
@@ -37623,13 +37979,14 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     var meta = GROUPS[group] || GROUPS.basic;
     var title = document.getElementById('nextSettingsTitle');
     var desc = document.getElementById('nextSettingsDesc');
-    if(title) title.textContent = meta.title;
-    if(desc) desc.textContent = meta.desc;
+    setTextOnce(title, meta.title);
+    setTextOnce(desc, meta.desc);
     setActiveButton(group);
     updateCounts();
     var sections = getSections();
     for(var i = 0; i < sections.length; i++){
-      sections[i].hidden = sections[i].getAttribute('data-next-hidden') === '1' || groupOf(sections[i]) !== group;
+      var nextHidden = sections[i].getAttribute('data-next-hidden') === '1' || groupOf(sections[i]) !== group;
+      if(sections[i].hidden !== nextHidden) sections[i].hidden = nextHidden;
     }
   }
 
@@ -37762,11 +38119,29 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     }, true);
   }
 
+  function startObservingSettings(){
+    if(!observer || !page) return;
+    observer.observe(page, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-settings-group', 'data-next-hidden', 'style']
+    });
+  }
+
   function refresh(){
     if(!ensureLayout()) return;
-    decorateAll();
-    syncGroupUI(currentGroup || readSavedGroup());
-    bindSearch();
+    if(observer) observer.disconnect();
+    try {
+      decorateAll();
+      syncGroupUI(currentGroup || readSavedGroup());
+      bindSearch();
+    } finally {
+      if(observer){
+        if(typeof observer.takeRecords === 'function') observer.takeRecords();
+        startObservingSettings();
+      }
+    }
   }
 
   function scheduleRefresh(){
@@ -37784,12 +38159,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
         if(records[i].type === 'childList' || records[i].type === 'attributes') return scheduleRefresh();
       }
     });
-    observer.observe(page, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-settings-group', 'data-next-hidden', 'style']
-    });
+    startObservingSettings();
   }
 
   function bindGroupNavigation(){
@@ -38249,6 +38619,7 @@ function groupLogAlerts(entries){
     el('liveStrip').classList.toggle('online',!!data);
     showNumbers('live',data);
     chatSchedule.update(data);
+    renderPythonWorkers(data?.python_pool);
   };
   el('snapshotOpen').onclick = () => {
     // Only allow numeric fields. Never copy the dashboard DOM or account metadata.
