@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -86,7 +87,7 @@ func TestDiskProvidersAuthority(t *testing.T) {
 		!slices.Contains(ca.Models, "GLM-5.2") || slices.Contains(ca.Models, "glm-5.3-flash") {
 		t.Fatal("CodeArts policy")
 	}
-	if rc.URL != "http://127.0.0.1:1/llm/chat/completions" || rc.Headers["Authorization"] != "Bearer fixture-rc" || rc.Headers["x-client-version"] != "v2.3.4" || !slices.Equal(rc.Models, []string{"raccoon-8c4485", "sn-?*"}) {
+	if rc.URL != "http://127.0.0.1:1/llm/chat/completions" || rc.Headers["Authorization"] != "Bearer fixture-rc" || rc.Headers["x-client-version"] != "v2.3.4" || !slices.Equal(rc.Models, []string{"raccoon-8c4485", "raccoon-*", "sn-?*"}) {
 		t.Fatal("Raccoon policy")
 	}
 	if ua := rc.Headers["User-Agent"]; ua == "" || strings.Contains(strings.ToLower(ua), "workbuddy2api") || !strings.Contains(ua, "Electron/") {
@@ -295,5 +296,134 @@ func TestDiskProvidersInvalidAndRevoked(t *testing.T) {
 	p, _ = diskProviderPolicy(t, dir, cfg)
 	if !p.Features["embeddings"] {
 		t.Fatal("explicit local embedding override lost")
+	}
+}
+
+func TestDiskProvidersCreditsSnapshot(t *testing.T) {
+	now := float64(time.Now().Unix())
+	for _, tc := range []struct {
+		name string
+		row  map[string]any
+		want bool
+	}{
+		{"fresh_zero", map[string]any{"name": "ca", "credits_remain": 0.0, "credits_at": now - 60}, false},
+		{"stale_zero", map[string]any{"name": "ca", "credits_remain": 0.0, "credits_at": now - 7*3600}, true},
+		{"fresh_positive", map[string]any{"name": "ca", "credits_remain": 12.5, "credits_at": now - 60}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, cfg := diskProviderFixture(t)
+			saveAuthority(t, filepath.Join(dir, "codearts", "state.json"), []any{tc.row})
+			_, rows := diskProviderPolicy(t, dir, cfg)
+			_, got := rows["ca"]
+			if got != tc.want {
+				t.Fatalf("%s: got %v want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDiskProvidersRaccoonError200109AndFailover(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	cfg["wait_seconds"] = 30
+	closedSeen := false
+	failFirst := true
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Connection") == "close" {
+			closedSeen = true
+		}
+		if strings.Contains(r.Header.Get("Authorization"), "fixture-rc-bad") || (failFirst && strings.Contains(r.Header.Get("Authorization"), "fixture-rc-1")) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			io.WriteString(w, `{"error":{"code":200109,"message":"检测到异常调用，限制将在几小时后自动解除 [200109]","type":"rate_limit_error"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"failover-ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}\n\ndata: [DONE]\n\n")
+	}))
+	defer proxy.Close()
+	cfg["proxy_slots"] = []any{map[string]any{"id": "p", "url": proxy.URL}}
+	cfg["api_keys"] = []any{map[string]any{"id": "local", "key": "fixture-key"}}
+
+	// 1. Single Raccoon account hitting 429 [200109]: error body preserved, stored in SQLite,
+	//    next request fails fast with 429 cooling message instead of waiting 30s.
+	saveAuthority(t, filepath.Join(dir, "raccoon", "rc.json"), map[string]any{
+		"uid": "rc", "access_token": "fixture-rc-bad", "expires_at": time.Now().Unix() + 300, "proxy_slot": "p",
+	})
+	p, rows := diskProviderPolicy(t, dir, cfg)
+	if rows["rc"].MaxConcurrent != 2 {
+		t.Fatalf("expected default Raccoon MaxConcurrent=2, got %d", rows["rc"].MaxConcurrent)
+	}
+	usageDir := t.TempDir()
+	if err := ledger.InitializeEmpty(usageDir); err != nil {
+		t.Fatal(err)
+	}
+	dbFile := filepath.Join(usageDir, "ledger.sqlite3")
+	engine, err := openDeep(dbFile, "raccoon-200109-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.store.Close()
+	engine.standalone, engine.resident = true, true
+	if !engine.install(p) {
+		t.Fatal("policy not accepted")
+	}
+	g := newGateway(bootstrap{NativeRoutes: []string{"chat"}})
+	g.deep = engine
+	defer g.upstream.CloseIdleConnections()
+	defer g.transport.CloseIdleConnections()
+
+	postRaccoon := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"raccoon-8c4485","messages":[{"role":"user","content":"hi"}]}`))
+		req.Header.Set("X-Realm", "raccoon")
+		req.Header.Set("Authorization", "Bearer fixture-key")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		g.deepServe(w, req)
+		return w
+	}
+
+	w1 := postRaccoon()
+	if w1.Code != 429 || !strings.Contains(w1.Body.String(), "200109") {
+		t.Fatalf("expected upstream 200109 in client error, got %d: %s", w1.Code, w1.Body.String())
+	}
+	if !closedSeen {
+		t.Fatal("expected Raccoon request to disable keep-alive (Connection: close)")
+	}
+	db, err := sql.Open("sqlite", dbFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawBytes []byte
+	err = db.QueryRow("SELECT raw FROM events ORDER BY id ASC LIMIT 1").Scan(&rawBytes)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := chatTestObject(t, rawBytes)
+	if ev["error_code"] != "200109" || !strings.Contains(chatString(ev["message"]), "200109") {
+		t.Fatalf("expected 200109 recorded in ledger events, got %v", ev)
+	}
+
+	start := time.Now()
+	w2 := postRaccoon()
+	if w2.Code != 429 || !strings.Contains(w2.Body.String(), "cooling down") || time.Since(start) > 2*time.Second {
+		t.Fatalf("expected fast 429 cooling rejection, got %d in %v: %s", w2.Code, time.Since(start), w2.Body.String())
+	}
+
+	// 2. Multi-account 429 failover succeeds via the second healthy account.
+	saveAuthority(t, filepath.Join(dir, "raccoon", "rc.json"), map[string]any{
+		"uid": "rc1", "access_token": "fixture-rc-1", "expires_at": time.Now().Unix() + 300, "proxy_slot": "p",
+	})
+	saveAuthority(t, filepath.Join(dir, "raccoon", "rc2.json"), map[string]any{
+		"uid": "rc2", "access_token": "fixture-rc-2", "expires_at": time.Now().Unix() + 300, "proxy_slot": "p",
+	})
+	p2, _ := diskProviderPolicy(t, dir, cfg)
+	engine.pool = dispatch.New()
+	if !engine.install(p2) {
+		t.Fatal("failover policy not accepted")
+	}
+	w3 := postRaccoon()
+	if w3.Code != 200 || !strings.Contains(w3.Body.String(), "failover-ok") {
+		t.Fatalf("expected 429 failover to succeed via 2nd account, got %d: %s", w3.Code, w3.Body.String())
 	}
 }

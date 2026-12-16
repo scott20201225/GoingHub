@@ -44,7 +44,7 @@ func deepProtocolPolicy(route string, body map[string]any, model string, policy 
 	case "chat":
 		fields += "reasoning enable_thinking safety_identifier modalities messages max_tokens max_completion_tokens stream_options stop seed n top_k min_p frequency_penalty presence_penalty repetition_penalty response_format parallel_tool_calls functions function_call user logprobs top_logprobs logit_bias reasoning_effort reasoningEffort thinking prompt_cache_key cache_retention context_length context_window store prompt_cache_retention"
 	case "responses":
-		fields += "background safety_identifier client_metadata max_tool_calls input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key prompt_cache_retention truncation"
+		fields += "background safety_identifier client_metadata max_tool_calls input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key prompt_cache_retention truncation stream_options"
 	case "messages":
 		fields += "speed cache_control context_management messages system max_tokens stop_sequences thinking output_config top_k"
 	default:
@@ -113,7 +113,17 @@ func deepProtocolPolicy(route string, body map[string]any, model string, policy 
 		}
 		messages, err = protocolChatMessages(body["messages"])
 	case "responses":
-		messages, err = protocolResponses(body, out, chatMap(p.Plan["namespace_map"]))
+		if options := body["stream_options"]; options != nil {
+			m := chatMap(options)
+			// Codex requests sequential summary delivery. The Responses
+			// translator already closes the summary before emitting output.
+			if m == nil || !protocolKeys(m, "reasoning_summary_delivery") ||
+				(m["reasoning_summary_delivery"] != nil && m["reasoning_summary_delivery"] != "sequential_cutoff") {
+				return zero, errProtocolField
+			}
+		}
+		names, _ := p.Plan["tool_names"].(*protocolToolNames)
+		messages, err = protocolResponses(body, out, names)
 	case "messages":
 		messages, err = protocolMessages(body, out)
 	}

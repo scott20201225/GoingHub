@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"math"
 	"slices"
 	"time"
 
@@ -88,6 +89,7 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 		return s
 	}
 	window := min(days, 30) * 86400
+	var risk, soonest float64
 	for _, pkg := range c.Packages {
 		if pkg.Expired || pkg.Perpetual || pkg.Code == "enterprise" || pkg.Status != 0 || pkg.Remain <= 0 {
 			continue
@@ -114,12 +116,21 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 			end = time.Unix(int64(base+*pkg.Days*86400), 0)
 		}
 		left := end.Sub(now).Seconds()
-		if left <= 0 || left > window || s.Until != 0 && end.Unix() >= s.Until {
+		if left <= 0 || left > window {
 			continue
 		}
-		s.Until = end.Unix()
+		risk += pkg.Remain * math.Sqrt(window/max(60, left))
+		if soonest == 0 || left < soonest {
+			soonest = left
+			s.Until = end.Unix()
+		}
+	}
+	if soonest > 0 {
 		s.ShareCap = int(max(0, min(cap, 100)))
-		s.Urgency = int(min(20, window/left) + .5)
+		// Match AccountPool._expiry_weight, scaled to Go's 20-point ceiling.
+		// Keep an urgency bonus so log compression doesn't flatten deadlines.
+		bonus := 2 * math.Log10(max(1, window/max(60, soonest)))
+		s.Urgency = int(math.Round(min(20, 2*(1+math.Log10(1+risk)+bonus))))
 	}
 	return s
 }

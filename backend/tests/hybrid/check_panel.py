@@ -31,6 +31,10 @@ def login(page, url):
     page.fill("#panelPwdInput", "admin")
     page.locator("button:has-text('进入面板')").click()
     page.wait_for_function("PANEL_READY")
+    page.wait_for_function("""() => document.querySelector('#goCoreNoticeDialog[open],#gatewayWizard[open]')
+        || localStorage.getItem('wb-engine-choice:maintenance-v4')""")
+    if page.locator('#goCoreNoticeDialog').is_visible():
+        page.locator('#goCoreNoticeDialog button:visible').filter(has_text='继续使用').click()
     page.locator("#kernelPanel").wait_for(state="visible")
 
 

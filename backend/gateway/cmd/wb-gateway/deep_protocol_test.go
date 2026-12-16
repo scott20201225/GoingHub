@@ -3,9 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
 )
 
 func TestPromptCacheRetentionHint(t *testing.T) {
@@ -29,6 +35,15 @@ func TestChatStoreOptOut(t *testing.T) {
 	_, out := protocolTestPlan(t, "chat", `{"messages":[{"role":"user","content":"hi"}],"store":false}`, "mock")
 	if _, forwarded := out["store"]; forwarded {
 		t.Fatal("store must not be forwarded")
+	}
+}
+
+func TestDeepProtocolPreservesClientReasoningEffort(t *testing.T) {
+	plan, out := protocolTestPlan(t, "chat",
+		`{"messages":[{"role":"user","content":"hi"}],"reasoning_effort":"max"}`,
+		"deepseek-v4.1-flash")
+	if plan.Effort != "max" || out["reasoning_effort"] != "max" {
+		t.Fatalf("effort=%q body=%v", plan.Effort, out["reasoning_effort"])
 	}
 }
 
@@ -353,5 +368,203 @@ func TestDeepProtocolResponsesCodexCompat(t *testing.T) {
 	_, onlySearchOut := protocolTestPlan(t, "responses", `{"input":"hi","tools":[{"type":"web_search"}]}`, "mock")
 	if onlySearchOut["tools"] != nil {
 		t.Fatalf("expected upstream tools to be omitted when only web_search passed, got %v", onlySearchOut["tools"])
+	}
+}
+
+func TestReadCatalogMetadataAndReasoningEfforts(t *testing.T) {
+	cat := t.TempDir()
+	t.Setenv("WB_PROXY_CATALOG_DIR", cat)
+	doc := map[string]any{
+		"data": map[string]any{
+			"models": []any{
+				map[string]any{
+					"id":                "deepseek-v4.1-flash",
+					"name":              "DeepSeek-V4.1-Flash",
+					"descriptionZh":     "中文说明",
+					"descriptionEn":     "English description",
+					"supportsImages":    true,
+					"supportsToolCall":  true,
+					"supportsReasoning": true,
+					"reasoning": map[string]any{
+						"supportedEfforts":   []any{"low", "high", "max"},
+						"defaultEffort":      "high",
+						"canDisableThinking": true,
+					},
+					"contextWindow": map[string]any{
+						"defaultLength":    300000,
+						"supportedLengths": []any{300000, 600000, 1000000},
+					},
+					"maxInputTokens":  1000000,
+					"maxOutputTokens": 128000,
+					"credits":         "x0.11",
+					"vendor":          "f",
+					"temperature":     1,
+					"onlyReasoning":   true,
+				},
+			},
+		},
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cat, "product-config-cn.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	meta, source := readCatalogMetadata(t.TempDir(), "cn")
+	if source == nil || source["source"] != "cache" {
+		t.Fatalf("source=%v", source)
+	}
+	if meta["deepseek-v4.1-flash"] == nil {
+		t.Fatalf("metadata missing: %v", meta)
+	}
+	data := catalogModelEntries([]string{"deepseek-v4.1-flash", "flash-alias"},
+		map[string]string{"flash-alias": "deepseek-v4.1-flash"}, meta)
+	if len(data) != 2 {
+		t.Fatalf("entries=%v", data)
+	}
+	entry := data[0]
+	if entry["id"] != "deepseek-v4.1-flash" || entry["name"] != "DeepSeek-V4.1-Flash" ||
+		entry["description_zh"] != "中文说明" || entry["description_en"] != "English description" {
+		t.Fatalf("identity fields=%v", entry)
+	}
+	if !reflect.DeepEqual(entry["reasoning_efforts"], []string{"low", "high", "max"}) ||
+		entry["reasoning_default_effort"] != "high" || entry["reasoning_can_disable"] != true ||
+		entry["supports_reasoning"] != true || entry["always_reasoning"] != true {
+		t.Fatalf("reasoning fields=%v", entry)
+	}
+	if entry["context_length"] != 1000000 || entry["max_output_tokens"] != 128000 {
+		t.Fatalf("limits=%v", entry)
+	}
+	if entry["credits"] != "x0.11" || entry["supports_vision"] != true || entry["supports_tool_calls"] != true ||
+		!reflect.DeepEqual(entry["context_windows"], []int{300000, 600000, 1000000}) {
+		t.Fatalf("capabilities=%v", entry)
+	}
+	alias := data[1]
+	if alias["id"] != "flash-alias" || alias["name"] != "flash-alias" ||
+		!reflect.DeepEqual(alias["reasoning_efforts"], []string{"low", "high", "max"}) {
+		t.Fatalf("alias=%v", alias)
+	}
+}
+
+func TestCatalogModelEntryFallback(t *testing.T) {
+	entry := catalogModelEntry("unknown", nil)
+	if entry["id"] != "unknown" || entry["object"] != "model" || entry["owned_by"] != "workbuddy" {
+		t.Fatalf("entry=%v", entry)
+	}
+	if _, ok := entry["reasoning_efforts"]; ok {
+		t.Fatalf("unexpected reasoning_efforts: %v", entry)
+	}
+}
+
+func TestCatalogModelEntryProtocolDefaults(t *testing.T) {
+	entry := catalogModelEntry("deepseek-v4.1-flash", nil)
+	if !reflect.DeepEqual(entry["reasoning_efforts"], []string{"low", "high", "max"}) ||
+		entry["reasoning_default_effort"] != "high" ||
+		entry["supports_reasoning"] != true ||
+		entry["context_length"] != 1000000 ||
+		entry["max_output_tokens"] != 128000 {
+		t.Fatalf("fallback entry=%v", entry)
+	}
+}
+
+func TestDeepRowRecordsReasoningEffort(t *testing.T) {
+	lease := &dispatch.Lease{
+		Key:     dispatch.Key{ID: "key"},
+		Account: dispatch.Account{UID: "account", Realm: "cn"},
+	}
+	row := deepRow("req", lease, "model", "model", "chat", "completed", 200,
+		map[string]any{"prompt_tokens": float64(1)}, time.Now(), 0, false, false, "max")
+	if row["reasoning_effort"] != "max" {
+		t.Fatalf("reasoning_effort=%v", row["reasoning_effort"])
+	}
+	row = deepRow("req", lease, "model", "model", "chat", "completed", 200,
+		nil, time.Now(), 0, false, false, "")
+	if _, ok := row["reasoning_effort"]; ok {
+		t.Fatalf("empty effort recorded: %v", row["reasoning_effort"])
+	}
+}
+
+func TestCatalogAliasWithoutCache(t *testing.T) {
+	entry := catalogModelEntries([]string{"alias"}, map[string]string{"alias": "deepseek-v4.1-flash"}, nil)[0]
+	if entry["id"] != "alias" || entry["reasoning_default_effort"] != "high" || entry["max_output_tokens"] != 128000 {
+		t.Fatalf("alias defaults=%v", entry)
+	}
+}
+
+func TestMergedCatalogMetadataScope(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WB_PROXY_CATALOG_DIR", dir)
+	p := &deepPolicy{}
+	p.Default = "cn"
+	p.Keys = []dispatch.Key{{ID: "limited", Enabled: true, Secret: "test-merged", Accounts: []string{"intl"}}}
+	for _, scope := range []string{"cn", "intl"} {
+		p.Accounts = append(p.Accounts, dispatch.Account{UID: scope, Enabled: true, Realm: scope, Models: []string{"shared"}})
+		raw := []byte(`{"models":[{"id":"shared","name":"` + scope + `"},{"id":"private"}]}`)
+		if err := os.WriteFile(filepath.Join(dir, "product-config-"+scope+".json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := &deepEngine{}
+	d.policy.Store(p)
+	r := httptest.NewRequest("GET", "http://example.org/v1/models?realm=all", nil)
+	r.Header.Set("Authorization", "Bearer test-merged")
+	w := httptest.NewRecorder()
+	d.catalog(w, r)
+	var got struct{ Data []map[string]any }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Data) != 1 || got.Data[0]["name"] != "intl" || got.Data[0]["realm"] != "intl" {
+		t.Fatalf("wrong metadata or scope: %s", w.Body.String())
+	}
+}
+
+func TestCatalogRealmAndVisibility(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WB_PROXY_CATALOG_DIR", dir)
+	t.Setenv("WB_PANEL_LOOPBACK_OPEN", "1")
+	for _, realm := range []string{"cn", "intl"} {
+		raw := []byte(`{"models":[{"id":"deepseek-v4.1-flash","name":"` + realm + `","maxInputTokens":123456},{"id":"hidden"}]}`)
+		if err := os.WriteFile(filepath.Join(dir, "product-config-"+realm+".json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &deepPolicy{}
+	p.Keys = []dispatch.Key{{ID: "test", Enabled: true, Secret: "offline", Realm: "intl"}}
+	for _, realm := range []string{"cn", "intl"} {
+		p.Accounts = append(p.Accounts, dispatch.Account{UID: realm, Enabled: true, Realm: realm, Models: []string{"deepseek-v4.1-flash"}})
+	}
+	d := &deepEngine{}
+	d.policy.Store(p)
+	for _, tc := range []struct{ host, key, want string }{{"localhost", "", "cn"}, {"example.org", "offline", "intl"}, {"example.org", "", ""}} {
+		r := httptest.NewRequest("GET", "http://"+tc.host+"/v1/models?realm=cn", nil)
+		r.RemoteAddr = "127.0.0.1:1234"
+		if tc.key != "" {
+			r.Header.Set("Authorization", "Bearer "+tc.key)
+		}
+		w := httptest.NewRecorder()
+		d.catalog(w, r)
+		if tc.want == "" {
+			if w.Code != 401 {
+				t.Fatalf("unauthorized status=%d", w.Code)
+			}
+			continue
+		}
+		var got struct {
+			Realm string
+			Data  []map[string]any
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Realm != tc.want || len(got.Data) != 1 || got.Data[0]["name"] != tc.want || got.Data[0]["context_length"] != float64(123456) {
+			t.Fatalf("want %s, got %d %s", tc.want, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestCatalogCachedReasoning(t *testing.T) {
+	entry := catalogModelEntry("new-model", map[string]any{"reasoning": map[string]any{"effort": "medium", "canDisableThinking": false}})
+	if entry["supports_reasoning"] != true || entry["reasoning_fixed_effort"] != "medium" || entry["reasoning_can_disable"] != false {
+		t.Fatalf("fixed=%v", entry)
+	}
+	entry = catalogModelEntry("deepseek-v4.1-flash", map[string]any{"supportsReasoning": false})
+	if entry["supports_reasoning"] != false || entry["reasoning_efforts"] != nil {
+		t.Fatalf("disabled=%v", entry)
 	}
 }

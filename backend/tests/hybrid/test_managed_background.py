@@ -34,6 +34,7 @@ class ManagedBackground(unittest.TestCase):
         logger.start()
         self.addCleanup(logger.stop)
 
+    @patch.dict(os.environ, {"WB_CREDIT_AUTO_SYNC": "1"})
     def test_lifecycle_only_after_attach_once_and_stop(self):
         server = object.__new__(proxy.GatewayServer)
         server.managed_panel = True
@@ -41,9 +42,12 @@ class ManagedBackground(unittest.TestCase):
         scheduler = wb_scheduler.Scheduler(self.pool)
         credits = wb_accounts.CreditsRefresher(self.pool)
         pricing = wb_pricing.PriceRefresher(0)
-        jobs = scheduler, credits, pricing
+        import wb_credit_sync
+        sync = wb_credit_sync.CreditAutoSync(SimpleNamespace())
+        jobs = scheduler, credits, pricing, sync
         with patch.multiple(proxy, _GATEWAY_MANAGER=manager, _HYBRID_CONTROL=None,
-                            SCHEDULER=scheduler, CREDITS_REFRESHER=credits, PRICING=pricing), \
+                            SCHEDULER=scheduler, CREDITS_REFRESHER=credits, PRICING=pricing,
+                            CREDIT_AUTO_SYNC=sync), \
                 patch.object(wb_pricing, "pricing_enabled", return_value=False), \
                 patch.object(wb_pricing, "fetch_openrouter") as fetch, \
                 patch.object(scheduler, "_execute_cycle") as cycle:

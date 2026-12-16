@@ -90,7 +90,40 @@ func TestRoutingSession(t *testing.T) {
 func TestRoutingCredit(t *testing.T) {
 	now := time.Unix(10000, 0)
 	s := creditSchedule([]byte(`{"remain":5,"used":95,"updated_at":10000,"packages":[{"remain":5,"days_left":1},{"remain":3,"days_left":0.5,"status":3}]}`), now, 7, 70, true)
-	if s.Until != 96400 || s.ShareCap != 70 || s.Weight != 4 || s.Urgency != 7 {
+	if s.Until != 96400 || s.ShareCap != 70 || s.Weight != 4 || s.Urgency != 8 {
 		t.Fatal(s)
+	}
+}
+
+func TestRoutingCreditWindowRisk(t *testing.T) {
+	now := time.Unix(10000, 0)
+	raw := []byte(`{"packages":[
+		{"remain":462,"days_left":4},{"remain":0.11,"days_left":1},
+		{"remain":99999,"days_left":4.1},{"remain":99999,"days_left":0},
+		{"remain":99999,"days_left":1,"status":3},
+		{"remain":99999,"days_left":1,"no_expiry":true},
+		{"remain":99999,"days_left":1,"is_expired":true},
+		{"remain":99999,"days_left":1,"package_code":"enterprise"}
+	]}`)
+	s := creditSchedule(raw, now, 4, 0, false)
+	later := creditSchedule([]byte(`{"packages":[{"remain":5.65,"days_left":3}]}`), now, 4, 0, false)
+	if s.Until != 96400 || s.ShareCap != 0 || s.Urgency != 10 || later.Urgency != 4 {
+		t.Fatal(s, later)
+	}
+}
+
+func TestRoutingCreditTinyFirstPackage(t *testing.T) {
+	now := time.Unix(10000, 0)
+	urgency := func(packages string) int {
+		return creditSchedule([]byte(`{"packages":[`+packages+`]}`), now, 7, 0, false).Urgency
+	}
+	first := `{"remain":0.11,"days_left":4.456667}`
+	many := first
+	for i := 0; i < 12; i++ {
+		many += `,{"remain":38.5,"days_left":6.25}`
+	}
+	later := urgency(`{"remain":5.65,"days_left":6.456667}`)
+	if urgency(first) >= later || urgency(many) <= later {
+		t.Fatal(urgency(first), later, urgency(many))
 	}
 }

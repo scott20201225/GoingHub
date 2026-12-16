@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 
@@ -34,6 +36,57 @@ func codeArtsBlocked(obj providerObject) bool {
 
 var errProviderReply = errors.New("invalid upstream provider response")
 
+type providerHTTPError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *providerHTTPError) Error() string {
+	if e.message != "" {
+		return e.message
+	}
+	return "provider rejected request"
+}
+
+func parseProviderError(raw []byte) (code, msg string) {
+	clean := func(s string) string {
+		s = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(s))
+		if len(s) > 220 {
+			return s[:220] + "..."
+		}
+		return s
+	}
+	var obj providerObject
+	if json.Unmarshal(raw, &obj) != nil {
+		return "", ""
+	}
+	for _, fields := range []providerObject{chatMap(obj["error"]), obj} {
+		if code == "" {
+			for _, key := range []string{"code", "error_code"} {
+				switch v := fields[key].(type) {
+				case string:
+					code = clean(v)
+				case float64:
+					code = fmt.Sprintf("%.0f", v)
+				}
+				if code != "" {
+					break
+				}
+			}
+		}
+		if msg == "" {
+			for _, key := range []string{"message", "msg", "detail", "error"} {
+				if s, ok := fields[key].(string); ok && strings.TrimSpace(s) != "" {
+					msg = clean(s)
+					break
+				}
+			}
+		}
+	}
+	return code, msg
+}
+
 // Send one request to the configured endpoint. Only the caller handles
 // pre-header errors. After the first byte, errors must not start another reply.
 func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account dispatch.Account, route string, body map[string]any, model string) (usage map[string]any, status int, err error) {
@@ -54,17 +107,17 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	if err != nil {
 		return nil, 400, err
 	}
+	var policy *deepPolicy
+	if g.deep != nil {
+		policy = g.deep.policy.Load()
+	}
 	if route != "embeddings" {
-		var policy *deepPolicy
-		if g.deep != nil {
-			policy = g.deep.policy.Load()
-		}
 		if goOption("AUTO_TRIM", policy != nil && policy.AutoTrim) {
 			if trimmed, dropped := trimProviderPayload(payload); trimmed {
 				logTrim(route, model, dropped)
 			}
 		}
-		if realm == "codearts" && goOption("CONTEXT_GUARD", policy != nil && policy.ContextGuard) {
+		if (realm == "codearts" || realm == "raccoon") && goOption("CONTEXT_GUARD", policy != nil && policy.ContextGuard) {
 			if msg := fitContextWindow(payload, model, nil); msg != "" {
 				return nil, 400, contextWindowError(msg)
 			}
@@ -112,9 +165,39 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		providerHeaders(req.Header, realm, account.UID, payload, body)
 	}
 	req.Header.Set("Accept-Encoding", "identity")
-	timer := time.AfterFunc(60*time.Second, func() { cancel(errHeader) })
+	if realm == "raccoon" {
+		// Raccoon ingress closes idle keep-alive connections after ~10s; reusing a
+		// half-open connection stalls POST requests until the header timeout (504).
+		req.Close = true
+	}
+	headerTimeout := time.Duration(defaultHeaderTimeoutSeconds) * time.Second
+	idleTimeout := time.Duration(defaultIdleTimeoutSeconds) * time.Second
+	bodyTimeout := time.Duration(defaultBodyTimeoutSeconds) * time.Second
+	if policy != nil {
+		if policy.Upstream.HeaderSeconds > 0 {
+			headerTimeout = time.Duration(policy.Upstream.HeaderSeconds * float64(time.Second))
+		}
+		if policy.Upstream.IdleSeconds > 0 {
+			idleTimeout = time.Duration(policy.Upstream.IdleSeconds * float64(time.Second))
+		}
+		if policy.Upstream.BodySeconds > 0 {
+			bodyTimeout = time.Duration(policy.Upstream.BodySeconds * float64(time.Second))
+		}
+	}
+	timer := time.AfterFunc(headerTimeout, func() { cancel(errHeader) })
+	headerStarted := time.Now()
 	res, err := g.upstream.RoundTrip(g.trace(req))
 	timer.Stop()
+	if err == nil && g.deep != nil && g.deep.pool != nil && account.UID != "" {
+		switch res.StatusCode {
+		case http.StatusOK:
+			g.deep.pool.ObserveHeaders(account.UID, time.Since(headerStarted))
+		case http.StatusTooManyRequests:
+			if delay := upstreamRetryAfter(res.Header.Get("Retry-After"), time.Now()); delay > 0 {
+				g.deep.pool.RetryAfter(account.UID, model, delay)
+			}
+		}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, providerTimeoutStatus(ctx), errors.New("provider request interrupted")
@@ -124,22 +207,40 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		status = res.StatusCode
+		deadline := time.AfterFunc(3*time.Second, func() { cancel(errBody) })
+		rawErrBody, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+		deadline.Stop()
 		if realm == "codearts" && route != "embeddings" && (status == 400 || status == 403) {
-			deadline := time.AfterFunc(3*time.Second, func() { cancel(errBody) })
-			obj, readErr := providerJSON(io.LimitReader(res.Body, 64<<10))
-			deadline.Stop()
-			if readErr == nil && codeArtsBlocked(obj) {
+			var obj providerObject
+			if json.Unmarshal(rawErrBody, &obj) == nil && codeArtsBlocked(obj) {
 				return nil, http.StatusForbidden, errContentBlocked
 			}
+		}
+		errCode, errMsg := parseProviderError(rawErrBody)
+		logSnippet := errMsg
+		if logSnippet == "" {
+			logSnippet = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(string(rawErrBody)))
+			if len(logSnippet) > 220 {
+				logSnippet = logSnippet[:220] + "..."
+			}
+		}
+		if logSnippet != "" {
+			log.Printf("Go provider %s HTTP %d (uid=%s model=%s): %s", realm, status, account.UID, model, logSnippet)
+		}
+		if realm == "raccoon" && (errCode == "200109" || strings.Contains(string(rawErrBody), "200109")) && g.deep != nil && g.deep.pool != nil {
+			g.deep.pool.CooldownAccount(account.UID, 2*time.Hour)
 		}
 		if status < 400 || status > 599 {
 			status = 502
 		}
-		return nil, status, errors.New("provider rejected request")
+		if errCode == "" && errMsg == "" {
+			return nil, status, errors.New("provider rejected request")
+		}
+		return nil, status, &providerHTTPError{status: status, code: errCode, message: errMsg}
 	}
-	var src io.Reader = idleReader{res.Body, 180 * time.Second, cancel}
+	var src io.Reader = idleReader{res.Body, idleTimeout, cancel}
 	if !stream {
-		deadline := time.AfterFunc(180*time.Second, func() { cancel(errBody) })
+		deadline := time.AfterFunc(bodyTimeout, func() { cancel(errBody) })
 		defer deadline.Stop()
 		src = io.LimitReader(src, 32<<20)
 	}

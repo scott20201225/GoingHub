@@ -65,9 +65,53 @@ type Account struct {
 	Headers     map[string]string `json:"headers"`
 	Enabled     bool              `json:"enabled"`
 	Models      []string          `json:"models"`
-	Priority    int               `json:"priority"`
-	Expires     int64             `json:"expires"`
-	Weight      int               `json:"weight,omitempty"`
+	Priority      int               `json:"priority"`
+	Expires       int64             `json:"expires"`
+	Weight        int               `json:"weight,omitempty"`
+	MaxConcurrent int               `json:"max_concurrent,omitempty"`
+}
+
+// CooldownError indicates every non-expired candidate account is currently in cooldown.
+type CooldownError struct {
+	RetryAfter time.Duration
+}
+
+func (e *CooldownError) Error() string {
+	return "all eligible accounts are cooling down"
+}
+
+func effectiveAccountLimit(global, account int) int {
+	if global > 0 && account > 0 {
+		return min(global, account)
+	}
+	if global > 0 {
+		return global
+	}
+	return account
+}
+
+func (p *Pool) allCooling(accounts []Account, in Input, id sessionID, limit int, now time.Time) bool {
+	seen := false
+	for i := range accounts {
+		a := &accounts[i]
+		if a.Expires != 0 && a.Expires <= now.Unix() {
+			continue
+		}
+		if a.Guard != nil {
+			if ready, _ := p.creditReady(a, creditInput(in, id), now); !ready {
+				return false
+			}
+		}
+		accLimit := effectiveAccountLimit(limit, a.MaxConcurrent)
+		if accLimit > 0 && p.accounts[a.UID] >= accLimit {
+			return false
+		}
+		if !p.holdUntil(a.UID, in.Model).After(now) {
+			return false
+		}
+		seen = true
+	}
+	return seen
 }
 
 // Pool is shared across config revisions. Counters live under stable IDs,
@@ -392,7 +436,8 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 			}
 		}
 		eligible = true
-		if limit > 0 && p.accounts[a.UID] >= limit {
+		accLimit := effectiveAccountLimit(limit, a.MaxConcurrent)
+		if accLimit > 0 && p.accounts[a.UID] >= accLimit {
 			continue
 		}
 		until := p.holdUntil(a.UID, in.Model)
@@ -588,6 +633,7 @@ reload:
 				p.mu.Unlock()
 				return nil, http.StatusServiceUnavailable, errors.New("no eligible account")
 			}
+			coolingOnly := selected == nil && capacity && wake > 0 && p.allCooling(accounts, in, id, cfg.AccountLimit, now)
 			if selected != nil && available {
 				a := *selected
 				if queued {
@@ -618,6 +664,9 @@ reload:
 			remaining := time.Until(deadline)
 			if remaining <= 0 {
 				return nil, http.StatusTooManyRequests, errors.New("dispatch capacity unavailable")
+			}
+			if coolingOnly && wake > remaining {
+				return nil, http.StatusTooManyRequests, &CooldownError{RetryAfter: wake}
 			}
 			if wake > 0 && wake < remaining {
 				remaining = wake

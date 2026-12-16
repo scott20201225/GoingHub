@@ -871,11 +871,7 @@ DEGRADE_COOLDOWN_MAX = 7200.0   # ... doubling up to 2 hours
 # 账号一旦命中就持久化为禁用，只有操作者在面板手动启用才重新入池。
 RESTRICTED_ACCOUNT_COOLDOWN = 0.0
 
-# 临期积分优先的权重放大系数。_expiry_weight() 算出的乘积（紧迫度 × 剩余量，
-# 约 1.0–5.5）乘上它再取整，让相邻档位之间留出足够的分辨率：不放大时
-# round() 会把一整段天数压成同一个整数，权重就失去区分度（实测生产池 110 个
-# 账号权重全部相同，退化成纯轮询）。取 10 表示最急的账号大约拿到最不急的
-# 5 倍流量，而不是独占。
+# Retain tenths of the log score before rounding for smooth weighted rotation.
 EXPIRY_WEIGHT_SCALE = 10.0
 
 
@@ -1986,12 +1982,7 @@ class Account(object):
 
         The companion of `soonest_expiring_days()`: that one says *when* the
         first package lapses, this one says *how much* is still unspent in it.
-        Both come from the same package, so the weight in `_expiry_weight()`
-        multiplies urgency by the amount actually at risk of being wasted.
-
-        None when nothing can be said - no credit data, no package with a
-        usable remainder, or no end date - which keeps an unjudgeable account
-        on weight 1 instead of guessing.
+        Scheduling separately scores all live packages in the window.
         """
         credits = self.credits
         if not isinstance(credits, dict):
@@ -5947,29 +5938,21 @@ class AccountPool(object):
         return picked
 
     def _expiry_weight(self, account):
-        """How much of the window's traffic this account should take.
-
-        Linear in how much of the window is left: an account whose soonest
-        package lapses in one hour inside a one-day window is worth ~24x the
-        traffic of one that lapses at the far edge. The old 1.0-2.0 urgency
-        saturated almost immediately and collapsed the preference into a plain
-        rotation. The amount factor still nudges accounts holding more credits.
-
-        Both the window and the resulting weight are capped: 30 days keeps a
-        typo from flattening the preference, and a 20:1 ceiling keeps one
-        near-lapse account from taking literally everything (that burst is what
-        gets upstreams to 429).
-        """
+        """Score all funded packages in the window, keeping the fade band outside."""
         try:
             window_days = float(account.expiring_window_days or 0)
         except (TypeError, ValueError):
             window_days = 0.0
         window_days = max(0.0, min(30.0, window_days))
-        info = account.soonest_expiring_info()
-        if info is None or window_days <= 0:
-            return 1
-        seconds, remain = info
         window_sec = window_days * 86400.0
+        if window_sec <= 0:
+            return 1
+        seconds = math.inf
+        risk = 0.0
+        for left, remain in account.live_expiring_packages():
+            seconds = min(seconds, left)
+            if left <= window_sec:
+                risk += remain * math.sqrt(window_sec / max(60.0, left))
         if seconds > window_sec:
             # Fade band: weight slides 2.0 -> 1.0 across the 10%..20% buffer, so
             # an account that just left the window keeps a small share instead of
@@ -5979,14 +5962,11 @@ class AccountPool(object):
                 return 1
             position = (seconds - window_sec) / span
             return 1.0 + (1.0 - position)
-        amount = 1.0 + math.log10(1.0 + float(remain)) if remain and remain > 0 else 1.0
-        # 开方而不是线性：线性在「所有账号都只剩 0.1 天」时会把权重全部顶到
-        # 上限、区分度消失（生产池实测形态）；开方后 1h vs 20h 仍有 ~4x，
-        # 且极端值更容易落在 100 以内。
-        urgency = min(200.0, math.sqrt((window_days * 86400.0) / max(60.0, float(seconds))))
-        # 上限只挡极端（<1 分钟）的情况；压得太低会把「同一天到期、剩余量不同」
-        # 的区分度也一起压平（生产池实测 110 个账号 days_left 全相同）。
-        return max(1, int(round(min(100.0, urgency * amount))))
+
+        # Match Go creditSchedule. Preserve urgency even after compressing large balances.
+        bonus = 2 * math.log10(max(1.0, window_sec / max(60.0, seconds)))
+        score = 1 + math.log10(1 + risk) + bonus
+        return int(min(100, EXPIRY_WEIGHT_SCALE * score + 0.5))
 
     def _pick_remaining_first(self, snapshot, exclude, model):
         """剩余估算接近耗尽的 (账号, 模型) 优先接单，或 None（没有可交的）。

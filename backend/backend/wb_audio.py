@@ -97,6 +97,33 @@ def normalize_tts_request(payload):
     return body, fmt
 
 
+TTS_STREAM_FORMATS = ("audio", "sse")
+
+
+def normalize_tts_stream_format(payload):
+    """Validate ``stream_format`` and return it, defaulting to OpenAI's ``audio``.
+
+    The field is the one the OpenAI speech endpoint documents; ``stream`` is
+    not part of that API and is deliberately not accepted, so a client cannot
+    believe it asked for streaming and be silently answered with a whole file.
+    ``sse`` is a valid OpenAI value this gateway does not implement yet, so it
+    is refused with a message that says so rather than downgraded quietly.
+    """
+    if not isinstance(payload, dict):
+        raise AudioError(400, "invalid_body", "request body must be an object")
+    value = _clean_text(payload.get("stream_format") or "audio",
+                        "stream_format", required=False).lower()
+    if value not in TTS_STREAM_FORMATS:
+        raise AudioError(
+            400, "unsupported_stream_format",
+            "stream_format must be audio or sse")
+    if value == "sse":
+        raise AudioError(
+            400, "unsupported_stream_format",
+            "stream_format sse is not implemented by this gateway; use audio")
+    return value
+
+
 def tts_headers(account, exact_headers=None):
     """Headers for the TTS endpoint.
 
@@ -198,36 +225,78 @@ def pcm_to_wav(pcm, sample_rate=TTS_SAMPLE_RATE, channels=TTS_CHANNELS,
     return header + pcm
 
 
+def _tts_frame_pcm(obj):
+    """The PCM bytes one SSE frame carries, or None when it carries none.
+
+    Raises AudioError for an upstream error frame or undecodable audio, so a
+    caller that only wants the bytes still sees the same failures.
+    """
+    message, code = upstream_error_message(obj)
+    if obj.get("type") == "error" or obj.get("error"):
+        raise AudioError(
+            502 if not is_request_error(code, message) else 400,
+            code or "tts_upstream_error",
+            message or "TTS upstream returned an error",
+            "server_error" if not is_request_error(code, message)
+            else "invalid_request_error",
+        )
+    if obj.get("type") != "speech.audio.delta":
+        return None
+    data = obj.get("audio", {}).get("data") if isinstance(obj.get("audio"), dict) else None
+    if not data and isinstance(obj.get("data"), dict):
+        data = obj["data"].get("audio")
+    if not data:
+        data = obj.get("audio")
+    if isinstance(data, str) and data:
+        try:
+            return base64.b64decode(data, validate=True)
+        except Exception:
+            raise AudioError(502, "invalid_tts_audio",
+                             "TTS upstream returned invalid base64 audio",
+                             "server_error")
+    return None
+
+
+def iter_tts_pcm(source):
+    """Yield the PCM of an upstream SSE stream as it is generated.
+
+    The buffered ``collect_tts_pcm`` below waits for the whole clip, so a
+    client that wants to start playing on the first samples cannot: this
+    generator hands every delta over the moment it is decoded. The failure
+    boundaries are the same as the buffered reader's -- an error frame, a
+    stream that ends before ``speech.audio.done``, and a stream that carries
+    no audio at all all raise the same AudioError -- they only surface later,
+    when the caller asks for the next chunk.
+    """
+    emitted = False
+    done = False
+    for obj in iter_sse_json(source):
+        pcm = _tts_frame_pcm(obj)
+        if pcm:
+            emitted = True
+            yield pcm
+        if obj.get("type") == "speech.audio.done":
+            done = True
+            break
+    if not emitted:
+        raise AudioError(502, "empty_tts_audio",
+                         "TTS upstream returned no audio data",
+                         "server_error")
+    if not done:
+        raise AudioError(502, "tts_stream_truncated",
+                         "TTS upstream closed before speech.audio.done",
+                         "server_error")
+
+
 def collect_tts_pcm(source):
     """Read the upstream SSE stream and return the concatenated PCM bytes."""
     chunks = []
     done = False
     for obj in iter_sse_json(source):
-        message, code = upstream_error_message(obj)
-        if obj.get("type") == "error" or obj.get("error"):
-            raise AudioError(
-                502 if not is_request_error(code, message) else 400,
-                code or "tts_upstream_error",
-                message or "TTS upstream returned an error",
-                "server_error" if not is_request_error(code, message)
-                else "invalid_request_error",
-            )
-        event_type = obj.get("type")
-        if event_type not in ("speech.audio.delta", "speech.audio.done"):
-            continue
-        data = obj.get("audio", {}).get("data") if isinstance(obj.get("audio"), dict) else None
-        if not data and isinstance(obj.get("data"), dict):
-            data = obj["data"].get("audio")
-        if not data:
-            data = obj.get("audio")
-        if isinstance(data, str) and data:
-            try:
-                chunks.append(base64.b64decode(data, validate=True))
-            except Exception:
-                raise AudioError(502, "invalid_tts_audio",
-                                 "TTS upstream returned invalid base64 audio",
-                                 "server_error")
-        if event_type == "speech.audio.done":
+        pcm = _tts_frame_pcm(obj)
+        if pcm:
+            chunks.append(pcm)
+        if obj.get("type") == "speech.audio.done":
             done = True
             break
     pcm = b"".join(chunks)

@@ -195,8 +195,8 @@ class RequestAuth:
             return True
         if os.environ.get("WB_PANEL_LOOPBACK_OPEN", "").strip().lower() in ("1", "on", "true", "yes"):
             path = self.path.split("?", 1)[0]
-            catalog = self.command == "GET" and path in (
-                "/models", "/v1/models", "/v1/media/models", "/v1/media/tasks", "/v1/balance-summary")
+            catalog = (self.command == "GET" and path in (
+                "/models", "/v1/models", "/v1/media/models", "/v1/media/tasks", "/v1/balance-summary")) or path == "/realm"
             if (self._is_panel_route(path) or catalog) and self._panel_ok():
                 return True
         # Say how a key must be presented, so a key that merely looks identical

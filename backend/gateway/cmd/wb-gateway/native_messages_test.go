@@ -175,6 +175,10 @@ func TestMessagesUsageAliases(t *testing.T) {
 		t.Fatal(u)
 	}
 	raw["prompt_cache_hit_tokens"] = 0.0
+	if u := msgUsage(raw); u["cache_read_input_tokens"] != 6 || u["input_tokens"] != 0 {
+		t.Fatal(u)
+	}
+	raw["cached_tokens"] = 0.0
 	if msgUsage(raw)["input_tokens"] != 5 {
 		t.Fatal(msgUsage(raw))
 	}

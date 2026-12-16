@@ -1,15 +1,28 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"maps"
 	"strings"
 )
 
-// Keep the caller's original definitions for Responses metadata. A duplicate
-// bare name is ambiguous on the Chat wire and is rejected by protocolTools.
-func protocolExpandTools(raw []any) ([]any, protocolObject, error) {
-	var flat []any
-	names := protocolObject{}
+type protocolToolIdentity struct {
+	name, namespace string
+}
+
+type protocolToolDefinition struct {
+	body      protocolObject
+	namespace string
+}
+
+type protocolToolNames struct {
+	byIdentity map[protocolToolIdentity]string
+	byWire     map[string]protocolToolIdentity
+}
+
+func protocolExpandTools(raw []any) ([]protocolToolDefinition, error) {
+	var flat []protocolToolDefinition
 	var walk func([]any, string, int) error
 	walk = func(items []any, parent string, depth int) error {
 		if depth > 8 {
@@ -51,46 +64,107 @@ func protocolExpandTools(raw []any) ([]any, protocolObject, error) {
 						m["parameters"] = m["input_schema"]
 					}
 				}
-				childName := strings.TrimSpace(chatString(src["name"]))
-				if !protocolToolName.MatchString(childName) {
+				if !protocolToolName.MatchString(strings.TrimSpace(chatString(src["name"]))) {
 					return errProtocolTool
 				}
-				names[childName] = parent
 			}
-			flat = append(flat, m)
+			flat = append(flat, protocolToolDefinition{body: m, namespace: parent})
 		}
 		return nil
 	}
 	err := walk(raw, "", 0)
-	return flat, names, err
+	return flat, err
 }
 
-// Only restore prefixes that match a declared namespace exactly.
-func protocolResolveTool(name string, names protocolObject) (string, string) {
-	if ns, ok := names[name].(string); ok {
-		return name, ns
+func protocolResponseToolNames(definitions []protocolToolDefinition) (*protocolToolNames, error) {
+	counts := make(map[string]int)
+	names := &protocolToolNames{
+		byIdentity: make(map[protocolToolIdentity]string),
+		byWire:     make(map[string]protocolToolIdentity),
+	}
+	for _, def := range definitions {
+		if def.namespace == "" && isResponsesServerWebSearch(def.body["type"]) {
+			continue
+		}
+		src := chatMap(def.body["function"])
+		if src == nil {
+			src = def.body
+		}
+		name := strings.TrimSpace(chatString(src["name"]))
+		id := protocolToolIdentity{name, def.namespace}
+		if _, exists := names.byIdentity[id]; exists || !protocolToolName.MatchString(name) {
+			return nil, errProtocolTool
+		}
+		names.byIdentity[id] = name
+		counts[name]++
+	}
+	// Reserve every bare name before generating aliases, including names that
+	// will only be used as qualified references by the client.
+	for id, wire := range names.byIdentity {
+		if counts[id.name] == 1 || id.namespace == "" {
+			names.byWire[wire] = id
+		}
+	}
+	for id := range names.byIdentity {
+		if counts[id.name] == 1 || id.namespace == "" {
+			continue
+		}
+		for attempt := 0; ; attempt++ {
+			digest := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", id.namespace, id.name, attempt)))
+			prefix := id.name
+			if len(prefix) > 46 {
+				prefix = prefix[:46]
+			}
+			wire := fmt.Sprintf("%s__%x", prefix, digest[:8])
+			if _, used := names.byWire[wire]; used || counts[wire] != 0 {
+				continue
+			}
+			names.byWire[wire] = id
+			names.byIdentity[id] = wire
+			break
+		}
+	}
+	return names, nil
+}
+
+// Accept the wire name and the legacy qualified spellings when they identify
+// a declared tool. An explicit namespace disambiguates a bare tool name.
+func (names *protocolToolNames) resolve(name, namespace string) (string, protocolToolIdentity) {
+	unknown := protocolToolIdentity{name: name}
+	if names == nil {
+		return name, unknown
+	}
+	if namespace != "" {
+		id := protocolToolIdentity{name, namespace}
+		if wire, ok := names.byIdentity[id]; ok {
+			return wire, id
+		}
+	}
+	if id, ok := names.byWire[name]; ok {
+		return name, id
 	}
 	// Look up only candidate suffixes; avoid scanning the full catalog on
 	// every tool history item. Reject ambiguous qualified spellings.
-	if len(names) == 0 || len(name) > 8*66+64 {
-		return name, ""
+	if len(name) > 9*66+64 {
+		return name, unknown
 	}
 	qualified := strings.ReplaceAll(name, "::", "__")
-	var matched, namespace string
+	var matched string
+	var identity protocolToolIdentity
 	for i := 1; i+2 < len(qualified); i++ {
 		if qualified[i:i+2] != "__" {
 			continue
 		}
-		bare := qualified[i+2:]
-		if ns, ok := names[bare].(string); ok && ns == qualified[:i] {
+		id := protocolToolIdentity{qualified[i+2:], qualified[:i]}
+		if wire, ok := names.byIdentity[id]; ok {
 			if matched != "" {
-				return name, ""
+				return name, unknown
 			}
-			matched, namespace = bare, ns
+			matched, identity = wire, id
 		}
 	}
 	if matched != "" {
-		return matched, namespace
+		return matched, identity
 	}
-	return name, ""
+	return name, unknown
 }

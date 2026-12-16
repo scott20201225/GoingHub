@@ -199,24 +199,53 @@ class Upgrade(unittest.TestCase):
             self.a, self.u = Path(a), Path(u)
             self.db = self.u / "ledger.sqlite3"
             route = "/settings/gateway"
+            def identity():
+                settings = json.loads((self.a / "settings.json").read_text(encoding="utf8"))
+                accounts = [json.loads(path.read_text(encoding="utf8")) for path in sorted(self.a.glob("mock-cn-acct-*.json"))]
+                self.assertEqual(len(accounts), 2)
+                return (settings["api_keys"], settings["usage_storage"], settings["upstream"],
+                        [(account["uid"], account["accessToken"], account["enabled"]) for account in accounts])
+
+            def history():
+                with closing(sqlite3.connect(self.db.as_uri() + "?mode=ro", uri=True)) as db:
+                    self.assertEqual(db.execute("PRAGMA quick_check").fetchone(), ("ok",))
+                    return db.execute("SELECT id,account,model,total_tokens,credit,raw FROM events ORDER BY id").fetchall()
+
+            original = identity()
             with self.server(env):
                 headers = self.login("go")
+                self.assertEqual(request(self, "/settings", headers=headers)[1]["gateway_runtime_engine"], "go")
                 import wb_update_portable as portable
                 version = portable._served_version(BACKEND / "wb_proxy.py")
                 self.assertTrue(version)
                 self.assertTrue(portable.wait_health(self.port, timeout=3, expect_version=version))
                 self.assertTrue(request(self, route, headers=headers)[1]["upgrade"]["backup"])
                 self.assertEqual(request(self, auto.CHAT_PATH, auto.CHAT, auto.AUTH)[0], 200)
+                first = history()
+                self.assertEqual(len(first), 1)
+                self.assertGreater(first[0][3], 0)
                 code, data = request(self, route+"/next-engine", {"engine": "python"}, headers)
                 self.assertEqual(code, 200, data)
                 self.assertTrue(data["switching"])
                 headers = self.login("python")
+                self.assertEqual(request(self, "/settings", headers=headers)[1]["gateway_runtime_engine"], "python")
+                self.assertEqual(identity(), original)
+                self.assertEqual(history(), first)
                 self.assertEqual(request(self, route, headers=headers)[1]["upgrade"]["reason"], "rollback")
                 self.assertEqual(request(self, auto.CHAT_PATH, auto.CHAT, auto.AUTH)[0], 200)
-                self.assertEqual(request(self, route+"/next-engine", {"engine": "go"}, headers)[0], 200)
+                code, data = request(self, route+"/next-engine", {"engine": "go"}, headers)
+                self.assertEqual(code, 200, data)
+                self.assertTrue(data["restart_required"])
+            second = history()
+            self.assertEqual(len(second), 2)
+            self.assertEqual(second[:1], first)
             with self.server(env):
                 self.login("go")
+                self.assertEqual(identity(), original)
+                self.assertEqual(history(), second)
                 self.assertEqual(request(self, auto.CHAT_PATH, auto.CHAT, auto.AUTH)[0], 200)
+            self.assertEqual(history()[:2], second)
+            self.assertEqual(identity(), original)
             with closing(sqlite3.connect(self.db)) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM events").fetchone()[0], 3)
                 self.assertEqual(db.execute("SELECT count(*) FROM extra WHERE name IN "

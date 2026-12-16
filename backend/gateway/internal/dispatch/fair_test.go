@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -169,5 +170,56 @@ func TestThrottleSingleWindow(t *testing.T) {
 	acquire(t, p, cfg, in, nil, 200).Release(429)
 	if p.cooldown[target].Sub(now) != 2*time.Minute {
 		t.Fatal("late success reset a newer throttle")
+	}
+}
+
+func TestAccountMaxConcurrentCap(t *testing.T) {
+	cfg, in := fixture()
+	cfg.AccountLimit = 0
+	cfg.WaitMS = 50
+	cfg.Accounts = cfg.Accounts[:1]
+	cfg.Accounts[0].MaxConcurrent = 2
+	p := New()
+	a := acquire(t, p, cfg, in, nil, 200)
+	b := acquire(t, p, cfg, in, nil, 200)
+	defer a.Release(200)
+	defer b.Release(200)
+	_, code, err := p.AcquireLive(context.Background(), func() (Config, Input, error) { return cfg, in, nil }, nil)
+	if code != 429 || err == nil {
+		t.Fatalf("expected 429 under per-account MaxConcurrent=2, got code=%d err=%v", code, err)
+	}
+}
+
+func TestAllCoolingFastFail(t *testing.T) {
+	cfg, in := fixture()
+	cfg.WaitMS = 5000
+	p := New()
+	now := time.Unix(1800000000, 0)
+	p.now = func() time.Time { return now }
+	p.CooldownAccount("a", 2*time.Hour)
+	p.CooldownAccount("b", 2*time.Hour)
+	start := time.Now()
+	_, code, err := p.AcquireLive(context.Background(), func() (Config, Input, error) { return cfg, in, nil }, nil)
+	elapsed := time.Since(start)
+	var coolErr *CooldownError
+	if code != 429 || !errors.As(err, &coolErr) || coolErr.RetryAfter < time.Hour || elapsed > time.Second {
+		t.Fatalf("expected fast 429 CooldownError, got code=%d err=%v elapsed=%v", code, err, elapsed)
+	}
+}
+
+func TestCooldownAccountAppliesAcrossModels(t *testing.T) {
+	cfg, in := fixture()
+	cfg.WaitMS = 10
+	cfg.Accounts = cfg.Accounts[:1]
+	cfg.Accounts[0].Models = []string{"demo/one", "demo/two"}
+	p := New()
+	now := time.Unix(1800000000, 0)
+	p.now = func() time.Time { return now }
+	p.CooldownAccount("a", 2*time.Hour)
+	in.Model = "demo/two"
+	_, code, err := p.AcquireLive(context.Background(), func() (Config, Input, error) { return cfg, in, nil }, nil)
+	var coolErr *CooldownError
+	if code != 429 || !errors.As(err, &coolErr) {
+		t.Fatalf("expected CooldownError across models, got code=%d err=%v", code, err)
 	}
 }

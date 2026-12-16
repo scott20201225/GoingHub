@@ -176,6 +176,7 @@ wb_modelsdev.py
 wb_pricing.py
 wb_probes.py
 wb_prompt.py
+wb_provider_catalog.py
 wb_realm_fallback.py
 wb_proxy.py
 wb_quota_scan.py
@@ -189,6 +190,7 @@ wb_tasks.py
 wb_board_rollups.py
 wb_ledger.py
 wb_credit_cost.py
+wb_credit_sync.py
 wb_usage_io.py
 wb_usage_sqlite.py
 wb_usage_board.py
@@ -223,6 +225,7 @@ wb_webgateway/providers/local_engines.py
 wb_webgateway/providers/local_http.py
 wb_webgateway/providers/workbuddy.py
 
+web/go-policies.js
 web/kernel.css
 web/kernel.html
 web/kernel.js

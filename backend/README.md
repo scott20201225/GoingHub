@@ -49,7 +49,17 @@ This project is for protocol research and personal use only. Prefer the official
 
 ---
 
+## 活跃账号余额自动刷新
+
+设置环境变量 `WB_CREDIT_AUTO_SYNC=1` 并重启，可为有新请求的账号自动刷新余额。默认关闭。通常在请求结束 15 秒后刷新，同一账号至少间隔 60 秒，小浣熊默认 90 秒。CodeArts 和小浣熊缺少单次积分时，近期请求中的 ≈ 为余额差值按用量分摊的估算。其他客户端并发使用同一账号会影响估算，请以上游账单为准。
+
 ## Go 内核无法使用时，如何回退
+
+升级到测试版 4 后，使用任一内核首次进入面板都要重新确认一次，包括在测试版 3 已经确认过的浏览器。弹窗会检测实际运行的内核，单独提示下次启动的选择。检测失败时请点击「重新检测」。选择继续当前内核无需重启，查看独立项目不会关闭选择框。
+
+当前两个仓库同步维护内核及面板。首次登录时，面板检测正在运行的内核，单独显示下次启动选择。检测超时可重试。使用模拟数据测试时，Go 可直接回退到 v2.6.1，无需先切换到 Python。回退前请停服并完整备份。
+
+使用统一启动器且未锁定内核时，在「设置 → 网关内核」中可以来回切换。Go 切换到 Python 会等待在途请求结束并自动重启。Python 切回 Go 需保存选择后重启启动器或容器。切换沿用当前账号、配置和 SQLite 账本，建议操作前做一次全量备份。若有未决结算，请先核对账本。
 
 **如果升级后无法启动，或常用客户端在 Go 下反复报错，优先试用当前版本的 Python 内核。** 如果仍然无法使用，建议先退回 [**v2.6.1**](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.6.1)。此前一直稳定使用 2.4 系列的用户，也可以选择 [**v2.4.1**](https://github.com/niyouqianma/workbuddy2api-hub/releases/tag/v2.4.1)。
 
@@ -382,7 +392,7 @@ python -X utf8 tests/run_all.py            # 全部套件
 python -X utf8 tests/run_all.py realm      # 只跑名字里含 realm 的
 ```
 
-- 383 个套件：289 个 Python + 94 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
+- 384 个套件：290 个 Python + 94 个 JS；JS 需要 PATH 上有 `node`，缺失时会跳过并提示。
 - `tests/_mobile_check.py` 是独立的 Playwright 手机/桌面布局检查器（需自行安装 Playwright），按需手动运行，不在上面的套件集里。
 - `tests/_visual_recent.py` 是同一类手动检查器：用合成 fixture 起一份 1480 宽的「请求列表」，验证失败徽章点开的详情弹窗、四个过滤下拉真的把参数发到 `/usage/recent`，并把列表 / 弹窗 / 筛选条截图写到系统临时目录的 `wb-visual-recent/`。
 - CI（`.github/workflows/tests.yml`）跑同一条命令：Ubuntu 上 python 3.9 与 3.12（3.9 是本项目声称的最低版本），Windows 上 python 3.12；推送 `v*` tag 时额外断言 **tag == 源码版本**（`-ci` 演练 tag 豁免）。

@@ -261,6 +261,26 @@ data: [DONE]
 	if err != nil || bytes.Count(live.Bytes(), []byte("\n\n")) != 1 || bytes.Count(res.Final, []byte(`"usage":`)) != 1 || res.Usage["cache_read_input_tokens"] != float64(3) {
 		t.Fatalf("%v %s %s", err, live.String(), res.Final)
 	}
+	for _, tc := range []struct {
+		raw  string
+		want int
+	}{
+		{`{"prompt_tokens_details":{"cached_tokens":8},"prompt_cache_hit_tokens":9,"completion_tokens_details":{"cached_tokens":0}}`, 8},
+		{`{"prompt_cache_hit_tokens":0,"cache_read_input_tokens":"7","cached_tokens":6}`, 7},
+		{`{"cached_tokens":0,"input_tokens_details":{"cached_tokens":"3"},"completion_tokens_details":{"cached_tokens":5}}`, 3},
+		{`{"cached_tokens":-1,"completion_tokens_details":{"cached_tokens":5}}`, 5},
+		{`{"cached_tokens":"NaN","prompt_cache_write_tokens":4}`, 0},
+	} {
+		u := chatTestObject(t, []byte(tc.raw))
+		if msgUsage(u)["cache_read_input_tokens"] != tc.want || chatMap(responseUsage(u)["input_tokens_details"])["cached_tokens"] != float64(tc.want) {
+			t.Fatalf("cache alias mismatch for %s", tc.raw)
+		}
+	}
+	partial := map[string]any{"prompt_tokens": 484040.0, "completion_tokens": 2.0, "cached_tokens": 483840.0, "credit": 0.72}
+	got := estimateChatUsage(partial, chatTokenEstimate{other: 2}, chatTokenEstimate{})
+	if got["total_tokens"] != 484042.0 || chatCachedTokens(got) != 483840 || got["credit"] != 0.72 {
+		t.Fatalf("partial usage lost during estimation: %v", got)
+	}
 }
 
 func TestNativeToolErrorUsage(t *testing.T) {
@@ -515,7 +535,7 @@ func TestDeepRequestAbortFinishSettlesWithoutBlocking(t *testing.T) {
 					io.WriteString(w, tc.first)
 					return
 				}
-				io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7,\"credit\":0.01}}\n\ndata: [DONE]\n\n")
+				io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":33046,\"completion_tokens\":2,\"total_tokens\":33048,\"credit\":0.07,\"cached_tokens\":32768,\"completion_tokens_details\":{\"cached_tokens\":0}}}\n\ndata: [DONE]\n\n")
 			}))
 			defer server.Close()
 
@@ -604,6 +624,32 @@ func TestDeepRequestAbortFinishSettlesWithoutBlocking(t *testing.T) {
 			g.deepRequest(rec2, req2, "chat")
 			if rec2.Code != 200 || !strings.Contains(rec2.Body.String(), "ok") {
 				t.Fatalf("subsequent normal request failed: code=%d body=%s", rec2.Code, rec2.Body.String())
+			}
+			db, err = sql.Open("sqlite", dbFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var cached, aggregated int64
+			err = db.QueryRow(`SELECT e.cached_tokens, e.credit, e.raw, a.cached_tokens
+                FROM events e JOIN account_totals a USING(account,model)
+                WHERE e.outcome='completed'`).Scan(&cached, &credit, &rawBytes, &aggregated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw = chatTestObject(t, rawBytes)
+			if cached != 32768 || aggregated != cached || raw["cached_tokens"] != float64(cached) || credit != 0.07 {
+				t.Fatalf("cached=%d aggregate=%d credit=%v raw=%v", cached, aggregated, credit, raw)
+			}
+			if !tc.stream {
+				usage := chatMap(chatTestObject(t, rec2.Body.Bytes())["usage"])
+				if usage["cached_tokens"] != float64(cached) || usage["credit"] != credit {
+					t.Fatalf("response and ledger differ: %v", usage)
+				}
+			}
+			// Include both the aborted request (0.42) and the cache hit (0.07).
+			if _, charged, err := g.deep.store.Quota("key", 0); err != nil || charged != 0.49 {
+				t.Fatalf("quota credit=%v err=%v", charged, err)
 			}
 			if calls.Load() != 2 {
 				t.Fatalf("expected 2 upstream calls, got %d", calls.Load())

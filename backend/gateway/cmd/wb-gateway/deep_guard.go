@@ -50,15 +50,23 @@ const (
 // account models lazily, and a fresh process has an empty catalogue until the
 // first refresh). Exact ids come first; the base name is a fallback.
 var knownContextWindows = map[string]int{
-	"deepseek-v4.1-flash-1017": 1_048_576,
-	"deepseek-v4.1-flash":      1_000_000,
-	"glm-5.3":                  128_000,
-	"glm-5.3-flash":            128_000,
-	"glm-5.2":                  128_000,
-	"kimi-k3":                  256_000,
-	"kimi-k3.1-pro":            256_000,
-	"openpangu-2.0-flash":      128_000,
-	"openpangu-2.0-pro":        128_000,
+	"deepseek-v4.1-flash-1017":    1_048_576,
+	"deepseek-v4.1-flash":         1_000_000,
+	"glm-5.3":                     128_000,
+	"glm-5.3-flash":               128_000,
+	"glm-5.2":                     128_000,
+	"kimi-k3":                     256_000,
+	"kimi-k3.1-pro":               256_000,
+	"openpangu-2.0-flash":         128_000,
+	"openpangu-2.0-pro":           128_000,
+	"openpangu-2.1-pro":           131_072,
+	"sn-deepseek-v4-1-flash-1214": 1_000_000,
+	"sn-deepseek-v4-1-flash-1017": 1_000_000,
+	"sn-qwen4-max":                262_144,
+	"sn-sensenova-6-9-flash":      262_144,
+	"sn-glm-5-3":                  128_000,
+	"sn-kimi-k3-1-pro":            262_144,
+	"sn-minimax-m4":               1_000_000,
 }
 
 // modelContextLimit resolves the context window for a model on an account.

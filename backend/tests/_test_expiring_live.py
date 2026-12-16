@@ -150,6 +150,26 @@ class WeightTests(unittest.TestCase):
     def weight(self, account):
         return wb_accounts.AccountPool._expiry_weight(None, account)
 
+    def test_tiny_first_package_does_not_hide_later_balance(self):
+        first = (None, 106.96 / 24, 0.11)
+        rest = [(None, 150 / 24, 38.5)] * 12
+        tiny = make_account("tiny", packages(first))
+        many = make_account("many", packages(first, *rest))
+        later = make_account("later", packages((None, 154.96 / 24, 5.65)))
+        self.assertLess(self.weight(tiny), self.weight(later))
+        self.assertGreater(self.weight(many), self.weight(later))
+
+    def test_weight_counts_all_usable_packages_in_window(self):
+        blob = packages((None, 1, 0.11), (None, 4, 462), (None, 4.1, 99999),
+                        (None, 0, 99999), updated_at=time.time() - 1)
+        for flags in ({"status": 3}, {"no_expiry": True}, {"is_expired": True},
+                      {"package_code": "enterprise"}):
+            blob["packages"].append(dict(flags, days_left=1, remain=99999))
+        account = make_account("many", blob, window=4)
+        later = make_account("later", packages((None, 3, 5.65)), window=4)
+        self.assertEqual(self.weight(account), 49)
+        self.assertEqual(self.weight(later), 21)
+
     def test_weight_rises_as_expiry_approaches(self):
         now = time.time()
         one_hour = make_account("h1", packages((fmt(now + 3600), None, 100)), window=1)

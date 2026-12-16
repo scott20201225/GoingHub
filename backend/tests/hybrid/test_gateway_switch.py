@@ -74,6 +74,9 @@ class GatewaySwitch(unittest.TestCase):
             self.assertIs(type(body[field]), bool, field)
         self.assertIsInstance(body["live"], dict)
         self.assertTrue(body["runtime"]["ok"])
+        code, settings = request(gw, "/settings", headers=panel)
+        self.assertEqual(code, 200)
+        self.assertEqual(settings["gateway_runtime_engine"], body["runtime"]["active_engine"])
         self.assertEqual(body["processes"]["python"]["pid"], gw.proc.pid)
         child = body["processes"]["go"]
         if body["running"] == "python":

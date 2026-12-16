@@ -466,6 +466,13 @@ def model_entry(mid, meta, realm=None):
     desc = meta.get("descriptionEn") or meta.get("descriptionZh")
     if desc:
         item["description"] = desc
+    # 面板「备注」列按界面语言取：中英各一份，原 description（英文优先）
+    # 保持不变，老客户端照旧读它。空串不输出，让面板回落成「—」。
+    for key, meta_key in (("description_zh", "descriptionZh"),
+                          ("description_en", "descriptionEn")):
+        value = str(meta.get(meta_key) or "").strip()
+        if value:
+            item[key] = value
     # ---- modality / capability ----
     # disabledMultimodal explicitly turns image input off; absent means allowed.
     vision = bool(meta.get("supportsImages")) and not meta.get("disabledMultimodal")

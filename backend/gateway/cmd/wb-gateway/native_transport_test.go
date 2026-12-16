@@ -99,6 +99,7 @@ func TestTransportSelection(t *testing.T) {
 }
 
 func TestTransportSettlement(t *testing.T) {
+	t.Run("workbuddy-diagnostics", testWorkBuddyDiagnostics)
 	for _, mode := range []string{"lost-ack", "conflict", "truncated", "retry", "same-id", "redirect", "idle", "body", "header"} {
 		t.Run(mode, func(t *testing.T) {
 			var calls, finishes, retries atomic.Int32

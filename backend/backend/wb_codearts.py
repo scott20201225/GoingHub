@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 
 import wb_go_outbound
+import wb_provider_catalog
 import wb_socks5
 
 import wb_settings
@@ -1677,6 +1678,16 @@ def fetch_models(acct, timeout=20.0, auto_claim=True):
     acct.model_benefit = {str(m["id"]).lower(): bool(m.get("benefit"))
                           for m in merged}
     acct.models_fetched_at = time.time()
+    try:
+        routing = [
+            str(m["id"]) for m in merged
+            if not acct.is_benefit(str(m["id"]))
+            and str(m["id"]) not in SEED_BENEFIT_MODELS
+        ]
+        wb_provider_catalog.save_models(
+            acct.pool.folder, acct.uid, routing, now=acct.models_fetched_at)
+    except (OSError, TypeError, ValueError):
+        pass
     return merged
 
 

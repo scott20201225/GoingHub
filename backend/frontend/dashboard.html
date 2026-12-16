@@ -186,18 +186,22 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 /* 网关模型清单：固定列布局 + 百分比列宽 → 占满整行、消除右侧空位；
    单元格 nowrap 防止长模型 ID / 思考档位换行，超长用省略号兜底。 */
 #modelsTable{table-layout:fixed}
-#modelsTable{min-width:980px}
+#modelsTable{min-width:1080px}
 #modelsTable th,#modelsTable td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 消费倍率列可能同时放「倍率」和「Pro Only」两枚胶囊；固定列宽下
    nowrap 会把第二枚裁掉，允许换行只让这一类行变高（#527）。 */
 #modelsTable td.rate-cell{white-space:normal;line-height:1.8}
 #modelsTable td[data-label="思考档位"],
 #modelsTable td[data-label="名称"],
-#modelsTable td[data-label="模型类型"]{white-space:normal;line-height:1.4;word-break:break-word}
+#modelsTable td[data-label="模型类型"],
+#modelsTable td.model-desc-cell{white-space:normal;line-height:1.4;word-break:break-word}
+/* 「备注」列同一格放中英两份说明，按界面语言只显示一份：切语言不重画表格。 */
+html[data-lang="en"] #modelsTable .model-desc-zh{display:none}
+html:not([data-lang="en"]) #modelsTable .model-desc-en{display:none}
 /* 采样参数：放不下时 chips 折行显示完整，不截断 */
 #modelsTable td[data-label="默认采样参数"]{white-space:normal}
 #modelsTable td[data-label="能力"],
-#modelsTable td:nth-child(4){white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.6}
+#modelsTable td:nth-child(5){white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.6}
 /* 「对外名称」列是行内输入框：单元格左右内边距收紧、输入框按 border-box 占满，
    否则 100% 宽 + min-width 会把输入框顶出单元格，被 td 的 ellipsis 裁掉一截。 */
 #modelsTable td.model-map-cell{padding-left:8px;padding-right:8px}
@@ -2651,6 +2655,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "未提供的指标显示为 —。": "Unavailable metrics are shown as —.",
     "Go 原生": "Go native",
     "Go 原生 · 实验性": "Go native · Experimental",
+    "两个项目目前同步维护 Python 和 Go 内核。查看": "Both projects currently maintain Python and Go. See",
     "沿用完整 Python 处理流程，默认模式。": "Default mode. Python handles all requests.",
     "Go 异常退出时自动切回 Python，不重放已发出的请求": "Switch to Python if Go exits unexpectedly. Sent requests are never replayed.",
     "仅保存": "Save only",
@@ -3399,6 +3404,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '出站 TLS 状态': 'Outbound TLS status',
     '语音合成 TTS': 'Text-to-speech (TTS)',
     '语音转写 ASR': 'Speech-to-text (ASR)',
+    '语音合成流式输出': 'Streaming TTS output',
     '语音合成 ': 'TTS ',
     '语音转写 ': 'ASR ',
     '默认 auto：优先使用随包 Go/uTLS 桥，不可用时自动回退 Python/OpenSSL。这里只显示脱敏状态；桥认证密钥、代理凭据和账号 token 不会返回浏览器。': 'Default auto: prefer the bundled Go/uTLS bridge and fall back to Python/OpenSSL when it is unavailable. Only redacted status is shown here; the bridge secret, proxy credentials and account tokens are never sent to the browser.',
@@ -3472,6 +3478,11 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '小浣熊连接正常（': 'Raccoon connection OK (',
     '小浣熊连接失败: ': 'Raccoon connection failed: ',
     '（小浣熊）': '(Raccoon)',
+    '（全部出口）': '(All exits)',
+    '✓ 全部出口合并模型目录': '✓ Merged catalog across all exits',
+    '合并自当前已启用出口的模型目录：国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon），按模型 ID 去重。':
+      'Merged catalog from enabled exits (Global / China / CodeArts / Raccoon), deduplicated by model ID.',
+    '个模型 · 调用时按模型名自动分流到对应出口': 'models · Requests route automatically by model name',
     '保存失败: ': 'Save failed: ',
     '操作失败: ': 'Action failed: ',
     '签到失败: ': 'Check-in failed: ',
@@ -4197,6 +4208,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '槽位还没有填写代理地址': 'The slot has no proxy address yet',
     '模型': 'Model',
     '模型 ID': 'Model ID',
+    'WorkBuddy 模型目录自带的模型说明': 'Model description from the WorkBuddy catalog',
     '对外名称': 'External name',
     '留空 = 用模型 ID': 'Empty = use the model ID',
     '模型价格估算': 'Model price estimate',
@@ -4841,6 +4853,9 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "全局并发已满时，请求最多等待设定的秒数。设为 0 则不排队。": "全域並行已滿時，請求最多等待設定的秒數。設為 0 則不排隊。",
     "保存调度设置": "儲存排程設定",
     "由环境决定": "由環境決定",
+    "（全部出口）": "（全部出口）",
+    "✓ 全部出口合并模型目录": "✓ 全部出口合併模型目錄",
+    "个模型 · 调用时按模型名自动分流到对应出口": "個模型 · 呼叫時按模型名自動分流到對應出口",
     "随可用账号数调整": "隨可用帳號數調整",
     "请输入 1 至 4096 的整数。": "請輸入 1 至 4096 的整數。",
     "可填 0 至 3600 秒，支持小数。": "可填 0 至 3600 秒，支援小數。",
@@ -4938,6 +4953,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "未提供的指标显示为 —。": "未提供的指標顯示為 —。",
     "Go 原生": "Go 原生",
     "Go 原生 · 实验性": "Go 原生 · 實驗性",
+    "两个项目目前同步维护 Python 和 Go 内核。查看": "兩個專案目前同步維護 Python 和 Go 核心。查看",
     "沿用完整 Python 处理流程，默认模式。": "沿用完整 Python 處理流程，預設模式。",
     "Go 异常退出时自动切回 Python，不重放已发出的请求": "Go 意外結束時自動切回 Python，不重送已發出的請求",
     "仅保存": "僅儲存",
@@ -5186,6 +5202,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "暂无请求记录": "暫無請求記錄",
     "语音合成 TTS": "語音合成 TTS",
     "语音转写 ASR": "語音轉寫 ASR",
+    "语音合成流式输出": "語音合成流式輸出",
     "今日已更新，累计与历史计算中": "今日已更新，累計與歷史計算中",
     "正在后台计算用量": "正在背景計算用量",
     "积分换算": "積分換算",
@@ -5359,6 +5376,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "」的全局默认请填 0 或正整数": "」的全域性預設請填 0 或正整數",
     "一键刷新凭证": "一鍵重新整理憑證",
     "上下文窗口": "上下文視窗",
+    "WorkBuddy 模型目录自带的模型说明": "WorkBuddy 模型目錄自帶的模型說明",
     "默认采样参数": "預設取樣參數",
     "上下文缓存命中率": "上下文快取命中率",
     "上游 429": "上游 429",
@@ -5494,6 +5512,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "本次登录出口：": "本次登入出口：",
     "本次登录直连": "本次登入直連",
     "没有空闲的代理槽，本次登录直连": "沒有空閒的代理槽，本次登入直連",
+    "备注": "備註",
     "备注名称": "備註名稱",
     "复制": "複製",
     "复制失败:": "複製失敗:",
@@ -7622,7 +7641,7 @@ html[data-ui="next"] #pageGateway #gatewayModelsSection > .next-table-scroll{
 }
 html[data-ui="next"] #pageGateway #modelsTable{
   width:100%;
-  min-width:960px;
+  min-width:1080px;
   border-collapse:separate;
   border-spacing:0;
   table-layout:fixed;
@@ -7653,31 +7672,36 @@ html[data-ui="next"] #pageGateway #modelsTable tbody tr:hover td{
   background:var(--surface) !important;
 }
 html[data-ui="next"] #pageGateway #modelsTable :is(td,th):first-child{
-  width:18% !important;
+  width:15% !important;
   white-space:normal !important;
   overflow-wrap:anywhere;
 }
 html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(2){
-  width:10% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(3){
-  width:11% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(4){
-  width:13% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(5),
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(6){
-  width:8% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(7){
-  width:13% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(8){
   width:9% !important;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(9){
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(3){
+  width:13% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(4){
   width:10% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(5){
+  width:11% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(6){
+  width:7% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(7){
+  width:7% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(8){
+  width:11% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(9){
+  width:8% !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(10){
+  width:9% !important;
 }
 html[data-ui="next"] #pageGateway #modelsTable .badge{
   display:inline-flex;
@@ -7708,7 +7732,7 @@ html[data-ui="next"] #pageGateway #modelsTable .catalog-model-row td[data-label=
     flex-basis:216px;
   }
   html[data-ui="next"] #pageGateway #modelsTable{
-    min-width:920px;
+    min-width:1040px;
   }
 }
 
@@ -7787,7 +7811,7 @@ html[data-ui="next"] #pageGateway #modelsTable .catalog-model-row td[data-label=
   html[data-ui="next"] #pageGateway #modelsTable tbody tr:hover td{
     background:transparent !important;
   }
-  html[data-ui="next"] #pageGateway #modelsTable :is(td,th):is(:first-child,:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9)){
+  html[data-ui="next"] #pageGateway #modelsTable :is(td,th):is(:first-child,:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)){
     width:auto !important;
   }
 }
@@ -10309,7 +10333,7 @@ body.win-capped #pageAnalytics section.panel .usage-dimension-scroll{
   #pageAnalytics .hm-row .hm-scroll{max-width:100%}
 }
 @media (max-width:640px){
-  #modelsTable .catalog-model-row:not(.model-expanded)>td:nth-child(n+5){display:none}
+  #modelsTable .catalog-model-row:not(.model-expanded)>td:nth-child(n+6){display:none}
   #modelsTable .catalog-model-row td.model-id-cell{grid-column:1/-1;align-items:center;gap:6px}
   #modelsTable .catalog-model-row td.model-id-cell::before{display:none}
   #modelsTable .catalog-model-row td.model-id-cell label{min-width:0;white-space:normal;overflow-wrap:anywhere}
@@ -10601,6 +10625,37 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
 #gatewayWizard button,#gwReview {min-height:40px;white-space:normal}
 #gatewayWizard [hidden],#gwReview[hidden] {display:none!important}
 @media(max-width:540px){#gatewayWizard footer{flex-direction:column-reverse}}
+#goCoreNoticeDialog {
+  box-sizing:border-box; width:min(548px,94vw); max-height:90dvh; overflow:auto;
+  padding:clamp(16px,4vw,26px); border:1px solid var(--line); border-radius:20px;
+  background:var(--panel); color:var(--fg); box-shadow:0 24px 90px #07153240;
+  line-height:1.6; overflow-wrap:anywhere; margin:auto;
+}
+#goCoreNoticeDialog::backdrop {background:#10182880;backdrop-filter:blur(4px)}
+#goCoreNoticeDialog .gcn-badge {
+  display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px;
+  font-size:12px; font-weight:600; background:rgba(217,119,6,.14); color:var(--warn);
+}
+#goCoreNoticeDialog h2 {margin:10px 0 8px;font-size:21px;line-height:1.35}
+#goCoreNoticeDialog p {margin:6px 0;color:var(--dim);font-size:14px}
+#goCoreNoticeDialog .gcn-card {
+  margin:14px 0; padding:12px 14px; border-radius:14px;
+  background:var(--panel2); border:1px solid var(--line); font-size:13px;
+}
+#goCoreNoticeDialog .gcn-card strong {display:block;color:var(--fg);margin-bottom:4px}
+#goCoreNoticeDialog .gcn-card span {color:var(--dim)}
+#goCoreNoticeDialog .gcn-rollback {font-size:13px;line-height:1.55;color:var(--fg)}
+#goCoreNoticeDialog #gcnEvidence {display:block;margin:4px 0;color:var(--dim)}
+#goCoreNoticeDialog #gcnBackup {display:block}
+#goCoreNoticeDialog #gcnStatus {color:var(--accent);font-weight:500}
+#goCoreNoticeDialog #gcnError {color:var(--bad)}
+#goCoreNoticeDialog #gcnProject {display:inline-block;margin-top:8px;color:var(--accent);font-size:13px}
+#goCoreNoticeDialog [hidden] {display:none!important}
+#goCoreNoticeDialog footer {display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
+#goCoreNoticeDialog footer button {min-height:40px;white-space:normal}
+#goCoreNoticeDialog #gcnGo {background:var(--panel2);color:var(--fg);border:1px solid var(--line);box-shadow:none}
+#goCoreNoticeDialog #gcnGo:hover {color:var(--accent);background:var(--panel2)}
+@media(max-width:540px){#goCoreNoticeDialog footer{flex-direction:column-reverse}}
 <!--wb-panel:kernel.css-->
 <!--wb-panel:selftest.css-->
 </style>
@@ -10820,6 +10875,28 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
     <button data-wiz="keep" type="button"></button>
     <button data-wiz="start" type="button" class="primary"></button>
     <button data-wiz="dismiss" type="button" class="primary"></button>
+  </footer>
+</dialog>
+<dialog id="goCoreNoticeDialog" data-no-i18n aria-labelledby="gcnTitle" aria-describedby="gcnDesc gcnRollback gcnBackup">
+  <span class="gcn-badge" id="gcnBadge"></span>
+  <h2 id="gcnTitle" tabindex="-1"></h2>
+  <p id="gcnDesc"></p>
+  <div class="gcn-card">
+    <strong id="gcnCurrent"></strong>
+    <span id="gcnDetail"></span>
+  </div>
+  <div class="gcn-rollback">
+    <span id="gcnRollback"></span>
+    <span id="gcnEvidence"></span>
+    <strong id="gcnBackup"></strong>
+  </div>
+  <p id="gcnStatus" role="status" hidden></p>
+  <p id="gcnError" role="alert" hidden></p>
+  <a id="gcnProject" href="https://github.com/niyouqianma/workbuddy2api-hub-go" target="_blank" rel="noopener noreferrer"></a>
+  <footer>
+    <button type="button" id="gcnGo"></button>
+    <button type="button" id="gcnSwitchPython" class="primary"></button>
+    <button type="button" id="gcnAck" class="primary" hidden></button>
   </footer>
 </dialog>
 <dialog id="usageUpgrade" aria-labelledby="usageUpgradeTitle" aria-describedby="usageUpgradeDesc usageUpgradeBackup">
@@ -11310,6 +11387,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
       </div>
       <div class="next-page-intro-actions">
         <div class="next-realm-switch" id="nextGatewayRealmSwitch" role="group" aria-label="版本视图">
+          <button type="button" data-realm="all" onclick="switchViewRealm('all')" aria-pressed="false">全部</button>
           <button type="button" data-realm="intl" onclick="switchViewRealm('intl')" aria-pressed="false">国际版</button>
           <button type="button" data-realm="cn" onclick="switchViewRealm('cn')" aria-pressed="false">国内版</button>
           <button type="button" data-realm="codearts" id="nextGatewayRealmCodearts" onclick="switchViewRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
@@ -11349,15 +11427,16 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
       <table id="modelsTable" class="data-cards">
         <thead>
           <tr>
-            <th style="text-align:left;width:18%">模型 ID</th>
-            <th style="text-align:left;width:10%">名称</th>
-            <th style="text-align:center;width:11%">消费倍率 / 优惠</th>
-            <th style="text-align:center;width:13%">模型能力</th>
-            <th style="text-align:center;width:8%">上下文窗口</th>
-            <th style="text-align:center;width:8%">最大输出</th>
-            <th style="text-align:left;width:13%">思考档位</th>
-            <th style="text-align:left;width:9%;white-space:nowrap">默认采样参数</th>
-            <th id="modelAliasTh" style="text-align:left;width:10%;white-space:nowrap" title="客户端用这个名字调用时，网关按本行的模型 ID 转发。留空 = 对外名称就是模型 ID 本身。填的名字不必出现在本清单里。">对外名称</th>
+            <th style="text-align:left;width:15%">模型 ID</th>
+            <th style="text-align:left;width:9%">名称</th>
+            <th style="text-align:left;width:13%" title="WorkBuddy 模型目录自带的模型说明">备注</th>
+            <th style="text-align:center;width:10%">消费倍率 / 优惠</th>
+            <th style="text-align:center;width:11%">模型能力</th>
+            <th style="text-align:center;width:7%">上下文窗口</th>
+            <th style="text-align:center;width:7%">最大输出</th>
+            <th style="text-align:left;width:11%">思考档位</th>
+            <th style="text-align:left;width:8%;white-space:nowrap">默认采样参数</th>
+            <th id="modelAliasTh" style="text-align:left;width:9%;white-space:nowrap" title="客户端用这个名字调用时，网关按本行的模型 ID 转发。留空 = 对外名称就是模型 ID 本身。填的名字不必出现在本清单里。">对外名称</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -11376,6 +11455,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
       <div class="tw-page-desc">管理账号池：添加/导入/导出、启用停用、凭证与积分刷新与代理出口绑定。</div>
     </div>
     <div class="next-realm-switch" id="nextAccountsRealmSwitch" role="group" aria-label="版本视图">
+      <button type="button" data-realm="all" onclick="switchViewRealm('all')" aria-pressed="false">全部</button>
       <button type="button" data-realm="intl" onclick="switchViewRealm('intl')" aria-pressed="false">国际版</button>
       <button type="button" data-realm="cn" onclick="switchViewRealm('cn')" aria-pressed="false">国内版</button>
       <button type="button" data-realm="codearts" id="nextAccountsRealmCodearts" onclick="switchViewRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
@@ -11919,12 +11999,16 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
         <label class="tw-check-row tw-audio-check">
           <input id="setAsrEnabled" type="checkbox"> 语音转写 ASR
         </label>
+        <label class="tw-check-row tw-audio-check">
+          <input id="setTtsStreamEnabled" type="checkbox"> 语音合成流式输出
+        </label>
       </div>
       <div class="layout-action-group"><button onclick="saveMediaConfig(this)">保存</button></div>
       <div class="tw-help">
         每 Key 每日积分上限填 0 表示不限。视频时长会与模型目录里的上限取小值。
         生视频并发超过上限时新任务<b>先排队</b>（不提交上游、不扣积分），并行任务会尽量分到不同账号上。
         语音合成 <code>/v1/audio/speech</code> 与语音转写 <code>/v1/audio/transcriptions</code> 默认关闭；开启后使用文本号池账号，并计入当前账号的积分消耗。
+        流式输出只是「允许」：还要请求带 <code>stream_format: audio</code> 且 <code>response_format: pcm</code> 才会真正分块下发，其余请求照旧整段返回。
       </div>
     </section>
 
@@ -15061,6 +15145,7 @@ function updateUI(){
   const isCnView = (window.VIEW_REALM === "cn");
   const isCodeartsView = (window.VIEW_REALM === "codearts");
   const isRaccoonView = (window.VIEW_REALM === "raccoon");
+  const isAllView = (window.VIEW_REALM === "all");
   const isExternalView = isCodeartsView || isRaccoonView;
   const caEnabled = (window.REALM_OPTIONS || []).includes("codearts");
   const racEnabled = (window.REALM_OPTIONS || []).includes("raccoon");
@@ -15116,7 +15201,7 @@ function updateUI(){
     if(!switchEl || typeof switchEl.querySelectorAll !== "function") return;
     switchEl.querySelectorAll("[data-realm]").forEach(function(btn){
       const r = btn.getAttribute("data-realm");
-      const active = (r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView);
+      const active = (r === "all" && isAllView) || (r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView);
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
       if(r === "codearts"){
@@ -15133,8 +15218,9 @@ function updateUI(){
   // 区块标题上的出口标签：这几个区块的内容都按当前视图区域取（账号、禁用汇总、
   // 最近请求、模型清单），标出来免得把国际版的数字看成全局的。用 <em> 承载：
   // 侧栏导航由 h2 生成时会剥掉 <em>，所以标签不会串进导航项。
-  const sectionRealm = isIntlView ? "（国际版）"
-    : (isCnView ? "（国内版）" : (isCodeartsView ? "（CodeArts）" : "（小浣熊）"));
+  const sectionRealm = isAllView ? "（全部出口）"
+    : (isIntlView ? "（国际版）"
+    : (isCnView ? "（国内版）" : (isCodeartsView ? "（CodeArts）" : "（小浣熊）")));
   ["disabledRealmTag", "recentRealmTag", "modelsRealmTag"].forEach(function(id){
     const el = document.getElementById(id);
     if(el) el.textContent = sectionRealm;
@@ -15325,15 +15411,15 @@ function updateUI(){
     if(el) el.style.display = isExternalView ? "none" : "";
   });
   const caSection = document.getElementById("codeartsAccountsSection");
-  if(caSection) caSection.style.display = isCodeartsView ? "" : "none";
+  if(caSection) caSection.style.display = (isCodeartsView || isAllView) ? "" : "none";
   const caSummary = document.getElementById("codeartsSummary");
-  if(caSummary) caSummary.style.display = isCodeartsView ? "" : "none";
+  if(caSummary) caSummary.style.display = (isCodeartsView || isAllView) ? "" : "none";
   const racSection = document.getElementById("raccoonAccountsSection");
-  if(racSection) racSection.style.display = isRaccoonView ? "" : "none";
+  if(racSection) racSection.style.display = (isRaccoonView || isAllView) ? "" : "none";
   const racDisabled = document.getElementById("raccoonDisabledSection");
-  if(racDisabled) racDisabled.style.display = isRaccoonView ? "" : "none";
+  if(racDisabled) racDisabled.style.display = (isRaccoonView || isAllView) ? "" : "none";
   const racSummary = document.getElementById("raccoonSummary");
-  if(racSummary) racSummary.style.display = isRaccoonView ? "" : "none";
+  if(racSummary) racSummary.style.display = (isRaccoonView || isAllView) ? "" : "none";
   const wbCards = document.getElementById("cards");
   if(wbCards) wbCards.style.display = isExternalView ? "none" : "";
   const wbSched = document.getElementById("schedulerBar");
@@ -15358,7 +15444,8 @@ async function switchViewRealm(r){
   RECENT_PAGE = 1;
   window.updateUI();
   if(r === "all"){
-    await Promise.all([loadModels(), loadAnalytics(), refresh()]);
+    await Promise.all([loadModels(), loadAnalytics(), refresh(),
+                       loadCodeartsOverview(true), loadRaccoonOverview(true)]);
     return;
   }
   // 智能体页的模型目录跟着视图走（见 agentRequestRealm）：换了版本就把下拉框
@@ -17841,6 +17928,15 @@ function renderModelsSourceLine(meta){
   const isApi = (meta.source === 'remote' || meta.source === 'endpoint');
   const at = fmtCatalogStamp(meta.fetched_at);
   el.title = tip;
+  if(meta.source === 'all'){
+    el.style.cssText = CATALOG_BANNER_BASE
+      + 'background:var(--accent2-soft);border:1px solid rgba(94,140,79,.28);color:var(--accent2)';
+    el.title = '合并自当前已启用出口的模型目录：国际版 / 国内版 / 华为云（CodeArts）/ 小浣熊（Raccoon），按模型 ID 去重。';
+    el.innerHTML = '<b>✓ 全部出口合并模型目录</b>'
+      + '<span style="color:var(--dim)">当前共 ' + (Array.isArray(window.MODELS_DATA) ? window.MODELS_DATA.length : 0)
+      + ' 个模型 · 调用时按模型名自动分流到对应出口</span>';
+    return;
+  }
   if(meta.source === 'codearts'){
     el.style.cssText = CATALOG_BANNER_BASE
       + 'background:var(--accent2-soft);border:1px solid rgba(94,140,79,.28);color:var(--accent2)';
@@ -18026,7 +18122,7 @@ function renderAvailableModels(){
   const query = MODEL_CATALOG_FILTER.trim().toLowerCase();
   const modelsList = catalogModelsData();
   const visibleModels = modelsList.filter(m => !query || [
-    m.id, m.name, m.description, m.credits,
+    m.id, m.name, m.description, m.description_zh, m.description_en, m.credits,
     m.supports_vision ? '视觉 vision' : '文本 text',
     m.supports_tool_calls ? '工具 tools' : '',
     m.supports_reasoning ? '推理 reasoning' : ''
@@ -18034,11 +18130,11 @@ function renderAvailableModels(){
   const count = document.getElementById('modelCatalogFilterCount');
   if(count) count.textContent = query ? ('显示 ' + visibleModels.length + ' / ' + modelsList.length + ' 个模型') : '';
   if(!modelsList.length){
-    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 9 : 8) + '" class="empty">暂无可用模型</td></tr>';
+    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 10 : 9) + '" class="empty">暂无可用模型</td></tr>';
     return;
   }
   if(!visibleModels.length){
-    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 9 : 8) + '"><div class="console-filter-empty"><span>没有符合当前条件的模型</span><button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button></div></td></tr>';
+    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 10 : 9) + '"><div class="console-filter-empty"><span>没有符合当前条件的模型</span><button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button></div></td></tr>';
     return;
   }
   tb.innerHTML = visibleModels.map(m => {
@@ -18171,6 +18267,17 @@ function renderAvailableModels(){
           : '<span style="color:var(--dim)">—</span>')
       + '</td>';
 
+    // 6b. 备注（WorkBuddy 目录自带的模型说明）：中英各一份，CSS 按界面语言只显示一份，
+    //     切换语言不必重画表格。原 description 是英文优先的那句，作为两种语言的兜底。
+    const descZh = String(m.description_zh || m.description || '').trim();
+    const descEn = String(m.description_en || m.description || '').trim();
+    const descSpan = (cls, text) => '<span class="' + cls + '" data-no-i18n'
+      + (text ? ' title="' + esc(text) + '"' : '') + '>' + (text ? esc(text) : '—') + '</span>';
+    const descCell = '<td style="text-align:left" class="model-desc-cell" data-label="备注">'
+      + descSpan('model-desc-zh', descZh)
+      + descSpan('model-desc-en', descEn)
+      + '</td>';
+
     // 7. 默认采样参数（上游对缺省请求生效的采样值；有的模型只给部分字段）
     const samples = [];
     if(m.temperature != null) samples.push('温度 ' + esc(String(m.temperature)));
@@ -18186,14 +18293,19 @@ function renderAvailableModels(){
     //    isModelPicked() 一律返回 true——默认全部勾选，首屏不必等 GET 回来。
     const picked = isModelPicked(m.id);
     const expanded = expandedCatalogModels.has((window.VIEW_REALM || 'intl') + '/' + m.id);
+    const realmTagMap = {cn: '国内', codearts: 'CodeArts', raccoon: '小浣熊', intl: '国际'};
+    const realmBadge = (window.VIEW_REALM === 'all' && m.realm)
+      ? ' <span class="badge mini" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
+      : '';
     return '<tr class="catalog-model-row' + (expanded ? ' model-expanded' : '') + '">'
       + '<td style="text-align:left" class="mono model-id-cell" data-label="模型 ID" title="' + esc(m.id) + '">'
       + '<label><input type="checkbox" class="model-pick" data-model-id="' + esc(m.id) + '"'
       + (picked ? ' checked' : '')
-      + ' title="勾选后该模型才会写入 DSH 等客户端的一键配置"><b>' + esc(m.id) + '</b></label>'
+      + ' title="勾选后该模型才会写入 DSH 等客户端的一键配置"><b>' + esc(m.id) + '</b></label>' + realmBadge
       + '<button type="button" class="sec mini catalog-model-details" data-model="' + esc(m.id) + '"'
       + ' aria-expanded="' + expanded + '" aria-label="详情" data-label="详情" onclick="toggleCatalogModelDetails(this)"></button></td>'
       + nameCell
+      + descCell
       + '<td style="text-align:center" class="rate-cell" data-label="消费倍率">' + credBadge + '</td>'
       + '<td style="text-align:center" data-label="能力">' + capHtml + '</td>'
       + '<td style="text-align:center" data-label="上下文">' + ctx + '</td>'
@@ -19264,7 +19376,7 @@ const SORT_DENY_TABLES = new Set(['recent', 'desktopScanBody', 'creditsModalCont
    （下拉框、按钮、拼给人看的标签串）。 */
 const SORT_COL_KINDS = {
   // 末列「对外名称」是输入框（控件列不参与排序），登记成 null。
-  modelsTable:      ['text', 'text', 'num', 'text', 'num', 'num', 'text', 'text', null],
+  modelsTable:      ['text', 'text', 'text', 'num', 'text', 'num', 'num', 'text', 'text', null],
   growthTable:      ['text', 'text', 'num', 'num', 'text'],
   // 时间列是 ISO 串，字典序就是时间序，不必另给排序值。
   creditHistoryTable: ['text', 'text', 'text', 'num', 'num'],
@@ -19319,6 +19431,11 @@ try {
    不是显示出来的那个——那是给「显示的不是能排序的那个数」的列用的：剩余用量估算与
    积分获取历史的时间列显示 MM-DD HH:MM，跨年字典序就错，排序要的是 ISO 串。 */
 function cellRaw(cell){
+  if(cell.classList?.contains('model-desc-cell')){
+    const en = document.documentElement.getAttribute('data-lang') === 'en';
+    const span = cell.querySelector(en ? '.model-desc-en' : '.model-desc-zh');
+    return {text: span?.textContent.trim() || '', forced: false};
+  }
   const forced = cell.getAttribute ? cell.getAttribute('data-sort') : null;
   if(forced != null && forced !== '') return {text: String(forced), forced: true};
   return {text: String(cell.textContent == null ? '' : cell.textContent).trim(), forced: false};
@@ -19920,11 +20037,13 @@ async function getJSON(url, opts){
   // 键里带上 cache 档位：同一 URL 若一处走可校验、一处走 no-store，两者语义不同
   // （前者允许浏览器回 304 复用副本），合并会让其中一方悄悄拿到不该拿的副本。
   const key = cache + ' ' + url;
-  const hit = GETJSON_INFLIGHT.get(key);
+  // An independently cancellable read cannot share another caller's request.
+  const signal = opts?.signal;
+  const hit = !signal && GETJSON_INFLIGHT.get(key);
   if(hit && (Date.now() - hit.at) < GETJSON_STALE_MS) return hit.p;
   const run = async () => {
     const sentToken = PANEL_TOKEN;
-    const r = await fetch(url, {cache: cache, headers: authHeaders()});
+    const r = await fetch(url, {cache: cache, headers: authHeaders(), signal});
     if(r.status === 401 || r.status === 403){
       if(sentToken === PANEL_TOKEN) panelSessionLost();
       throw new Error('unauthorized');
@@ -19933,6 +20052,7 @@ async function getJSON(url, opts){
     return r.json();
   };
   // 落定即摘除；只摘自己那一份，别误删后来顶替的登记项（上面超时换新时会顶替）。
+  if(signal) return run();
   const entry = {p: null, at: Date.now()};
   entry.p = run().finally(() => { if(GETJSON_INFLIGHT.get(key) === entry) GETJSON_INFLIGHT.delete(key); });
   GETJSON_INFLIGHT.set(key, entry);
@@ -20781,6 +20901,7 @@ function ensureHoverTip(){
 // 两处不会各写一份、然后各自漂移。视图的真源是 window.VIEW_REALM。
 function accountsInView(){
   const view = window.VIEW_REALM || "intl";
+  if(view === "all") return (window.ACCOUNTS || []).slice();
   return (window.ACCOUNTS || []).filter(a => !a.realm || a.realm === view);
 }
 
@@ -23778,7 +23899,7 @@ async function refreshInner(gen, polled){
         + '<td style="color:var(--think)" data-label="思考">' + (r.usage_missing ? '—' : fmt(r.reasoning_tokens)) + '</td>'
         + '<td data-label="缓存">' + (r.cache_hit_pct!=null ? r.cache_hit_pct+'%' : '—') + '</td>'
         + '<td data-label="总 token"><b>' + (r.usage_missing ? '—' : fmt(r.total_tokens)) + '</b></td>'
-        + '<td data-label="积分" style="color:var(--accent2)">' + (!r.usage_missing && r.credit != null ? Number(r.credit).toFixed(2) : '—') + '</td>'
+        + '<td data-label="积分" style="color:var(--accent2)">' + (r.credit_estimate > 0 && !Number(r.credit) ? '≈' + Number(r.credit_estimate).toFixed(2) : !r.usage_missing && r.credit != null ? Number(r.credit).toFixed(2) : '—') + '</td>'
         + '<td data-label="OpenRouter 价估算" class="cost-cell pricing-col" style="color:var(--warn)"'
         +   (costKey ? ' data-cost-key="' + esc(costKey) + '"' : '') + '>'
         +   (r.usage_missing ? '—' : fmtCost(r.cost_cny))
@@ -24205,6 +24326,7 @@ function panelSessionLost(){
   // server-side, which is how a stale tab ends up filling the log.
   PANEL_READY = false;
   window.gatewayWizard?.reset();
+  window.goCoreNotice?.reset();
   PANEL_TIMERS.forEach(t => clearInterval(t));
   PANEL_TIMERS = [];
   if(typeof stopLogPolling === 'function') stopLogPolling();
@@ -24286,6 +24408,7 @@ async function panelLogout(){
   try { await postJSON('/panel/logout', {}); } catch(e) {}
   PANEL_READY = false;
   window.gatewayWizard?.reset();
+  window.goCoreNotice?.reset();
   PANEL_TIMERS.forEach(t => clearInterval(t));
   PANEL_TIMERS = [];
   panelClearToken();
@@ -24400,6 +24523,12 @@ async function startDashboard(){
     setInterval(() => { if(!document.hidden) loadSchedulerStatus(); }, 30000),
     // 账号轮询只在显示账号数据的页签上跑（见 accountsTabActive）。
     setInterval(() => { if(!document.hidden && accountsTabActive()) loadAccounts(true); }, 15000),
+    // CodeArts / 小浣熊账号余额视图每 30 秒自动跟随后台防抖刷新结果更新（仅读本地缓存）。
+    setInterval(() => {
+      if(!creditAutoSyncEnabled || document.hidden || !accountsTabActive()) return;
+      if(VIEW_REALM === 'codearts' || VIEW_REALM === 'all') loadCodeartsOverview();
+      if(VIEW_REALM === 'raccoon' || VIEW_REALM === 'all') loadRaccoonOverview();
+    }, 30000),
   ];
   if(!visHookInstalled){
     visHookInstalled = true;
@@ -24408,7 +24537,13 @@ async function startDashboard(){
     document.addEventListener('visibilitychange', () => {
       if(document.hidden || !PANEL_READY) return;
       if(currentMainTab !== 'analytics') refresh(true);
-      if(accountsTabActive()) loadAccounts(true);
+      if(accountsTabActive()){
+        loadAccounts(true);
+        if(creditAutoSyncEnabled){
+          if(VIEW_REALM === 'codearts' || VIEW_REALM === 'all') loadCodeartsOverview();
+          if(VIEW_REALM === 'raccoon' || VIEW_REALM === 'all') loadRaccoonOverview();
+        }
+      }
       loadSchedulerStatus();
       if(currentMainTab === 'analytics'){ loadAnalytics(); loadAnalyticsMatrix(); }
       if(currentMainTab === 'logs' && logAutoRefresh) fetchNewLogs(false);
@@ -25197,6 +25332,8 @@ function applyMediaSettings(media, settings){
   if(tts && all.tts_enabled != null) tts.checked = all.tts_enabled === true;
   const asr = document.getElementById('setAsrEnabled');
   if(asr && all.asr_enabled != null) asr.checked = all.asr_enabled === true;
+  const ttsStream = document.getElementById('setTtsStreamEnabled');
+  if(ttsStream) ttsStream.checked = all.tts_stream_enabled === true;
   const state = document.getElementById('setMediaState');
   if(state){
     state.textContent = '(始终开启)';
@@ -25218,7 +25355,8 @@ async function saveMediaConfig(btn){
       video_concurrency: num('setMediaVideoConcurrency', 3)
     },
     tts_enabled: !!(document.getElementById('setTtsEnabled') || {}).checked,
-    asr_enabled: !!(document.getElementById('setAsrEnabled') || {}).checked
+    asr_enabled: !!(document.getElementById('setAsrEnabled') || {}).checked,
+    tts_stream_enabled: !!(document.getElementById('setTtsStreamEnabled') || {}).checked
   };
   if(btn) btn.disabled = true;
   try{
@@ -25929,16 +26067,19 @@ function applyOutboundTlsStatus(tls){
     ? ('最近回退时间：' + info.last_fallback_at) : '';
 }
 
+let creditAutoSyncEnabled = false;
 async function loadSettings(showToast, opts){
   const scheduleRevision = chatSchedule.revision;
   const guardRevision = creditGuardRevision;
   try {
     const data = await getJSON('/settings');
+    creditAutoSyncEnabled = data.credit_auto_sync === true;
     if(scheduleRevision === chatSchedule.revision) chatSchedule.load(data.chat_concurrency);
-    if(PANEL_READY) window.gatewayWizard?.configure(data.gateway_wizard === true, !!opts?.deferSecondary);
+    const wizardReady = PANEL_READY && window.gatewayWizard?.configure(data.gateway_wizard === true, !!opts?.deferSecondary);
     if(data.gateway_wizard !== true && opts && opts.deferSecondary && data.usage_upgrade_bytes > 0 && PANEL_READY){
       offerUsageUpgrade(data.usage_upgrade_bytes);
     }
+    if(PANEL_READY) window.goCoreNotice?.schedule(data, wizardReady);
     applyOutboundTlsStatus(data.outbound_tls);
     const pwdState = document.getElementById('setPwdState');
     if(pwdState){
@@ -31004,7 +31145,7 @@ function switchMainTab(tab){
     // 用量页默认「全部」：进入时若没有明确的用量范围，回到 all。
     setViewRealm('all');
   }
-  if(tab !== 'analytics' && window.VIEW_REALM === 'all'){
+  if(prevTab === 'analytics' && tab !== 'analytics' && window.VIEW_REALM === 'all'){
     setViewRealm(window.ACTIVE_GATEWAY_REALM || 'intl');
   }
   if(typeof syncAnalyticsRealmButtons === 'function') syncAnalyticsRealmButtons();

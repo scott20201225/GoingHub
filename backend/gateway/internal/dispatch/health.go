@@ -51,6 +51,22 @@ func (p *Pool) RetryAfter(uid, model string, delay time.Duration) {
 	}
 }
 
+// CooldownAccount places all models for uid on hold after an account-wide limit
+// signal (such as Raccoon's [200109] risk control).
+func (p *Pool) CooldownAccount(uid string, delay time.Duration) {
+	if uid == "" || delay <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	target := scope{uid: uid}
+	until := p.now().Add(min(delay, 24*time.Hour))
+	if until.After(p.cooldown[target]) {
+		p.cooldown[target] = until
+		p.notifyLocked()
+	}
+}
+
 func (p *Pool) backoff(target scope, now time.Time) time.Duration {
 	h := p.throttles[target]
 	// Several outstanding requests can fail in one throttle window. Count

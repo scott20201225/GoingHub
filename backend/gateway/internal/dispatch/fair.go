@@ -65,7 +65,8 @@ func (p *Pool) turn(self *waiter, now time.Time) bool {
 			}
 			for i := range w.candidates {
 				a := &w.candidates[i]
-				if a.Expires != 0 && a.Expires <= now.Unix() || w.accountLimit > 0 && p.accounts[a.UID] >= w.accountLimit {
+				accLimit := effectiveAccountLimit(w.accountLimit, a.MaxConcurrent)
+				if a.Expires != 0 && a.Expires <= now.Unix() || accLimit > 0 && p.accounts[a.UID] >= accLimit {
 					continue
 				}
 				if a.Guard != nil {

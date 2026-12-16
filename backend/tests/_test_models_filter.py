@@ -95,6 +95,21 @@ print("[1] default: full catalogue, even for a restricted key")
 restricted = {"id": "k1", "name": "deepseek only", "models": ["deepseek*"]}
 unrestricted = {"id": "k2", "name": "everything", "models": []}
 
+def check_auto_catalog():
+    import os
+    import wb_http_models
+    req = FakeRequest(restricted)
+    req._request_realm = lambda: None
+    with mock.patch.dict(os.environ, {"WB_GO_AUTO_ROUTE": "1"}), \
+            mock.patch.object(wb_http_models, "_all_models_payload", return_value={"data": []}) as merged:
+        req._get_v1_models()
+        check("unbound auto-route passes the current key to merged catalog",
+              merged.call_args == mock.call(restricted))
+        models_for(restricted, True)
+        check("explicit realm stays scoped with auto-route", merged.call_count == 1)
+
+
+check_auto_catalog()
 ids = models_for(restricted, False)
 check("filter off keeps all three models", len(ids) == 3, ids)
 check("filter off still advertises gpt-6-astra", "gpt-6-astra" in ids, ids)

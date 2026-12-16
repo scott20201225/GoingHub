@@ -60,7 +60,126 @@ assert.ok(/#modelsTable\{table-layout:fixed\}/.test(html), '网关模型清单�
 assert.ok(/#modelsTable th,#modelsTable td\{white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/.test(html), '模型清单单元格不应换行');
 assert.ok(/@media \(max-width:640px\)[\s\S]*?#pageGateway \.next-source-badge\{\s*display:flex;\s*flex-wrap:wrap;[^}]*width:100%/.test(html),
   '移动端模型页数据源徽章应允许换行并收在容器内');
-assert.ok(/@media \(max-width:640px\)[\s\S]*?#pageGateway #modelsTable\{\s*min-width:0 !important;\s*table-layout:auto;\s*\}[\s\S]*?#pageGateway #modelsTable :is\(td,th\):is\(:first-child,[\s\S]*?:nth-child\(9\)\)\{\s*width:auto !important;\s*\}/.test(html),
+assert.ok(/@media \(max-width:640px\)[\s\S]*?#pageGateway #modelsTable\{\s*min-width:0 !important;\s*table-layout:auto;\s*\}[\s\S]*?#pageGateway #modelsTable :is\(td,th\):is\(:first-child,[\s\S]*?:nth-child\(10\)\)\{\s*width:auto !important;\s*\}/.test(html),
   '移动端模型表应重置桌面固定列宽为 auto 并恢复卡片流式宽度');
+
+const check = (label, cond, extra) => {
+  assert.ok(cond, label + (extra ? '  [' + extra + ']' : ''));
+};
+
+// 1. 表头与语言切换的 CSS 契约。
+check('the header gains a 备注 column',
+      /<th[^>]*>备注<\/th>/.test(html), html.slice(0, 200));
+check('the header explains where the note comes from',
+      html.includes('title="WorkBuddy 模型目录自带的模型说明"'));
+check('English UI hides the Chinese copy',
+      html.includes('html[data-lang="en"] #modelsTable .model-desc-zh{display:none}'));
+check('Chinese UI hides the English copy',
+      html.includes('html:not([data-lang="en"]) #modelsTable .model-desc-en{display:none}'));
+check('collapsed mobile rows keep model capabilities visible',
+      html.includes('.catalog-model-row:not(.model-expanded)>td:nth-child(n+6)'));
+check('the sort table knows the new column',
+      /modelsTable:\s*\['text', 'text', 'text', 'num'/.test(script));
+
+// 2. 渲染。
+const dom = require('./_dom_stub.js');
+const tbody = dom.makeElement('tbody');
+dom.installDom({
+  querySelector: {'#modelsTable tbody': tbody},
+  fetch: () => {
+    const payload = {current: 'intl', accounts: [], slots: [], data: [],
+                     results: [], byAccount: []};
+    return Promise.resolve({
+      status: 200, ok: true,
+      json: () => Promise.resolve(payload),
+      text: () => Promise.resolve(JSON.stringify(payload)),
+    });
+  },
+});
+
+const api = new Function(script + `
+  window.updateUI = updateUI;
+  window.toast = toast;
+  return { cellSortValue, renderAvailableModels, setFilter: v => { MODEL_CATALOG_FILTER = v; } };`)();
+
+const render = models => {
+  global.MODELS_DATA = models;
+  window.MODELS_DATA = models;
+  api.renderAvailableModels();
+  return tbody.innerHTML;
+};
+const noteCell = out => {
+  const m = /data-label="备注">([\s\S]*?)<\/td>/.exec(out);
+  return m ? m[1] : '';
+};
+
+window.VIEW_REALM = 'intl';
+window.MODEL_ALIASES_ENABLED = false;
+
+// 2a. 两种语言都在同一格里，各带完整文本的 title。
+let out = render([{
+  id: 'hy3-x',
+  description_zh: '混元思考模型，具有增强的推理能力',
+  description_en: "Hunyuan's thinking model with enhanced reasoning capabilities",
+}]);
+let cell = noteCell(out);
+check('the Chinese copy is rendered', cell.includes('混元思考模型，具有增强的推理能力'), cell);
+check('the English copy is rendered',
+      cell.includes("Hunyuan's thinking model with enhanced reasoning capabilities"), cell);
+check('both copies are marked so the translator leaves them alone',
+      (cell.match(/data-no-i18n/g) || []).length === 2, cell);
+check('the full Chinese text rides the title',
+      cell.includes('title="混元思考模型，具有增强的推理能力"'), cell);
+
+// 2b. 只有中文：英文界面显示「—」，不拿中文冒充英文。
+out = render([{id: 'zh-only', description_zh: '只有中文说明'}]);
+cell = noteCell(out);
+check('Chinese-only keeps the Chinese copy', cell.includes('只有中文说明'), cell);
+check('Chinese-only falls back to a dash in the English span',
+      /class="model-desc-en"[^>]*>—<\/span>/.test(cell), cell);
+
+// 2c. 只有老的 description：两种语言都用它兜底。
+out = render([{id: 'legacy', description: '旧字段说明'}]);
+cell = noteCell(out);
+check('the legacy description feeds both languages',
+      /class="model-desc-zh"[^>]*>旧字段说明<\/span>/.test(cell)
+      && /class="model-desc-en"[^>]*>旧字段说明<\/span>/.test(cell), cell);
+
+// 2d. 什么都没有：显示「—」。
+out = render([{id: 'empty'}]);
+cell = noteCell(out);
+check('no description renders a dash', (cell.match(/—/g) || []).length === 2, cell);
+
+// 2e. 中文说明可被筛选框搜到。
+api.setFilter('混元');
+out = render([
+  {id: 'hy3-x', description_zh: '混元思考模型，具有增强的推理能力'},
+  {id: 'other', description_zh: '其它模型'},
+]);
+check('the filter matches the Chinese description',
+      out.includes('hy3-x') && !out.includes('>other<'), out.slice(0, 300));
+api.setFilter('');
+
+// 2f. 空态 colspan 跟着列数走：备注多一列，对外名称列在开关打开时再多一列。
+out = render([]);
+check('empty table spans 9 columns when aliases are off',
+      out.includes('colspan="9"'), out);
+window.MODEL_ALIASES_ENABLED = true;
+out = render([]);
+check('empty table spans 10 columns when aliases are on',
+      out.includes('colspan="10"'), out);
+window.MODEL_ALIASES_ENABLED = false;
+
+
+const desc = {
+  classList: {contains: cls => cls === 'model-desc-cell'},
+  querySelector: sel => ({textContent: sel === '.model-desc-en' ? 'English' : '中文'}),
+};
+for (const [lang, expected] of [['en', 'English'], ['zh', '中文']]) {
+  document.documentElement.setAttribute('data-lang', lang);
+  check('sort uses the visible description in ' + lang, api.cellSortValue(desc, 'text') === expected);
+}
+cell = noteCell(render([{id: 'escaped', description_en: '<b>"A&B"</b>'}]));
+check('note text and title are escaped', !cell.includes('<b>') && cell.includes('&lt;b&gt;&quot;A&amp;B&quot;&lt;/b&gt;'), cell);
 
 console.log('_test_ui_layout_refinements.js: all assertions passed');

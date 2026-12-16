@@ -3049,6 +3049,28 @@ def set_audio_enabled(accounts_dir, kind, enabled):
     return enabled
 
 
+def tts_stream_enabled(accounts_dir):
+    """Whether /v1/audio/speech may answer with PCM as it is generated.
+
+    Off by default, and a client still has to ask for it per request: an
+    installation that predates this setting keeps buffering the whole clip and
+    answering with a Content-Length, exactly as it did before. Turning it on
+    only widens what a client can ask for; it never changes an existing
+    request's response.
+    """
+    return load(accounts_dir).get("tts_stream_enabled") is True
+
+
+def set_tts_stream_enabled(accounts_dir, enabled):
+    """Persist the TTS streaming switch and return its boolean value."""
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data["tts_stream_enabled"] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
 def filter_models_by_key(accounts_dir):
     """Whether /v1/models hides models the requesting key may not use.
 

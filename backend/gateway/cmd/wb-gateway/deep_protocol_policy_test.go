@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -84,13 +85,87 @@ func TestDeepProtocolHistoryTruncatedPair(t *testing.T) {
 	}
 }
 
+func TestDeepProtocolCollidingNamespacedTools(t *testing.T) {
+	raw := `{
+		"stream_options":{"reasoning_summary_delivery":"sequential_cutoff"},
+		"tools": [
+			{"type":"function","name":"lookup"},
+			{"type":"namespace","name":"mcp__local","tools":[{"type":"function","name":"lookup"}]},
+			{"type":"namespace","name":"mcp__remote","tools":[{"type":"custom","name":"lookup"}]}
+		],
+		"input": [
+			{"role":"user","content":"lookup"},
+			{"type":"function_call","namespace":"mcp__local","name":"lookup","call_id":"a","arguments":"{}"},
+			{"type":"custom_tool_call","namespace":"mcp__remote","name":"lookup","call_id":"b","input":"original"},
+			{"type":"function_call_output","call_id":"a","output":"first"},
+			{"type":"custom_tool_call_output","call_id":"b","output":"second"}
+		],
+		"tool_choice":{"type":"custom","namespace":"mcp__remote","name":"lookup"}
+	}`
+	p, out := protocolTestPlan(t, "responses", raw, "deepseek-v4.1-flash")
+	tools := chatList(out["tools"])
+	if len(tools) != 3 {
+		t.Fatal(tools)
+	}
+	wireName := func(v any) string { return chatString(chatMap(chatMap(v)["function"])["name"]) }
+	local, remote := wireName(tools[1]), wireName(tools[2])
+	if wireName(tools[0]) != "lookup" || local == remote || local == "lookup" || remote == "lookup" ||
+		!protocolToolName.MatchString(local) || !protocolToolName.MatchString(remote) || out["tool_choice"] != remote {
+		t.Fatal(tools, out["tool_choice"])
+	}
+	if options := chatMap(out["stream_options"]); len(options) != 1 || options["include_usage"] != true {
+		t.Fatal(options)
+	}
+	messages := chatList(out["messages"])
+	calls := chatList(chatMap(messages[2])["tool_calls"])
+	if len(calls) != 2 || wireName(calls[0]) != local || wireName(calls[1]) != remote ||
+		chatMap(messages[3])["tool_call_id"] != "a" || chatMap(messages[4])["tool_call_id"] != "b" {
+		t.Fatal(messages)
+	}
+	if meta := chatMap(p.Plan["response_meta"]); !reflect.DeepEqual(meta["tools"], protocolTestBody(t, raw)["tools"]) {
+		t.Fatal(meta)
+	}
+	for _, stream := range []bool{false, true} {
+		p.Stream = stream
+		body, _ := runResponseTest(t, p, responseTestInput("tool_calls",
+			responseTestCall(0, "a", local, "{}"), responseTestCall(1, "b", remote, `{"input":"raw"}`)))
+		items := chatList(body["output"])
+		if len(items) != 2 {
+			t.Fatal(items)
+		}
+		first, second := chatMap(items[0]), chatMap(items[1])
+		if first["name"] != "lookup" || first["namespace"] != "mcp__local" || first["type"] != "function_call" ||
+			second["name"] != "lookup" || second["namespace"] != "mcp__remote" || second["type"] != "custom_tool_call" || second["input"] != "raw" {
+			t.Fatal(items)
+		}
+	}
+
+	body := protocolTestBody(t, raw)
+	body["tool_choice"] = protocolTestBody(t, `{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"mcp__local::lookup"}]}`)
+	plan, err := deepProtocol("responses", body, "deepseek-v4.1-flash", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := protocolTestBody(t, string(plan.Upstream.Body))
+	allowed := chatList(wire["tools"])
+	if len(allowed) != 1 || wireName(allowed[0]) != local || wire["tool_choice"] != "required" {
+		t.Fatal(wire)
+	}
+	if _, err := deepProtocol("responses", protocolTestBody(t, `{"input":"hi","truncation":"auto"}`), "mock", ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDeepProtocolUnsupportedCapabilities(t *testing.T) {
 	for _, raw := range []string{
+		`{"input":"hi","truncation":"invalid"}`,
 		`{"input":"hi","background":true}`,
 		`{"input":"hi","session_id":42}`,
 		`{"input":"hi","service_tier":"priority"}`,
+		`{"input":"hi","stream_options":{"reasoning_summary_delivery":"unsupported"}}`,
 		`{"input":"hi","tools":[{"type":"namespace","name":"ns","tools":[{"type":"web_search"}]}]}`,
-		`{"input":"hi","tools":[{"name":"x"},{"type":"namespace","name":"ns","tools":[{"name":"x"}]}]}`,
+		`{"input":"hi","tools":[{"type":"namespace","name":"ns","tools":[{"name":"x"},{"name":"x"}]}]}`,
+		`{"input":"hi","tools":[{"type":"namespace","name":"a","tools":[{"name":"x"}]},{"type":"namespace","name":"b","tools":[{"name":"x"}]}],"tool_choice":{"type":"function","name":"x"}}`,
 		`{"input":[{"role":"user","content":[{"type":"input_file","file_id":"secret"}]}]}`,
 		`{"input":[{"role":"user","content":[{"type":"input_file","file_data":"data:application/pdf;base64,YWJj"}]}]}`,
 	} {

@@ -27,7 +27,6 @@ func responseString(v any) string { s, _ := v.(string); return s }
 
 func responseUsage(u responseObject) responseObject {
 	completion, _ := u["completion_tokens_details"].(responseObject)
-	prompt, _ := u["prompt_tokens_details"].(responseObject)
 	first := func(values ...any) float64 {
 		for _, v := range values {
 			if n, _ := v.(float64); n != 0 {
@@ -38,7 +37,7 @@ func responseUsage(u responseObject) responseObject {
 	}
 	return responseObject{
 		"input_tokens":          first(u["prompt_tokens"]),
-		"input_tokens_details":  responseObject{"cached_tokens": first(u["prompt_cache_hit_tokens"], completion["cached_tokens"], prompt["cached_tokens"])},
+		"input_tokens_details":  responseObject{"cached_tokens": chatCachedTokens(u)},
 		"output_tokens":         first(u["completion_tokens"]),
 		"output_tokens_details": responseObject{"reasoning_tokens": first(completion["reasoning_tokens"])},
 		"total_tokens":          first(u["total_tokens"]),
@@ -90,19 +89,20 @@ func (t *responseTool) item(status string, args string) responseObject {
 }
 
 type responseTranslator struct {
-	stream                   bool
-	emit                     func([]byte) error
-	err                      error
-	seq                      int
-	body, custom, namespaces responseObject
-	output                   []responseObject
-	tools                    map[float64]*responseTool
-	text, reason             strings.Builder
-	printed                  printedCallFilter
-	recovered                []map[string]any
-	msgID, reasonID          string
-	msgIndex, reasonIndex    int
-	finish                   string
+	stream                bool
+	emit                  func([]byte) error
+	err                   error
+	seq                   int
+	body, custom          responseObject
+	names                 *protocolToolNames
+	output                []responseObject
+	tools                 map[float64]*responseTool
+	text, reason          strings.Builder
+	printed               printedCallFilter
+	recovered             []map[string]any
+	msgID, reasonID       string
+	msgIndex, reasonIndex int
+	finish                string
 }
 
 func (r *responseTranslator) frame(name string, data responseObject) ([]byte, error) {
@@ -233,8 +233,9 @@ func (r *responseTranslator) tool(tc responseObject) {
 }
 
 func (t *responseTool) open(r *responseTranslator) {
-	t.name, t.namespace = protocolResolveTool(t.name, r.namespaces)
-	_, t.custom = r.custom[t.name]
+	wire, tool := r.names.resolve(t.name, "")
+	t.name, t.namespace = tool.name, tool.namespace
+	_, t.custom = r.custom[wire]
 	prefix := "fc_"
 	if t.custom {
 		prefix = "ctc_"
@@ -388,7 +389,8 @@ func translateResponses(plan nativePlan, src io.Reader, emit func([]byte) error)
 			body[key] = v
 		}
 	}
-	r := responseTranslator{stream: plan.Stream, emit: emit, body: body, custom: custom, namespaces: chatMap(plan.Plan["namespace_map"]), tools: make(map[float64]*responseTool),
+	names, _ := plan.Plan["tool_names"].(*protocolToolNames)
+	r := responseTranslator{stream: plan.Stream, emit: emit, body: body, custom: custom, names: names, tools: make(map[float64]*responseTool),
 		msgID: responseID("msg_"), reasonID: responseID("rs_"), msgIndex: -1, reasonIndex: -1}
 	usage, err := readChatSSE(src, r.consume)
 	result := nativeResult{Usage: usage}
@@ -410,8 +412,9 @@ func translateResponses(plan nativePlan, src io.Reader, emit func([]byte) error)
 		var content, reasoning chatTokenEstimate
 		content.add(originalText)
 		reasoning.add(r.reason.String())
+		estimateInput := plan.Stream && chatNumber(usage["prompt_tokens"]) == 0
 		usage = estimateChatUsage(usage, content, reasoning)
-		if plan.Stream {
+		if estimateInput {
 			var input chatTokenEstimate
 			input.add(responseString(meta["input"]))
 			usage["prompt_tokens"] = float64(max(1, input.count()))

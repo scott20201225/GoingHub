@@ -471,7 +471,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.7.3"
+    server_version = "wb-proxy/2.7.4"
 
 
 def agents_module():
@@ -536,7 +536,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.7.3",
+        "version": "2.7.4",
     }
 
 
@@ -610,6 +610,9 @@ def _apply_cli_overrides(args):
     # 账号活动历史与用量日志同目录，并且要在任何后台线程起来之前定下来：调度器
     # 的第一轮巡检不能落在 --usage-dir 生效之前，否则记录会写进默认目录。
     wb_activity.set_data_dir(USAGE_DIR)
+
+
+CREDIT_AUTO_SYNC = None
 
 
 def _bootstrap_runtime(args):
@@ -729,8 +732,12 @@ def _bootstrap_runtime(args):
     # keeps them current in the background so no request pays for a lookup.
     global CREDITS_REFRESHER
     CREDITS_REFRESHER = wb_accounts.CreditsRefresher(POOL)
+    global CREDIT_AUTO_SYNC
+    import wb_credit_sync
+    CREDIT_AUTO_SYNC = wb_credit_sync.CreditAutoSync(sys.modules[__name__])
     if not managed:
         CREDITS_REFRESHER.start()
+        CREDIT_AUTO_SYNC.start()
     global UPDATES
     # Release discovery only: the checker asks GitHub what the newest stable
     # release is and reports it. It never downloads, replaces or restarts
@@ -764,7 +771,8 @@ class GatewayServer(ThreadingHTTPServer):
                 and _GATEWAY_MANAGER is not None and _GATEWAY_MANAGER.listener is self
                 and _GATEWAY_MANAGER.state == "running" and _HYBRID_CONTROL is not None
                 and _HYBRID_CONTROL.managed_panel):
-            self._background = (SCHEDULER, CREDITS_REFRESHER, PRICING)
+            self._background = tuple(job for job in (SCHEDULER, CREDITS_REFRESHER, PRICING, CREDIT_AUTO_SYNC)
+                                     if job is not None)
             try:
                 for job in self._background:
                     job.start()
@@ -808,7 +816,7 @@ def _serve_forever(args):
 
 def _stop_wizard_writers():
     """Quiesce auxiliary writers before the launcher takes the data directories."""
-    jobs = [job for job in (SCHEDULER, CREDITS_REFRESHER, PRICING, UPDATES)
+    jobs = [job for job in (SCHEDULER, CREDITS_REFRESHER, CREDIT_AUTO_SYNC, PRICING, UPDATES)
             if job is not None]
     for job in jobs:
         job.stop()

@@ -44,12 +44,15 @@ func (p *managedPanel) serve(w http.ResponseWriter, r *http.Request) {
 // Dashboard requests authenticate with a panel session, not an inference
 // key. Keep this list exact: a session header must never redirect generation.
 func panelCatalog(r *http.Request) bool {
-	if r.Method != "GET" || r.Header.Get("X-Panel-Token") == "" {
+	if r.Method != "GET" {
 		return false
 	}
 	switch r.URL.Path {
 	case "/v1/models", "/models", "/v1/media/models", "/v1/media/tasks", "/v1/usage", "/v1/balance-summary":
-		return true
+		// When WB_PANEL_LOOPBACK_OPEN is active, local dashboard requests have no
+		// panel token; forward these discovery/summary endpoints to Python so they
+		// retain full catalog metadata and dynamic model lists.
+		return r.Header.Get("X-Panel-Token") != "" || panelLoopbackAllowed(r)
 	}
 	return false
 }

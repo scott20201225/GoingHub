@@ -1,6 +1,7 @@
 """AudioEmbeddingRoutes mixin for the public gateway. See wb_proxy for runtime composition."""
 
 import base64
+import itertools
 import json
 import time
 import urllib.error
@@ -461,12 +462,23 @@ class AudioEmbeddingRoutes:
         refreshed = set()
         tried = 0
         max_tries = 3
+        # Raw PCM is the only container that can be handed over as it arrives:
+        # a WAV header carries the clip length, which is unknown before the
+        # last sample. The installation switch only permits streaming -- it
+        # never forces it -- so every request that does not ask for it (no
+        # stream_format, or a container that cannot be streamed) is answered
+        # exactly as it was before the feature existed.
+        stream_pcm = False
         if is_tts:
             try:
                 body, fmt = wb_audio.normalize_tts_request(payload)
+                stream_format = wb_audio.normalize_tts_stream_format(payload)
             except wb_audio.AudioError as exc:
                 return self._audio_error(exc)
             model_id = wb_audio.TTS_DEFAULT_MODEL
+            stream_pcm = (wb_settings.tts_stream_enabled(app.ACCOUNTS_DIR)
+                          and fmt == "pcm"
+                          and stream_format == "audio")
         else:
             audio = payload.get("audio") or b""
             fmt = payload.get("response_format", "json")
@@ -509,6 +521,29 @@ class AudioEmbeddingRoutes:
                 upstream = wb_go_outbound.urlopen(
                     req, kind="tts" if is_tts else "asr", timeout=120, proxy=account.proxy,
                     fallback=lambda: wb_accounts.urlopen(req, timeout=120, proxy=account.proxy))
+                if is_tts and stream_pcm:
+                    frames = wb_audio.iter_tts_pcm(upstream)
+                    try:
+                        first = next(frames)
+                    except StopIteration:
+                        raise wb_audio.AudioError(
+                            502, "empty_tts_audio",
+                            "TTS upstream returned no audio data",
+                            "server_error")
+                    # The first samples are on the wire from here on, so no
+                    # other account can be tried any more: asking for the first
+                    # chunk above is what keeps every failure that happens
+                    # before any audio -- a refused account, an error frame --
+                    # inside the retry loop.
+                    ttft_ms = (time.time() - started) * 1000.0
+                    outcome = self._send_tts_stream(first, frames)
+                    account.note_success(model=model_id)
+                    app.record_usage(model_id, {"credit": 0}, stream=True,
+                                 elapsed_ms=(time.time() - started) * 1000.0,
+                                 ttft_ms=ttft_ms,
+                                 account=account.uid, outcome=outcome,
+                                 key=self._key_id(), realm=realm, kind="tts")
+                    return
                 if is_tts:
                     pcm = wb_audio.collect_tts_pcm(upstream)
                     response, content_type = wb_audio.build_tts_response(pcm, fmt)
@@ -610,6 +645,42 @@ class AudioEmbeddingRoutes:
         return self._audio_error(wb_audio.AudioError(
             502, "audio_upstream_failed",
             "audio request failed on every account", "server_error"))
+
+    def _send_tts_stream(self, first, frames):
+        """Write raw PCM to the client as it arrives; return the ledger outcome.
+
+        The body is framed as HTTP/1.1 chunked transfer encoding, which is how
+        the OpenAI speech endpoint streams audio: the connection stays usable
+        and the client can start playing on the first chunk instead of waiting
+        for a body delimited by the connection closing. The headers go out only
+        once the first chunk is in hand, so a caller that has not committed yet
+        can still fail the request with a status instead of a half-sent clip.
+        """
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/pcm")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Cache-Control", "no-store")
+        if app.cors_origin_allowed(self.path):
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        try:
+            for chunk in itertools.chain([first], frames):
+                self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+                self.wfile.flush()
+            # The terminating chunk is what tells the client the clip is whole.
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+            return "completed"
+        except wb_audio.AudioError as exc:
+            # The status line is long gone, so a stream that dies mid-body can
+            # only stop here. Leaving the terminating chunk out is deliberate:
+            # it makes the client see a truncated body instead of a clip that
+            # silently ends early.
+            app.log("tts stream ended early: %s" % exc.message, tag="media")
+            return "upstream_aborted"
+        except (BrokenPipeError, ConnectionResetError):
+            # The client stopped listening; there is nobody left to report to.
+            return "client_aborted"
 
     def _audio_error(self, exc):
         """Translate an AudioError without losing its protocol code."""

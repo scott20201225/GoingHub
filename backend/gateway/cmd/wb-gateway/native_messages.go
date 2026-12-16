@@ -23,20 +23,7 @@ func msgInt(v any) int {
 }
 
 func msgUsage(raw msgObject) msgObject {
-	read := msgInt(raw["prompt_cache_hit_tokens"])
-	if raw["prompt_cache_hit_tokens"] == nil {
-		for _, v := range []any{
-			chatMap(raw["prompt_tokens_details"])["cached_tokens"],
-			raw["cache_read_input_tokens"], raw["cached_tokens"],
-			chatMap(raw["input_tokens_details"])["cached_tokens"],
-			chatMap(raw["completion_tokens_details"])["cached_tokens"],
-		} {
-			if n := msgInt(v); n > 0 {
-				read = n
-				break
-			}
-		}
-	}
+	read := int(chatCachedTokens(raw))
 	write := msgInt(raw["prompt_cache_write_tokens"])
 	out := msgObject{
 		"input_tokens":                max(0, msgInt(raw["prompt_tokens"])-read-write),

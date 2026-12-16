@@ -49,7 +49,7 @@ func readCredentials(dir, provider string) map[string]diskCredential {
 			continue
 		}
 		switch name {
-		case "settings.json", "active_realm.json", "model_windows.json", "quota_scan.json", "state.json":
+		case "settings.json", "active_realm.json", "model_windows.json", "quota_scan.json", "state.json", "provider-catalog.json":
 			continue
 		}
 		if provider == "codearts" && !strings.HasPrefix(name, "codearts-") {
@@ -205,9 +205,13 @@ type providerEntry struct {
 	Disabled bool
 	Manual   bool     `json:"manual_disabled"`
 	Relogin  bool     `json:"needs_relogin"`
-	Cool     float64  `json:"cool_until"`
-	Models   []string `json:"disabled_models"`
-	Weight   int
+	Cool   float64  `json:"cool_until"`
+	Models []string `json:"disabled_models"`
+	Weight int
+	// Keepalive refreshes CodeArts credit snapshots in state.json; skip 0-credit
+	// accounts while the snapshot is fresh (< 6h) so stale snapshots don't hide accounts.
+	CreditsRemain *float64 `json:"credits_remain"`
+	CreditsAt     float64  `json:"credits_at"`
 }
 type providerState struct {
 	file    fileStamp
@@ -237,6 +241,9 @@ func readProviderState(dir string) providerState {
 func (s providerState) apply(f *credentialStamp, uid string, now int64) bool {
 	row := s.entries[uid]
 	if s.entries == nil || row.Disabled || row.Manual || row.Relogin || row.Cool > float64(now) {
+		return false
+	}
+	if row.CreditsRemain != nil && *row.CreditsRemain <= 0 && row.CreditsAt >= float64(now-6*3600) {
 		return false
 	}
 	for _, m := range row.Models {

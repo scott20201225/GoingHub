@@ -71,6 +71,17 @@ class Manager:
             self.started = time.monotonic()
             self.state = "running"
 
+    def active_engine(self):
+        """Report the attached listener, independent of saved and next-start settings."""
+        with self.lock:
+            if self.state != "running" or self.listener is None:
+                return "unknown"
+            if self.p._HYBRID_SUPERVISOR is not None:
+                return "go"
+            if self.running == "python":
+                return "python"
+            return "unknown"
+
     def enter(self, server):
         with self.lock:
             if self.state != "running" or server is not self.listener:

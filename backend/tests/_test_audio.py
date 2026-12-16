@@ -46,6 +46,35 @@ class TtsRequestTests(unittest.TestCase):
                 wb_audio.normalize_tts_request(payload)
 
 
+class TtsStreamFormatTests(unittest.TestCase):
+    """``stream_format`` is the field the OpenAI speech endpoint documents."""
+
+    def test_absent_field_defaults_to_audio(self):
+        self.assertEqual(wb_audio.normalize_tts_stream_format({"input": "x"}), "audio")
+
+    def test_audio_is_accepted_case_insensitively(self):
+        self.assertEqual(
+            wb_audio.normalize_tts_stream_format({"stream_format": "AUDIO"}), "audio")
+
+    def test_sse_is_refused_rather_than_downgraded(self):
+        with self.assertRaises(wb_audio.AudioError) as caught:
+            wb_audio.normalize_tts_stream_format({"stream_format": "sse"})
+        self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(caught.exception.code, "unsupported_stream_format")
+
+    def test_unknown_value_is_400(self):
+        with self.assertRaises(wb_audio.AudioError) as caught:
+            wb_audio.normalize_tts_stream_format({"stream_format": "raw"})
+        self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(caught.exception.code, "unsupported_stream_format")
+
+    def test_stream_is_not_an_accepted_alias(self):
+        # `stream` is not part of the OpenAI speech API: honouring it would let
+        # a client believe it asked for streaming and be answered with a file.
+        self.assertEqual(
+            wb_audio.normalize_tts_stream_format({"stream": True}), "audio")
+
+
 class TtsStreamTests(unittest.TestCase):
     @staticmethod
     def frame(obj):
@@ -102,6 +131,79 @@ class TtsStreamTests(unittest.TestCase):
             wb_audio.collect_tts_pcm([self.frame({
                 "type": "speech.audio.delta", "audio": {"data": "not base64!"}})])
         self.assertEqual(caught.exception.code, "invalid_tts_audio")
+
+
+class TtsStreamingTests(unittest.TestCase):
+    """The generator hands PCM over before the upstream stream is finished."""
+
+    @staticmethod
+    def frame(obj):
+        return ("data: %s\n\n" % json.dumps(obj)).encode("utf-8")
+
+    @staticmethod
+    def delta(pcm):
+        return TtsStreamingTests.frame({
+            "type": "speech.audio.delta",
+            "audio": {"data": base64.b64encode(pcm).decode()}})
+
+    def test_first_chunk_arrives_before_the_done_frame_is_read(self):
+        read = []
+
+        def source():
+            for frame in (self.delta(b"\x01\x02"),
+                          self.delta(b"\x03\x04"),
+                          self.frame({"type": "speech.audio.done"})):
+                read.append(frame)
+                yield frame
+
+        frames = wb_audio.iter_tts_pcm(source())
+        self.assertEqual(next(frames), b"\x01\x02")
+        # The point of the generator: the closing frame has not been read yet,
+        # so a player could already be playing the first samples.
+        self.assertEqual(len(read), 1)
+        self.assertEqual(list(frames), [b"\x03\x04"])
+        self.assertEqual(len(read), 3)
+
+    def test_streamed_and_buffered_readers_agree(self):
+        first = b"\x01\x02"
+        second = b"\x03\x04"
+        frames = [self.delta(first), self.delta(second),
+                  self.frame({"type": "speech.audio.done"})]
+        self.assertEqual(b"".join(wb_audio.iter_tts_pcm(list(frames))),
+                         wb_audio.collect_tts_pcm(list(frames)))
+        self.assertEqual(b"".join(wb_audio.iter_tts_pcm(list(frames))),
+                         first + second)
+
+    def test_failure_boundaries_match_the_buffered_reader(self):
+        cases = (
+            [self.frame({"type": "error",
+                         "error": {"code": 10000, "message": "invalid voice"}})],
+            [self.delta(b"\x01"), b"data: [DONE]\n\n"],
+            [b"data: [DONE]\n\n"],
+            [self.frame({"type": "speech.audio.delta",
+                         "audio": {"data": "not base64!"}})],
+        )
+        for frames in cases:
+            with self.subTest(frames=frames[0][:40]):
+                with self.assertRaises(wb_audio.AudioError) as streamed:
+                    list(wb_audio.iter_tts_pcm(list(frames)))
+                with self.assertRaises(wb_audio.AudioError) as buffered:
+                    wb_audio.collect_tts_pcm(list(frames))
+                # Switching the flag on must not quietly change what a failure
+                # looks like, so every field a caller can branch on has to match.
+                for field in ("status", "code", "err_type", "message"):
+                    self.assertEqual(getattr(streamed.exception, field),
+                                     getattr(buffered.exception, field))
+
+    def test_an_error_after_the_first_chunk_still_raises(self):
+        frames = wb_audio.iter_tts_pcm([
+            self.delta(b"\x01"),
+            self.frame({"type": "error", "error": {"code": 99999, "message": "boom"}}),
+        ])
+        self.assertEqual(next(frames), b"\x01")
+        with self.assertRaises(wb_audio.AudioError) as caught:
+            next(frames)
+        self.assertEqual(caught.exception.status, 502)
 
 
 class AsrTests(unittest.TestCase):

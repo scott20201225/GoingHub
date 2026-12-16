@@ -410,6 +410,60 @@ def retire_legacy(directory, accounts=None):
             os.replace(source, previous / name)
 
 
+# SQLite's busy timeout cannot interrupt a native VFS mutex wait (#129).
+# Track only open/close calls, never the lifetime of a WAL snapshot or a
+# transaction. All runtime ledgers in this process may share the same VFS.
+class _ConnectionGuard:
+    limit = 32
+    stall_seconds = 15
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active = {}
+        self.next_warning = 0
+
+    @contextmanager
+    def track(self, phase):
+        token = object()
+        with self.lock:
+            now = time.monotonic()
+            count = len(self.active)
+            oldest, operation = next(iter(self.active.values()), (now, phase))
+            age = now - oldest
+            # Cleanup must always run, even when we refuse new connections.
+            reject = phase == "open" and (count >= self.limit or age >= self.stall_seconds)
+            if reject:
+                warn = now >= self.next_warning
+                if warn:
+                    self.next_warning = now + 60
+            else:
+                self.active[token] = (now, phase)
+        if reject:
+            if warn:
+                try:
+                    print("Ledger SQLite open refused: active=%d oldest=%s %.1fs SQLite=%s; "
+                          "check VFS waits and cloud sync (OneDrive/iCloud); "
+                          "restart if stuck" % (count, operation, age, sqlite3.sqlite_version),
+                          file=sys.stderr)
+                except (OSError, ValueError):
+                    pass
+            raise sqlite3.OperationalError("ledger SQLite connection busy or stalled")
+        try:
+            yield
+        finally:
+            with self.lock:
+                del self.active[token]
+
+
+_connections = _ConnectionGuard()
+
+
+class _LedgerConnection(sqlite3.Connection):
+    def close(self):
+        with _connections.track("close"):
+            super().close()
+
+
 class Reader(io.RawIOBase):
     """Byte offsets are event end positions. Hold one consistent WAL read view."""
     def __init__(self, ledger):
@@ -526,8 +580,9 @@ class Ledger:
             _save(cx, state)
 
     def connection(self, *, check_same_thread=True):
-        cx = sqlite3.connect(Path(self.file).as_uri()+"?mode=rw", uri=True, timeout=10,
-                             check_same_thread=check_same_thread)
+        with _connections.track("open"):
+            cx = sqlite3.connect(Path(self.file).as_uri()+"?mode=rw", uri=True, timeout=10,
+                                 check_same_thread=check_same_thread, factory=_LedgerConnection)
         try:
             cx.execute("PRAGMA trusted_schema=OFF")
             return cx

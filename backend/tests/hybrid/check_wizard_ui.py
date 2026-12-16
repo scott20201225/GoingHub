@@ -70,6 +70,12 @@ def check(browser, url):
         page.evaluate("loadSettings(false)")
 
     open_panel()
+    choice = loc("#goCoreNoticeDialog")
+    expect(choice).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(choice).to_be_visible()
+    loc("#gcnSwitchPython").click()
+    expect(choice).to_be_hidden()
     expect(review).to_be_hidden()
     assert not calls
     enabled = True

@@ -340,6 +340,14 @@ class ManifestTests(unittest.TestCase):
         # older prices than the release it came from.
         self.assertIn("pricing/pricing.json", tools.read_manifest())
 
+    def test_every_web_panel_asset_is_listed(self):
+        manifest = set(tools.read_manifest())
+        web_dir = os.path.join(ROOT, "frontend", "web")
+        for name in sorted(os.listdir(web_dir)):
+            path = os.path.join(web_dir, name)
+            if os.path.isfile(path):
+                self.assertIn(f"web/{name}", manifest)
+
     def test_entries_are_relative_and_inside_the_repo(self):
         for name in tools.read_manifest():
             self.assertFalse(os.path.isabs(name), name)

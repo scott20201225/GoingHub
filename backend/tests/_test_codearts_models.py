@@ -94,6 +94,16 @@ try:
     ids = [m["id"] for m in payload["data"]]
     check("ids", set(ids) == {"GLM-5.2", "GLM-4.7", "Qwen3-VL-235B",
                               "deepseek-v4-pro-0813"}, ids)
+    catalog_path = os.path.join(ACCOUNTS, "codearts", "provider-catalog.json")
+    check("provider catalog persisted", os.path.exists(catalog_path), catalog_path)
+    if os.path.exists(catalog_path):
+        with open(catalog_path, encoding="utf-8") as fh:
+            persisted = json.load(fh)
+        routed = persisted["accounts"]["u1"]["models"]
+        check("provider catalog excludes benefit model",
+              "deepseek-v4-pro-0813" not in routed, routed)
+        check("provider catalog has discovered chat ids",
+              {"GLM-5.2", "GLM-4.7", "Qwen3-VL-235B"} <= set(routed), routed)
     check("owned_by", payload["data"][0]["owned_by"] == "codearts")
     check("provider", payload["data"][0]["provider"] == "codearts")
     check("catalog source", payload["catalog"]["source"] == "codearts")

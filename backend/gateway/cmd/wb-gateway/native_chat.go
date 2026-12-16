@@ -175,12 +175,17 @@ func newChatID(prefix string, size int) string {
 	return prefix + hex.EncodeToString(b[:size])
 }
 
-// Match normalize_usage_cache_aliases. A zero alias must not shadow a hit.
-func normalizeChatUsage(u map[string]any) {
+// Match Python _best_cached_tokens. A zero alias must not shadow a hit.
+func chatCachedTokens(u map[string]any) float64 {
 	prompt, input := chatMap(u["prompt_tokens_details"]), chatMap(u["input_tokens_details"])
 	for _, v := range []any{prompt["cached_tokens"], u["prompt_cache_hit_tokens"], u["cache_read_input_tokens"], u["cached_tokens"], input["cached_tokens"], chatMap(u["completion_tokens_details"])["cached_tokens"]} {
 		n := chatNumber(v)
-		if raw, ok := v.(string); ok {
+		switch raw := v.(type) {
+		case int:
+			n = float64(raw)
+		case int64:
+			n = float64(raw)
+		case string:
 			parsed, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 			if err != nil {
 				continue
@@ -191,6 +196,14 @@ func normalizeChatUsage(u map[string]any) {
 		if !(n > 0) || math.IsInf(n, 1) {
 			continue
 		}
+		return n
+	}
+	return 0
+}
+
+func normalizeChatUsage(u map[string]any) {
+	if n := chatCachedTokens(u); n > 0 {
+		prompt, input := chatMap(u["prompt_tokens_details"]), chatMap(u["input_tokens_details"])
 		if prompt == nil {
 			prompt = map[string]any{}
 			u["prompt_tokens_details"] = prompt
@@ -200,7 +213,6 @@ func normalizeChatUsage(u map[string]any) {
 			input["cached_tokens"] = n
 		}
 		u["prompt_cache_hit_tokens"], u["cache_read_input_tokens"], u["cached_tokens"] = n, n, n
-		return
 	}
 }
 
@@ -230,9 +242,17 @@ func estimateChatUsage(u map[string]any, content, reasoning chatTokenEstimate) m
 		return u
 	}
 	prompt := max(1, comp/2)
-	return map[string]any{"prompt_tokens": float64(prompt), "completion_tokens": float64(comp), "total_tokens": float64(prompt + comp),
+	// Keep reported cache hits and credit when only the total is missing.
+	out := map[string]any{"prompt_tokens": float64(prompt), "completion_tokens": float64(comp),
 		"completion_tokens_details": map[string]any{"reasoning_tokens": float64(reasoning.count())},
 		"prompt_tokens_details":     map[string]any{"cached_tokens": float64(0)}}
+	for k, v := range u {
+		if v != nil {
+			out[k] = v
+		}
+	}
+	out["total_tokens"] = chatNumber(out["prompt_tokens"]) + chatNumber(out["completion_tokens"])
+	return out
 }
 
 func chatFrame(obj map[string]any) ([]byte, error) {

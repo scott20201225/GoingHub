@@ -328,7 +328,7 @@ def launch(args):
         with _exclusive(backup._private_dir(_control(accounts)) / "upgrade.lock"), \
                 _exclusive(usage / ".wb-gateway.lock"):
             mode, reason, archive = prepare(accounts, usage, forced, args.convert, endpoint=(host, args.port))
-    print("v2.7.3", mode, REASONS[reason], flush=True)
+    print("v2.7.4", mode, REASONS[reason], flush=True)
     if archive:
         print("Verified backup", Path(archive).name, flush=True)
     env = os.environ.copy()
@@ -404,7 +404,7 @@ def main():
         reason = str(exc) if isinstance(exc, Blocked) else "restore" if isinstance(exc, backup.BackupError) else "settings"
         if args.check:
             print(json.dumps(dict(ok=False, reason=reason)))
-        print("v2.7.3 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
+        print("v2.7.4 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
         return 1
 
 

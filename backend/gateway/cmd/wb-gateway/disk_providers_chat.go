@@ -30,6 +30,7 @@ type diskThirdPartyConfig struct {
 	endpoint, version string
 	hidden            bool
 	ttl               float64
+	maxConcurrent     int
 }
 
 func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig, error) {
@@ -43,13 +44,20 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		if !cfg.read("model_unusable_ttl_seconds", &c.ttl) || c.ttl < 0 || c.ttl > 604800 {
 			return c, errDiskPolicy
 		}
+		if !cfg.read("max_concurrent", &c.maxConcurrent) || c.maxConcurrent < 0 || c.maxConcurrent > 20 {
+			return c, errDiskPolicy
+		}
 	} else {
+		c.maxConcurrent = 2
 		base := os.Getenv("WB_RACCOON_LLM_BASE")
 		if base == "" {
 			base = "https://xiaohuanxiong.com/api/web/llm/v2"
 		}
 		c.endpoint = strings.TrimRight(base, "/") + "/chat/completions"
 		if !cfg.read("include_upstream_hidden", &c.hidden) || !cfg.read("client_version", &c.version) {
+			return c, errDiskPolicy
+		}
+		if !cfg.read("max_concurrent", &c.maxConcurrent) || c.maxConcurrent < 0 || c.maxConcurrent > 10 {
 			return c, errDiskPolicy
 		}
 		c.version = strings.TrimSpace(c.version)
@@ -139,6 +147,7 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 		return nil, nil
 	}
 	docs := readCredentials(dir, realm)
+	catalog := readProviderCatalogModels(dir)
 	var rows []dispatch.Account
 	for _, id := range diskProviderIDs(docs) {
 		d := docs[id]
@@ -175,13 +184,21 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 		a.Weight = max(1, min(100, stamp.weight))
 		a.Priority = info.Priority
 		a.Expires = stamp.until
+		a.MaxConcurrent = c.maxConcurrent
 		for _, mid := range info.DisabledModels {
 			stamp.denied[strings.ToLower(strings.TrimSpace(mid))] = true
 		}
 		for mid := range unavailable[id] {
 			stamp.denied[mid] = true
 		}
-		if realm == "codearts" {
+		discovered := catalog[id]
+		if len(discovered) > 0 {
+			for _, mid := range discovered {
+				if !stamp.denied[strings.ToLower(mid)] {
+					a.Models = append(a.Models, mid)
+				}
+			}
+		} else if realm == "codearts" {
 			for _, mid := range diskCodeArtsSeeds {
 				if !stamp.denied[strings.ToLower(mid)] {
 					a.Models = append(a.Models, mid)
@@ -194,7 +211,7 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 			// A positive glob cannot express a denied subset. The autonomy
 			// filter also discards wildcard grants when any denial is present.
 			if c.hidden && len(stamp.denied) == 0 {
-				a.Models = append(a.Models, "sn-?*")
+				a.Models = append(a.Models, "raccoon-*", "sn-?*")
 			}
 		}
 		if len(a.Models) > 0 {

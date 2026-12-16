@@ -268,6 +268,14 @@ class RaccoonNativeTests(unittest.TestCase):
         ids = {m["id"] for m in R.model_entries(cfg)}
         self.assertIn("raccoon-8c4485", ids)
         self.assertIn("sn-kimi-k3", ids)
+        catalog_path = os.path.join(self.accounts_dir, "raccoon", "provider-catalog.json")
+        self.assertTrue(os.path.exists(catalog_path), catalog_path)
+        with open(catalog_path, encoding="utf-8") as fh:
+            persisted = json.load(fh)
+        routed = persisted["accounts"]["10086"]["models"]
+        self.assertIn("raccoon-8c4485", routed)
+        self.assertIn("sn-kimi-k3", routed)
+        self.assertNotIn("raccoon-image-gen", routed)
 
         parsed = R._parse_catalog({
             "categories": [{

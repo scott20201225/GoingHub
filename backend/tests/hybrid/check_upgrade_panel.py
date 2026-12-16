@@ -10,7 +10,7 @@ def check(browser, url):
     endpoint = url + "/settings/gateway"
     calls, dialogs, errors = [], [], []
     fixture = dict(running="python", saved=dict(mode="python"), sqlite=True, go_available=True,
-                   uptime_s=90, generation=1, runtime=dict(ok=True))
+                   uptime_s=90, generation=1, runtime=dict(ok=True, active_engine="python"))
     upgrade = dict(enabled=True, mode="python", next="python", locked=False,
                    reason="rollback", backup="archive-<b>test</b>.zip")
     response = dict(ok=True, restart_required=True)
@@ -110,7 +110,7 @@ def check(browser, url):
     loc("#kernelUpgradeLegacy").click()
     expect(loc("#usageDbSection")).to_be_visible()
     assert len(calls) == 1
-    fixture.update(running="native", runtime=dict(ok=True, managed_panel=True, panel_healthy=True))
+    fixture.update(running="native", runtime=dict(ok=True, active_engine="go", managed_panel=True, panel_healthy=True))
     upgrade.update(mode="go", next="go", reason="policy")
     response.update(ok=False)
     # Install the new fixture before showing the group: visibility triggers
