@@ -271,6 +271,51 @@ class OpenUpstreamAttachTests(unittest.TestCase):
         self.assertIn(b"deepseek-v4.1-flash", gzip.decompress(exc.wb_outbound_body))
         exc.close()
 
+    def test_streaming_prompt_fingerprint_matches_reference(self):
+        import hashlib
+
+        def ref(msgs):
+            def h(obj):
+                return hashlib.sha256(
+                    json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")
+                ).hexdigest()[:12]
+            msgs = msgs or []
+            out = {"msgs_sha": h(msgs), "n_msgs": len(msgs)}
+            if msgs:
+                out["system_sha"] = h(msgs[0]) if msgs[0].get("role") == "system" else ""
+                out["prefix_sha"] = h(msgs[:-1]) if len(msgs) > 1 else ""
+            return out
+
+        samples = [
+            [],
+            [{"role": "system", "content": "sys prompt", "extra": [1, 2]}],
+            [{"role": "user", "content": "你好"}],
+            [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": [{"type": "text", "text": "a"}]},
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "b": 2, "a": 1}]},
+                {"role": "tool", "tool_call_id": "1", "content": "ok"},
+            ],
+        ]
+        for msgs in samples:
+            self.assertEqual(P.prompt_fingerprint(msgs), ref(msgs))
+
+    def test_read_payload_supports_gzip_and_blocks_gzip_bomb(self):
+        class _Stub(P.Handler):
+            def __init__(self, raw, headers):
+                self.rfile = io.BytesIO(raw)
+                self.headers = headers
+                self._body_consumed = False
+
+        body = gzip.compress(json.dumps({"model": "m", "msg": "hello" * 20}).encode("utf-8"))
+        stub = _Stub(body, {"Content-Length": str(len(body)), "Content-Encoding": "gzip"})
+        self.assertEqual(stub._read_payload(max_bytes=4096)["model"], "m")
+
+        bomb = gzip.compress(json.dumps({"pad": "a" * 5000}).encode("utf-8"))
+        stub_bomb = _Stub(bomb, {"Content-Length": str(len(bomb)), "Content-Encoding": "gzip"})
+        with self.assertRaises(P.BodyTooLarge):
+            stub_bomb._read_payload(max_bytes=512)
+
 
 if __name__ == "__main__":
     unittest.main()

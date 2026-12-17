@@ -5229,6 +5229,17 @@ class AccountPool(object):
                     account.proxy_slot = existing.proxy_slot
                 if not account.proxy_legacy and existing.proxy_legacy:
                     account.proxy_legacy = existing.proxy_legacy
+                if not account.note and existing.note:
+                    account.note = existing.note
+                if not account.group and existing.group:
+                    account.group = existing.group
+                if account.weight == 1 and existing.weight != 1:
+                    account.weight = existing.weight
+                if not account.disabled_models and existing.disabled_models:
+                    account.disabled_models = list(existing.disabled_models)
+                if (account.pool_scope == wb_pool_scope.DEFAULT_SCOPE
+                        and existing.pool_scope != wb_pool_scope.DEFAULT_SCOPE):
+                    account.pool_scope = existing.pool_scope
                 if (account.reserve_credits_override is None
                         and existing.reserve_credits_override is not None):
                     account.reserve_credits_override = existing.reserve_credits_override
@@ -6662,6 +6673,8 @@ def normalise_import_row(row, realm=None):
             "accessToken": row.get("access_token"),
             "refreshToken": row.get("refresh_token"),
             "expiresAt": row.get("expires_at"),
+            "note": row.get("note") or "",
+            "group": row.get("group") or "",
             "source": "cockpit",
         }
     auth = row.get("auth") if isinstance(row.get("auth"), dict) else None
@@ -6714,6 +6727,16 @@ def normalise_import_row(row, realm=None):
     if not uid:
         raise ValueError("cannot determine uid (no uid field and no sub claim)")
 
+    raw_note = pick("note")
+    note = raw_note.strip()[:200] if isinstance(raw_note, str) else ""
+    raw_dm = pick("disabledModels")
+    disabled_models = normalise_disabled_models(raw_dm) if isinstance(raw_dm, list) else []
+    raw_ps = str(pick("poolScope") or "").strip().lower()
+    pool_scope = raw_ps if raw_ps in ("text", "media") else wb_pool_scope.DEFAULT_SCOPE
+    try:
+        weight = max(1, min(100, int(pick("weight") or 1)))
+    except (TypeError, ValueError):
+        weight = 1
     tasks_enabled = pick("tasksEnabled")
     return {
         "uid": uid,
@@ -6728,7 +6751,12 @@ def normalise_import_row(row, realm=None):
         "expiresAt": (0 if api_key
                       else normalize_epoch(pick("expiresAt")) or jwt_exp(token)),
         "source": str(pick("source") or (SOURCE_API_KEY if api_key else "import")),
+        "proxySlot": str(pick("proxySlot") or pick("proxy_slot") or "").strip(),
+        "note": note,
         "group": str(pick("group") or "").strip()[:64],
+        "weight": weight,
+        "disabledModels": disabled_models,
+        "poolScope": pool_scope,
         "reserveCreditsOverride": normalise_reserve_override(
             pick("reserveCreditsOverride")
         ),

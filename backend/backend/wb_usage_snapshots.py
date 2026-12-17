@@ -1,5 +1,6 @@
 """Usage snapshots, pricing inputs and row memoization. See wb_proxy for runtime composition."""
 
+import collections
 import copy
 import hashlib
 import json
@@ -84,7 +85,11 @@ def initialize(runtime):
     # 时间线投影摘要的记忆：值是一个元组 (时间线对象, 参数键, 摘要)，一次 get 拿全
     # （与 _object_digest 的记忆同一个写法）——两个状态锁下的线程同时算也不会读到
     # 拼起来的值；元组里握着时间线对象，身份不会被回收复用。
-    app._pricing_timeline_memo = {}
+    app._pricing_timeline_memo = collections.OrderedDict()
+    app._pricing_timeline_lock = threading.Lock()
+    app._pricing_inputs_memo = collections.OrderedDict()
+    app._snap_inflight = {}
+    app._SNAP_STALE_WAIT = 2.0
     app._realm_disk_cache = {"key": None, "map": None}
     app._realm_disk_lock = threading.Lock()
     app._usage_scan_local = threading.local()
@@ -154,29 +159,89 @@ def _usage_snapshot_scope(realm, range, since, until, stats=None):
     return r, lo, hi, key
 
 
-def usage_snapshot(realm=None, ttl=None, range=None, since=None, until=None):
-    """Cached wrapper: the dashboard polls this every few seconds.
+def _refresh_usage_snapshot_entry(r, lo, hi, stats, key, inflight_ev):
+    try:
+        data = app._usage_snapshot_uncached(r, since=lo, until=hi, stats=stats)
+        with app._snap_lock:
+            app._snap_cache.pop(key, None)
+            while len(app._snap_cache) >= 16:
+                app._snap_cache.pop(next(iter(app._snap_cache)))
+            app._snap_cache[key] = (time.time(), data)
+        return data
+    finally:
+        with app._snap_lock:
+            if app._snap_inflight.get(key) is inflight_ev:
+                app._snap_inflight.pop(key, None)
+        inflight_ev.set()
 
-    The rebuild happens while holding the lock on purpose. Releasing it first
-    let every concurrent caller run its own full scan of the JSONL when the
-    entry expired, so a single dashboard refresh could trigger several scans
-    of the same file.
+
+def usage_snapshot(realm=None, ttl=None, range=None, since=None, until=None):
+    """Cached wrapper with single-flight rebuild and stale-while-revalidate.
+
+    HTTP polling callers (ttl > 0) receive stale cached data immediately while at
+    most one background worker refreshes the key, preventing slow JSONL scans
+    from stalling HTTP handler threads or spawning duplicate workers. Callers
+    passing ttl=0 still wait for a single-flight synchronous refresh.
     """
     ttl = app._STATS_TTL if ttl is None else ttl
     stats = app._stats_settings()
     r, lo, hi, key = app._usage_snapshot_scope(realm, range, since, until, stats)
     now = time.time()
+    waiter = None
+    owner_ev = None
+    stale_ev = None
+    stale_data = None
+    stale_wait = 0.0
     with app._snap_lock:
         hit = app._snap_cache.get(key)
-        if hit is not None and (now - hit[0]) < ttl:
-            return hit[1]
-        data = app._usage_snapshot_uncached(r, since=lo, until=hi, stats=stats)
-        # Cap distinct custom time ranges even when the source never changes.
-        app._snap_cache.pop(key, None)
-        while len(app._snap_cache) >= 16:
-            app._snap_cache.pop(next(iter(app._snap_cache)))
-        app._snap_cache[key] = (time.time(), data)
-    return data
+        if hit is not None and ttl > 0:
+            if (now - hit[0]) < ttl:
+                return hit[1]
+            # Stale cache exists and caller allows TTL caching: kick off one
+            # background refresh (if not already running) and wait briefly so
+            # fast refreshes return fresh data + updated ETag while slow scans
+            # still fail open with stale data instead of stalling HTTP threads.
+            stale_ev = app._snap_inflight.get(key)
+            if stale_ev is None:
+                stale_ev = threading.Event()
+                app._snap_inflight[key] = stale_ev
+                t = threading.Thread(
+                    target=_refresh_usage_snapshot_entry,
+                    args=(r, lo, hi, stats, key, stale_ev),
+                    name="usage-snap-refresh",
+                    daemon=True,
+                )
+                try:
+                    t.start()
+                except Exception:
+                    app._snap_inflight.pop(key, None)
+                    stale_ev.set()
+            stale_data = hit[1]
+            stale_wait = float(getattr(app, "_SNAP_STALE_WAIT", 2.0) or 0.0)
+        else:
+            waiter = app._snap_inflight.get(key)
+            if waiter is None:
+                owner_ev = threading.Event()
+                app._snap_inflight[key] = owner_ev
+    if stale_ev is not None:
+        if stale_wait > 0:
+            stale_ev.wait(timeout=stale_wait)
+        with app._snap_lock:
+            fresh = app._snap_cache.get(key)
+            if fresh is not None:
+                return fresh[1]
+        return stale_data
+    while waiter is not None:
+        waiter.wait()
+        with app._snap_lock:
+            hit = app._snap_cache.get(key)
+            if hit is not None:
+                return hit[1]
+            waiter = app._snap_inflight.get(key)
+            if waiter is None:
+                owner_ev = threading.Event()
+                app._snap_inflight[key] = owner_ev
+    return _refresh_usage_snapshot_entry(r, lo, hi, stats, key, owner_ev)
 
 
 def usage_snapshot_etag(realm=None, range=None, since=None, until=None):
@@ -317,11 +382,31 @@ def _pricing_inputs(pricing_on=None, stats=None):
         timeline = wb_pricing.load_timeline() or app._EMPTY_TIMELINE
         doc = wb_pricing.load_pricing()
         if estimate:
+            tl_lock = getattr(app, "_pricing_timeline_lock", None)
+            inputs_memo = getattr(app, "_pricing_inputs_memo", None)
+            memo_key = (key, id(policies), id(timeline), id(doc))
+            if tl_lock is not None and inputs_memo is not None:
+                with tl_lock:
+                    mhit = inputs_memo.get(memo_key)
+                    if (mhit is not None and mhit[0] is policies and mhit[1] is timeline
+                            and mhit[2] is doc and mhit[3] == len(policies)
+                            and mhit[4] == len(timeline)):
+                        if isinstance(inputs_memo, collections.OrderedDict):
+                            inputs_memo.move_to_end(memo_key)
+                        return mhit[5]
             # Opt-in only: CodeArts sentinel rows dynamically consult these
             # tables, so persisted folds must prove the same content survived.
             digest = "|".join(app._object_digest(value) or "-"
                               for value in (policies, timeline, doc))
-            key = hashlib.sha256((key + "|" + digest).encode("ascii")).hexdigest()
+            final_key = hashlib.sha256((key + "|" + digest).encode("ascii")).hexdigest()
+            res = (True, policies, timeline, doc, aliases, estimate, final_key)
+            if tl_lock is not None and inputs_memo is not None:
+                with tl_lock:
+                    while len(inputs_memo) >= 16:
+                        inputs_memo.popitem(last=False)
+                    inputs_memo[memo_key] = (
+                        policies, timeline, doc, len(policies), len(timeline), res)
+            return res
         return (True, policies, timeline, doc, aliases, estimate, key)
     except Exception as exc:
         app.log("pricing inputs unreadable: %s" % exc)
@@ -422,9 +507,21 @@ def _pricing_timeline_digest(timeline, record):
     key = (record.get("timeline_at"), tuple(models),
            tuple(record.get("unresolved") or ()),
            bool(record.get("backfilled")))
-    hit = app._pricing_timeline_memo.get(id(timeline))
-    if hit is not None and hit[0] is timeline and hit[1] == key:
-        return hit[2]
+    tl_lock = getattr(app, "_pricing_timeline_lock", None)
+    tl_memo = app._pricing_timeline_memo
+    tl_len = len(timeline) if timeline is not None else 0
+    if tl_lock is not None:
+        with tl_lock:
+            hit = tl_memo.get(id(timeline))
+            if hit is not None and hit[0] is timeline and hit[1] == key and (
+                    len(hit) < 4 or hit[3] == tl_len):
+                if isinstance(tl_memo, collections.OrderedDict):
+                    tl_memo.move_to_end(id(timeline))
+                return hit[2]
+    else:
+        hit = tl_memo.get(id(timeline))
+        if hit is not None and hit[0] is timeline and hit[1] == key:
+            return hit[2]
     wanted = set(models)
     rows = list(timeline or ())
     parts = []
@@ -449,11 +546,24 @@ def _pricing_timeline_digest(timeline, record):
     except Exception:
         return None
     digest = hashlib.sha1(payload).hexdigest()
-    if len(app._pricing_timeline_memo) > 8:
-        # 正常进程里时间线只在价格变化时换代；这里只是给长期运行兜底
-        # （与 _object_digest 的记忆同一条规则）。
-        app._pricing_timeline_memo.clear()
-    app._pricing_timeline_memo[id(timeline)] = (timeline, key, digest)
+    tl_lock = getattr(app, "_pricing_timeline_lock", None)
+    tl_memo = app._pricing_timeline_memo
+    val = (timeline, key, digest, len(timeline) if timeline is not None else 0)
+    if tl_lock is not None:
+        with tl_lock:
+            if isinstance(tl_memo, collections.OrderedDict):
+                while len(tl_memo) >= 64:
+                    tl_memo.popitem(last=False)
+                tl_memo[id(timeline)] = val
+                tl_memo.move_to_end(id(timeline))
+            else:
+                if len(tl_memo) > 64:
+                    tl_memo.clear()
+                tl_memo[id(timeline)] = val
+    else:
+        if len(tl_memo) > 64:
+            tl_memo.clear()
+        tl_memo[id(timeline)] = val
     return digest
 
 

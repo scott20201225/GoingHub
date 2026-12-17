@@ -44,7 +44,7 @@ func deepProtocolPolicy(route string, body map[string]any, model string, policy 
 	case "chat":
 		fields += "reasoning enable_thinking safety_identifier modalities messages max_tokens max_completion_tokens stream_options stop seed n top_k min_p frequency_penalty presence_penalty repetition_penalty response_format parallel_tool_calls functions function_call user logprobs top_logprobs logit_bias reasoning_effort reasoningEffort thinking prompt_cache_key cache_retention context_length context_window store prompt_cache_retention"
 	case "responses":
-		fields += "background safety_identifier client_metadata max_tool_calls input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key prompt_cache_retention truncation stream_options"
+		fields += "background safety_identifier client_metadata max_tool_calls input instructions max_output_tokens reasoning reasoning_effort text parallel_tool_calls seed store include user prompt_cache_key prompt_cache_retention truncation stream_options presence_penalty frequency_penalty conversation top_logprobs max_tokens n stop response_format enable_thinking thinking reasoningEffort context_management"
 	case "messages":
 		fields += "speed cache_control context_management messages system max_tokens stop_sequences thinking output_config top_k"
 	default:
@@ -101,25 +101,40 @@ func deepProtocolPolicy(route string, body map[string]any, model string, policy 
 		}
 		if opt := body["stream_options"]; opt != nil {
 			m := chatMap(opt)
-			if m == nil || !protocolKeys(m, "include_usage") {
+			if m == nil || !protocolKeys(m, "include_usage include_obfuscation") {
 				return zero, errProtocolField
 			}
-			if v, exists := m["include_usage"]; exists {
-				if _, ok := v.(bool); !ok {
-					return zero, errProtocolInput
+			for _, bk := range []string{"include_usage", "include_obfuscation"} {
+				if v, exists := m[bk]; exists && v != nil {
+					if _, ok := v.(bool); !ok {
+						return zero, errProtocolInput
+					}
 				}
+			}
+			if v, exists := m["include_usage"]; exists && v != nil {
 				p.Plan["include_usage"] = v
 			}
 		}
 		messages, err = protocolChatMessages(body["messages"])
 	case "responses":
+		if n := body["n"]; n != nil && !protocolOne(n) {
+			return zero, errProtocolField
+		}
+		copyProtocolFields(out, body, "max_tokens stop top_logprobs frequency_penalty presence_penalty response_format reasoningEffort thinking")
 		if options := body["stream_options"]; options != nil {
 			m := chatMap(options)
 			// Codex requests sequential summary delivery. The Responses
 			// translator already closes the summary before emitting output.
-			if m == nil || !protocolKeys(m, "reasoning_summary_delivery") ||
+			if m == nil || !protocolKeys(m, "reasoning_summary_delivery include_usage include_obfuscation") ||
 				(m["reasoning_summary_delivery"] != nil && m["reasoning_summary_delivery"] != "sequential_cutoff") {
 				return zero, errProtocolField
+			}
+			for _, bk := range []string{"include_usage", "include_obfuscation"} {
+				if v, exists := m[bk]; exists && v != nil {
+					if _, ok := v.(bool); !ok {
+						return zero, errProtocolInput
+					}
+				}
 			}
 		}
 		names, _ := p.Plan["tool_names"].(*protocolToolNames)
@@ -209,6 +224,10 @@ func protocolControls(out protocolObject, model string) error {
 			}
 			switch k {
 			case "max_tokens", "context_length", "context_window", "top_k", "top_logprobs":
+				if k == "max_tokens" && n == 0 {
+					delete(out, "max_tokens")
+					continue
+				}
 				if n != math.Trunc(n) || n < 0 || n > math.MaxInt32 || (n == 0 && k != "top_logprobs" && k != "top_k") {
 					return errProtocolInput
 				}
@@ -260,23 +279,28 @@ func protocolControls(out protocolObject, model string) error {
 	}
 	for _, key := range []string{"reasoning_effort", "reasoningEffort"} {
 		if out[key] != nil && strings.TrimSpace(chatString(out[key])) == "" {
-			return errProtocolInput
+			delete(out, key)
 		}
 	}
 	if out["reasoning_effort"] != nil && out["reasoningEffort"] != nil {
-		return errProtocolInput
+		delete(out, "reasoningEffort")
 	}
 	if v := out["thinking"]; v != nil {
 		m := chatMap(v)
-		if !protocolKeys(m, "type budget_tokens") || (m["type"] != "enabled" && m["type"] != "disabled") {
+		if !protocolKeys(m, "type budget_tokens clear_thinking display") || (m["type"] != "enabled" && m["type"] != "disabled" && m["type"] != "adaptive") {
 			return errProtocolField
 		}
-		if b := m["budget_tokens"]; b != nil {
+		clean := protocolObject{"type": m["type"]}
+		if b := m["budget_tokens"]; b != nil && m["type"] != "disabled" {
 			n, ok := protocolNumber(b)
-			if !ok || n <= 0 || n != math.Trunc(n) {
+			if !ok || n < 0 || n != math.Trunc(n) {
 				return errProtocolInput
 			}
+			if n > 0 {
+				clean["budget_tokens"] = b
+			}
 		}
+		out["thinking"] = clean
 	}
 	if v := out["response_format"]; v != nil {
 		m := chatMap(v)

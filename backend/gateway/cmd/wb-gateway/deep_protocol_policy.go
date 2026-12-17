@@ -37,30 +37,42 @@ func protocolHints(route string, body, out protocolObject) error {
 		}
 		if v := body["reasoning"]; v != nil {
 			r := chatMap(v)
-			if r == nil || !protocolKeys(r, "effort") {
+			if r == nil || !protocolKeys(r, "effort summary generate_summary exclude max_tokens") {
 				return errProtocolField
 			}
-			if r["effort"] != nil {
-				if body["reasoning_effort"] != nil || body["reasoningEffort"] != nil {
-					return errProtocolInput
-				}
+			if r["effort"] != nil && body["reasoning_effort"] == nil && body["reasoningEffort"] == nil {
 				out["reasoning_effort"] = r["effort"]
 			}
 		}
 		if v := body["enable_thinking"]; v != nil {
 			enabled, ok := v.(bool)
-			if !ok || body["thinking"] != nil {
+			if !ok {
 				return errProtocolInput
 			}
-			kind := "disabled"
-			if enabled {
-				kind = "enabled"
+			if body["thinking"] == nil {
+				kind := "disabled"
+				if enabled {
+					kind = "enabled"
+				}
+				out["thinking"] = protocolObject{"type": kind}
 			}
-			out["thinking"] = protocolObject{"type": kind}
 		}
 	case "responses":
 		if v := body["background"]; v != nil && v != false {
 			return errProtocolField
+		}
+		if v := body["enable_thinking"]; v != nil {
+			enabled, ok := v.(bool)
+			if !ok {
+				return errProtocolInput
+			}
+			if body["thinking"] == nil && out["thinking"] == nil {
+				kind := "disabled"
+				if enabled {
+					kind = "enabled"
+				}
+				out["thinking"] = protocolObject{"type": kind}
+			}
 		}
 		// max_tool_calls limits hosted tool invocations. Only client-executed
 		// definitions pass protocolTools, so the hosted count is always zero.

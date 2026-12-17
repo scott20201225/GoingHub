@@ -1,3 +1,13 @@
+## v2.7.8
+
+- `#163` 修复 Go 原生内核 `/v1/responses` 入参校验过严导致 Codex CLI 多轮历史报错 400 的问题：支持 `reasoning_text`、缺 `text` 的 `summary` 条目、空 `input_text`、`refusal`、响应内容块容错、`role: "function"`、空 `input` 的 `custom_tool_call`、`agent_message`、`local_shell_call` / `shell_call` / `web_search_call` / `file_search_call` / `code_interpreter_call` / `mcp_call` / `mcp_list_tools` / `item_reference` 回执（且不再清空后续 `function_call` 前的 `pending` 推理内容），并放宽 `include`、`stream_options`（`include_usage` / `include_obfuscation`）、`presence_penalty`、`frequency_penalty`、`conversation`、`max_tokens: 0` 等字段。
+- `#162` 补充 `glm-5.4` 上下文窗口与默认档位元数据，放宽 Go 网关对 GLM 常见字段（`thinking.clear_thinking`、`thinking.type="adaptive"`、`enable_thinking` 与 `thinking`/`reasoning_effort` 共存、空串 `reasoning_effort`）的协议校验。
+- `#161` 修复账号重新登录及导入合并时未显式携带备注等字段会覆盖清空已有配置的问题：在 `AccountPool.add()` 与 `normalise_import_row()` 中完整保留并传递 `note`、`group`、`weight`、`disabledModels`、`poolScope` 与 `proxySlot`。
+- `#165` / `#166` 修复 `/usage` 价格时间线摘要重复全量计算与卡死/高 CPU 线程问题：`_object_digest()` 扩展至 512 槽位 LRU 并为长列表按行缓存紧凑 JSON（保持逐字节一致的 SHA-1），`_pricing_inputs()` / `_pricing_timeline_digest()` 增设记忆与锁保护，`pricing-timeline.jsonl` 后续变更写入紧凑 `delta` 行；`usage_snapshot()` 改为单飞去重 + 有界后台异步刷新（`ttl > 0` 最多等待 `_SNAP_STALE_WAIT = 2.0s`，超时即放行旧缓存避免阻塞请求线程，同时保持 `_json_cached` ETag 语义）。
+- `#164` 优化大请求体内存与延迟：`prompt_fingerprint()` 改为单遍流式 SHA-256（消除对 `msgs` 与 `msgs[:-1]` 的重复全量序列化），`_read_payload()` 支持有界 `Content-Encoding: gzip` 解压并直接基于 `bytes` 解析 JSON。
+- `#167` 优化面板 5 秒全局轮询：将 `applyAllTableSorts(true)` 限定为只扫描当前激活页（`.main-page.active table`），并在切换页签时立即补齐表格排序。
+- 精简重写中英文 README（移除旧版与冗余说明，开头补充 `ardeyouxipianyi/workbuddy2api-hub` 原作者延续开发与赞助联系方式）。
+
 ## v2.7.7
 
 - 优化升级向导与「设置 → 网关内核」文案：移除引导迁移至独立 Go 仓库的外链，清晰标注 Python 经典内核（稳定 · 推荐）与 Go 原生内核（性能好，仍可能存在少量 Bug、稳定性不如 Python）的定位差异，两者共用账号、配置与 SQLite 账本并支持随时切换。

@@ -19863,9 +19863,11 @@ function applyTableSort(id, rootEl){
 
    「带 id」这条把非数据表挡在外面：设置页的护栏表单、运行信息 / 其他客户端的 KV
    列表都没有 id（它们本来也不是能按列比大小的东西）。 */
-function applyAllTableSorts(){
+function applyAllTableSorts(activeOnly){
   if(!document.querySelectorAll) return;
-  Array.from(document.querySelectorAll('table')).forEach(t => {
+  let tables = activeOnly ? Array.from(document.querySelectorAll('.main-page.active table')) : [];
+  if(!tables.length) tables = Array.from(document.querySelectorAll('table'));
+  tables.forEach(t => {
     const id = sortTableId(t);
     if(id === 'accounts' && !ACCT_GROUP_MODE && syncAccountSort(id)){
       // 另一标签页更改了排序。整表重新切页，不能只改当前页的箭头或行序。
@@ -24876,7 +24878,7 @@ async function startDashboard(){
     setInterval(() => {
       if(!document.hidden){
         if(currentMainTab !== 'analytics') refresh(true);
-        applyAllTableSorts();
+        applyAllTableSorts(true);
       }
     }, 5000),
     setInterval(() => { if(!document.hidden) loadSchedulerStatus(); }, 30000),
@@ -31558,6 +31560,7 @@ function switchMainTab(tab){
     stopLogPolling();
   }
   restorePageNavHash();
+  applyAllTableSorts(true);
 }
 
 const EXTERNAL_API_SCOPE_LABELS = {

@@ -833,5 +833,78 @@ class RowResultMemoTests(AggregateHarness):
                                                  details=False, enabled=True))
 
 
+class DigestAndSnapshotSingleFlightTests(unittest.TestCase):
+    def test_large_list_digest_matches_reference_and_survives_policy_lru(self):
+        import hashlib
+
+        timeline = [{"at": 1700000000 + i, "policies": {"m1": "p1", "m2": f"p{i % 3}"}}
+                    for i in range(60)]
+        expected = hashlib.sha1(
+            json.dumps(timeline, sort_keys=True, ensure_ascii=False,
+                       separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        got = P._object_digest(timeline)
+        self.assertEqual(got, expected)
+        # Digest 30 distinct policies; 512-slot LRU must NOT evict timeline.
+        for j in range(30):
+            P._object_digest({"id": f"pol-{j}", "flat": {"output": j + 1}})
+        self.assertIn(id(timeline), P._usage_cache_digest_memo)
+        self.assertEqual(P._object_digest(timeline), expected)
+
+    def test_usage_snapshot_single_flight_and_stale_while_revalidate(self):
+        import threading
+
+        P._snap_cache.clear()
+        calls = {"n": 0}
+        gate = threading.Event()
+        gate2 = threading.Event()
+        entered = threading.Event()
+
+        def slow_uncached(*_args, **_kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                entered.set()
+                gate.wait(timeout=5.0)
+            elif calls["n"] == 2:
+                gate2.wait(timeout=5.0)
+            return {"requests": calls["n"]}
+
+        old_wait = getattr(P, "_SNAP_STALE_WAIT", 2.0)
+        P._SNAP_STALE_WAIT = 0.05
+        try:
+            with patch.object(P, "_usage_snapshot_uncached", side_effect=slow_uncached):
+                results = []
+
+                def worker():
+                    results.append(P.usage_snapshot(realm="all", ttl=60))
+
+                t1 = threading.Thread(target=worker)
+                t1.start()
+                self.assertTrue(entered.wait(timeout=2.0))
+                t2 = threading.Thread(target=worker)
+                t2.start()
+                time.sleep(0.05)
+                gate.set()
+                t1.join(timeout=2.0)
+                t2.join(timeout=2.0)
+                self.assertEqual(calls["n"], 1)
+                self.assertEqual(len(results), 2)
+                # Mark entry stale and request with ttl=1 while call #2 is blocked:
+                # returns stale immediately after _SNAP_STALE_WAIT while refreshing in background
+                with P._snap_lock:
+                    for k in list(P._snap_cache.keys()):
+                        P._snap_cache[k] = (time.time() - 10, {"requests": 1})
+                stale = P.usage_snapshot(realm="all", ttl=1)
+                self.assertEqual(stale["requests"], 1)
+                gate2.set()
+                deadline = time.monotonic() + 2.0
+                while P._snap_inflight and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(calls["n"], 2)
+                self.assertEqual(P.usage_snapshot(realm="all", ttl=60)["requests"], 2)
+        finally:
+            P._SNAP_STALE_WAIT = old_wait
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -7,6 +7,7 @@ import socket
 import time
 import wb_image_format
 import wb_settings
+import zlib
 
 
 def initialize(runtime):
@@ -742,22 +743,60 @@ class HttpTransport:
         self._body_consumed = True
         return b"".join(chunks)
 
+    def _decode_gzip_bounded(raw_bytes, max_bytes):
+        if not raw_bytes:
+            return b""
+        dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        chunks = []
+        total = 0
+        view = memoryview(raw_bytes)
+        for pos in range(0, len(raw_bytes), 65536):
+            pending = view[pos:pos + 65536]
+            while pending:
+                limit = max_bytes - total + 1
+                block = dec.decompress(pending, limit)
+                if block:
+                    total += len(block)
+                    if total > max_bytes:
+                        raise app.BodyTooLarge(total)
+                    chunks.append(block)
+                pending = dec.unconsumed_tail
+        while True:
+            limit = max_bytes - total + 1
+            tail = dec.flush(limit)
+            if not tail:
+                break
+            total += len(tail)
+            if total > max_bytes:
+                raise app.BodyTooLarge(total)
+            chunks.append(tail)
+        if not dec.eof:
+            raise app.BadJSON()
+        return b"".join(chunks)
+
     def _read_payload(self, max_bytes=MAX_PAYLOAD_BYTES, allow_list=False):
         """Parse the request body into a dict (or a list when allow_list).
         Raises BodyTooLarge / BadJSON so every caller handles both cases the
         same way instead of each remembering to check for None.
         """
-        transfer_encoding = (self.headers.get("Transfer-Encoding") or "").lower()
+        headers = getattr(self, "headers", None)
+        transfer_encoding = ((headers.get("Transfer-Encoding") if headers else "") or "").lower()
+        content_encoding = ((headers.get("Content-Encoding") if headers else "") or "").lower()
+        is_gzip = "gzip" in content_encoding
         try:
             if "chunked" in transfer_encoding:
                 raw_bytes = self._read_chunked_body(max_bytes=max_bytes)
-                data = json.loads(raw_bytes.decode("utf-8", "replace") or "{}")
+                if is_gzip:
+                    raw_bytes = HttpTransport._decode_gzip_bounded(raw_bytes, max_bytes)
+                data = json.loads(raw_bytes or b"{}") if is_gzip else json.loads(
+                    raw_bytes.decode("utf-8", "replace") or "{}")
+                del raw_bytes
                 if isinstance(data, dict):
                     return data
                 if allow_list and isinstance(data, list):
                     return data
                 return {}
-            length = int(self.headers.get("Content-Length") or 0)
+            length = int((headers.get("Content-Length") if headers else None) or 0)
         except (app.BodyTooLarge, app.BadJSON):
             raise
         except Exception:
@@ -775,8 +814,12 @@ class HttpTransport:
             self._body_consumed = True
             if length and len(raw_bytes) != length:
                 raise app.BadJSON()
-            raw = raw_bytes.decode("utf-8")
-            data = json.loads(raw or "{}")
+            if is_gzip and length:
+                raw_bytes = HttpTransport._decode_gzip_bounded(raw_bytes, max_bytes)
+            data = json.loads(raw_bytes or b"{}")
+            del raw_bytes
+        except (app.BodyTooLarge, app.BadJSON):
+            raise
         except Exception:
             raise app.BadJSON()
         if isinstance(data, dict):

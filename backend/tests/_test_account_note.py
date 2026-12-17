@@ -86,6 +86,44 @@ class SetNoteTests(unittest.TestCase):
         pool2 = wb_accounts.AccountPool(self.directory, log=lambda _m: None)
         self.assertEqual({a.uid: a for a in pool2.load()}["s-b"].note, "批量02")
 
+    def test_readd_and_reimport_preserve_note_and_metadata(self):
+        with tempfile.TemporaryDirectory(prefix="note-readd-") as directory:
+            pool = wb_accounts.AccountPool(directory, log=lambda _m: None)
+            orig = make_account(
+                "n-keep",
+                note="自用主力",
+                group="vip",
+                weight=8,
+                disabledModels=["glm-5.3"],
+                poolScope="media",
+            )
+            pool.add(orig)
+            # Re-login / re-add with bare fresh token doc (no note/group/weight)
+            fresh = make_account("n-keep", accessToken="new.jwt.tok")
+            merged = pool.add(fresh)
+            self.assertEqual(merged.note, "自用主力")
+            self.assertEqual(merged.group, "vip")
+            self.assertEqual(merged.weight, 8)
+            self.assertEqual(merged.disabled_models, ["glm-5.3"])
+            self.assertEqual(merged.pool_scope, "media")
+            # Export -> import_rows round-trip preserves note
+            exported = merged.to_dict()
+            pool2_dir = tempfile.mkdtemp(prefix="note-imp-")
+            pool2 = wb_accounts.AccountPool(pool2_dir, log=lambda _m: None)
+            exported["accessToken"] = "a.b.c"
+            report = pool2.import_rows([exported], realm="cn")
+            self.assertEqual(report["added"], ["n-keep"])
+            self.assertEqual(pool2.get("n-keep").note, "自用主力")
+            self.assertEqual(pool2.get("n-keep").weight, 8)
+            self.assertEqual(pool2.get("n-keep").pool_scope, "media")
+            # overwrite=True with a bare row missing note preserves existing note
+            report2 = pool2.import_rows(
+                [{"uid": "n-keep", "accessToken": "d.e.f", "realm": "cn"}],
+                overwrite=True,
+            )
+            self.assertEqual(report2["updated"], ["n-keep"])
+            self.assertEqual(pool2.get("n-keep").note, "自用主力")
+
 
 class DashboardWiringTests(unittest.TestCase):
     """看板接线的结构断言（渲染细节由 JS 套件钉）。"""

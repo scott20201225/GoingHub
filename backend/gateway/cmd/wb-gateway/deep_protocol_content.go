@@ -107,10 +107,24 @@ func protocolContent(v any, route string) (any, error) {
 			vision = true
 			parts = append(parts, img)
 			continue
-		case "text", "input_text", "output_text", "summary_text":
-			text, ok = m["text"].(string)
-			if !ok {
-				return nil, errProtocolContent
+		case "text", "input_text", "output_text", "summary_text", "reasoning_text":
+			if m["text"] != nil {
+				text, ok = m["text"].(string)
+				if !ok {
+					return nil, errProtocolContent
+				}
+			}
+		case "refusal":
+			if m["refusal"] != nil {
+				text, ok = m["refusal"].(string)
+				if !ok {
+					return nil, errProtocolContent
+				}
+			} else if m["text"] != nil {
+				text, ok = m["text"].(string)
+				if !ok {
+					return nil, errProtocolContent
+				}
 			}
 		case "input_file", "file":
 			if route == "messages" {
@@ -148,6 +162,16 @@ func protocolContent(v any, route string) (any, error) {
 			}
 			vision = true
 		default:
+			if route == "responses" {
+				if m == nil {
+					return nil, errProtocolContent
+				}
+				if s, ok := m["text"].(string); ok && s != "" {
+					text = s
+					break
+				}
+				continue
+			}
 			return nil, errProtocolContent
 		}
 		if text != "" {
@@ -219,6 +243,12 @@ func protocolChatMessage(item protocolObject, route string) (protocolObject, err
 	role := chatString(item["role"])
 	if role == "developer" {
 		role = "system"
+	} else if role == "function" && route == "responses" {
+		if item["tool_call_id"] != nil {
+			role = "tool"
+		} else {
+			role = "user"
+		}
 	}
 	switch role {
 	case "system", "assistant", "user", "tool":

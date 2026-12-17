@@ -52,6 +52,7 @@ const (
 var knownContextWindows = map[string]int{
 	"deepseek-v4.1-flash-1017":    1_048_576,
 	"deepseek-v4.1-flash":         1_000_000,
+	"glm-5.4":                     128_000,
 	"glm-5.3":                     128_000,
 	"glm-5.3-flash":               128_000,
 	"glm-5.2":                     128_000,

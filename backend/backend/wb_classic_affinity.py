@@ -312,14 +312,27 @@ def prompt_fingerprint(messages):
     prefix stable / is my conversation continuous?" without storing any text.
     """
     try:
-        def h(obj):
-            blob = json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")
-            return hashlib.sha256(blob).hexdigest()[:12]
         msgs = messages or []
-        out = {"msgs_sha": h(msgs), "n_msgs": len(msgs)}
+        hasher = hashlib.sha256(b"[")
+        n = len(msgs)
+        system_sha = ""
+        prefix_sha = ""
+        for idx, msg in enumerate(msgs):
+            if n > 1 and idx == n - 1:
+                prefix_h = hasher.copy()
+                prefix_h.update(b"]")
+                prefix_sha = prefix_h.hexdigest()[:12]
+            item = json.dumps(msg, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            if idx == 0 and isinstance(msg, dict) and msg.get("role") == "system":
+                system_sha = hashlib.sha256(item).hexdigest()[:12]
+            if idx:
+                hasher.update(b", ")
+            hasher.update(item)
+        hasher.update(b"]")
+        out = {"msgs_sha": hasher.hexdigest()[:12], "n_msgs": n}
         if msgs:
-            out["system_sha"] = h(msgs[0]) if msgs[0].get("role") == "system" else ""
-            out["prefix_sha"] = h(msgs[:-1]) if len(msgs) > 1 else ""
+            out["system_sha"] = system_sha
+            out["prefix_sha"] = prefix_sha
         return out
     except Exception:
         return {}

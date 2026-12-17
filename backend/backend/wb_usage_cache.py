@@ -1,5 +1,6 @@
 """Persistent usage cache validation and publication. See wb_proxy for runtime composition."""
 
+import collections
 import copy
 import hashlib
 import json
@@ -118,7 +119,9 @@ def initialize(runtime):
     # 这是操作者的显式选择，不是状态损坏；单独标记，避免 WARN 和无效补写。
     app._USAGE_CACHE_PRICING_OFF = "pricing disabled (cost estimation off)"
     app._usage_cache_collect_reason = {}
-    app._usage_cache_digest_memo = {}
+    app._usage_cache_digest_memo = collections.OrderedDict()
+    app._usage_cache_digest_lock = threading.Lock()
+    app._usage_cache_row_json_memo = collections.OrderedDict()
     # 折叠会就地累加/读取的字段集合直接从构造函数推导：上游往 _empty_stats() 或
     # _new_analytics_stat() 里加字段时这里自动跟着收——漏一个，放行的缓存就会在
     # 折叠半路抛 KeyError，那次刷新报出半份数字（折叠的错误路径只保留已折的
@@ -502,21 +505,75 @@ def _usage_cache_read_legacy_file():
 def _object_digest(obj):
     """一段 JSON 内容摘要，按对象身份记忆；算不出来返回 None。
 
-    记忆表的值强引用对象本身，所以 id() 不会被回收复用；超过几条就整体清空
-    ——正常进程里价表对象只在价格变化时换代，这里只是给长期运行兜底。
+    使用 512 槽位 LRU，避免 _row_cost 反复按 pid 算摘要把 timeline / doc 的大对象
+    摘要从 8 槽位表里顶掉；长列表逐行按对象身份记忆紧凑 JSON，在不改变 SHA-1
+    字节口径的前提下将增量追加时间线的计算降到只序列化新增行。
     """
-    hit = app._usage_cache_digest_memo.get(id(obj))
-    if hit is not None and hit[0] is obj:
-        return hit[1]
+    memo = app._usage_cache_digest_memo
+    lock = getattr(app, "_usage_cache_digest_lock", None)
+    key = id(obj)
+    if lock is not None:
+        with lock:
+            hit = memo.get(key)
+            if hit is not None and hit[0] is obj and (
+                    not isinstance(obj, list) or len(hit) < 3 or hit[2] == len(obj)):
+                if isinstance(memo, collections.OrderedDict):
+                    memo.move_to_end(key)
+                return hit[1]
+    else:
+        hit = memo.get(key)
+        if hit is not None and hit[0] is obj:
+            return hit[1]
     try:
-        payload = json.dumps(obj, sort_keys=True, ensure_ascii=False,
-                             separators=(",", ":")).encode("utf-8")
-        digest = hashlib.sha1(payload).hexdigest()
+        if isinstance(obj, list) and len(obj) > 32:
+            row_memo = getattr(app, "_usage_cache_row_json_memo", None)
+            h = hashlib.sha1(b"[")
+            for idx, item in enumerate(obj):
+                ikey = id(item)
+                raw_item = None
+                if lock is not None and row_memo is not None:
+                    with lock:
+                        rhit = row_memo.get(ikey)
+                        if rhit is not None and rhit[0] is item:
+                            if isinstance(row_memo, collections.OrderedDict):
+                                row_memo.move_to_end(ikey)
+                            raw_item = rhit[1]
+                if raw_item is None:
+                    raw_item = json.dumps(
+                        item, sort_keys=True, ensure_ascii=False,
+                        separators=(",", ":")).encode("utf-8")
+                    if lock is not None and row_memo is not None:
+                        with lock:
+                            while len(row_memo) >= 4096:
+                                row_memo.popitem(last=False)
+                            row_memo[ikey] = (item, raw_item)
+                if idx:
+                    h.update(b",")
+                h.update(raw_item)
+            h.update(b"]")
+            digest = h.hexdigest()
+        else:
+            payload = json.dumps(obj, sort_keys=True, ensure_ascii=False,
+                                 separators=(",", ":")).encode("utf-8")
+            digest = hashlib.sha1(payload).hexdigest()
     except Exception:
         return None
-    if len(app._usage_cache_digest_memo) > 8:
-        app._usage_cache_digest_memo.clear()
-    app._usage_cache_digest_memo[id(obj)] = (obj, digest)
+    val = (obj, digest, len(obj)) if isinstance(obj, list) else (obj, digest)
+    if lock is not None:
+        with lock:
+            if isinstance(memo, collections.OrderedDict):
+                while len(memo) >= 512:
+                    memo.popitem(last=False)
+                memo[key] = val
+                memo.move_to_end(key)
+            else:
+                if len(memo) > 512:
+                    memo.clear()
+                memo[key] = val
+    else:
+        if len(memo) > 512:
+            memo.clear()
+        memo[key] = val
     return digest
 
 

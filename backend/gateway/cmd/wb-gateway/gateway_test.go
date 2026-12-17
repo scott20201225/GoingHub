@@ -14,7 +14,7 @@ import (
 )
 
 func config(origin string) bootstrap {
-	return bootstrap{Major: 1, Version: "2.7.7", Token: "fixture-secret", Epoch: "fixture-epoch", Listen: "127.0.0.1:0", Internal: origin, DrainMS: 2000}
+	return bootstrap{Major: 1, Version: "2.7.8", Token: "fixture-secret", Epoch: "fixture-epoch", Listen: "127.0.0.1:0", Internal: origin, DrainMS: 2000}
 }
 
 func TestBootstrap(t *testing.T) {
@@ -51,7 +51,7 @@ func TestControlFailure(t *testing.T) {
 					http.Redirect(w, r, "/unexpected", 307)
 					return
 				}
-				reply := map[string]any{"ok": true, "epoch": "fixture-epoch", "protocol_major": 1, "version": "2.7.7"}
+				reply := map[string]any{"ok": true, "epoch": "fixture-epoch", "protocol_major": 1, "version": "2.7.8"}
 				switch mode {
 				case "epoch":
 					reply["epoch"] = "wrong"
@@ -100,10 +100,10 @@ func start(t *testing.T, handler http.HandlerFunc) *fixture {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /_internal/gateway/hello":
-			json.NewEncoder(w).Encode(map[string]any{"ok": true, "protocol_major": 1, "protocol_minor": 0, "epoch": "fixture-epoch", "version": "2.7.7"})
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "protocol_major": 1, "protocol_minor": 0, "epoch": "fixture-epoch", "version": "2.7.8"})
 		case "POST /_internal/gateway/ready":
 			var msg map[string]any
-			if json.NewDecoder(r.Body).Decode(&msg) != nil || msg["epoch"] != "fixture-epoch" || msg["version"] != "2.7.7" || msg["protocol_major"] != float64(1) {
+			if json.NewDecoder(r.Body).Decode(&msg) != nil || msg["epoch"] != "fixture-epoch" || msg["version"] != "2.7.8" || msg["protocol_major"] != float64(1) {
 				t.Error("bad ready body")
 			}
 			json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": "fixture-epoch"})

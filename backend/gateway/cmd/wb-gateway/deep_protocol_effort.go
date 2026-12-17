@@ -26,7 +26,7 @@ func protocolModelDefaults(model string) protocolDefaults {
 		return protocolDefaults{128000, "high", "", "low medium high xhigh max", false}
 	case "hy4-preview", "hy4-preview-dev", "hy4-preview-f", "hy4-preview-x":
 		return protocolDefaults{64000, "high", "", "high", true}
-	case "glm-5.3":
+	case "glm-5.3", "glm-5.4":
 		return protocolDefaults{48000, "high", "", "low high max", false}
 	case "minimax-m3.1-flash":
 		return protocolDefaults{128000, "max", "", "low medium high xhigh max", true}

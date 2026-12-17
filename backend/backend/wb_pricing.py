@@ -1882,8 +1882,22 @@ def load_timeline(*, fresh=False):
     with _policy_lock:
         if _timeline_cache["key"] == key and _timeline_cache["data"] is not None:
             return _timeline_cache["data"]
-    rows = [r for r in _read_jsonl(path) if isinstance(r.get("policies"), dict)]
-    rows.sort(key=lambda r: _as_float(r.get("at")))
+    raw_rows = [
+        r for r in _read_jsonl(path)
+        if isinstance(r.get("policies"), dict) or isinstance(r.get("delta"), dict)
+    ]
+    raw_rows.sort(key=lambda r: _as_float(r.get("at")))
+    rows = []
+    running = {}
+    for r in raw_rows:
+        if isinstance(r.get("policies"), dict):
+            running = dict(r["policies"])
+        else:
+            running = dict(running)
+            running.update(r["delta"])
+            for rm in (r.get("removed") or ()):
+                running.pop(rm, None)
+        rows.append({"at": r.get("at"), "policies": running})
     with _policy_lock:
         _timeline_cache.update({"key": key, "data": rows})
     return rows
@@ -2223,9 +2237,16 @@ def record_policies(doc, at=None, merge=False):
         if assignment and assignment != previous:
             path = timeline_path()
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            row = {"at": stamp, "policies": assignment}
+            if previous and (_previous_at is None or stamp >= _previous_at):
+                delta = {m: pid for m, pid in assignment.items() if previous.get(m) != pid}
+                removed = [m for m in previous if m not in assignment]
+                if len(delta) + len(removed) < max(1, len(assignment) // 2):
+                    row = {"at": stamp, "delta": delta}
+                    if removed:
+                        row["removed"] = removed
             with wb_ledger.data_file(path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"at": stamp, "policies": assignment},
-                                    ensure_ascii=False) + "\n")
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
             _timeline_cache.update({"key": None, "data": None})
             _forget_file_key(path)
             changed = True
