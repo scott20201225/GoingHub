@@ -54,21 +54,26 @@ type Key struct {
 }
 
 type Account struct {
-	Schedule    CreditSchedule    `json:"-"`
-	Guard       *CreditGuard      `json:"guard,omitempty"`
-	SourceRealm string            `json:"source_realm,omitempty"`
-	Signing     map[string]string `json:"signing,omitempty"`
-	UID         string            `json:"uid"`
-	Realm       string            `json:"realm"`
-	URL         string            `json:"url"`
-	Proxy       string            `json:"proxy"`
-	Headers     map[string]string `json:"headers"`
-	Enabled     bool              `json:"enabled"`
-	Models      []string          `json:"models"`
+	Schedule      CreditSchedule    `json:"-"`
+	Guard         *CreditGuard      `json:"guard,omitempty"`
+	SourceRealm   string            `json:"source_realm,omitempty"`
+	Signing       map[string]string `json:"signing,omitempty"`
+	UID           string            `json:"uid"`
+	Realm         string            `json:"realm"`
+	URL           string            `json:"url"`
+	Proxy         string            `json:"proxy"`
+	Headers       map[string]string `json:"headers"`
+	Enabled       bool              `json:"enabled"`
+	Models        []string          `json:"models"`
 	Priority      int               `json:"priority"`
 	Expires       int64             `json:"expires"`
 	Weight        int               `json:"weight,omitempty"`
 	MaxConcurrent int               `json:"max_concurrent,omitempty"`
+	// HourlyLimit is a rolling 1-hour budget of *successful* upstream calls.
+	// Some vendors (e.g. Raccoon) park an entire account once its rolling
+	// window crosses a fixed count, so staying under it is the only safe way
+	// to keep a multi-account pool from failing over into a ban. 0 disables.
+	HourlyLimit int `json:"hourly_limit,omitempty"`
 }
 
 // CooldownError indicates every non-expired candidate account is currently in cooldown.
@@ -135,6 +140,7 @@ type Pool struct {
 	sessions       map[sessionID]*list.Element
 	recent         list.List
 	now            func() time.Time
+	hourly         map[string][]time.Time
 }
 
 type scope struct{ uid, model string }
@@ -156,7 +162,7 @@ func New() *Pool {
 		keys: make(map[string]int), accounts: make(map[string]int), changed: make(chan struct{}),
 		last: make(map[string]uint64), scores: make(map[string]int64), cooldown: make(map[scope]time.Time),
 		health: make(map[string]accountHealth), throttles: make(map[scope]throttle),
-		sessions: make(map[sessionID]*list.Element), now: time.Now,
+		sessions: make(map[sessionID]*list.Element), now: time.Now, hourly: make(map[string][]time.Time),
 	}
 }
 
@@ -198,6 +204,7 @@ func (p *Pool) release(key, uid, model string, status int, hold *creditHold) {
 	target := scope{uid: uid}
 	switch {
 	case status >= 200 && status < 300:
+		p.noteHourly(uid, now)
 		// A success from an older in-flight attempt must not erase a
 		// concurrent failure that is still in its cooldown window.
 		if m := (scope{uid, model}); !p.cooldown[m].After(now) {
@@ -438,6 +445,12 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		eligible = true
 		accLimit := effectiveAccountLimit(limit, a.MaxConcurrent)
 		if accLimit > 0 && p.accounts[a.UID] >= accLimit {
+			continue
+		}
+		if ok, delay := p.hourlyAvailable(a.UID, a.HourlyLimit, now); !ok {
+			if wake == 0 || delay < wake {
+				wake = delay
+			}
 			continue
 		}
 		until := p.holdUntil(a.UID, in.Model)

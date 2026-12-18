@@ -712,5 +712,58 @@ class RouteRegistrationTests(PricingTestCase):
             self.assertIn(route, head, route)
 
 
+class TimelineCompactionTests(PricingTestCase):
+    """Legacy full-snapshot pricing-timeline.jsonl compacts atomically with exact parity."""
+
+    def test_compact_timeline_shrinks_legacy_rows_with_exact_lookup_parity(self):
+        path = wb_pricing.timeline_path()
+        base = {f"m{i:02d}": f"pol-{i % 5}" for i in range(40)}
+        rows = []
+        for step in range(10):
+            snap = dict(base)
+            if step > 0:
+                snap[f"m{step:02d}"] = f"pol-updated-{step}"
+            rows.append({"at": 1700000000 + step * 300, "policies": snap})
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+        before_timeline = wb_pricing.load_timeline(fresh=True)
+        before_refs = {
+            (step, f"m{mid:02d}"): wb_pricing.policy_ref_at(
+                1700000000 + step * 300, f"m{mid:02d}", timeline=before_timeline
+            )
+            for step in range(10) for mid in (0, step, 39)
+        }
+        before_assign = wb_pricing.current_assignment()
+
+        summary = wb_pricing.compact_timeline(path, backup=True)
+        self.assertTrue(summary["compacted"])
+        self.assertEqual(summary["rows_before"], 10)
+        self.assertEqual(summary["rows_after"], 10)
+        self.assertLess(summary["bytes_after"], summary["bytes_before"] // 2)
+        self.assertTrue(os.path.isfile(path + ".bak"))
+
+        raw_lines = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+        self.assertIn("policies", raw_lines[0])
+        for delta_row in raw_lines[1:]:
+            self.assertIn("delta", delta_row)
+            self.assertNotIn("policies", delta_row)
+
+        after_timeline = wb_pricing.load_timeline(fresh=True)
+        self.assertEqual(after_timeline, before_timeline)
+        for key, want in before_refs.items():
+            step, model = key
+            self.assertEqual(
+                wb_pricing.policy_ref_at(1700000000 + step * 300, model, timeline=after_timeline),
+                want,
+            )
+        self.assertEqual(wb_pricing.current_assignment(), before_assign)
+
+        # Second compaction run is an idempotent no-op.
+        again = wb_pricing.compact_timeline(path, backup=True)
+        self.assertFalse(again["compacted"])
+
+
 if __name__ == "__main__":
     unittest.main()

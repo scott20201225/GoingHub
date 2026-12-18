@@ -16,6 +16,9 @@ import (
 // /v1/models.
 func readCatalogMetadata(accountsDir, realm string) (map[string]map[string]any, map[string]any) {
 	realm = strings.ToLower(strings.TrimSpace(realm))
+	if realm == "raccoon" || realm == "codearts" {
+		return readProviderCatalogMetadata(accountsDir, realm)
+	}
 	if realm != "cn" && realm != "intl" {
 		return nil, nil
 	}
@@ -50,6 +53,39 @@ func readCatalogMetadata(accountsDir, realm string) (map[string]map[string]any, 
 	}
 	source := map[string]any{"source": "cache"}
 	if info, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		stamp := float64(info.ModTime().Unix())
+		source["fetched_at"] = stamp
+		source["file_mtime"] = stamp
+	}
+	return meta, source
+}
+
+func readProviderCatalogMetadata(accountsDir, realm string) (map[string]map[string]any, map[string]any) {
+	if strings.TrimSpace(accountsDir) == "" {
+		return nil, nil
+	}
+	path := filepath.Join(accountsDir, realm, diskProviderCatalogFile)
+	raw, ok := localRead(path)
+	if !ok || len(raw) == 0 || len(raw) > 1<<20 {
+		return nil, nil
+	}
+	var doc struct {
+		Metadata map[string]map[string]any `json:"metadata"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Metadata) == 0 {
+		return nil, nil
+	}
+	meta := make(map[string]map[string]any, len(doc.Metadata))
+	for k, v := range doc.Metadata {
+		if id := strings.ToLower(strings.TrimSpace(k)); id != "" && v != nil {
+			meta[id] = v
+		}
+	}
+	if len(meta) == 0 {
+		return nil, nil
+	}
+	source := map[string]any{"source": "cache"}
+	if info, err := os.Stat(path); err == nil {
 		stamp := float64(info.ModTime().Unix())
 		source["fetched_at"] = stamp
 		source["file_mtime"] = stamp
@@ -116,6 +152,10 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 		if spec.mandatory {
 			item["always_reasoning"] = true
 		}
+	} else if len(meta) == 0 && strings.HasPrefix(strings.ToLower(id), "sn-deepseek-v4-1-flash") {
+		item["supports_reasoning"] = true
+		item["reasoning_efforts"] = []string{"low", "medium", "max"}
+		item["reasoning_can_disable"] = true
 	}
 	if len(meta) == 0 {
 		return item

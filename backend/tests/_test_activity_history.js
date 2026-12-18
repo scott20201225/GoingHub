@@ -173,8 +173,8 @@ const check = (label, cond, extra) => {
   window.VIEW_REALM = 'intl';
   api.renderAccounts();
   out = accountsOut();
-  check('an INTL account that completed daily activity keeps 今日活跃 and 今日签到 separate',
-        (chipOf(out, '乙 · 国际') || '').includes('今日活跃 · 已完成')
+  check('an INTL account shows 今日签到 and hides retired 今日活跃',
+        !(chipOf(out, '乙 · 国际') || '').includes('今日活跃')
         && (chipOf(out, '乙 · 国际') || '').includes('今日签到 · 无记录'),
         JSON.stringify(chipOf(out, '乙 · 国际')));
 
@@ -298,8 +298,9 @@ const check = (label, cond, extra) => {
   window.VIEW_REALM = 'intl';
   api.renderAccounts();
   out = accountsOut();
-  check('the INTL view shows the completion on 乙, not on a CN row',
-        (chipOf(out, '乙 · 国际') || '').includes('今日活跃 · 已完成'),
+  check('the INTL view keeps 乙 on 今日签到 without retired 今日活跃',
+        !(chipOf(out, '乙 · 国际') || '').includes('今日活跃')
+        && (chipOf(out, '乙 · 国际') || '').includes('今日签到 · 无记录'),
         JSON.stringify(chipOf(out, '乙 · 国际')));
 
   console.log();

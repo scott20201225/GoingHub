@@ -671,8 +671,8 @@ def _identity_and_daily_tasks(app, handler, payload, reply):
         if not isinstance(raw, bool):
             return handler._error(400, "daily_activity must be true or false",
                                "invalid_request_error")
-        wb_settings.set_daily_activity_enabled(app.ACCOUNTS_DIR, raw)
-        reply["daily_activity"] = raw
+        reply["daily_activity"] = wb_settings.set_daily_activity_enabled(
+            app.ACCOUNTS_DIR, raw)
     if "intl_checkin" in payload:
         raw = payload.get("intl_checkin")
         if not isinstance(raw, bool):

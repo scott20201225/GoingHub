@@ -11,6 +11,10 @@ const html = dashboardHtml();
 const script = dashboardScript();
 
 assert.ok(html.includes('id="codeartsAccounts"'), '缺少 CodeArts 账号表');
+assert.ok(html.includes('id="chooseCodeartsCols"') && script.includes('wb.codearts.hiddenColumns'),
+  'CodeArts 账号区缺少显示列控件');
+assert.ok(script.includes('cc-chip-row') && script.includes('cc-uid'),
+  'CodeArts 账号行缺少备注 chip 或单行 UID 样式');
 assert.ok(/renderCodeartsAccounts/.test(script), '缺少账号表渲染函数');
 assert.ok(/codeartsSlotSelectHtml/.test(script), '缺少 CodeArts 出口选择器');
 assert.ok(script.includes('/codearts/accounts/proxy'), '缺少出口绑定端点');

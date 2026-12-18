@@ -15,7 +15,7 @@
 > **Risk Notice**: Since 2026-10-23, upstream has significantly tightened detection and blocking of unofficial clients. This project is strictly for protocol research and personal use. Prefer the official client, do not use your primary account, and do not share or resell access; all rate-limit or ban risks rest with the user.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.8-2496ED?style=flat-square" alt="Version 2.7.8"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.9-2496ED?style=flat-square" alt="Version 2.7.9"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -27,7 +27,7 @@
 - **4 Native Exits & Multi-Protocol API**: Unifies WorkBuddy (International & China), Huawei Cloud CodeArts, and SenseTime Raccoon behind standard OpenAI Chat / Responses (plus optional Anthropic Messages) endpoints for Codex, Claude Code, NextChat, and more.
 - **Ready-to-Run & Multi-Platform**: Supports Windows portable builds, one-line Docker / NAS (Synology / fnOS / UGREEN) installs, and source runs, with switchable Python and Go engines built in.
 - **Multi-Account Pool & Egress Isolation**: Browser OAuth import, per-account HTTP/SOCKS5 proxy slots, device fingerprint isolation, quota rotation, and automatic failover.
-- **Automated Perks & Check-ins**: Built-in CN growth tasks and campaigns, Intl daily activity and check-in, and CodeArts auto check-in; tasks requiring real human action are reminded rather than faked.
+- **Automated Perks & Check-ins**: Built-in CN growth tasks and campaigns, Intl daily check-in, and CodeArts auto check-in; tasks requiring real human action are reminded rather than faked.
 - **Web Dashboard & Key Guardrails**: Live request/usage analytics, scoped API keys (exit/model/account allowlists), and quota/concurrency limits.
 - **One-Click Workspace Launch**: On Windows, `start-workbuddy-all.bat` probes with `--probe-only` first and starts the gateway only when no healthy instance is listening.
 

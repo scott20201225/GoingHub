@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 
 	"workbuddy2api-hub/wb-gateway/internal/dispatch"
@@ -17,7 +18,7 @@ var diskCodeArtsSeeds = []string{
 	"Qwen3-VL-235B", "Qwen3.5-397B-A17B-VL", "Qwen3.6-27B-VL",
 }
 
-const defaultRaccoonUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RaccoonDesktop/1.3.2 Chrome/130.0.6723.118 Electron/33.2.0 Safari/537.36"
+const defaultRaccoonUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) RaccoonDesktop/1.3.2 Chrome/146.0.7680.72 Electron/41.0.1 Safari/537.36"
 
 func raccoonUserAgent() string {
 	if v := strings.TrimSpace(os.Getenv("WB_RACCOON_USER_AGENT")); v != "" {
@@ -31,6 +32,7 @@ type diskThirdPartyConfig struct {
 	hidden            bool
 	ttl               float64
 	maxConcurrent     int
+	hourlyLimit       int
 }
 
 func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig, error) {
@@ -49,6 +51,20 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		}
 	} else {
 		c.maxConcurrent = 2
+		// The vendor's account-level rolling-window ceiling is ~50 successful
+		// calls per hour. Keep headroom so a burst cannot park every account
+		// with 200109; 0 disables the guard. WB_RACCOON_HOURLY_LIMIT overrides.
+		c.hourlyLimit = 40
+		if !cfg.read("hourly_limit", &c.hourlyLimit) || c.hourlyLimit < 0 || c.hourlyLimit > 50 {
+			return c, errDiskPolicy
+		}
+		if v := strings.TrimSpace(os.Getenv("WB_RACCOON_HOURLY_LIMIT")); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 50 {
+				return c, errDiskPolicy
+			}
+			c.hourlyLimit = n
+		}
 		base := os.Getenv("WB_RACCOON_LLM_BASE")
 		if base == "" {
 			base = "https://xiaohuanxiong.com/api/web/llm/v2"
@@ -125,10 +141,12 @@ func (c diskThirdPartyConfig) account(d diskCredential, realm, proxy string) (di
 		}
 		a.Headers = map[string]string{"Authorization": "Bearer " + token, "Accept": "application/json", "Cache-Control": "no-cache",
 			"x-client-name": "@raccoon/office-desktop", "x-client-platform": "desktop-windows-x64",
-			"x-client-version": c.version, "x-client-channel": "official", "User-Agent": raccoonUserAgent()}
-		if devID := strings.TrimSpace(d.ClientDeviceID); diskProviderText(devID) {
-			a.Headers["X-Client-Device-ID"] = devID
-		}
+			"x-client-version": c.version, "x-client-channel": "official"}
+		// raccoonUserAgent() still overrides management calls (catalog, credits).
+		// The chat path replaces it with the Python SDK identity (see
+		// raccoonRequestHeaders) and drops the control-plane device id.
+		a.Headers["User-Agent"] = raccoonUserAgent()
+		a.HourlyLimit = c.hourlyLimit
 	}
 	return a, true
 }

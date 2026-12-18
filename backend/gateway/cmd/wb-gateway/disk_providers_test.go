@@ -331,6 +331,13 @@ func TestDiskProvidersRaccoonError200109AndFailover(t *testing.T) {
 		if r.Header.Get("Connection") == "close" {
 			closedSeen = true
 		}
+		if r.Header.Get("X-RACCOON-Session-ID") == "" || r.Header.Get("X-RACCOON-Turn-ID") == "" ||
+			!strings.HasPrefix(r.Header.Get("User-Agent"), "AsyncOpenAI/Python") ||
+			r.Header.Get("X-Stainless-Lang") != "python" {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, "incomplete raccoon client fingerprint")
+			return
+		}
 		if strings.Contains(r.Header.Get("Authorization"), "fixture-rc-bad") || (failFirst && strings.Contains(r.Header.Get("Authorization"), "fixture-rc-1")) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -444,8 +451,8 @@ func TestRaccoonClientAlignAndSanitize(t *testing.T) {
 	if !ok {
 		t.Fatal("expected valid raccoon account")
 	}
-	if acct.Headers["X-Client-Device-ID"] != "57710567-a5a5-4e92-8f64-2b89cb45d74b" {
-		t.Fatalf("X-Client-Device-ID=%q", acct.Headers["X-Client-Device-ID"])
+	if v := acct.Headers["X-Client-Device-ID"]; v != "" {
+		t.Fatalf("chat account headers leaked control-plane X-Client-Device-ID=%q", v)
 	}
 	if acct.Headers["x-client-version"] != "v1.3.2" {
 		t.Fatalf("x-client-version=%q", acct.Headers["x-client-version"])
@@ -482,5 +489,62 @@ func TestRaccoonClientAlignAndSanitize(t *testing.T) {
 	toolDesc := chatString(chatMap(chatMap(tools[0])["function"])["description"])
 	if strings.Contains(strings.ToLower(toolDesc), "claude code") {
 		t.Fatalf("tool description was not sanitized: %q", toolDesc)
+	}
+}
+
+func TestRaccoonThinkingLevelMappingAndDefault(t *testing.T) {
+	for _, tc := range []struct {
+		effort string
+		want   string
+	}{
+		{"minimal", "level_1"},
+		{"low", "level_1"},
+		{"medium", "level_3"},
+		{"high", "level_5"},
+		{"max", "level_5"},
+		{"none", "off"},
+		{"off", "off"},
+	} {
+		out, err := providerChatBody("raccoon", "chat", "sn-deepseek-v4-1-flash-1214", providerObject{
+			"messages":         []any{map[string]any{"role": "user", "content": "hi"}},
+			"reasoning_effort": tc.effort,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.effort, err)
+		}
+		if got := chatString(out["raccoon_thinking_level"]); got != tc.want {
+			t.Fatalf("effort %q -> raccoon_thinking_level=%q, want %q", tc.effort, got, tc.want)
+		}
+		if _, leaked := out["reasoning_effort"]; leaked {
+			t.Fatalf("effort %q leaked reasoning_effort", tc.effort)
+		}
+	}
+
+	explicit, err := providerChatBody("raccoon", "chat", "sn-deepseek-v4-1-flash-1214", providerObject{
+		"messages":               []any{map[string]any{"role": "user", "content": "hi"}},
+		"reasoning_effort":       "max",
+		"raccoon_thinking_level": "level_2",
+	})
+	if err != nil || explicit["raccoon_thinking_level"] != "level_2" || explicit["reasoning_effort"] != nil {
+		t.Fatalf("explicit override mismatch: err=%v out=%v", err, explicit)
+	}
+
+	var gotBody map[string]any
+	g, a := providerFixture(t, "raccoon", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{"total_tokens":1}}`)
+	})
+	g.deep = &deepEngine{}
+	g.deep.policy.Store(&deepPolicy{
+		ModelEfforts: map[string]string{"sn-deepseek-v4-1-flash-1214": "high"},
+	})
+	w := httptest.NewRecorder()
+	if _, _, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "chat", providerInput(t, providerChatFixture), "sn-deepseek-v4-1-flash-1214"); err != nil {
+		t.Fatalf("deepProvider: %v", err)
+	}
+	if gotBody["raccoon_thinking_level"] != "level_5" || gotBody["reasoning_effort"] != nil {
+		t.Fatalf("policy default effort not mapped for raccoon: %v", gotBody)
 	}
 }

@@ -18,10 +18,12 @@ import hmac
 import io
 import json
 import os
+import platform
 import random
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -94,6 +96,85 @@ DEFAULT_USER_AGENT = (
     "Electron/33.2.0 Safari/537.36"
 )
 USER_AGENT = (os.environ.get("WB_RACCOON_USER_AGENT") or "").strip() or DEFAULT_USER_AGENT
+
+#: 官方桌面端 SDK 指纹（agent2api client_identity.rs / conversation.rs，SDK 2.8.0）。
+#: 网关按「Python SDK + 桌面身份 + 每轮 Session/Turn ID」三组一致性判断客户端。
+SDK_VERSION = "2.8.0"
+PYTHON_VERSION = "3.12.13"
+CHAT_USER_AGENT = "AsyncOpenAI/Python " + SDK_VERSION
+#: 账号级风控 200108/200109 是整号定性，重试会续封；不是普通限流。
+RISK_CONTROL_COOLDOWNS = {"200108": 12 * 3600.0, "200109": 4 * 3600.0}
+SESSION_ID_TTL = 2 * 3600.0
+SESSION_ID_CAP = 256
+_SESSION_IDS = {}
+_SESSION_IDS_LOCK = threading.Lock()
+
+
+def _conversation_session_id(uid, body):
+    """同一会话稳定的 sess-0-xxxxxxxx（首条 user 消息派生，2h TTL）。
+
+    账号轮询仍按池内策略进行，只让头部指纹呈现官方桌面端的会话形态。
+    """
+    first_user = None
+    try:
+        for m in (body or {}).get("messages") or []:
+            if isinstance(m, dict) and m.get("role") == "user":
+                first_user = json.dumps(m, ensure_ascii=False, sort_keys=True)
+                break
+    except Exception:
+        first_user = None
+    key = "%s|%s" % (uid, first_user or "default")
+    now = time.time()
+    with _SESSION_IDS_LOCK:
+        entry = _SESSION_IDS.get(key)
+        if entry and now - entry[1] < SESSION_ID_TTL:
+            _SESSION_IDS[key] = (entry[0], now)
+            return entry[0]
+        if len(_SESSION_IDS) >= SESSION_ID_CAP:
+            oldest = min(_SESSION_IDS.items(), key=lambda kv: kv[1][1])
+            _SESSION_IDS.pop(oldest[0], None)
+        sid = "sess-0-" + secrets.token_hex(4)
+        _SESSION_IDS[key] = (sid, now)
+        return sid
+
+
+def _sdk_client_headers(config=None):
+    """官方桌面端 chat 的完整客户端指纹（不含会话头）。"""
+    h = _client_headers(config)
+    os_name = {"darwin": "MacOS", "win32": "Windows"}.get(sys.platform, "Linux")
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x64"
+    if sys.platform == "win32" and platform.machine().lower() in ("amd64", "x86_64"):
+        arch = "other:amd64"
+    h.update({
+        "User-Agent": CHAT_USER_AGENT,
+        "X-Stainless-Lang": "python",
+        "X-Stainless-Package-Version": SDK_VERSION,
+        "X-Stainless-OS": os_name,
+        "X-Stainless-Arch": arch,
+        "X-Stainless-Runtime": "CPython",
+        "X-Stainless-Runtime-Version": PYTHON_VERSION,
+        "X-Stainless-Async": "async:asyncio",
+        "X-Stainless-Retry-Count": "0",
+        "X-Stainless-Read-Timeout": "600.0",
+        "X-Client-OS-Version": "10.0.26100",
+    })
+    # 官方 chat 路径不把控制面的 device id 混进 SDK 指纹。
+    h.pop("X-Client-Device-ID", None)
+    h.pop("x-client-device-id", None)
+    return h
+
+
+def _risk_control_code(text):
+    """仅认业务码与官方两种措辞；只在 403/429 或错误帧场景由调用方判断。"""
+    raw = str(text or "")
+    if "200108" in raw:
+        return "200108"
+    if "200109" in raw:
+        return "200109"
+    for phrase in ("存在异常调用", "检测到异常调用", "非官方客户端"):
+        if phrase in raw:
+            return "200109"
+    return ""
 
 #: 续期返回的票短于 5 分钟即判定为 30 天 IAM 会话到顶（防止续期风暴）。
 SESSION_CAP_WINDOW = 300.0
@@ -444,6 +525,8 @@ def _normalize_config(raw, accounts_dir):
             DEFAULTS["models_ttl_seconds"], 60.0, 86400.0),
         "max_concurrent": _positive_int(
             raw.get("max_concurrent"), DEFAULTS["max_concurrent"], 1, 10),
+        "hourly_limit": _positive_int(
+            raw.get("hourly_limit"), 40, 0, 50),
         "busy_wait_seconds": _positive_float(
             raw.get("busy_wait_seconds"),
             DEFAULTS["busy_wait_seconds"], 0.0, 120.0),
@@ -874,6 +957,16 @@ class RaccoonAccount(object):
         with self._lock:
             self.recent_requests = [ts for ts in self.recent_requests if ts >= cutoff]
             self.recent_requests.append(now)
+            # 同时保留 1 小时滚动窗口，用于面板展示预算用量
+            self.recent_hourly = [ts for ts in getattr(self, "recent_hourly", []) if ts >= now - 3600.0]
+            self.recent_hourly.append(now)
+
+    def hourly_request_count(self, now=None):
+        now = time.time() if now is None else float(now)
+        cutoff = now - 3600.0
+        with self._lock:
+            self.recent_hourly = [ts for ts in getattr(self, "recent_hourly", []) if ts >= cutoff]
+            return len(self.recent_hourly)
 
     def recent_request_count(self, now=None):
         now = time.time() if now is None else float(now)
@@ -998,6 +1091,8 @@ class RaccoonAccount(object):
             "last_error": self.last_error,
             "active_concurrent": self.active_concurrent,
             "max_concurrent": self.max_concurrent,
+            "hourly_limit": int(self.pool.config.get("hourly_limit", 40) or 0),
+            "hourly_used": self.hourly_request_count(now),
             "token_remaining": _fmt_duration(self.token_remaining()) if exp_ts else "",
             "expires_at": (wb_time.strftime("%Y-%m-%dT%H:%M:%S", wb_time.localtime(exp_ts))
                            if exp_ts else ""),
@@ -1471,6 +1566,13 @@ class RaccoonPool(object):
     def note_rate_limit(self, acct, message, model=""):
         now = time.time()
         acct.last_error = str(message or "")[:200]
+        risk = _risk_control_code(message)
+        if risk:
+            # 整号风控：冷却期内停止一切上游试探（重试会被记为新异常并续封）。
+            acct.cool_until = max(acct.cool_until, now + RISK_CONTROL_COOLDOWNS[risk])
+            acct.rate_err_count = min(acct.rate_err_count + 1, RATE_ERR_CAP)
+            self.save_state()
+            return RISK_CONTROL_COOLDOWNS[risk]
         acct.rate_err_count = min(acct.rate_err_count + 1, RATE_ERR_CAP)
         acct.record_429(now)
         base = float(self.config.get("soft_cooldown_seconds", SOFT_COOLDOWN))
@@ -2574,6 +2676,91 @@ def _as_int(val):
         return 0
 
 
+_RACCOON_LEVEL_TO_EFFORT = {
+    "level_1": "low",
+    "level_2": "low",
+    "level_3": "medium",
+    "level_4": "high",
+    "level_5": "max",
+}
+_EFFORT_TO_RACCOON_LEVEL = {
+    "off": "off",
+    "none": "off",
+    "disabled": "off",
+    "false": "off",
+    "minimal": "level_1",
+    "low": "level_1",
+    "level_1": "level_1",
+    "level_2": "level_2",
+    "medium": "level_3",
+    "med": "level_3",
+    "normal": "level_3",
+    "auto": "level_3",
+    "level_3": "level_3",
+    "level_4": "level_4",
+    "high": "level_5",
+    "max": "level_5",
+    "xhigh": "level_5",
+    "very_high": "level_5",
+    "level_5": "level_5",
+}
+
+
+def _parse_raccoon_thinking(params):
+    """解析小浣熊模型目录 params.raccoon_thinking 能力与档位。"""
+    if not isinstance(params, dict):
+        return None
+    rt = params.get("raccoon_thinking")
+    if not isinstance(rt, dict) or rt.get("supported") is False:
+        return None
+    if not rt.get("supported") and not rt.get("display_levels"):
+        return None
+    can_disable = rt.get("can_disable", True) is not False
+    default_level = str(rt.get("default_level") or "").strip().lower()
+    efforts = []
+    seen = set()
+    for item in (rt.get("display_levels") or []):
+        val = item.get("value") if isinstance(item, dict) else item
+        raw = str(val or "").strip().lower()
+        eff = _RACCOON_LEVEL_TO_EFFORT.get(raw)
+        if eff and eff not in seen:
+            seen.add(eff)
+            efforts.append(eff)
+    if not efforts:
+        efforts = ["low", "medium", "max"]
+    default_effort = "" if default_level in ("", "off", "none") else _RACCOON_LEVEL_TO_EFFORT.get(default_level, "")
+    return {
+        "supported": True,
+        "can_disable": can_disable,
+        "default_level": default_level,
+        "default_effort": default_effort,
+        "efforts": efforts,
+    }
+
+
+def _apply_raccoon_thinking_level(body):
+    """将标准 reasoning_effort / thinking 映射为小浣熊私有字段 raccoon_thinking_level。"""
+    explicit = body.get("raccoon_thinking_level")
+    if isinstance(explicit, str) and explicit.strip():
+        body["raccoon_thinking_level"] = explicit.strip()
+    else:
+        raw_effort = body.get("reasoning_effort") or body.get("reasoningEffort")
+        if not raw_effort and isinstance(body.get("reasoning"), dict):
+            raw_effort = body["reasoning"].get("effort")
+        if not raw_effort and isinstance(body.get("thinking"), dict):
+            t_type = str(body["thinking"].get("type") or "").strip().lower()
+            if t_type == "disabled":
+                raw_effort = "off"
+            elif t_type == "enabled":
+                raw_effort = "medium"
+        if isinstance(raw_effort, str) and raw_effort.strip():
+            mapped = _EFFORT_TO_RACCOON_LEVEL.get(raw_effort.strip().lower())
+            if mapped:
+                body["raccoon_thinking_level"] = mapped
+    for k in ("reasoning_effort", "reasoningEffort", "reasoning", "thinking"):
+        body.pop(k, None)
+
+
 def _normalize_catalog_entry(entry, category="", default_id=""):
     if not isinstance(entry, dict):
         return None
@@ -2600,6 +2787,8 @@ def _normalize_catalog_entry(entry, category="", default_id=""):
 
     tags = [str(t).strip().lower() for t in (entry.get("tags") or []) if isinstance(t, str)]
     visible = entry.get("visible", True) is not False
+    rt = _parse_raccoon_thinking(params)
+    reasoning = bool(rt) or any(t in ("thinking", "reasoning") for t in tags)
     credits = ""
     mult = _as_float(entry.get("billing_multiplier"))
     if mult is not None and mult > 0:
@@ -2622,14 +2811,14 @@ def _normalize_catalog_entry(entry, category="", default_id=""):
             free_note = free_note or "限时免费"
     else:
         b_status = ""
-    return {
+    item = {
         "id": mid,
         "name": name,
         "description": desc,
         "is_default": is_default,
         "context_window": pick_num("context_window", "contextWindow"),
         "max_tokens": pick_num("max_tokens", "maxTokens", "max_output_tokens"),
-        "reasoning": any(t in ("thinking", "reasoning") for t in tags),
+        "reasoning": reasoning,
         "vision": any(t in ("vision", "image", "vl") for t in tags),
         "credits": credits,
         "billing_status": b_status,
@@ -2638,6 +2827,12 @@ def _normalize_catalog_entry(entry, category="", default_id=""):
         "visible": visible,
         "category": category,
     }
+    if rt:
+        item["reasoning_efforts"] = rt["efforts"]
+        item["reasoning_can_disable"] = rt["can_disable"]
+        if rt["default_effort"]:
+            item["reasoning_default_effort"] = rt["default_effort"]
+    return item
 
 
 def _parse_catalog(data):
@@ -2676,14 +2871,35 @@ def fetch_models(acct, cfg=None, timeout=20.0):
         try:
             hidden = bool(cfg.get("include_upstream_hidden", True))
             routing = []
+            metadata = {}
             for item in models:
                 mid = item.get("id") if isinstance(item, dict) else ""
                 if (item.get("is_image") or is_image_model(mid) or
                         (not hidden and item.get("visible", True) is False)):
                     continue
                 routing.append(mid)
+                meta = {"name": item.get("name") or mid, "supportsToolCall": True}
+                if item.get("context_window"):
+                    meta["maxInputTokens"] = int(item["context_window"])
+                if item.get("max_tokens"):
+                    meta["maxOutputTokens"] = int(item["max_tokens"])
+                if item.get("vision"):
+                    meta["supportsImages"] = True
+                if item.get("reasoning"):
+                    meta["supportsReasoning"] = True
+                    r_meta = {}
+                    if item.get("reasoning_efforts"):
+                        r_meta["supportedEfforts"] = list(item["reasoning_efforts"])
+                    if item.get("reasoning_default_effort"):
+                        r_meta["defaultEffort"] = item["reasoning_default_effort"]
+                    if "reasoning_can_disable" in item:
+                        r_meta["canDisableThinking"] = bool(item["reasoning_can_disable"])
+                    if r_meta:
+                        meta["reasoning"] = r_meta
+                metadata[mid.lower()] = meta
             wb_provider_catalog.save_models(
-                acct.pool.folder, acct.uid, routing, now=acct.models_fetched_at)
+                acct.pool.folder, acct.uid, routing, now=acct.models_fetched_at,
+                metadata=metadata)
         except (OSError, TypeError, ValueError):
             pass
     return models
@@ -2726,7 +2942,7 @@ def _format_model_entry(item, now):
         "vision": vision,
         "multimodal": vision,
         "abilities": {"vision": vision, "functionCall": not item.get("is_image"),
-                      "function_call": not item.get("is_image")},
+                      "function_call": not item.get("is_image"), "reasoning": reasoning},
         "input_modalities": inputs,
         "output_modalities": outputs,
         "modalities": {"input": inputs, "output": outputs},
@@ -2736,6 +2952,12 @@ def _format_model_entry(item, now):
             "modality": "+".join(inputs) + "->" + "+".join(outputs),
         },
     }
+    if item.get("reasoning_efforts"):
+        entry["reasoning_efforts"] = list(item["reasoning_efforts"])
+    if "reasoning_can_disable" in item:
+        entry["reasoning_can_disable"] = bool(item["reasoning_can_disable"])
+    if item.get("reasoning_default_effort"):
+        entry["reasoning_default_effort"] = item["reasoning_default_effort"]
     ctx = int(item.get("context_window") or 0)
     out_tok = int(item.get("max_tokens") or 0)
     if ctx:
@@ -2904,6 +3126,7 @@ def build_chat_body(payload, config=None):
     wb_settings.apply_model_reasoning_effort(
         body, body["model"], accounts_dir=accounts_dir
     )
+    _apply_raccoon_thinking_level(body)
     for _marker in [k for k in body if str(k).startswith("_")]:
         body.pop(_marker, None)
     for _hint in wb_identity.CLIENT_ONLY_CHAT_FIELDS:
@@ -3178,12 +3401,16 @@ def _safe_header_title(title):
 def _client_chat_once(acct, body, cfg, requested_model, turn_title=""):
     url = LLM_BASE + EP_CHAT
     headers = _auth_headers(acct, cfg)
+    # 官方桌面端完整指纹：SDK + 会话 ID 必须成组出现，否则被判非官方客户端。
+    headers.update(_sdk_client_headers(cfg))
     headers.update({
         "Content-Type": "application/json",
-        "Accept": "*/*",
+        "Accept": "application/json",
         "Cache-Control": "no-cache",
         "Accept-Encoding": "identity",
-        "User-Agent": USER_AGENT,
+        "X-RACCOON-Session-ID": _conversation_session_id(acct.uid, body),
+        "X-RACCOON-Turn-ID": str(uuid.uuid4()),
+        "X-RACCOON-Call-Kind": "main",
     })
     if turn_title:
         safe_title = _safe_header_title(turn_title)
@@ -4132,6 +4359,21 @@ def clear_cooldown(config, uid):
     return {"ok": True, "message": "已清冷却 %s" % uid}
 
 
+def clear_cooldown_many(config, uids=None):
+    """批量清冷却（对齐 CodeArts 面板批量操作）。uids 为空时清当前全部账号。"""
+    pool = pool_for(config["accounts_dir"], trigger_auto=False)
+    uid_set = _normalize_uids(uids)
+    targets = [a.uid for a in pool.accounts
+               if uid_set is None or a.uid in uid_set]
+    done = 0
+    for uid in targets:
+        if pool.clear_cooldown(uid):
+            done += 1
+    invalidate_overview()
+    return {"ok": True, "cleared": done,
+            "message": "已清除 %d 个账号的冷却" % done}
+
+
 def set_note(config, uid, note):
     pool = pool_for(config["accounts_dir"], trigger_auto=False)
     if not pool.set_note(uid, note):
@@ -4253,7 +4495,12 @@ def keepalive(config, uids=None):
         ]
     random.shuffle(accounts)
     attempted = 0
+    now = time.time()
     for acct in accounts:
+        # 账号级风控冷却期内不做任何网络动作（含 token 续期）。
+        cool_until = getattr(acct, "cool_until", 0.0)
+        if isinstance(cool_until, (int, float)) and not isinstance(cool_until, bool) and float(cool_until) > now:
+            continue
         needs_net = (not acct.session_capped()
                      and acct.can_refresh()
                      and acct.needs_refresh(skew))

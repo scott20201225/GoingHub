@@ -50,7 +50,8 @@ func deepProtocolPolicy(route string, body map[string]any, model string, policy 
 	default:
 		return zero, errProtocolField
 	}
-	if !protocolKeys(body, fields) {
+	fields, ok := protocolAcceptHints(body, fields, protocolClientHints[route])
+	if !ok || !protocolKeys(body, fields) {
 		return zero, errProtocolField
 	}
 	if v := body["store"]; v != nil {
@@ -180,6 +181,55 @@ func deepProtocolPolicy(route string, body map[string]any, model string, policy 
 	p.Upstream.Encoding = "identity"
 	return p, nil
 }
+
+// Client-local hints are validated and accepted for client compatibility, but
+// never forwarded: the upstream body and messages are rebuilt from explicitly
+// copied fields only. Add a hint only when dropping it cannot change the
+// requested capability, output or billing.
+var (
+	protocolClientHints = map[string]map[string]func(any) bool{
+		"chat": {
+			"verbosity":         protocolEnum("low medium high"),
+			"reasoning_summary": protocolEnum("auto concise detailed none"),
+			"extra_vars":        protocolIsMap,
+		},
+	}
+	// CodeBuddy CLI tags chat history with local tracing metadata.
+	protocolChatMessageHints = map[string]func(any) bool{
+		"agent":                 protocolIsString,
+		"conversationRequestId": protocolIsString,
+		"messageId":             protocolIsString,
+		"traceId":               protocolIsString,
+		"model":                 protocolIsString,
+		"requestModelId":        protocolIsString,
+		"requestModelName":      protocolIsString,
+		"stepSeq":               protocolIsNumber,
+		"extra_fields":          protocolIsMap,
+	}
+)
+
+// protocolAcceptHints validates the hints present in m and returns fields
+// extended with every hint name.
+func protocolAcceptHints(m protocolObject, fields string, hints map[string]func(any) bool) (string, bool) {
+	for k, valid := range hints {
+		if v := m[k]; v != nil && !valid(v) {
+			return fields, false
+		}
+		fields += " " + k
+	}
+	return fields, true
+}
+
+func protocolEnum(values string) func(any) bool {
+	return func(v any) bool {
+		s, ok := v.(string)
+		return ok && s != "" && slices.Contains(strings.Fields(values), s)
+	}
+}
+
+func protocolIsString(v any) bool { _, ok := v.(string); return ok }
+func protocolIsMap(v any) bool    { return chatMap(v) != nil }
+func protocolIsNumber(v any) bool { _, ok := protocolNumber(v); return ok }
 
 func protocolKeys(m protocolObject, fields string) bool {
 	allowed := " " + fields + " "

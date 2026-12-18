@@ -259,60 +259,22 @@ def accounts_checkin(app, payload):
     return {"results": results, "accounts": app.account_views()}
 
 
+def _daily_chat_retired_reply(app):
+    return {
+        "ok": False,
+        "retired": True,
+        "error": "WorkBuddy 国际版官方已取消每日活跃奖励（改由每日签到发放），该功能已下线",
+        "results": [],
+        "accounts": app.account_views(),
+    }
+
+
 def accounts_daily_chat(app, payload):
-    uid = payload.get("uid")
-    uids = payload.get("uids")
-    if uid:
-        targets = [app.POOL.get(uid)]
-    elif isinstance(uids, list):
-        # 「未活跃打卡一键打卡」：面板把今天还没打过卡的国际版账号列成名单送进来，
-        # 这里只按名单精确执行——已经打过的那批不再打第二遍（重复打卡不给积分，
-        # 只白烧账号额度），名单外的账号也不碰。
-        #
-        # 空名单就是「一个都不打」：名单是调用方的明确意图，不能悄悄回落成
-        # 「全部账号」——那正好和这个按钮要的效果相反。要打全部就别传 uids。
-        wanted = {str(item) for item in uids if item}
-        targets = [a for a in app.POOL.accounts
-                   if a.realm == "intl" and a.task_active() and str(a.uid) in wanted]
-    else:
-        targets = app.POOL.task_accounts("intl")
-    targets = [a for a in targets if a is not None]
-    results = []
-    for account in targets:
-        if account is None:
-            continue
-        res = account.daily_chat(trigger="manual")
-        # 与网页通道打卡那条一样把结果写进运行日志：msg 里带着网页通道是
-        # completed 还是失败原因，面板上光看 toast 的「成功」看不出来。
-        nick = account.nickname or account.uid[:8]
-        app.log(f"[任务福利] 账号 [{nick}] 每日活跃打卡: {res.get('msg') if res.get('ok') else res.get('error')}",
-            level="INFO" if res.get("ok") else "WARN", tag="tasks")
-        results.append({"uid": account.uid, "nickname": account.nickname, **res})
-    return {"results": results, "accounts": app.account_views()}
+    return _daily_chat_retired_reply(app)
 
 
 def accounts_daily_chat_web(app, payload):
-    """网页通道打卡：只建网页端会话，不发桌面端那条轻量对话。
-
-    手动触发用。刻意不写 lastDailyChat——那是「今天已经打过卡」的闸门，
-    手动补一次不该让定时巡检跳过当天的正常流程。
-    """
-    uid = payload.get("uid")
-    if uid:
-        targets = [app.POOL.get(uid)]
-    else:
-        targets = app.POOL.task_accounts("intl")
-    targets = [a for a in targets if a is not None]
-    results = []
-    for account in targets:
-        if account is None:
-            continue
-        res = account.daily_chat_web(trigger="manual")
-        nick = account.nickname or account.uid[:8]
-        app.log(f"[任务福利] 账号 [{nick}] 网页通道打卡: {res.get('conversation') if res.get('ok') else res.get('error')}",
-            level="INFO" if res.get("ok") else "WARN", tag="tasks")
-        results.append({"uid": account.uid, "nickname": account.nickname, **res})
-    return {"results": results, "accounts": app.account_views()}
+    return _daily_chat_retired_reply(app)
 
 
 def accounts_login_start(app, handler, payload):

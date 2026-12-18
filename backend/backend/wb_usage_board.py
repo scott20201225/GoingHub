@@ -2,6 +2,7 @@
 import collections
 import threading
 import time
+import wb_usage_io
 
 
 class UsageBoard:
@@ -87,6 +88,7 @@ class UsageBoard:
             self.progress = offset, total
 
     def _maintain(self):
+        wb_usage_io.set_thread_name("wb-usage-arch")
         while not self.stop.is_set():
             try:
                 self.maintain(self.stop)
@@ -95,6 +97,7 @@ class UsageBoard:
             self.stop.wait(5)
 
     def _run(self):
+        wb_usage_io.set_thread_name("wb-usage-board")
         while not self.stop.is_set():
             now = time.monotonic()
             with self.condition:

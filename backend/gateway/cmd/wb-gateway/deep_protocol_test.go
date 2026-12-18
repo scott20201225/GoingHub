@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,43 @@ func TestDeepProtocolClientHints(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDeepProtocolChatClientHints(t *testing.T) {
+	const model = "deepseek-v4.1-flash"
+	for _, raw := range []string{
+		`{"messages":[{"role":"user","content":"hi"}],"verbosity":"high"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"reasoning_summary":"auto"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"extra_vars":{"harnessMetadata":"{}","initiator":"user","interactionType":"prompt"}}`,
+		`{"messages":[{"role":"user","content":"hi","agent":"cli","conversationRequestId":"r1","extra_fields":{"_meta":{"k":"v"}}}]}`,
+		`{"messages":[{"role":"user","content":"read a.txt","agent":"cli"},` +
+			`{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"Read","arguments":"{}"}}],"messageId":"m1","traceId":"t1","model":"m","requestModelId":"m","requestModelName":"M","stepSeq":1},` +
+			`{"role":"tool","tool_call_id":"c1","content":"ok","agent":"cli","messageId":"m1","stepSeq":1}]}`,
+	} {
+		plan, err := deepProtocol("chat", protocolTestBody(t, raw), model, "")
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		for _, k := range []string{"verbosity", "reasoning_summary", "extra_vars", "harnessMetadata", "agent", "conversationRequestId", "messageId", "traceId", "requestModelId", "requestModelName", "stepSeq", "extra_fields"} {
+			if bytes.Contains(plan.Upstream.Body, []byte(`"`+k+`"`)) {
+				t.Fatalf("%s forwarded: %s", k, plan.Upstream.Body)
+			}
+		}
+	}
+	for _, raw := range []string{
+		`{"messages":[{"role":"user","content":"hi"}],"verbosity":"loud"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"verbosity":1}`,
+		`{"messages":[{"role":"user","content":"hi"}],"reasoning_summary":"everything"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"extra_vars":"x"}`,
+		`{"messages":[{"role":"user","content":"hi","agent":1}]}`,
+		`{"messages":[{"role":"user","content":"hi","extra_fields":"x"}]}`,
+		`{"messages":[{"role":"user","content":"hi","stepSeq":"1"}]}`,
+		`{"messages":[{"role":"user","content":"hi","unknown":"x"}]}`,
+	} {
+		if _, err := deepProtocol("chat", protocolTestBody(t, raw), model, ""); err != errProtocolField {
+			t.Fatalf("%s: want errProtocolField, got %v", raw, err)
+		}
 	}
 }
 
@@ -605,6 +643,51 @@ func TestCatalogCachedReasoning(t *testing.T) {
 	entry = catalogModelEntry("deepseek-v4.1-flash", map[string]any{"supportsReasoning": false})
 	if entry["supports_reasoning"] != false || entry["reasoning_efforts"] != nil {
 		t.Fatalf("disabled=%v", entry)
+	}
+}
+
+func TestRaccoonCatalogMetadataAndThinkingLevels(t *testing.T) {
+	cold := catalogModelEntry("sn-deepseek-v4-1-flash-1214", nil)
+	if cold["supports_reasoning"] != true || cold["reasoning_can_disable"] != true {
+		t.Fatalf("cold-start raccoon reasoning missing: %v", cold)
+	}
+	efforts, _ := cold["reasoning_efforts"].([]string)
+	if !slices.Equal(efforts, []string{"low", "medium", "max"}) {
+		t.Fatalf("cold-start raccoon efforts=%v", cold["reasoning_efforts"])
+	}
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "raccoon"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	saveAuthority(t, filepath.Join(dir, "raccoon", diskProviderCatalogFile), map[string]any{
+		"version": 1,
+		"accounts": map[string]any{
+			"rc": map[string]any{"fetched_at": 1, "models": []any{"sn-deepseek-v4-1-flash-1017"}},
+		},
+		"metadata": map[string]any{
+			"sn-deepseek-v4-1-flash-1017": map[string]any{
+				"name":              "DeepSeek V4.1 Flash",
+				"maxInputTokens":    180000,
+				"maxOutputTokens":   80000,
+				"supportsReasoning": true,
+				"reasoning": map[string]any{
+					"supportedEfforts":   []any{"low", "medium", "max"},
+					"canDisableThinking": true,
+				},
+			},
+		},
+	})
+	meta, source := readCatalogMetadata(dir, "raccoon")
+	if meta["sn-deepseek-v4-1-flash-1017"] == nil || source == nil {
+		t.Fatalf("expected raccoon catalog metadata, got meta=%v source=%v", meta, source)
+	}
+	loaded := catalogModelEntry("sn-deepseek-v4-1-flash-1017", meta["sn-deepseek-v4-1-flash-1017"])
+	if loaded["supports_reasoning"] != true || loaded["reasoning_can_disable"] != true {
+		t.Fatalf("loaded raccoon metadata=%v", loaded)
+	}
+	if loadedEfforts, _ := loaded["reasoning_efforts"].([]string); !slices.Equal(loadedEfforts, []string{"low", "medium", "max"}) {
+		t.Fatalf("loaded efforts=%v", loaded["reasoning_efforts"])
 	}
 }
 

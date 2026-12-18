@@ -400,9 +400,9 @@ class SchedulerRecordingTests(IsolatedCase):
             scheduler._run_cycle("测试第二轮", force=True)
 
         rows = self.rows()
-        self.assertEqual(first_round, 2, "两个到期账号各记一行")
-        self.assertEqual(len(rows), 2, "已完成的账号第二轮不该刷出假成功")
-        self.assertEqual(sorted(r["task"] for r in rows), ["checkin", "daily_chat"])
+        self.assertEqual(first_round, 1, "只记录到期的国内版签到，国际版每日活跃已下线")
+        self.assertEqual(len(rows), 1, "已完成的账号第二轮不该刷出假成功")
+        self.assertEqual([r["task"] for r in rows], ["checkin"])
         self.assertTrue(all(r["trigger"] == "scheduler" for r in rows))
         self.assertEqual(len(calls), 1, "只有真正到期的那个账号签了一次")
 

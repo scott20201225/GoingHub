@@ -80,9 +80,12 @@ class RouteTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def call(self, payload):
+    def call(self, payload, web=False):
         handler = self.Handler()
-        handler._route_accounts_daily_chat(payload)
+        if web:
+            handler._route_accounts_daily_chat_web(payload)
+        else:
+            handler._route_accounts_daily_chat(payload)
         code, body = handler.captured
         self.assertEqual(code, 200)
         return body
@@ -90,42 +93,22 @@ class RouteTests(unittest.TestCase):
     def called(self):
         return [a.uid for a in self.accounts if a.calls]
 
-    def test_only_the_listed_accounts_are_checked_in(self):
-        body = self.call({"uids": ["i2", "i3"]})
-        self.assertEqual([r["uid"] for r in body["results"]], ["i2", "i3"])
-        self.assertEqual(self.called(), ["i2", "i3"])
-        self.assertEqual(self.accounts[0].calls, 0, "名单外的账号一个都不能碰")
+    def test_daily_chat_route_is_retired_for_list_single_empty_and_all(self):
+        for payload in ({"uids": ["i2", "i3"]}, {"uids": []}, {"uid": "i3"}, {}, {"uids": "i1"}):
+            body = self.call(payload)
+            self.assertIs(body["ok"], False)
+            self.assertIs(body["retired"], True)
+            self.assertEqual(body["results"], [])
+            self.assertIn("已取消", body["error"])
+        self.assertEqual(self.called(), [])
 
-    def test_disabled_and_other_realm_uids_are_dropped(self):
-        body = self.call({"uids": ["i1", "i-off", "c1", "no-such-uid", None]})
-        self.assertEqual([r["uid"] for r in body["results"]], ["i1"])
-        self.assertEqual(self.called(), ["i1"])
-
-    def test_an_empty_list_checks_in_nobody(self):
-        body = self.call({"uids": []})
-        self.assertEqual(body["results"], [])
-        self.assertEqual(self.called(), [], "空名单不能被读成「全部账号」")
-
-    def test_without_a_list_every_task_enabled_intl_account_is_checked_in(self):
-        body = self.call({})
-        self.assertEqual([r["uid"] for r in body["results"]], ["i1", "i2", "i3"])
-        self.assertEqual(self.called(), ["i1", "i2", "i3"])
-
-    def test_a_disabled_account_with_tasks_on_is_still_checked_in(self):
-        self.accounts.append(FakeAccount("i-task", enabled=False,
-                                         tasks_enabled=True))
-        body = self.call({})
-        self.assertIn("i-task", [r["uid"] for r in body["results"]])
-        self.assertIn("i-task", self.called())
-
-    def test_a_single_uid_still_wins(self):
-        body = self.call({"uid": "i3", "uids": ["i1"]})
-        self.assertEqual([r["uid"] for r in body["results"]], ["i3"])
-        self.assertEqual(self.called(), ["i3"])
-
-    def test_a_non_list_uids_is_ignored_like_no_filter(self):
-        body = self.call({"uids": "i1"})
-        self.assertEqual([r["uid"] for r in body["results"]], ["i1", "i2", "i3"])
+    def test_daily_chat_web_route_is_also_retired(self):
+        for payload in ({"uid": "i1"}, {}):
+            body = self.call(payload, web=True)
+            self.assertIs(body["ok"], False)
+            self.assertIs(body["retired"], True)
+            self.assertEqual(body["results"], [])
+        self.assertEqual(self.called(), [])
 
 
 if __name__ == "__main__":

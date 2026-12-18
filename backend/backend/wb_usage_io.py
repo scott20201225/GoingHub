@@ -35,6 +35,7 @@ import os
 import wb_ledger
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -43,6 +44,22 @@ import zlib
 _LOCK_SUFFIX = ".lock"
 _THREAD_LOCK = threading.Lock()
 _CAN_ROTATE = True
+
+
+def set_thread_name(name):
+    """Best-effort OS thread name (Linux PR_SET_NAME, 15-byte limit)."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        import ctypes
+        raw = str(name or "").encode("ascii", "ignore")[:15]
+        if not raw:
+            return False
+        libc = ctypes.CDLL(None)
+        libc.prctl(15, ctypes.c_char_p(raw + b"\x00"), 0, 0, 0)
+        return True
+    except Exception:
+        return False
 
 try:                                                    # Windows
     import msvcrt

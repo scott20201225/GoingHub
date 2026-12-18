@@ -56,49 +56,103 @@ def _clean_models(models):
     return out
 
 
-def _read(path):
+def _clean_metadata_entry(row):
+    if not isinstance(row, dict):
+        return {}
+    out = {}
+    for key in ("name", "vendor", "description", "descriptionEn", "descriptionZh"):
+        val = row.get(key)
+        if isinstance(val, str) and val.strip():
+            out[key] = val.strip()[:512]
+    for key in ("maxInputTokens", "maxOutputTokens"):
+        val = row.get(key)
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and int(val) > 0:
+            out[key] = int(val)
+    for key in ("supportsImages", "supportsToolCall", "supportsReasoning", "onlyReasoning"):
+        if key in row and isinstance(row.get(key), bool):
+            out[key] = bool(row[key])
+    reasoning = row.get("reasoning")
+    if isinstance(reasoning, dict):
+        r_clean = {}
+        efforts = reasoning.get("supportedEfforts")
+        if isinstance(efforts, list):
+            clean_efforts = [str(e).strip() for e in efforts if isinstance(e, str) and e.strip()][:16]
+            if clean_efforts:
+                r_clean["supportedEfforts"] = clean_efforts
+        for key in ("effort", "defaultEffort"):
+            val = reasoning.get(key)
+            if isinstance(val, str) and val.strip():
+                r_clean[key] = val.strip()[:64]
+        if "canDisableThinking" in reasoning and isinstance(reasoning.get("canDisableThinking"), bool):
+            r_clean["canDisableThinking"] = bool(reasoning["canDisableThinking"])
+        if r_clean:
+            out["reasoning"] = r_clean
+    return out
+
+
+def _clean_metadata_map(metadata):
+    if not isinstance(metadata, dict):
+        return {}
+    out = {}
+    for k, v in list(metadata.items())[:MAX_MODELS]:
+        if not isinstance(k, str) or not k.strip() or len(k.strip()) > MAX_ID_LEN:
+            continue
+        cleaned = _clean_metadata_entry(v)
+        if cleaned:
+            out[k.strip().lower()] = cleaned
+    return out
+
+
+def _read_full(path):
     try:
         with open(path, "r", encoding="utf-8") as fh:
             doc = json.load(fh)
     except (OSError, ValueError, TypeError):
-        return {}
+        return {}, {}
     if not isinstance(doc, dict) or doc.get("version") != VERSION:
-        return {}
+        return {}, {}
     accounts = doc.get("accounts")
-    if not isinstance(accounts, dict):
-        return {}
     out = {}
-    for uid, row in list(accounts.items())[:MAX_ACCOUNTS]:
-        if not _safe_uid(uid) or not isinstance(row, dict):
-            continue
-        models = _clean_models(row.get("models"))
-        if not models:
-            continue
-        fetched = row.get("fetched_at")
-        if isinstance(fetched, bool) or not isinstance(fetched, (int, float)) or fetched <= 0:
-            fetched = 0
-        out[uid] = {"fetched_at": int(fetched), "models": models}
-    return out
+    if isinstance(accounts, dict):
+        for uid, row in list(accounts.items())[:MAX_ACCOUNTS]:
+            if not _safe_uid(uid) or not isinstance(row, dict):
+                continue
+            models = _clean_models(row.get("models"))
+            if not models:
+                continue
+            fetched = row.get("fetched_at")
+            if isinstance(fetched, bool) or not isinstance(fetched, (int, float)) or fetched <= 0:
+                fetched = 0
+            out[uid] = {"fetched_at": int(fetched), "models": models}
+    return out, _clean_metadata_map(doc.get("metadata"))
 
 
-def save_models(folder, uid, models, now=None):
-    """Atomically persist one account's routable chat model IDs.
+def _read(path):
+    return _read_full(path)[0]
+
+
+def save_models(folder, uid, models, now=None, metadata=None):
+    """Atomically persist one account's routable chat model IDs and optional metadata.
 
     Returns True when the catalog already matches or was written, False when
-    there is nothing safe to persist.  Unchanged lists do not touch the file,
-    so periodic discovery does not trigger repeated Go policy reloads.
+    there is nothing safe to persist.  Unchanged lists/metadata do not touch the
+    file, so periodic discovery does not trigger repeated Go policy reloads.
     """
     if not isinstance(folder, str) or not folder or not _safe_uid(uid):
         return False
     cleaned = _clean_models(models)
     if not cleaned:
         return False
+    clean_meta = _clean_metadata_map(metadata)
     path = os.path.join(folder, CATALOG_FILE)
     now_ms = int((time.time() if now is None else now) * 1000)
     with _LOCK:
-        accounts = _read(path)
+        accounts, existing_meta = _read_full(path)
+        merged_meta = dict(existing_meta)
+        if clean_meta:
+            merged_meta.update(clean_meta)
         existing = accounts.get(uid)
-        if existing and existing.get("models") == cleaned:
+        if existing and existing.get("models") == cleaned and merged_meta == existing_meta:
             return True
         accounts[uid] = {"fetched_at": max(0, now_ms), "models": cleaned}
         if len(accounts) > MAX_ACCOUNTS:
@@ -120,6 +174,8 @@ def save_models(folder, uid, models, now=None):
                 for key in sorted(accounts)
             },
         }
+        if merged_meta:
+            doc["metadata"] = merged_meta
         raw = (json.dumps(doc, ensure_ascii=True, separators=(",", ":")) + "\n").encode("utf-8")
         os.makedirs(folder, exist_ok=True)
         fd = None

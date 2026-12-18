@@ -315,14 +315,17 @@ class ModelReasoningRuleTests(unittest.TestCase):
         cfg = {"accounts_dir": self.accounts_dir, "strip_temperature": True, "min_output_tokens": 2048}
         self.rule(model, "high")
         body, _ = wb_raccoon.build_chat_body(request, cfg)
-        self.assertEqual(body["reasoning_effort"], "high")
+        self.assertEqual(body["raccoon_thinking_level"], "level_5")
+        self.assertNotIn("reasoning_effort", body)
         body_explicit, _ = wb_raccoon.build_chat_body(
             dict(request, reasoning_effort="low", _explicit_reasoning=True), cfg)
-        self.assertEqual(body_explicit["reasoning_effort"], "low")
+        self.assertEqual(body_explicit["raccoon_thinking_level"], "level_1")
         self.assertNotIn("_explicit_reasoning", body_explicit)
+        self.assertNotIn("reasoning_effort", body_explicit)
         self.rule(model, "max", True)
         body_forced, _ = wb_raccoon.build_chat_body(dict(request, reasoning_effort="low"), cfg)
-        self.assertEqual(body_forced["reasoning_effort"], "max")
+        self.assertEqual(body_forced["raccoon_thinking_level"], "level_5")
+        self.assertNotIn("reasoning_effort", body_forced)
 
     def test_unconfigured_bodies_are_byte_identical(self):
         request = {"model": "deepseek-v4.1-flash", "reasoningEffort": "high",

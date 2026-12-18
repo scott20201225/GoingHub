@@ -265,6 +265,11 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 			dst[key] = body[key]
 		}
 	}
+	if dst["reasoning_effort"] == nil {
+		if v := body["reasoningEffort"]; v != nil {
+			dst["reasoning_effort"] = v
+		}
+	}
 	if v := chatMap(body["reasoning"])["effort"]; v != nil {
 		dst["reasoning_effort"] = v
 	}
@@ -299,6 +304,22 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 		dst["chat_id"], dst["prompt_cache_key"], dst["tool_stream"] = id, id, true
 	case "raccoon":
 		delete(dst, "temperature")
+		if lvl := strings.TrimSpace(chatString(body["raccoon_thinking_level"])); lvl != "" {
+			dst["raccoon_thinking_level"] = lvl
+		} else {
+			effortRaw := dst["reasoning_effort"]
+			if effortRaw == nil {
+				if tType := strings.ToLower(strings.TrimSpace(chatString(chatMap(body["thinking"])["type"]))); tType == "disabled" {
+					effortRaw = "off"
+				} else if tType == "enabled" {
+					effortRaw = "medium"
+				}
+			}
+			if mapped := raccoonThinkingLevel(effortRaw); mapped != "" {
+				dst["raccoon_thinking_level"] = mapped
+			}
+		}
+		delete(dst, "reasoning_effort")
 		if n := msgInt(dst["max_tokens"]); n > 0 && n < 2048 {
 			dst["max_tokens"] = 2048
 		}
@@ -334,6 +355,25 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 		dst["stream_options"] = providerObject{"include_usage": true}
 	}
 	return dst, nil
+}
+
+func raccoonThinkingLevel(raw any) string {
+	switch strings.ToLower(strings.TrimSpace(chatString(raw))) {
+	case "off", "none", "disabled", "false":
+		return "off"
+	case "minimal", "low", "level_1":
+		return "level_1"
+	case "level_2":
+		return "level_2"
+	case "medium", "med", "normal", "auto", "level_3":
+		return "level_3"
+	case "level_4":
+		return "level_4"
+	case "high", "max", "xhigh", "very_high", "level_5":
+		return "level_5"
+	default:
+		return ""
+	}
 }
 
 func providerEmbeddingBody(model string, body providerObject) (providerObject, error) {

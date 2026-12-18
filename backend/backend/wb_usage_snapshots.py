@@ -160,6 +160,7 @@ def _usage_snapshot_scope(realm, range, since, until, stats=None):
 
 
 def _refresh_usage_snapshot_entry(r, lo, hi, stats, key, inflight_ev):
+    wb_usage_io.set_thread_name("wb-snap-ref")
     try:
         data = app._usage_snapshot_uncached(r, since=lo, until=hi, stats=stats)
         with app._snap_lock:

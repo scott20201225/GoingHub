@@ -167,18 +167,8 @@ const posts = () => calls.filter(c => c.method === 'POST');
     assert.ok(cond, label + (extra !== undefined ? '  [' + extra + ']' : ''));
   };
 
-  // ---- 0. 每日活跃总开关：设置还没读到就保存，不能把总开关写成关闭 ----
-  document.getElementById('setDailyActivity').checked = false;   // 未回填的勾选框（首次取用即建元素）
-  calls.length = 0;
-  await api.saveDailyChatModule({disabled: false});
-  await settled();
-  {
-    const early = posts().filter(c => c.url === '/settings/save');
-    const earlyBody = early.length ? JSON.parse(early[0].body) : {};
-    check('设置未加载时保存不带 daily_activity=false',
-          early.length === 1 && earlyBody.daily_activity !== false, JSON.stringify(earlyBody));
-  }
-  toasts.length = 0;
+  check('设置页已移除每日活跃总开关 #setDailyActivity',
+        !dashboardHtml().includes('id="setDailyActivity"'));
 
   // ---- 1. 打开设置页：显示当前版本、最新版本与状态 ----
   updatesPayload = {
@@ -194,8 +184,6 @@ const posts = () => calls.filter(c => c.method === 'POST');
   await api.loadSettings(true);
   await settled();
 
-  check('/settings 缺 daily_activity 时总开关按缺省（开）勾上',
-        element('setDailyActivity').checked === true);
   check('当前版本来自 /updates', element('setUpdateCurrent').textContent === '1.6.17',
         element('setUpdateCurrent').textContent);
   check('最新版本来自 /updates', element('setUpdateLatest').textContent === '1.6.18',
@@ -515,72 +503,6 @@ const posts = () => calls.filter(c => c.method === 'POST');
         toasts.filter(([m]) => String(m).indexOf('读取设置失败') === 0).length === 0,
         JSON.stringify(toasts));
   updatesStatus = 200;
-
-  // ---- 8. 每日活跃模块：一次提交预算 / 候选序列 / 时段 ----
-  calls.length = 0;
-  toasts.length = 0;
-  element('setDailyActivity').checked = false;
-  element('setDailyChatWeb').checked = true;
-  element('setDailyChatBudget').value = '900';
-  element('setDailyChatTurnTimeout').value = '45';
-  element('setDailyChatWebConcurrency').value = '2';
-  element('setDailyChatWebRetryBackoff').value = '7';
-  element('setDailyChatStartupCatchup').checked = false;
-  element('setDailyChatActivityFallback').checked = true;
-  await api.saveDailyChatModule({disabled: false});
-  await settled();
-  let moduleSave = posts().filter(c => c.url === '/settings/save');
-  check('模块保存只发一次 POST /settings/save', moduleSave.length === 1, urls().join(', '));
-  let body = moduleSave.length ? JSON.parse(moduleSave[0].body) : {};
-  check('提交单账号预算为整数秒', body.daily_chat_budget === 900, JSON.stringify(body));
-  check('提交单轮最长为整数秒', body.daily_chat_web_timeout === 45, JSON.stringify(body));
-  check('提交并发数与建会话退避', body.daily_chat_web_concurrency === 2 &&
-        body.daily_chat_web_retry_backoff === 7, JSON.stringify(body));
-  check('提交启动补跑开关', body.daily_chat_startup_catchup === false, JSON.stringify(body));
-  check('提交每日活跃总开关', body.daily_activity === false, JSON.stringify(body));
-  check('提交证书失败改走活跃上报开关',
-        body.daily_chat_web_fallback_activity === true, JSON.stringify(body));
-  check('设置页模块保存不再提交优先 Flash 开关',
-        !('daily_chat_prefer_flash' in body), JSON.stringify(body));
-  check('候选序列与时段随模块一起提交',
-        Array.isArray(body.daily_chat_models) && body.schedule &&
-        Array.isArray(body.schedule.daily_chat), JSON.stringify(body));
-  check('保存成功给出成功提示',
-        toasts.length === 1 && toasts[0][1] === 'ok', JSON.stringify(toasts));
-
-  // 恢复推荐值：把四个数值与开关写回默认，并提交一次。
-  calls.length = 0;
-  toasts.length = 0;
-  await api.resetDailyChatModule({disabled: false});
-  await settled();
-  let resetSave = posts().filter(c => c.url === '/settings/save');
-  check('恢复推荐值走 POST /settings/save', resetSave.length === 1, urls().join(', '));
-  let resetBody = resetSave.length ? JSON.parse(resetSave[0].body) : {};
-  check('推荐值 = 预算 600 / 单轮 120 / 并发 1 / 退避 5',
-        resetBody.daily_chat_budget === 600 && resetBody.daily_chat_web_timeout === 120 &&
-        resetBody.daily_chat_web_concurrency === 1 &&
-        resetBody.daily_chat_web_retry_backoff === 5, JSON.stringify(resetBody));
-  check('推荐值清空候选序列与时段（回到随机 + 自动）',
-        Array.isArray(resetBody.daily_chat_models) && resetBody.daily_chat_models.length === 0 &&
-        resetBody.schedule && resetBody.schedule.daily_chat.length === 0,
-        JSON.stringify(resetBody));
-  check('推荐值关闭证书失败改走活跃上报',
-        resetBody.daily_chat_web_fallback_activity === false, JSON.stringify(resetBody));
-  check('设置页恢复推荐值不再改动优先 Flash 开关',
-        !('daily_chat_prefer_flash' in resetBody), JSON.stringify(resetBody));
-  check('恢复推荐值后输入框写回 600', element('setDailyChatBudget').value === '600');
-  check('恢复推荐值后回退开关被取消勾选',
-        element('setDailyChatActivityFallback').checked === false);
-
-  // 存失败时给出失败提示，不静默。
-  saveStatus = 500;
-  calls.length = 0;
-  toasts.length = 0;
-  await api.saveDailyChatModule({disabled: false});
-  await settled();
-  saveStatus = 200;
-  check('模块保存失败给出失败提示',
-        toasts.length === 1 && toasts[0][1] === 'bad', JSON.stringify(toasts));
 
   console.log = realLog;
   realLog('settings update UI assertions passed (' + checks + ' checks)');

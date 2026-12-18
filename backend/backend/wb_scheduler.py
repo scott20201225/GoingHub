@@ -16,6 +16,7 @@ import wb_tasks
 import wb_quota_scan
 import wb_settings
 import wb_time
+import wb_usage_io
 from wb_tasks import do_cat_travel
 
 #: 网页活跃时段到期后还能补多久（分钟）。两个时段相隔 12 小时，所以 12 小时既覆盖
@@ -214,6 +215,7 @@ class Scheduler:
         self.log("后台定时调度器已启动")
 
     def _run(self):
+        wb_usage_io.set_thread_name("wb-scheduler")
         while True:
             try:
                 self._run_loop()
@@ -335,6 +337,7 @@ class Scheduler:
         self._probe_thread.start()
 
     def _probe_worker(self):
+        wb_usage_io.set_thread_name("wb-win-probe")
         try:
             import wb_window_probe
             wb_window_probe.run_due(self.pool, self.log)
@@ -355,6 +358,7 @@ class Scheduler:
         self._scan_thread.start()
 
     def _scan_worker(self):
+        wb_usage_io.set_thread_name("wb-quota-scan")
         try:
             import wb_quota_scan
             wb_quota_scan.run_due(self.pool, self.log)
@@ -381,40 +385,7 @@ class Scheduler:
         return wait
 
     def _due_daily_chat_slot(self, now=None):
-        """The HH:MM web-activity slot due right now, or "" when none is.
-
-        按**到期窗口**判定，不是精确到分。巡检循环 30 秒醒一次，但一轮巡检可能
-        占住好几分钟（旧实现里甚至几小时），而 `HH:MM == now` 的精确匹配会让这个
-        时段当天直接漏掉 —— 日志里一个字都没有，面板上就是「今天没跑」。现在只要
-        「到点了、今天这个时段还没跑过、且没超过补跑窗口」就命中，所以重启、卡顿、
-        漏 tick 都能补上。
-
-        每个时段一天只返回一次；账号级 can_daily_chat() 仍然挡住当天已完成的账号。
-        """
-        if not self.daily_chat_times:
-            return ""
-        now = time.localtime() if now is None else now
-        current = now.tm_hour * 60 + now.tm_min
-        day = time.strftime("%Y-%m-%d", now)
-        done = self._daily_chat_done.setdefault(day, set())
-        for slot in self.daily_chat_times:
-            if slot in done:
-                continue
-            try:
-                hour, minute = [int(part) for part in str(slot).split(":")]
-            except (TypeError, ValueError):
-                continue
-            target = hour * 60 + minute
-            if current < target:
-                continue
-            if current - target > DAILY_CHAT_SLOT_GRACE_MINUTES:
-                continue
-            done.add(slot)
-            # The map is a same-day guard, not history.
-            for other in list(self._daily_chat_done):
-                if other != day:
-                    self._daily_chat_done.pop(other, None)
-            return slot
+        """Retired: WorkBuddy International no longer issues daily-activity rewards."""
         return ""
 
     def _checkin_delay(self):
@@ -628,22 +599,10 @@ class Scheduler:
                 or self._raccoon_keepalive_pending(run_keepalive)):
             self.log("暂无可用的活跃账号，跳过本次巡检")
             return
-        # 时段永远存在（面板留空时是「今天随机抽的两个」），所以国际版活跃只按
-        # 时段触发；启动后的第一次巡检额外补跑一次当天还没活跃的账号。
-        # 总开关（settings.daily_activity，缺省开）：显式关掉时排程不再跑国际版
-        # 每日活跃——时段命中、「立即巡检保活」(force) 与启动补跑都跳过；启动补跑
-        # 留到开关重新打开后再消费。面板上的单账号 / 批量手动打卡是显式操作，不受影响。
-        activity_on = not cn_rewards and self._daily_activity_on()
-        catchup = self._consume_startup_catchup() if activity_on else False
-        run_daily_chat = activity_on and (
-            force or daily_chat_only or catchup
-            or (not self.daily_chat_times and codearts_checkin))
-        if not activity_on and not cn_rewards:
-            if not self._daily_activity_notice:
-                self._daily_activity_notice = True
-                self.log("国际版每日活跃已在设置中关闭（daily_activity=false），本轮跳过")
-        elif activity_on:
-            self._daily_activity_notice = False
+        # 国际版每日活跃奖励已由官方停发，调度器不再自动触发 daily_chat。
+        activity_on = False
+        catchup = False
+        run_daily_chat = False
 
         accounts = list(accounts)
         random.shuffle(accounts)
@@ -1062,14 +1021,8 @@ class Scheduler:
         return checked
 
     def _daily_activity_on(self):
-        """Read the daily-activity master switch; anything unreadable keeps it on."""
-        directory = getattr(self.pool, "dir", "") or ""
-        if not directory:
-            return True
-        try:
-            return bool(wb_settings.daily_activity_enabled(directory))
-        except Exception:
-            return True
+        """Retired: international daily activity no longer runs automatically."""
+        return False
 
     def _intl_checkin_on(self):
         """Read the intl check-in switch; skip automatic actions on read errors."""
@@ -1101,23 +1054,9 @@ class Scheduler:
             return wb_settings.DAILY_CHAT_BUDGET_DEFAULT
 
     def _consume_startup_catchup(self):
-        """启动补跑只消费一次，并尊重开关。
-
-        进程重启后旧实现是「今天已经过了时段就算了」——10-23 那次就是这样丢掉
-        5 个账号的一整天：17:01 重启，巡检跑完「国际活跃 0 个」，再没有下一次机会。
-        """
-        if not self._catchup_pending:
-            return False
+        """Retired: clear any pending catchup flag without running daily_chat."""
         self._catchup_pending = False
-        directory = getattr(self.pool, "dir", "") or ""
-        try:
-            enabled = (wb_settings.daily_chat_startup_catchup(directory)
-                       if directory else True)
-        except Exception:
-            enabled = True
-        if enabled:
-            self.log("启动补跑：检查当天还没完成国际版每日活跃的账号")
-        return enabled
+        return False
 
     def _run_one_daily_chat(self, acc, wait=None):
         """Run one account's daily activity; returns whether it succeeded.
@@ -1339,24 +1278,14 @@ class Scheduler:
         }
 
     def _daily_chat_status(self):
-        """网页活跃的生效时段、下一个时段与正在跑的账号。"""
-        now = time.time()
-        live = []
-        for uid8, item in list(self._daily_chat_live.items()):
-            budget = item.get("budget") or 0
-            elapsed = int(now - (item.get("started") or now))
-            live.append({"uid8": uid8, "uid": item.get("uid") or "",
-                         "elapsed_s": elapsed, "budget_s": budget,
-                         "remaining_s": max(0, budget - elapsed) if budget else None})
-        today = time.strftime("%Y-%m-%d")
-        done_slots = sorted(self._daily_chat_done.get(today) or [])
-        upcoming = [slot for slot in self.daily_chat_times if slot not in done_slots]
+        """Retired status payload kept for API compatibility."""
         return {
-            "times": list(self.daily_chat_times),
-            "random": bool(getattr(self, "daily_chat_random_slots", False)),
-            "done_slots": done_slots,
-            "next_slot": upcoming[0] if upcoming else "",
-            "live": live,
-            "budget_s": self._daily_chat_budget(),
-            "abandoned": len(self._daily_chat_abandoned),
+            "retired": True,
+            "times": [],
+            "random": False,
+            "done_slots": [],
+            "next_slot": "",
+            "live": [],
+            "budget_s": 0,
+            "abandoned": 0,
         }

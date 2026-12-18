@@ -501,6 +501,15 @@ const check = (label, cond, extra) => {
   api.switchMainTab('agents');
   check('a stale agents tab falls back to the gateway page',
         api.currentTab() === 'gateway', api.currentTab());
+  check('agents offline notice modal markup is shipped',
+        html.includes('id="agentsOfflineModal"') && html.includes('此功能暂时下线'));
+  const offlineMask = element('agentsOfflineModal');
+  check('clicking agents shows the temporary-offline modal without leaving current tab',
+        offlineMask.style.display === 'flex' && api.currentTab() === 'gateway',
+        JSON.stringify(offlineMask.style));
+  global.window.closeAgentsOfflineModal();
+  check('closing the agents offline modal hides it',
+        offlineMask.style.display === 'none', JSON.stringify(offlineMask.style));
 
   process.stdout.write('agent config UI assertions passed (' + checks + ' checks)\n');
 })().catch(err => {

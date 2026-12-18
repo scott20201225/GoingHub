@@ -340,7 +340,8 @@ func protocolChatMessages(raw any) ([]protocolObject, error) {
 			delete(item, "function_call")
 			item["tool_calls"] = []any{protocolObject{"type": "function", "id": pendingID, "function": fn}}
 		}
-		if !protocolKeys(item, "role content name tool_calls tool_call_id reasoning_content reasoning refusal") {
+		fields, ok := protocolAcceptHints(item, "role content name tool_calls tool_call_id reasoning_content reasoning refusal", protocolChatMessageHints)
+		if !ok || !protocolKeys(item, fields) {
 			return nil, errProtocolField
 		}
 		if item["refusal"] != nil && item["refusal"] != "" {

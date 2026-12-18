@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -43,6 +44,8 @@ _UNSET = object()
 VISIBLE_STATES = ACTIVE_STATES | frozenset((
     "idle", "succeeded", "restored", "rolled_back", "failed", "unavailable",
 ))
+DOWNLOAD_RETRIES = 3
+DOWNLOAD_RETRY_DELAY = 0.5
 
 
 class UpdateError(Exception):
@@ -143,29 +146,79 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def download(url, dest, timeout=60):
-    req = urllib.request.Request(url, headers={"User-Agent": "wb-proxy-updater"})
-    part = None
+def _settings_dir(root):
+    env_dir = str(os.getenv("ACCOUNTS_DIR") or "").strip()
+    if env_dir:
+        return env_dir
+    return os.path.join(root, "accounts")
+
+
+def update_proxy_setting(root):
+    """Resolve an explicit proxy slot URL from settings.json, or ""."""
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as src:
-            with tempfile.NamedTemporaryFile(
-                    mode="wb", dir=os.path.dirname(os.path.abspath(dest)),
-                    prefix=os.path.basename(dest) + ".", suffix=".part",
-                    delete=False) as out:
-                part = out.name
-                shutil.copyfileobj(src, out)
-                length = src.headers.get("Content-Length")
-                if not out.tell() or (length and length.isdecimal() and out.tell() != int(length)):
-                    raise UpdateError("Incomplete update download")
-        os.replace(part, dest)
+        import wb_settings
+        accounts_dir = _settings_dir(root)
+        route = wb_settings.update_check_proxy_slot(accounts_dir)
+        if not route or route == wb_settings.UPDATE_CHECK_PROXY_SYSTEM:
+            return ""
+        slot = wb_settings.find_proxy_slot(accounts_dir, route)
+        if slot and slot.get("enabled", True):
+            return str(slot.get("url") or "").strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _open_download(req, timeout, proxy=""):
+    proxy = str(proxy or "").strip()
+    url = req.full_url if hasattr(req, "full_url") else str(req)
+    if proxy and url.lower().startswith(("http://", "https://")):
+        import wb_socks5
+        return wb_socks5.build_opener(proxy).open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _retryable_download_error(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or exc.code >= 500
+    return isinstance(exc, (urllib.error.URLError, OSError, UpdateError))
+
+
+def download(url, dest, timeout=60, proxy="", retries=1, retry_delay=None):
+    req = urllib.request.Request(url, headers={"User-Agent": "wb-proxy-updater"})
+    is_http = str(url or "").lower().startswith(("http://", "https://"))
+    attempts = max(1, int(1 if retries is None else retries)) if is_http else 1
+    delay = float(DOWNLOAD_RETRY_DELAY if retry_delay is None else retry_delay)
+    last_exc = None
+    for attempt in range(1, attempts + 1):
         part = None
-    finally:
-        if part is not None:
-            try:
-                os.remove(part)
-            except FileNotFoundError:
-                pass
-    return dest
+        try:
+            with _open_download(req, timeout=timeout, proxy=proxy) as src:
+                with tempfile.NamedTemporaryFile(
+                        mode="wb", dir=os.path.dirname(os.path.abspath(dest)),
+                        prefix=os.path.basename(dest) + ".", suffix=".part",
+                        delete=False) as out:
+                    part = out.name
+                    shutil.copyfileobj(src, out)
+                    length = src.headers.get("Content-Length")
+                    if not out.tell() or (length and length.isdecimal() and out.tell() != int(length)):
+                        raise UpdateError("Incomplete update download")
+            os.replace(part, dest)
+            part = None
+            return dest
+        except Exception as exc:
+            last_exc = exc
+            if attempt >= attempts or not _retryable_download_error(exc):
+                raise
+            if delay > 0:
+                time.sleep(delay * attempt)
+        finally:
+            if part is not None:
+                try:
+                    os.remove(part)
+                except FileNotFoundError:
+                    pass
+    raise last_exc
 
 
 def _safe_parts(name):
@@ -1053,8 +1106,9 @@ def run_update(root, package, tag, version, port, lan, pid, repo,
         zip_url, sha_url, zip_name = asset_urls(repo or REPO_DEFAULT, tag, version)
         zip_path = os.path.join(updates, zip_name)
         sha_path = os.path.join(updates, "SHA256SUMS")
-        download(zip_url, zip_path)
-        download(sha_url, sha_path)
+        proxy = update_proxy_setting(root)
+        download(zip_url, zip_path, proxy=proxy, retries=DOWNLOAD_RETRIES)
+        download(sha_url, sha_path, proxy=proxy, retries=DOWNLOAD_RETRIES)
 
         mark("verifying", "正在校验更新包")
         with open(sha_path, encoding="utf-8") as fh:

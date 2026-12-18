@@ -79,19 +79,9 @@ class DueSlotTests(unittest.TestCase):
         self.sched = wb_scheduler.Scheduler(None)
         self.sched.daily_chat_times = ["09:30", "21:15"]
 
-    def test_matching_minute_is_due_once(self):
-        self.assertEqual(self.sched._due_daily_chat_slot(at(9, 30)), "09:30")
+    def test_due_slot_is_retired_and_always_empty(self):
         self.assertEqual(self.sched._due_daily_chat_slot(at(9, 30)), "")
-        self.assertEqual(self.sched._due_daily_chat_slot(at(9, 31)), "")
-        self.assertEqual(self.sched._due_daily_chat_slot(at(21, 15)), "21:15")
-
-    def test_next_day_resets_the_guard(self):
-        self.assertEqual(self.sched._due_daily_chat_slot(at(9, 30, day=20)),
-                         "09:30")
-        self.assertEqual(self.sched._due_daily_chat_slot(at(9, 30, day=21)),
-                         "09:30")
-
-    def test_no_slots_means_never_due(self):
+        self.assertEqual(self.sched._due_daily_chat_slot(at(21, 15)), "")
         self.sched.daily_chat_times = []
         self.assertEqual(self.sched._due_daily_chat_slot(at(9, 30)), "")
 
@@ -121,87 +111,24 @@ class CycleScopeTests(unittest.TestCase):
                                return_value=at(9, 0)):
             self.sched._run_cycle(**kwargs)
 
-    def test_daily_chat_only_runs_the_intl_activity(self):
-        self.run_cycle(daily_chat_only=True)
-        self.acc.daily_chat.assert_called_once_with(trigger="scheduler")
-        self.acc.checkin.assert_not_called()
-        self.acc.refresh.assert_not_called()
-
-    def test_daily_activity_switch_defaults_on(self):
-        """没设置过总开关的老安装保持原行为：每日活跃照常跑。"""
-        self.assertNotIn("daily_activity", wb_settings.load(self.dir))
-        self.assertTrue(wb_settings.daily_activity_enabled(self.dir))
-        self.run_cycle(daily_chat_only=True)
-        self.acc.daily_chat.assert_called_once_with(trigger="scheduler")
-
-    def test_daily_activity_switch_off_skips_even_forced_runs(self):
-        """显式关掉总开关：时段命中、立即巡检（force）、启动补跑都不跑。"""
-        wb_settings.set_daily_activity_enabled(self.dir, False)
+    def test_retired_daily_activity_never_runs_in_scheduler_cycle(self):
         self.assertFalse(wb_settings.daily_activity_enabled(self.dir))
+        self.assertFalse(self.sched._daily_activity_on())
+        self.assertFalse(self.sched._consume_startup_catchup())
         self.run_cycle()
         self.run_cycle(daily_chat_only=True)
         self.run_cycle(force=True)
         self.acc.daily_chat.assert_not_called()
 
-    def test_daily_activity_switch_keeps_catchup_until_turned_back_on(self):
-        """关着的时候不消费启动补跑；重新打开后第一轮照常补跑。"""
-        self.sched.daily_chat_times = ["23:30"]      # 今天还没到点
-        wb_settings.set_daily_activity_enabled(self.dir, False)
-        self.run_cycle()
-        self.acc.daily_chat.assert_not_called()
-        wb_settings.set_daily_activity_enabled(self.dir, True)
-        self.run_cycle()
-        self.acc.daily_chat.assert_called_once_with(trigger="scheduler")
-
-    def test_daily_activity_switch_round_trips(self):
-        """写 true 是开；把键删掉回到缺省（开），不需要迁移老配置。"""
-        wb_settings.set_daily_activity_enabled(self.dir, True)
-        self.assertTrue(wb_settings.daily_activity_enabled(self.dir))
+    def test_daily_activity_switch_stays_false_even_if_enabled_in_settings(self):
         data = wb_settings.load(self.dir)
-        data.pop("daily_activity", None)
+        data["daily_activity"] = True
         wb_settings.save(self.dir, data)
-        self.assertTrue(wb_settings.daily_activity_enabled(self.dir))
-
-    def test_empty_slots_use_todays_random_slots(self):
-        """时段留空时仍按当天随机时段运行，启动补跑先跑一轮。"""
-        self.sched.daily_chat_random_slots = True
-        self.run_cycle()
-        self.acc.daily_chat.assert_called_once_with(trigger="scheduler")
-
-    def test_explicit_slots_take_over_from_the_checkin_hour(self):
-        """配了显式时段后，整点巡检不再顺带跑活跃；只有到点的时段才跑。
-
-        第一轮是启动补跑（新进程第一次巡检会补当天还没活跃的账号），之后
-        09:00 这个整点巡检不该再碰活跃。
-        """
-        self.sched.daily_chat_times = ["09:30"]
-        self.run_cycle()
-        self.acc.daily_chat.reset_mock()
-        self.run_cycle()
+        self.assertFalse(wb_settings.daily_activity_enabled(self.dir))
+        self.assertFalse(wb_settings.set_daily_activity_enabled(self.dir, True))
+        self.assertFalse(wb_settings.daily_activity_enabled(self.dir))
+        self.run_cycle(force=True)
         self.acc.daily_chat.assert_not_called()
-
-    def test_startup_catchup_runs_once_and_respects_the_switch(self):
-        """启动补跑只消费一次；关掉开关就一个都不补。"""
-        self.sched.daily_chat_times = ["23:30"]      # 今天还没到点
-        self.run_cycle()
-        self.acc.daily_chat.assert_called_once_with(trigger="scheduler")
-        self.acc.daily_chat.reset_mock()
-        self.run_cycle()
-        self.acc.daily_chat.assert_not_called()
-
-        wb_settings.set_daily_chat_startup_catchup(self.dir, False)
-        acc = mock.MagicMock()
-        acc.uid = "u2"
-        acc.realm = "intl"
-        acc.account_banned = False
-        acc.can_daily_chat.return_value = True
-        acc.daily_chat.return_value = {"ok": True, "msg": "ok"}
-        self.pool.accounts = [acc]
-        self.sched = wb_scheduler.Scheduler(self.pool)
-        self.sched.log = lambda *a, **k: None
-        self.sched.daily_chat_times = ["23:30"]
-        self.run_cycle()
-        acc.daily_chat.assert_not_called()
 
 class DailyActivitySwitchRouteTests(unittest.TestCase):
     """/settings/save 只收 JSON 布尔：字符串 "false" 不能被读成开或关。"""
@@ -239,14 +166,16 @@ class DailyActivitySwitchRouteTests(unittest.TestCase):
             request._handle_settings_save()
         return request
 
-    def test_settings_save_toggles_the_switch(self):
+    def test_settings_save_keeps_retired_daily_activity_off(self):
         directory = tempfile.mkdtemp(prefix="daily-activity-route-")
         request = self._save(directory, {"daily_activity": False})
         self.assertEqual(request.status, 200)
         self.assertIs(request.reply["daily_activity"], False)
         self.assertFalse(wb_settings.daily_activity_enabled(directory))
-        self._save(directory, {"daily_activity": True})
-        self.assertTrue(wb_settings.daily_activity_enabled(directory))
+        request2 = self._save(directory, {"daily_activity": True})
+        self.assertEqual(request2.status, 200)
+        self.assertIs(request2.reply["daily_activity"], False)
+        self.assertFalse(wb_settings.daily_activity_enabled(directory))
 
     def test_settings_save_refuses_a_non_boolean(self):
         directory = tempfile.mkdtemp(prefix="daily-activity-route-")
@@ -254,7 +183,7 @@ class DailyActivitySwitchRouteTests(unittest.TestCase):
             request = self._save(directory, {"daily_activity": value})
             self.assertEqual(request.status, 400, value)
         self.assertNotIn("daily_activity", wb_settings.load(directory))
-        self.assertTrue(wb_settings.daily_activity_enabled(directory))
+        self.assertFalse(wb_settings.daily_activity_enabled(directory))
 
     def test_intl_checkin_switch_defaults_on_and_is_strict_json_boolean(self):
         directory = tempfile.mkdtemp(prefix="intl-checkin-route-")
@@ -310,7 +239,7 @@ class RandomSlotTests(unittest.TestCase):
 
 
 class DueWindowTests(unittest.TestCase):
-    """时段按到期窗口判定：漏了 tick、巡检占锁、重启都要能补上。"""
+    """国际版每日活跃下线后，_due_daily_chat_slot 始终不触发。"""
 
     def setUp(self):
         pool = mock.MagicMock()
@@ -323,19 +252,9 @@ class DueWindowTests(unittest.TestCase):
     def at(self, hour, minute, day=21):
         return time.struct_time((2026, 10, day, hour, minute, 0, 2, 294, -1))
 
-    def test_a_late_tick_still_fires_the_slot(self):
-        self.assertEqual(self.sched._due_daily_chat_slot(self.at(9, 37)), "09:37")
-        self.assertEqual(self.sched._due_daily_chat_slot(self.at(9, 37)), "")
-
-    def test_a_missed_minute_is_caught_later(self):
-        """09:37 那分钟没有 tick：10:05 醒来照样补这一次。"""
-        self.assertEqual(self.sched._due_daily_chat_slot(self.at(10, 5)), "09:37")
-
-    def test_a_slot_older_than_the_grace_window_is_skipped(self):
-        self.assertEqual(self.sched._due_daily_chat_slot(self.at(22, 0)), "")
-
-    def test_before_the_slot_nothing_fires(self):
-        self.assertEqual(self.sched._due_daily_chat_slot(self.at(9, 36)), "")
+    def test_retired_due_slot_never_fires(self):
+        for t in (self.at(9, 36), self.at(9, 37), self.at(10, 5), self.at(22, 0)):
+            self.assertEqual(self.sched._due_daily_chat_slot(t), "")
 
 
 class HangWatchdogTests(unittest.TestCase):
@@ -431,7 +350,9 @@ class HangWatchdogTests(unittest.TestCase):
         finally:
             self.release.set()
         self.assertEqual(len(self.sched._daily_chat_abandoned), 1)
-        self.assertEqual(self.sched._daily_chat_status()["abandoned"], 1)
+        status = self.sched._daily_chat_status()
+        self.assertIs(status["retired"], True)
+        self.assertEqual(status["abandoned"], 0)
 
 
 if __name__ == "__main__":

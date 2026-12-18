@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 
@@ -98,6 +99,18 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	if (!ok && body["stream"] != nil) || strings.TrimSpace(model) == "" {
 		return nil, 400, errProviderInput
 	}
+	var policy *deepPolicy
+	if g.deep != nil {
+		policy = g.deep.policy.Load()
+	}
+	if realm == "raccoon" && policy != nil && body["raccoon_thinking_level"] == nil {
+		if rule, force := strings.CutPrefix(strings.ToLower(strings.TrimSpace(policy.ModelEfforts[strings.ToLower(strings.TrimSpace(model))])), "!"); rule != "" {
+			if force || (body["reasoning_effort"] == nil && body["reasoningEffort"] == nil && body["thinking"] == nil && chatMap(body["reasoning"])["effort"] == nil) {
+				body = maps.Clone(body)
+				body["reasoning_effort"] = rule
+			}
+		}
+	}
 	var payload providerObject
 	if route == "embeddings" {
 		payload, err = providerEmbeddingBody(model, body)
@@ -106,10 +119,6 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	}
 	if err != nil {
 		return nil, 400, err
-	}
-	var policy *deepPolicy
-	if g.deep != nil {
-		policy = g.deep.policy.Load()
 	}
 	if route != "embeddings" {
 		if goOption("AUTO_TRIM", policy != nil && policy.AutoTrim) {
@@ -227,8 +236,16 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		if logSnippet != "" {
 			log.Printf("Go provider %s HTTP %d (uid=%s model=%s): %s", realm, status, account.UID, model, logSnippet)
 		}
-		if realm == "raccoon" && (errCode == "200109" || strings.Contains(string(rawErrBody), "200109")) && g.deep != nil && g.deep.pool != nil {
-			g.deep.pool.CooldownAccount(account.UID, 2*time.Hour)
+		if realm == "raccoon" && (errCode == "200109" || errCode == "200108" || strings.Contains(string(rawErrBody), "200109")) && g.deep != nil && g.deep.pool != nil {
+			// Account-level risk control, not a normal rate limit: retries are
+			// counted as new abnormal calls and extend the ban. Park the whole
+			// account and never probe during the window. 200109's wording is
+			// "几小时" (>=4h), 200108 is measured at 12h.
+			delay := 4 * time.Hour
+			if errCode == "200108" {
+				delay = 12 * time.Hour
+			}
+			g.deep.pool.CooldownAccount(account.UID, delay)
 		}
 		if status < 400 || status > 599 {
 			status = 502
@@ -333,6 +350,8 @@ func providerHeaders(h http.Header, realm, uid string, payload, body providerObj
 		}
 	case "raccoon":
 		h.Set("Cache-Control", "no-cache")
+		h.Set("Accept", "application/json")
+		raccoonRequestHeaders(h, uid, payload, body)
 		if title := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(chatString(body["title"]))); title != "" {
 			h.Set("X-Raccoon-Title", strings.ReplaceAll(url.QueryEscape(title), "+", "%20"))
 		}

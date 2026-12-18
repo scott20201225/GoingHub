@@ -46,6 +46,8 @@ import json
 import os
 import wb_ledger
 import re
+import shutil
+import tempfile
 import threading
 import time
 
@@ -1596,6 +1598,8 @@ def build_snapshot(or_models, previous=None, extra_ids=None, variants=None):
 _policy_lock = threading.RLock()
 _policies_cache = {"key": None, "data": None}
 _timeline_cache = {"key": None, "data": None}
+_TIMELINE_COMPACT_MIN_BYTES = 256 * 1024
+_timeline_compacted_paths = set()
 _data_dir_override = None
 _DEFAULT_DATA_DIR = str(wb_layout.DATA / "usage")
 
@@ -1901,6 +1905,122 @@ def load_timeline(*, fresh=False):
     with _policy_lock:
         _timeline_cache.update({"key": key, "data": rows})
     return rows
+
+
+def compact_timeline(path=None, *, backup=True, min_compressible=2):
+    """Compact legacy full-snapshot rows in pricing-timeline.jsonl into anchor + deltas.
+
+    Preserves exact timestamp->policy resolution, writes a .bak copy once before
+    replacing atomically, and skips rewriting when fewer than min_compressible
+    legacy full-snapshot rows would shrink.
+    """
+    target = path or timeline_path()
+    with _policy_lock:
+        if not os.path.isfile(target):
+            return {"compacted": False, "reason": "missing"}
+        bytes_before = os.path.getsize(target)
+        raw_rows = [
+            r for r in _read_jsonl(target)
+            if isinstance(r.get("policies"), dict) or isinstance(r.get("delta"), dict)
+        ]
+        if len(raw_rows) < 2:
+            return {"compacted": False, "rows_before": len(raw_rows), "rows_after": len(raw_rows)}
+        raw_rows.sort(key=lambda r: _as_float(r.get("at")))
+        canonical = []
+        running = {}
+        for r in raw_rows:
+            if isinstance(r.get("policies"), dict):
+                running = dict(r["policies"])
+            else:
+                running = dict(running)
+                running.update(r["delta"])
+                for rm in (r.get("removed") or ()):
+                    running.pop(rm, None)
+            canonical.append((r.get("at"), running))
+
+        encoded = []
+        prev = None
+        compressible = 0
+        for idx, (at_val, policies) in enumerate(canonical):
+            orig = raw_rows[idx]
+            is_orig_full = isinstance(orig.get("policies"), dict)
+            if prev is None:
+                encoded.append({"at": at_val, "policies": policies})
+                prev = policies
+                continue
+            if policies == prev:
+                if is_orig_full:
+                    compressible += 1
+                continue
+            delta = {m: pid for m, pid in policies.items() if prev.get(m) != pid}
+            removed = [m for m in prev if m not in policies]
+            if len(delta) + len(removed) < max(1, len(policies) // 2):
+                entry = {"at": at_val, "delta": delta}
+                if removed:
+                    entry["removed"] = removed
+                encoded.append(entry)
+                if is_orig_full:
+                    compressible += 1
+            else:
+                encoded.append({"at": at_val, "policies": policies})
+            prev = policies
+
+        if compressible < int(min_compressible):
+            return {"compacted": False, "rows_before": len(raw_rows), "rows_after": len(encoded)}
+
+        # Self-verify replayed output matches canonical state at every original timestamp.
+        replay_states = []
+        replay_cur = {}
+        for r in encoded:
+            if isinstance(r.get("policies"), dict):
+                replay_cur = dict(r["policies"])
+            else:
+                replay_cur = dict(replay_cur)
+                replay_cur.update(r["delta"])
+                for rm in (r.get("removed") or ()):
+                    replay_cur.pop(rm, None)
+            replay_states.append((_as_float(r.get("at")), replay_cur))
+        ri = 0
+        for at_val, want in canonical:
+            t_at = _as_float(at_val)
+            while ri + 1 < len(replay_states) and replay_states[ri + 1][0] <= t_at:
+                ri += 1
+            if replay_states[ri][1] != want:
+                return {"compacted": False, "reason": "verification_mismatch"}
+
+        bak_path = target + ".bak"
+        bak_written = None
+        if backup and not os.path.exists(bak_path):
+            shutil.copy2(target, bak_path)
+            bak_written = bak_path
+        folder = os.path.dirname(target) or "."
+        fd, tmp = tempfile.mkstemp(prefix=".pricing-timeline.", suffix=".tmp", dir=folder)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                for row in encoded:
+                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, target)
+            tmp = None
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        _timeline_cache.update({"key": None, "data": None})
+        _forget_file_key(target)
+        _timeline_compacted_paths.add(os.path.abspath(target))
+        bytes_after = os.path.getsize(target)
+        return {
+            "compacted": True,
+            "rows_before": len(raw_rows),
+            "rows_after": len(encoded),
+            "bytes_before": bytes_before,
+            "bytes_after": bytes_after,
+            "backup": bak_written,
+        }
 
 
 def current_assignment():
@@ -2250,6 +2370,14 @@ def record_policies(doc, at=None, merge=False):
             _timeline_cache.update({"key": None, "data": None})
             _forget_file_key(path)
             changed = True
+            abs_tl = os.path.abspath(path)
+            if abs_tl not in _timeline_compacted_paths:
+                _timeline_compacted_paths.add(abs_tl)
+                try:
+                    if os.path.getsize(path) >= _TIMELINE_COMPACT_MIN_BYTES:
+                        compact_timeline(path, backup=True)
+                except Exception:
+                    pass
     return len(fresh), changed, assignment
 
 
@@ -2768,6 +2896,7 @@ class PriceRefresher(threading.Thread):
         return items, summary
 
     def run(self):
+        wb_usage_io.set_thread_name("wb-price-ref")
         # 两种情况要立刻抓一次价：首次启动还没有任何价格历史（面板才立刻有
         # 东西可看），以及总开关刚从关闭切回打开。后者是补算的关键——关闭
         # 期间没有取价，打开后这一份会落到关闭期间那些请求上：先有价、后被

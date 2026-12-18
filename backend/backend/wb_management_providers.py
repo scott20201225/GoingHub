@@ -358,6 +358,9 @@ def raccoon(app, handler, path, payload):
         if path == "/raccoon/accounts/delete":
             return handler._json(200, wb_raccoon.remove(cfg, uid))
         if path == "/raccoon/accounts/clear-cooldown":
+            if payload.get("uids") is not None or not uid:
+                return handler._json(200, wb_raccoon.clear_cooldown_many(
+                    cfg, uids=payload.get("uids")))
             return handler._json(200, wb_raccoon.clear_cooldown(cfg, uid))
         return handler._error(404, "unknown raccoon endpoint",
                            "invalid_request_error")

@@ -47,14 +47,11 @@ check('每日任务区块标题是「每日任务」',
   /<h2 class="tw-section-title">每日任务<\/h2>/.test(daily));
 check('每日任务区块有总入口',
   /<button class="primary" id="btnRunAllDailyTasks" onclick="runAllDailyTasks\(this\)">一键执行每日任务<\/button>/.test(daily));
-check('国际版签到与每日活跃仍在每日任务区块',
+check('国际版签到在每日任务区块，已下线的每日活跃入口已移除',
   /<button class="primary" id="btnPageIntlCheckin" onclick="doIntlCheckin\(this\)">一键国际版签到<\/button>/.test(daily) &&
-  /<button class="primary" id="btnPageDailyChat" onclick="doDailyChat\(this\)">一键国际版活跃打卡<\/button>/.test(daily) &&
-  /id="btnPageDailyChatPending"[^>]*onclick="doDailyChatPending\(this\)"/.test(daily));
-check('优先 Flash 开关位于国际版每日活跃区块',
-  /id="taskDailyChatPreferFlash"[^>]*checked[^>]*onchange="saveDailyChatPreferFlash\(this\)"/.test(daily));
-check('设置页不再重复显示优先 Flash 开关',
-  !html.includes('id="setDailyChatPreferFlash"'));
+  !daily.includes('id="btnPageDailyChat"') &&
+  !daily.includes('id="btnPageDailyChatPending"') &&
+  !daily.includes('id="taskDailyChatPreferFlash"'));
 check('国内版签到仍在每日任务区块',
   /<button class="primary" id="btnPageCheckin" onclick="triggerBuddyCheckin\(this\)">一键国内版签到<\/button>/.test(daily));
 check('猫猫旅行是每日任务单项入口',
@@ -63,8 +60,8 @@ check('连登管家是每日任务单项入口',
   /<button\b[^>]*id="btnRunStreakBonus"[^>]*onclick="triggerStreakBonus\(this\)">连登管家与抽奖<\/button>/.test(daily));
 check('夜猫子是每日任务单项入口',
   /<button\b[^>]*id="btnRunNightTask"[^>]*onclick="triggerNightTask\(this\)">夜猫子任务<\/button>/.test(daily));
-check('每日任务保留国际版签到/活跃状态和国内版七项状态',
-  daily.includes('id="intlTodayCheckinState"') && daily.includes('id="intlTodayActiveState"') &&
+check('每日任务保留国际版签到状态和国内版七项状态',
+  daily.includes('id="intlTodayCheckinState"') && !daily.includes('id="intlTodayActiveState"') &&
   daily.includes('class="cn-welfare-summary"') &&
   ['cnTodayCheckinState', 'catState', 'cnTotalGranted', 'stkDays', 'makeupCards', 'lotteryChances', 'nrgBalance']
     .every(id => daily.includes('<dd id="' + id + '">')));
@@ -106,34 +103,6 @@ check('两个国内账号选择器共用同一份选中状态',
 check('调度器保留独立的立即巡检按钮',
   /id="btnTriggerSched" onclick="triggerSchedulerNow\(this\)"/.test(html));
 
-/* ---- 任务页开关：立即保存，失败时回滚界面 ------------------------------- */
-const flashStart = script.indexOf('function applyDailyChatPreferFlash');
-const flashEnd = script.indexOf('\nasync function loadGrowthTasks', flashStart);
-assert.ok(flashStart >= 0 && flashEnd > flashStart,
-  '找不到优先 Flash 开关逻辑，测试需要更新');
-
-const flashElements = {
-  taskDailyChatPreferFlash: {checked: true, disabled: false},
-  taskDailyChatPreferFlashState: {textContent: '', style: {}},
-};
-const flashDocument = {getElementById: id => flashElements[id] || null};
-const flashWindow = {CURRENT_SETTINGS: {daily_chat_prefer_flash: true}};
-let flashPosts = [];
-let flashToasts = [];
-let flashFail = false;
-const flashPostJSON = async (url, body) => {
-  flashPosts.push({url: url, body: body});
-  if(flashFail) throw new Error('network down');
-  return {ok: true};
-};
-const flashToast = (msg, kind) => { flashToasts.push({msg: msg, kind: kind}); };
-const flashFactory = new Function(
-  'document', 'window', 'postJSON', 'toast',
-  script.slice(flashStart, flashEnd) +
-  '\nreturn {applyDailyChatPreferFlash, saveDailyChatPreferFlash};'
-);
-const flashApi = flashFactory(flashDocument, flashWindow, flashPostJSON, flashToast);
-
 /* ---- 每日总执行：某一步返回 false 时仍继续，并正确汇总 ------------------ */
 const start = script.indexOf('async function runAllDailyTasks');
 const end = script.indexOf('\nfunction saveGrowthAutoClaim', start);
@@ -141,7 +110,6 @@ assert.ok(start >= 0 && end > start, '找不到 runAllDailyTasks，测试需要�
 
 const calls = [];
 const toasts = [];
-const doDailyChatPending = async () => { calls.push('intl'); return false; };
 const doIntlCheckin = async () => { calls.push('intl-checkin'); return false; };
 const triggerBuddyCheckin = async (btn, uid) => { calls.push('checkin:' + uid); return true; };
 const triggerCatTravel = async (btn, uid) => { calls.push('cat:' + uid); return true; };
@@ -150,7 +118,6 @@ const triggerNightTask = async (btn, uid) => { calls.push('night:' + uid); retur
 const toast = (msg, kind) => { toasts.push({msg: msg, kind: kind}); };
 const elements = {
   btnPageIntlCheckin: {disabled: false},
-  btnPageDailyChatPending: {disabled: false},
   btnPageCheckin: {disabled: false},
   btnCatTravel: {disabled: false},
   btnRunStreakBonus: {disabled: false},
@@ -159,47 +126,23 @@ const elements = {
 const document = {getElementById: id => elements[id] || null};
 
 const factory = new Function(
-  'document', 'toast', 'doIntlCheckin', 'doDailyChatPending', 'triggerBuddyCheckin',
+  'document', 'toast', 'doIntlCheckin', 'triggerBuddyCheckin',
   'triggerCatTravel', 'triggerStreakBonus', 'triggerNightTask',
   script.slice(start, end) + '\nreturn runAllDailyTasks;'
 );
-const runAll = factory(document, toast, doIntlCheckin, doDailyChatPending,
+const runAll = factory(document, toast, doIntlCheckin,
   triggerBuddyCheckin, triggerCatTravel, triggerStreakBonus, triggerNightTask);
 
 (async () => {
-  flashApi.applyDailyChatPreferFlash(false);
-  check('任务页开关按后端值回填',
-    flashElements.taskDailyChatPreferFlash.checked === false &&
-    /关闭/.test(flashElements.taskDailyChatPreferFlashState.textContent));
-  flashElements.taskDailyChatPreferFlash.checked = false;
-  await flashApi.saveDailyChatPreferFlash(flashElements.taskDailyChatPreferFlash);
-  check('任务页开关立即保存到 /settings/save',
-    flashPosts.length === 1 &&
-    flashPosts[0].url === '/settings/save' &&
-    flashPosts[0].body.daily_chat_prefer_flash === false,
-    JSON.stringify(flashPosts));
-  check('保存成功后同步本地设置状态',
-    flashWindow.CURRENT_SETTINGS.daily_chat_prefer_flash === false &&
-    flashToasts.length === 1 && flashToasts[0].kind === 'ok');
-
-  flashPosts = [];
-  flashToasts = [];
-  flashFail = true;
-  flashElements.taskDailyChatPreferFlash.checked = true;
-  await flashApi.saveDailyChatPreferFlash(flashElements.taskDailyChatPreferFlash);
-  check('保存失败时开关回滚并提示失败',
-    flashElements.taskDailyChatPreferFlash.checked === false &&
-    flashToasts.length === 1 && flashToasts[0].kind === 'bad');
-
   await runAll({disabled: false, textContent: '一键执行每日任务'}, ['uid-a']);
   check('失败步骤不会中断后续步骤',
     JSON.stringify(calls) === JSON.stringify([
-      'intl-checkin', 'intl', 'checkin:uid-a', 'cat:uid-a', 'streak:uid-a', 'night:uid-a'
+      'intl-checkin', 'checkin:uid-a', 'cat:uid-a', 'streak:uid-a', 'night:uid-a'
     ]), JSON.stringify(calls));
   check('成功与失败分别汇总',
     toasts.length === 1 && toasts[0].kind === 'warn' &&
     /国际版签到：未完成/.test(toasts[0].msg) &&
-    /国际版活跃：未完成/.test(toasts[0].msg) &&
+    !/国际版活跃/.test(toasts[0].msg) &&
     /国内版签到：完成/.test(toasts[0].msg) &&
     /连登管家与抽奖：未完成/.test(toasts[0].msg),
     JSON.stringify(toasts));
@@ -209,7 +152,7 @@ const runAll = factory(document, toast, doIntlCheckin, doDailyChatPending,
   await runAll({disabled: false, textContent: '一键执行每日任务'}, ['uid-a'],
     {skipIntl: true});
   check('导入后每日任务不跑国际版签到',
-    !calls.includes('intl') && !calls.includes('intl-checkin'), JSON.stringify(calls));
+    !calls.includes('intl-checkin'), JSON.stringify(calls));
   check('导入后仍执行全部国内每日步骤',
     JSON.stringify(calls) === JSON.stringify([
       'checkin:uid-a', 'cat:uid-a', 'streak:uid-a', 'night:uid-a'
@@ -229,8 +172,6 @@ const runAll = factory(document, toast, doIntlCheckin, doDailyChatPending,
   const cardEls = {
     intlTodayCheckinState: {innerHTML: '', textContent: '', title: ''},
     cardIntlTodayCheckin: {title: ''},
-    intlTodayActiveState: {innerHTML: '', textContent: '', title: ''},
-    cardIntlTodayActive: {title: ''},
     cnTodayCheckinState: {innerHTML: '', textContent: ''},
   };
   const d = new Date();
@@ -248,18 +189,15 @@ const runAll = factory(document, toast, doIntlCheckin, doDailyChatPending,
   };
   const cardDoc = {getElementById: id => cardEls[id] || null};
   const updateCards = new Function(
-    'window', 'document', 'ACTIVITY_TODAY', 'pendingDailyChatTip', 'renderDailyChatPanel',
+    'window', 'document', 'ACTIVITY_TODAY',
     script.slice(taStart, taEnd) + '\n' +
     script.slice(cardActStart, cardActEnd) + '\n' +
     script.slice(cardsStart, cardsEnd) + '\nreturn updateTaskPageCheckinCards;'
-  )(cardWin, cardDoc, {byUidTask: {}}, p => '未打卡：' + p.length, () => {});
+  )(cardWin, cardDoc, {byUidTask: {}});
   updateCards();
   check('国际版今日签到卡片排除企业号/API Key/封禁号',
     cardEls.intlTodayCheckinState.innerHTML.includes('今日已签 (1/1)'),
     cardEls.intlTodayCheckinState.innerHTML);
-  check('国际版今日活跃卡片排除封禁号',
-    cardEls.intlTodayActiveState.innerHTML.includes('今日未打卡 (0/3)'),
-    cardEls.intlTodayActiveState.innerHTML);
   check('国内版今日签到卡片排除企业号',
     cardEls.cnTodayCheckinState.innerHTML.includes('今日已领 (1/1)'),
     cardEls.cnTodayCheckinState.innerHTML);
