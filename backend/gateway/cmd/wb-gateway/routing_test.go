@@ -127,3 +127,19 @@ func TestRoutingCreditTinyFirstPackage(t *testing.T) {
 		t.Fatal(urgency(first), later, urgency(many))
 	}
 }
+
+func TestRoutingCreditTodayUntil(t *testing.T) {
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.Local)
+	soon := now.Add(2 * time.Hour).Format(time.RFC3339)
+	tomorrow := now.Add(20 * time.Hour).Format(time.RFC3339)
+	raw := []byte(`{"packages":[
+		{"remain":10,"expire_time":"` + tomorrow + `","status":0},
+		{"remain":5,"expire_time":"` + soon + `","status":0},
+		{"remain":99,"expire_time":"` + now.Add(time.Hour).Format(time.RFC3339) + `","status":3}
+	]}`)
+	s := creditSchedule(raw, now, 0, 0, false)
+	want := now.Add(2 * time.Hour).Unix()
+	if s.TodayUntil != want {
+		t.Fatalf("expected TodayUntil=%d even with window=0, got %d", want, s.TodayUntil)
+	}
+}

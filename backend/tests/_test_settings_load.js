@@ -199,15 +199,6 @@ global.__toasts = toasts;
   assert.equal(element('setAutoSwitch').checked, true);
   assert.equal(element('setPrivateData').value, 'false');
   assert.equal(element('setPrivateDataState').textContent, '(false)');
-  assert.equal(element('setDailyChatWeb').checked, false);
-  // 预算模型：字段缺失时按默认（单账号 600 秒、单轮 300 秒、并发 1、启动补跑开）
-  // 显示；候选序列为空时是「自动」。
-  assert.equal(element('setDailyChatBudget').value, '600', '单账号预算没按默认写回');
-  assert.equal(element('setDailyChatTurnTimeout').value, '300', '单轮最长等待没写回');
-  assert.equal(element('setDailyChatWebConcurrency').value, '1', '并发数没写回');
-  assert.equal(element('setDailyChatStartupCatchup').checked, true, '启动补跑没按默认写回');
-  assert.equal(element('setDailyChatModelsState').textContent,
-    '(自动：首选 + 该区域免费模型)', '候选序列状态没写回');
   assert.equal(element('setLocalWebTools').checked, true);
   assert.equal(element('setRemainingPriority').checked, true,
     '剩余用量优先调度的复选框没写回');

@@ -527,7 +527,7 @@ def _normalize_config(raw, accounts_dir):
         "max_concurrent": _positive_int(
             raw.get("max_concurrent"), DEFAULTS["max_concurrent"], 1, 10),
         "hourly_limit": _positive_int(
-            raw.get("hourly_limit"), 40, 0, 50),
+            raw.get("hourly_limit"), 0, 0, 50),
         "busy_wait_seconds": _positive_float(
             raw.get("busy_wait_seconds"),
             DEFAULTS["busy_wait_seconds"], 0.0, 120.0),
@@ -1092,7 +1092,7 @@ class RaccoonAccount(object):
             "last_error": self.last_error,
             "active_concurrent": self.active_concurrent,
             "max_concurrent": self.max_concurrent,
-            "hourly_limit": int(self.pool.config.get("hourly_limit", 40) or 0),
+            "hourly_limit": int(self.pool.config.get("hourly_limit", 0) or 0),
             "hourly_used": self.hourly_request_count(now),
             "token_remaining": _fmt_duration(self.token_remaining()) if exp_ts else "",
             "expires_at": (wb_time.strftime("%Y-%m-%dT%H:%M:%S", wb_time.localtime(exp_ts))
@@ -1641,7 +1641,8 @@ def _opener(proxy=""):
 
 
 def _quota_signal(lower):
-    if "14018" in lower or "credits exhausted" in lower or "point_exhausted" in lower:
+    if ("14018" in lower or "1000007" in lower
+            or "credits exhausted" in lower or "point_exhausted" in lower):
         return True
     if "insufficient" in lower:
         for word in ("point", "credit", "balance", "quota", "余额", "积分", "额度"):
@@ -1664,9 +1665,22 @@ def _limiter_signal(lower):
 def _session_dead_signal(lower):
     for sig in ("unauthorized", "invalid token", "token expired", "token is expired",
                 "token_expired", "authorization_verify_error", "invalid_grant",
-                "登录态已失效", "凭证已失效", "请重新登录"):
+                "200009", "登录态已失效", "凭证已失效", "请重新登录"):
         if sig in lower:
             return True
+    return False
+
+
+def _content_filter_signal(lower):
+    """上游明确的内容审核业务码（与状态码无关）。"""
+    for sig in ("common_sensitive_words", "sensitive_words_error",
+                "content has sensitive words", "new_sensitive", "100041"):
+        if sig in lower:
+            return True
+    if "1026" in lower:
+        for word in ("sensitive", "audit", "审核", "敏感", "内容"):
+            if word in lower:
+                return True
     return False
 
 
@@ -1688,6 +1702,8 @@ def _classify_error(status, body_text):
     lower = str(body_text or "").lower()
     if status >= 400 and _param_error_signal(lower):
         return "client"
+    if status >= 400 and _content_filter_signal(lower):
+        return "content_blocked"
     if status in (401, 403):
         return "session_dead"
     if status == 429:
@@ -1713,6 +1729,8 @@ def _classify_error(status, body_text):
 
 def _classify_stream_text(raw):
     lower = str(raw or "").lower()
+    if _content_filter_signal(lower):
+        return "content_blocked"
     if _queue_unavailable(raw):
         return "busy"
     if _quota_signal(lower):
@@ -1755,7 +1773,7 @@ def _error_text(raw):
 def _raise_classified(kind, status, message, code=None):
     if kind == "session_dead":
         raise RaccoonAuthError(message, status=status or 401, code=code)
-    if kind == "client":
+    if kind in ("client", "content_blocked"):
         raise RaccoonBadRequest(message, status=status or 400, code=code)
     if kind == "not_found":
         raise RaccoonNotFound(message, status=status or 404, code=code)
@@ -1838,6 +1856,13 @@ def _auth_headers(acct, config=None):
     token = acct.access_token() if isinstance(acct, RaccoonAccount) else _strip_bearer(acct)
     if token:
         h["Authorization"] = "Bearer " + token
+    # 控制面认证请求附带绑定的设备 ID；chat SDK 路径仍由 _sdk_client_headers 刻意剥离。
+    try:
+        dev = str(acct.auth.get("client_device_id") or "").strip() if isinstance(acct, RaccoonAccount) else ""
+        if dev:
+            h["X-Client-Device-ID"] = dev
+    except Exception:
+        pass
     return h
 
 
@@ -3171,6 +3196,21 @@ def _normalize_tool_choice(body):
         body.pop("tool_choice", None)
 
 
+def _apply_raccoon_sampling_constraints(body, model):
+    """Pre-correct known sampling constraints (e.g. Kimi-K3) when explicitly sent."""
+    m = str(model or "").strip().lower()
+    if "kimi-k3" in m or "kimi_k3" in m:
+        constraints = {"top_p": 0.95, "presence_penalty": 0, "frequency_penalty": 0}
+        for key, want in constraints.items():
+            if key not in body:
+                continue
+            val = body[key]
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                continue
+            if float(val) != float(want):
+                body[key] = want
+
+
 def build_chat_body(payload, config=None):
     import wb_gateway_runtime
     from wb_proxy import (cleanup_orphan_tool_calls, merge_adjacent_tool_calls,
@@ -3191,6 +3231,7 @@ def build_chat_body(payload, config=None):
     wb_settings.apply_model_reasoning_effort(
         body, body["model"], accounts_dir=accounts_dir
     )
+    _apply_raccoon_sampling_constraints(body, body["model"])
     _apply_raccoon_thinking_level(body, model=body["model"], accounts_dir=accounts_dir)
     for _marker in [k for k in body if str(k).startswith("_")]:
         body.pop(_marker, None)
@@ -3466,6 +3507,9 @@ def _safe_header_title(title):
 def _client_chat_once(acct, body, cfg, requested_model, turn_title=""):
     url = LLM_BASE + EP_CHAT
     headers = _auth_headers(acct, cfg)
+    # chat SDK 路径不携带控制面的设备 ID（避免 dict.update 保留 _auth_headers 写入的头）。
+    for k in [k for k in headers if str(k).lower() == "x-client-device-id"]:
+        headers.pop(k, None)
     # 官方桌面端完整指纹：SDK + 会话 ID 必须成组出现，否则被判非官方客户端。
     headers.update(_sdk_client_headers(cfg))
     headers.update({
@@ -3993,8 +4037,10 @@ def _check_daily_grant(items):
     for row in items or ():
         if not isinstance(row, dict) or row.get("biz_type") != "daily_grant":
             continue
+        if (_as_float(row.get("points")) or 0.0) <= 0:
+            continue
         ever_ok = True
-        grant_at = str(row.get("grant_at") or row.get("created_at") or "")
+        grant_at = str(row.get("created_at") or row.get("grant_at") or "")
         if len(grant_at) >= 10 and grant_at[:10] == today:
             today_ok = True
     return today_ok, ever_ok
@@ -4261,11 +4307,17 @@ def _checkin(config, uid="", uids=None):
     uid_set = _normalize_uids(uids)
     results = []
     pending = []
+    skipped_disabled = 0
+    skipped_tasks_off = 0
     now = time.time()
     for acct in list(pool.accounts):
         if uid_set is not None and acct.uid not in uid_set:
             continue
         if acct.disabled:
+            skipped_disabled += 1
+            continue
+        if not getattr(acct, "tasks_enabled", True):
+            skipped_tasks_off += 1
             continue
         if acct.checked_in_today(now):
             results.append({"uid": acct.uid, "ok": True, "status": "already",
@@ -4285,11 +4337,16 @@ def _checkin(config, uid="", uids=None):
             results.append({"uid": acct.uid, "ok": False, "status": "failed", "message": str(exc)})
     invalidate_overview()
     ok_count = sum(1 for r in results if r.get("ok"))
+    skipped_total = skipped_disabled + skipped_tasks_off
+    message = "已检查 %d 个账号，其中 %d 个今日积分已到账" % (len(results), ok_count)
+    if skipped_total > 0:
+        message += "（另跳过 %d 个停用/任务关账号）" % skipped_total
     return {
         "ok": all(r.get("ok") for r in results) if results else True,
         "checked": ok_count,
         "total": len(results),
-        "message": "已检查 %d 个账号，其中 %d 个今日积分已到账" % (len(results), ok_count),
+        "message": message,
+        "skipped": {"disabled": skipped_disabled, "tasks_off": skipped_tasks_off, "total": skipped_total},
         "results": results,
     }
 

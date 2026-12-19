@@ -10,7 +10,7 @@ assert.ok(/table\.account-cards td\[data-label="账号"\] \.cool-pill\{display:b
 assert.ok(/\.acct-actions-row\{flex-wrap:nowrap;max-width:none\}/.test(html), '桌面操作区应保持原来的两行紧凑布局');
 // 表格宽度跟随容器（width:100%），只有窄到放不下才横向滚动；列宽按内容定，
 // 不再写死一个大 min-width 让右侧被裁掉。
-assert.ok(/table\.account-cards\{table-layout:fixed;width:100%;min-width:1096px\}/.test(html),
+assert.ok(/table\.account-cards\{table-layout:fixed;width:100%;min-width:1180px\}/.test(html),
   '桌面账号表应跟随容器宽度，min-width 只作横向滚动的兜底');
 assert.ok(/@media \(min-width:1280px\)[\s\S]*?col\.acct-col-tags\{width:22%\}/.test(html)
   && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-status\{width:7%\}/.test(html)
@@ -160,14 +160,14 @@ check('the filter matches the Chinese description',
       out.includes('hy3-x') && !out.includes('>other<'), out.slice(0, 300));
 api.setFilter('');
 
-// 2f. 空态 colspan 跟着列数走：备注多一列，对外名称列在开关打开时再多一列。
+// 2f. 空态 colspan 跟着列数走：备注多一列，连通性多一列，对外名称列在开关打开时再多一列。
 out = render([]);
-check('empty table spans 9 columns when aliases are off',
-      out.includes('colspan="9"'), out);
+check('empty table spans 10 columns when aliases are off',
+      out.includes('colspan="10"'), out);
 window.MODEL_ALIASES_ENABLED = true;
 out = render([]);
-check('empty table spans 10 columns when aliases are on',
-      out.includes('colspan="10"'), out);
+check('empty table spans 11 columns when aliases are on',
+      out.includes('colspan="11"'), out);
 window.MODEL_ALIASES_ENABLED = false;
 
 

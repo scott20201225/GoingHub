@@ -42,6 +42,8 @@ def panel_options(app):
         "pricing_refresh_minutes": wb_settings.pricing_refresh_minutes(app.ACCOUNTS_DIR),
         "credits_refresh_hours": wb_settings.credits_refresh_hours(app.ACCOUNTS_DIR),
         "realtime_credit_deduct": wb_settings.realtime_credit_deduct(app.ACCOUNTS_DIR),
+        "expiring_today_first": wb_settings.expiring_today_first(app.ACCOUNTS_DIR),
+        "prompt_redact": wb_settings.prompt_redact(app.ACCOUNTS_DIR),
         "section_max_height": wb_settings.section_max_height(app.ACCOUNTS_DIR),
         "schedule": dict(wb_settings.schedule_hours(app.ACCOUNTS_DIR),
                          daily_chat=wb_settings.daily_chat_times(app.ACCOUNTS_DIR),
@@ -405,6 +407,24 @@ def _limits_and_schedule(app, handler, payload, reply):
                                "invalid_request_error")
         reply["realtime_credit_deduct"] = \
             wb_settings.set_realtime_credit_deduct(app.ACCOUNTS_DIR, raw)
+    if "expiring_today_first" in payload:
+        raw = payload.get("expiring_today_first")
+        if not isinstance(raw, bool):
+            return handler._error(400, "expiring_today_first must be true or false",
+                               "invalid_request_error")
+        reply["expiring_today_first"] = \
+            wb_settings.set_expiring_today_first(app.ACCOUNTS_DIR, raw)
+        if app.POOL:
+            app.POOL.apply_expiring_window()
+    if "prompt_redact" in payload:
+        raw = payload.get("prompt_redact")
+        if not isinstance(raw, dict):
+            return handler._error(400, "prompt_redact must be an object",
+                               "invalid_request_error")
+        try:
+            reply["prompt_redact"] = wb_settings.set_prompt_redact(app.ACCOUNTS_DIR, raw)
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
     if "section_max_height" in payload:
         # Panel window height cap in pixels; 0 turns the cap off. bool is an
         # int subclass and must be rejected explicitly - true would

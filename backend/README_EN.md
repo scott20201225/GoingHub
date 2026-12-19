@@ -15,7 +15,7 @@
 > **Risk Notice**: Since 2026-10-23, upstream has significantly tightened detection and blocking of unofficial clients. This project is strictly for protocol research and personal use. Prefer the official client, do not use your primary account, and do not share or resell access; all rate-limit or ban risks rest with the user.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.0-2496ED?style=flat-square" alt="Version 2.8.0"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.1-2496ED?style=flat-square" alt="Version 2.8.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -30,6 +30,14 @@ IPWO dynamic residential proxies with free trial; static residential proxies sta
 Supports HTTP(S) and SOCKS5 protocols, country & city-level targeting, and flexible session settings for AI API gateways, multi-account management, and cross-region network access. Promo code: `0204`
 
 Sign up: https://www.ipwo.net/?ref=githubworkbuddy2apihub
+
+---
+
+<a href="https://proxylane.dev/go/wb2api-gh"><img width="2560" height="320" alt="ProxyLane Proxies" src="https://github.com/niyouqianma/workbuddy2api-hub/releases/download/v2.8.0/proxylane_workbuddy2api_2560x320.png" /></a>
+
+ProxyLane: native static ISP and residential proxies, HTTP and SOCKS5, one fixed IP per account proxy slot. 98.7% of residential IPs rated low risk by Scamalytics. Code `WB2API30` gives 30% off your first purchase on static ISP, residential and mobile proxies.
+
+Sign up: https://proxylane.dev/go/wb2api-gh
 
 ## Key Features
 

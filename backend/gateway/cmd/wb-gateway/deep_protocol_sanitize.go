@@ -91,7 +91,7 @@ var (
 	sanitizeHdrLineRe = regexp.MustCompile(`(?im)^[ \t]*x-anthropic-billing-(?:header|hdr)[ \t]*:[^\r\n]*(?:\r?\n|$)`)
 	sanitizeHdrRe     = regexp.MustCompile(`(?i)x-anthropic-billing-(?:header|hdr)\s*:\s*[^;\r\n]*(?:;\s*)?`)
 	sanitizeBareHdrRe = regexp.MustCompile(`(?i)x-anthropic-billing-(?:header|hdr)`)
-	sanitizeKVRe      = regexp.MustCompile(`(?i)\bcc_[a-z0-9_]+=[^;\r\n]*;?\s*`)
+	sanitizeKVRe      = regexp.MustCompile(`(?i)\b(?:cc_[a-z0-9_]+|cch)=[^;\r\n]*;?\s*`)
 
 	sanitizeBillingLineRe   = regexp.MustCompile(`(?i)\A[ \t]*x-anthropic-billing-(?:header|hdr)[ \t]*:(.*)\z`)
 	sanitizeBillingContRe   = regexp.MustCompile(`(?i)\A(?:[ \t]*(?:cc_[a-z0-9_]+|cch)=[^;\r\n]*(?:;[ \t]*)?)+\z`)
@@ -146,7 +146,7 @@ func hasFingerprint(text string, identity, billing, brand bool) bool {
 				return true
 			}
 		}
-		if strings.Contains(low, "cc_") {
+		if strings.Contains(low, "cc_") || strings.Contains(low, "cch=") {
 			return true
 		}
 	}
@@ -248,7 +248,7 @@ func sanitizeText(text string, identity, billing, brand bool) string {
 	if billing {
 		text = sanitizeHdrLineRe.ReplaceAllString(text, "")
 		text = sanitizeHdrRe.ReplaceAllString(text, "")
-		if strings.Contains(text, "cc_") {
+		if low := strings.ToLower(text); strings.Contains(low, "cc_") || strings.Contains(low, "cch=") {
 			for {
 				next := sanitizeKVRe.ReplaceAllString(text, "")
 				if next == text {
@@ -301,7 +301,7 @@ func billingPayloadIsMetadata(value string) bool {
 		if key != "cch" && !strings.HasPrefix(key, "cc_") {
 			return false
 		}
-		if strings.TrimSpace(item) == "" {
+		if key != "cch" && strings.TrimSpace(item) == "" {
 			return false
 		}
 	}
@@ -353,7 +353,7 @@ func billingPayloadGluedProse(value string) bool {
 			return valid > 0
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
-		if !billingKeyRe.MatchString(key) || (key != "cch" && !strings.HasPrefix(key, "cc_")) || strings.TrimSpace(item) == "" {
+		if !billingKeyRe.MatchString(key) || (key != "cch" && !strings.HasPrefix(key, "cc_")) || (key != "cch" && strings.TrimSpace(item) == "") {
 			return false
 		}
 		valid++

@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/ledger"
 )
 
 func TestUpstreamCapResetAndPersistence(t *testing.T) {
@@ -26,26 +28,166 @@ func TestUpstreamCapResetAndPersistence(t *testing.T) {
 	if _, ok := upstreamCapReset([]byte("temporary rate limit")); ok {
 		t.Fatal("temporary 429 was classified as a model cap")
 	}
-	file := filepath.Join(t.TempDir(), "limit-events.jsonl")
-	at := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	if err := persistUpstreamModelCap(file, "account-1", "intl", "deepseek-v4.1-flash", at, reset); err != nil {
+	db, err := ledger.Open(mediaDB(t), "cap-event-test")
+	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(file)
+	defer db.Close()
+	at := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	if err := persistUpstreamModelCap(db, "account-1", "intl", "deepseek-v4.1-flash", "deepseek-v4.1-flash-sg", at, reset, true); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := db.ReadAuxiliary("limit-events.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var event struct {
-		Account string  `json:"account"`
-		Realm   string  `json:"realm"`
-		Model   string  `json:"model"`
-		Reset   float64 `json:"reset"`
+		Account       string  `json:"account"`
+		Realm         string  `json:"realm"`
+		Model         string  `json:"model"`
+		UpstreamModel string  `json:"upstream_model"`
+		Reset         float64 `json:"reset"`
 	}
 	if err := json.Unmarshal(raw, &event); err != nil {
 		t.Fatal(err)
 	}
-	if event.Account != "account-1" || event.Realm != "intl" || event.Model != "deepseek-v4.1-flash" || event.Reset != float64(reset.Unix()) {
+	if event.Account != "account-1" || event.Realm != "intl" || event.Model != "deepseek-v4.1-flash" || event.UpstreamModel != "deepseek-v4.1-flash-sg" || event.Reset != float64(reset.Unix()) {
 		t.Fatalf("unexpected persisted cap event: %+v", event)
+	}
+}
+
+func TestLegacyModelCapMigrationIsIdempotentAndRestoresCooldown(t *testing.T) {
+	file := mediaDB(t)
+	path := filepath.Join(filepath.Dir(file), "limit-events.jsonl")
+	reset := time.Now().UTC().Add(3 * time.Hour).Truncate(time.Second)
+	at := time.Now().UTC()
+	line, err := json.Marshal(map[string]any{"at": float64(at.Unix()), "account": "synthetic-account", "realm": "intl", "model": "deepseek-v4.1-flash", "reset": float64(reset.Unix()), "sample": 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, line, 0600); err != nil {
+		t.Fatal(err)
+	}
+	wantLine := append(append([]byte(nil), line...), '\n')
+	d, err := openDeep(file, "cap-migration-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.store.ReadAuxiliary("limit-events.jsonl"); err != nil || !bytes.Equal(got, wantLine) {
+		t.Fatalf("legacy sidecar not imported with trailing newline: %q, %v", got, err)
+	}
+	if _, err := os.Stat(path + ".bak"); err != nil {
+		t.Fatalf("legacy sidecar not archived: %v", err)
+	}
+	if !bytes.Contains(d.pool.SnapshotCooldown(), []byte(`"model":"deepseek-v4.1-flash"`)) {
+		t.Fatal("cap event did not restore a model-specific cooldown")
+	}
+	if err := d.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := openDeep(file, "cap-migration-two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.store.Close()
+	got, err := d2.store.ReadAuxiliary("limit-events.jsonl")
+	if err != nil || !bytes.Equal(got, wantLine) {
+		t.Fatalf("restart duplicated or lost imported event: %q, %v", got, err)
+	}
+	if !bytes.Contains(d2.pool.SnapshotCooldown(), []byte(`"model":"deepseek-v4.1-flash"`)) {
+		t.Fatal("cooldown was not reconstructed after restart")
+	}
+}
+
+func TestNativeTransport6004ClosesQuotaStateLoop(t *testing.T) {
+	reset := time.Now().UTC().Add(90 * time.Minute).Truncate(time.Second)
+	stamp := reset.In(time.FixedZone("UTC+8", 8*60*60)).Format("2006-01-02 15:04:05")
+	body := `{"code":6004,"msg":"usage exceeds frequency limit, but don't worry, your usage will reset at ` + stamp + ` UTC+8, alternatively, you can switch to another model"}`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer upstream.Close()
+
+	file := mediaDB(t)
+	d, err := openDeep(file, "cap-e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.store.Close()
+	g := newGateway(config(""))
+	g.deep = d
+	defer g.upstream.CloseIdleConnections()
+	defer g.transport.CloseIdleConnections()
+
+	plan := transportPlan(upstream.URL, false)
+	plan.Model = "deepseek-v4.1-flash-sg"
+	plan.LogicalModel = "deepseek-v4.1-flash"
+	plan.Realm = "intl"
+	plan.Upstream.AccountUID = "synthetic-account"
+	result := g.attempt(context.Background(), plan, nil)
+	if result.status != http.StatusTooManyRequests {
+		t.Fatalf("unexpected upstream result: %+v", result)
+	}
+
+	raw, err := d.store.ReadAuxiliary("limit-events.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Account       string  `json:"account"`
+		Realm         string  `json:"realm"`
+		Model         string  `json:"model"`
+		UpstreamModel string  `json:"upstream_model"`
+		Reset         float64 `json:"reset"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Account != "synthetic-account" || event.Realm != "intl" || event.Model != "deepseek-v4.1-flash" || event.UpstreamModel != "deepseek-v4.1-flash-sg" || int64(event.Reset) != reset.Unix() {
+		t.Fatalf("logical/upstream model quota event mismatch: %+v", event)
+	}
+	var snapshot struct {
+		Entries []struct {
+			UID   string `json:"uid"`
+			Model string `json:"model"`
+			Until int64  `json:"until_ms"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(d.pool.SnapshotCooldown(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Entries) != 1 || snapshot.Entries[0].UID != "synthetic-account" || snapshot.Entries[0].Model != "deepseek-v4.1-flash" || snapshot.Entries[0].Until != reset.UnixMilli() {
+		t.Fatalf("upstream cap did not impose its exact logical-model cooldown: %+v", snapshot.Entries)
+	}
+}
+
+func TestNativeTransportOrdinary429DoesNotCreateQuotaCap(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"code":429,"msg":"temporary rate limit"}`)
+	}))
+	defer upstream.Close()
+	d, err := openDeep(mediaDB(t), "ordinary-429")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.store.Close()
+	g := newGateway(config(""))
+	g.deep = d
+	defer g.upstream.CloseIdleConnections()
+	defer g.transport.CloseIdleConnections()
+	plan := transportPlan(upstream.URL, false)
+	plan.Model, plan.LogicalModel, plan.Realm = "deepseek-v4.1-flash-sg", "deepseek-v4.1-flash", "intl"
+	plan.Upstream.AccountUID = "synthetic-account"
+	if result := g.attempt(context.Background(), plan, nil); result.status != http.StatusTooManyRequests {
+		t.Fatalf("unexpected upstream result: %+v", result)
+	}
+	raw, err := d.store.ReadAuxiliary("limit-events.jsonl")
+	if err != nil || len(raw) != 0 {
+		t.Fatalf("ordinary 429 was misclassified as a cap: %q, %v", raw, err)
 	}
 }
 

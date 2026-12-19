@@ -956,6 +956,10 @@ def _remaining_payload_locked(state, now, accounts, realm_of, daily):
                      if r == realm and (r, model) in active)
         models.update(model for (u, model) in state["usage"]
                       if u == uid and (realm, model) in active)
+        # A quota event is itself proof of model activity. Include it even
+        # when the account has no locally observed successful usage yet.
+        models.update(model for (u, model) in anchors
+                      if u == uid and (realm, model) in active)
         for model in sorted(models):
             entries = anchors.get((uid, model)) or {}
             buf = state["usage"].get((uid, model))

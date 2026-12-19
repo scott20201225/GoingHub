@@ -61,7 +61,7 @@ check('胶囊排在凭证到期前面', tierIdx < freeIntl.indexOf('到期：'),
 check('胶囊在「禁用模型」那行之前（不挤在标签格底部）',
   tierIdx < freeIntl.indexOf('+ 禁用模型'), freeIntl);
 
-const creditCell = freeIntl.slice(freeIntl.indexOf('data-label="积分"'), freeIntl.indexOf('data-label="用量"'));
+const creditCell = freeIntl.slice(freeIntl.indexOf('data-label="积分"'), freeIntl.indexOf('data-label="总用量"'));
 check('积分格里不再出现档位胶囊', !creditCell.includes('Free'), creditCell);
 
 const mobileGroup = (freeIntl.match(/<span class="acct-mobile-badges">[\s\S]*?<\/span><\/div>/) || [''])[0];

@@ -465,6 +465,7 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		}
 	}
 	var best *Account
+	var bestToday *Account
 	var weighted, scheduled []*Account
 	useWeights := false
 	var wake time.Duration
@@ -506,6 +507,12 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 			best = a
 			continue
 		}
+		if a.Schedule.TodayFirst && a.Schedule.TodayUntil > now.Unix() {
+			if bestToday == nil || a.Schedule.TodayUntil < bestToday.Schedule.TodayUntil ||
+				(a.Schedule.TodayUntil == bestToday.Schedule.TodayUntil && a.UID < bestToday.UID) {
+				bestToday = a
+			}
+		}
 		r := len(warm)
 		for j, b := range warm {
 			if b.uid == a.UID && b.until.After(now) {
@@ -532,6 +539,9 @@ func (p *Pool) pick(accounts []Account, in Input, id sessionID, limit int, now t
 		if band < prior || band == prior && p.last[a.UID] < p.last[best.UID] {
 			best = a
 		}
+	}
+	if available && bestToday != nil {
+		return bestToday, wake, eligible
 	}
 	// As in AccountPool._pick_weighted_first, manually weighted accounts
 	// take precedence over default-weight peers. A waiter never spends a turn.
@@ -808,7 +818,8 @@ func (p *Pool) admit(ctx context.Context, k Key, a Account, in Input, id session
 	now := p.now()
 	expired := a.Expires != 0 && a.Expires <= now.Unix()
 	cooling := p.holdUntil(a.UID, in.Model).After(now)
-	if !expired && !cooling && in.Session != "" && !in.SkipSessionGuard && !in.SkipCreditGuard {
+	todayHard := a.Schedule.TodayFirst && a.Schedule.TodayUntil > now.Unix()
+	if !expired && !cooling && !todayHard && in.Session != "" && !in.SkipSessionGuard && !in.SkipCreditGuard {
 		p.bind(id, a.UID, now)
 	}
 	p.mu.Unlock()

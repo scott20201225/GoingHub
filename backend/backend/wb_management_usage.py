@@ -117,7 +117,10 @@ def get_usage_by_account(app, handler):
     if not handler._authorized():
         return
     return handler._json_cached_panel(200,
-                             lambda: {"accounts": app.usage_by_account()},
+                             lambda: {
+                                 "accounts": app.usage_by_account(),
+                                 "today": app.usage_today_by_account(),
+                             },
                              app.usage_by_account_etag)
 
 

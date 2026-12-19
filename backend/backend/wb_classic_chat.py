@@ -14,6 +14,7 @@ import wb_accounts
 import wb_codearts
 import wb_egress
 import wb_realm_fallback
+import wb_redact
 from wb_usage_events import codearts_blocked_response
 import wb_settings
 import wb_upstream_pool
@@ -56,6 +57,11 @@ class ChatRoutes:
         # key/banned/disabled check, so a model closed on another exit cannot
         # leak here. _client_model still holds the original for key checks.
         app.resolve_unified_model_in_payload(payload, req_realm, self)
+        redact_cfg = wb_settings.prompt_redact(app.ACCOUNTS_DIR)
+        redact_session = wb_redact.RedactSession(redact_cfg) if redact_cfg.get("enabled") else None
+        self._redact_session = redact_session
+        if redact_session is not None:
+            payload = redact_session.redact_payload(payload, route="chat")
         model = payload.get("model") or "hy4-preview"
         if req_realm == "codearts":
             blocked = self._banned_model_error(payload.get("model")) or self._key_model_error(payload.get("model"))
@@ -284,6 +290,16 @@ class ChatRoutes:
             first_ms = None
             streamed_text = []
             leak_filter = app.LeakedToolCallStreamFilter()
+            redact_session = getattr(self, "_redact_session", None)
+            redact_active = bool(redact_session and redact_session.has_entries())
+            redact_restorers = {}
+
+            def _redact_restorer(key, json_escape=False):
+                r = redact_restorers.get(key)
+                if r is None:
+                    r = redact_session.make_stream_restorer(json_escape=json_escape)
+                    redact_restorers[key] = r
+                return r
             synthesized_calls = False
             pending_finish = None
             stream_error = False
@@ -401,16 +417,33 @@ class ChatRoutes:
                             for ch in (maybe.get("choices") or []):
                                 delta = ch.get("delta") or {}
                                 if delta.get("reasoning_content"):
-                                    streamed_text.append(delta["reasoning_content"])
+                                    rc = delta["reasoning_content"]
+                                    if redact_active:
+                                        rc = _redact_restorer("r", False).feed(rc)
+                                        delta["reasoning_content"] = rc
+                                    if rc:
+                                        streamed_text.append(rc)
+                                if redact_active and delta.get("tool_calls"):
+                                    for tc in delta.get("tool_calls") or []:
+                                        if isinstance(tc, dict) and isinstance(tc.get("function"), dict):
+                                            fn = tc["function"]
+                                            args = fn.get("arguments")
+                                            if isinstance(args, str) and args:
+                                                tkey = "t:%s" % tc.get("index", 0)
+                                                fn["arguments"] = _redact_restorer(tkey, True).feed(args)
                                 piece = delta.get("content")
                                 if piece:
-                                    streamed_text.append(piece)
+                                    if redact_active:
+                                        piece = _redact_restorer("c", False).feed(piece)
+                                    if piece:
+                                        streamed_text.append(piece)
                                     # Hold the text back: it may be a call the model
                                     # printed instead of emitting, and a client that
                                     # reads it as prose ends the turn with nothing to
                                     # run ("it keeps stopping by itself").
                                     delta.pop("content", None)
-                                    release(leak_filter.feed(piece))
+                                    if piece:
+                                        release(leak_filter.feed(piece))
                                 if ch.get("finish_reason"):
                                     # Hold the terminator too: whether this turn ends
                                     # in tool_calls is only known once the text has
@@ -454,6 +487,39 @@ class ChatRoutes:
                             continue
                         write_chunk(cleaned)
                     if not stream_error:
+                        if redact_active:
+                            if "c" in redact_restorers:
+                                tail_c = redact_restorers["c"].flush()
+                                if tail_c:
+                                    streamed_text.append(tail_c)
+                                    release(leak_filter.feed(tail_c))
+                            if "r" in redact_restorers:
+                                tail_r = redact_restorers["r"].flush()
+                                if tail_r:
+                                    streamed_text.append(tail_r)
+                                    write_chunk(json.dumps({
+                                        "id": stream_chunk_id,
+                                        "object": "chat.completion.chunk",
+                                        "created": int(time.time()),
+                                        "model": echo_model,
+                                        "choices": [{"index": 0, "delta": {"reasoning_content": tail_r}, "finish_reason": None}],
+                                    }, ensure_ascii=False))
+                            tail_tcs = []
+                            for tkey in sorted(k for k in redact_restorers if k.startswith("t:")):
+                                tail_a = redact_restorers[tkey].flush()
+                                if tail_a:
+                                    tail_tcs.append({
+                                        "index": int(tkey[2:]),
+                                        "function": {"arguments": tail_a},
+                                    })
+                            if tail_tcs:
+                                write_chunk(json.dumps({
+                                    "id": stream_chunk_id,
+                                    "object": "chat.completion.chunk",
+                                    "created": int(time.time()),
+                                    "model": echo_model,
+                                    "choices": [{"index": 0, "delta": {"tool_calls": tail_tcs}, "finish_reason": None}],
+                                }, ensure_ascii=False))
                         release(leak_filter.flush())
                         if synthesized_calls or pending_finish is not None:
                             write_chunk(app.chat_finish_chunk(
@@ -709,6 +775,9 @@ class ChatRoutes:
                     result["usage"].setdefault("credit_source", "upstream_response")
                 result["model"] = app.client_facing_model(
                     self, result.get("model") or model)
+                redact_session = getattr(self, "_redact_session", None)
+                if redact_session is not None and redact_session.has_entries():
+                    redact_session.restore_chat_response(result)
             wall = int((time.time() - t_start) * 1000)
             first_at = result.get("first_chunk_at")
             # Measured from request arrival so streaming and non-streaming are comparable.

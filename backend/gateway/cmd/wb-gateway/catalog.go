@@ -13,16 +13,13 @@ import (
 )
 
 // Resident clients retain model discovery while the management worker restarts.
-func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
+func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, any, int, string) {
 	p := d.policy.Load()
-	fail := func(status int, msg string) { nativeError(streamWriter{w}, "chat", status, false, msg) }
 	if !p.current() {
-		fail(503, "policy unavailable")
-		return
+		return nil, "", nil, 503, "policy unavailable"
 	}
 	if p.denied(r.RemoteAddr) {
-		fail(403, "access denied")
-		return
+		return nil, "", nil, 403, "access denied"
 	}
 	realm := r.Header.Get("X-Realm")
 	if realm == "" {
@@ -58,8 +55,7 @@ func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
 	local := panelLoopbackAllowed(r)
 	models, ok := visibleCatalog(cfg, secret, realm, aliases, local)
 	if !ok {
-		fail(401, "invalid API key")
-		return
+		return nil, "", nil, 401, "invalid API key"
 	}
 	meta, source := readCatalogMetadata(p.AccountsDir, realm)
 	data := catalogModelEntries(models, aliases, meta)
@@ -91,6 +87,15 @@ func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
 				data[i] = entry
 			}
 		}
+	}
+	return data, realm, source, 200, ""
+}
+
+func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
+	data, realm, source, status, errMsg := d.buildCatalog(r)
+	if status != 200 {
+		nativeError(streamWriter{w}, "chat", status, false, errMsg)
+		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")

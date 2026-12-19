@@ -88,10 +88,10 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 		default:
 			return "", "", 0, errRefreshProxy
 		}
-		domain, origin, ua, source, lang = "copilot.tencent.com", "https://www.codebuddy.cn", "WorkBuddy/5.11.3", "workbuddy", "zh-CN"
+		domain, origin, ua, source, lang = "copilot.tencent.com", "https://www.codebuddy.cn", "WorkBuddy/5.13.1", "workbuddy", "zh-CN"
 	case "intl":
 		base = "https://www.workbuddy.ai"
-		domain, origin, ua, source, lang = "www.workbuddy.ai", base, "WorkBuddy/5.11.7", "plugin", "en-US"
+		domain, origin, ua, source, lang = "www.workbuddy.ai", base, "WorkBuddy/5.12.5", "plugin", "en-US"
 	default:
 		return "", "", 0, errRefreshAccount
 	}

@@ -7,6 +7,8 @@ import urllib.request
 import wb_accounts
 import wb_codearts
 import wb_realm_fallback
+import wb_redact
+import wb_settings
 from wb_usage_events import codearts_blocked_response
 import wb_webtools
 
@@ -52,6 +54,11 @@ class ResponsesRoutes:
         all_tools.extend(app.additional_tools_from_input(payload))
         custom_names = app.custom_tool_names(all_tools)
         chat_req = app.responses_to_chat(payload, compaction=compaction)
+        redact_cfg = wb_settings.prompt_redact(app.ACCOUNTS_DIR)
+        redact_session = wb_redact.RedactSession(redact_cfg) if redact_cfg.get("enabled") else None
+        self._redact_session = redact_session
+        if redact_session is not None:
+            chat_req = redact_session.redact_payload(chat_req, route="chat")
         if req_realm not in ("codearts", "raccoon"):
             app._normalize_client_effort(self, chat_req)
         ns_map = chat_req.pop("_namespace_map", None)
@@ -382,6 +389,9 @@ class ResponsesRoutes:
             while True:
                 try:
                     chat_obj = app.aggregate_stream(upstream, model, None)
+                    redact_session = getattr(self, "_redact_session", None)
+                    if redact_session is not None and redact_session.has_entries():
+                        redact_session.restore_chat_response(chat_obj)
                 except wb_codearts.CodeArtsContentBlocked as exc:
                     return codearts_blocked_response(
                         self, model, exc, t_start, self._key_id(), protocol="responses")

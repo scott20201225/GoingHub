@@ -135,7 +135,7 @@ const stubCreate = document.createElement.bind(document);
 document.getElementById = id => id === 'accounts' ? box : stubGet(id);
 document.createElement = tag => tag === 'div' ? new El('div') : stubCreate(tag);
 
-const USAGE_COL = 10;  // 「用量」列：data-sort="total_tokens"，纯数字
+const USAGE_COL = 11;  // 「总用量」列：data-sort="total_tokens"，纯数字
 const N = 120;
 // 用量与服务端顺序打乱（i*37 mod 120 是 0..119 的一个排列），默认排序（同权重
 // 保持服务端顺序）与按用量排序完全不同。
@@ -233,7 +233,7 @@ assert.deepStrictEqual(one, one.slice().sort((a, b) => b - a), '单页时照常�
   await api.loadAccounts(true);
   assert.strictEqual(box.querySelector('table'), table, '数据未变化的轮询应保留 DOM');
   // 用户在另一页签改方向；在第一轮账号数据更新之前就要按全量升序重切第二页。
-  localStorage.setItem('wb-sort-accounts','10:asc');
+  localStorage.setItem('wb-sort-accounts','11:asc');
   api.applyAllTableSorts();
   assert.deepStrictEqual(pageReqs(), desc.slice().reverse().slice(50,100));
   assert.strictEqual(reqTh().getAttribute('aria-sort'),'ascending');
@@ -244,7 +244,7 @@ assert.deepStrictEqual(one, one.slice().sort((a, b) => b - a), '单页时照常�
   await api.loadAccounts(true);
   api.applyAllTableSorts();
   assert.deepStrictEqual(pageReqs(), Array.from({length:50},(_,i)=>i+51));
-  localStorage.setItem('wb-sort-accounts','10:desc');
+  localStorage.setItem('wb-sort-accounts','11:desc');
   await api.loadAccounts(true);
   assert.deepStrictEqual(pageReqs(), Array.from({length:50},(_,i)=>70-i));
   assert.strictEqual(reqTh().getAttribute('aria-sort'),'descending');

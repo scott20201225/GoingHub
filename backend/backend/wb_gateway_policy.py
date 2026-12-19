@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 import threading
 import time
 from contextlib import closing
@@ -108,7 +109,31 @@ def snapshot(p):
     prompt = wb_prompt.load_prompt(mode, cfg.get("file"), cfg.get("text")) if mode in ("custom", "append") else ""
     if raw != path.read_bytes():
         raise ValueError("settings changed")
-    stored_upstream = json.loads(raw.decode("utf-8-sig")).get("upstream")
+    stored = json.loads(raw.decode("utf-8-sig"))
+    strict_env = os.environ.get("WB_GATEWAY_STRICT_SETTLEMENT", "").strip().lower()
+    if strict_env in ("1", "true", "yes", "on"):
+        strict_settlement = True
+    elif strict_env in ("0", "false", "no", "off"):
+        strict_settlement = False
+    else:
+        strict_settlement = stored.get("strict_settlement") is True
+    free_models = []
+    free_models_by_realm = {}
+    try:
+        by_realm = p.free_models_by_realm()
+        if isinstance(by_realm, dict):
+            for realm_name, items in by_realm.items():
+                rkey = str(realm_name).strip().lower()
+                if not rkey:
+                    continue
+                cleaned = sorted({str(m).strip().lower() for m in (items or ()) if str(m).strip()})
+                if cleaned:
+                    free_models_by_realm[rkey] = cleaned
+            free_models = sorted({m for items in free_models_by_realm.values() for m in items})
+    except Exception:
+        free_models = []
+        free_models_by_realm = {}
+    stored_upstream = stored.get("upstream")
     up_cfg = wb_settings.upstream_config(directory)
     upstream_policy = dict(
         header_timeout_seconds=up_cfg["header_timeout_seconds"],
@@ -129,6 +154,9 @@ def snapshot(p):
                 prompt=prompt or p.SYSTEM_PROMPT, replace_prompt=bool(prompt and mode == "custom"),
                 limit=p.MAX_CONCURRENT_CHAT, wait_ms=int(p.CHAT_SLOT_WAIT_SECONDS * 1000),
                 account_limit=wb_settings.account_max_concurrent(directory),
+                strict_settlement=strict_settlement,
+                free_models=free_models,
+                free_models_by_realm=free_models_by_realm,
                 valid_until=int(time.time()) + 10, since=int(p._local_midnight()))
 
 

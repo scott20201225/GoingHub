@@ -562,3 +562,190 @@ func TestClearUnresolvedUnblocksStoreAndPreservesEvents(t *testing.T) {
 	}
 	must(t, s.Close())
 }
+
+func TestReviewAndReclassifyUnresolvedDoNotBlock(t *testing.T) {
+	path := setup(t)
+	s := open(t, path, "epoch")
+	must(t, s.BeginReserved("r1", "k1", 0, 100, 10, 10, 1))
+	must(t, s.Review("r1"))
+	counts(t, s, 0, 0)
+	// Review must not block subsequent reservations.
+	must(t, s.BeginReserved("r2", "k1", 0, 100, 10, 5, 1))
+	must(t, s.Commit("r2", row()))
+	// Strict unresolved still blocks, but ReclassifyUnresolved converts it to
+	// non-blocking review and clears the block.
+	must(t, s.Begin("stuck"))
+	must(t, s.Unresolved("stuck"))
+	counts(t, s, 0, 1)
+	if err := s.Begin("denied"); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("expected ErrBlocked before reclassify, got %v", err)
+	}
+	moved, err := s.ReclassifyUnresolved()
+	must(t, err)
+	if moved != 1 {
+		t.Fatalf("expected 1 reclassified, got %d", moved)
+	}
+	counts(t, s, 0, 0)
+	must(t, s.Begin("after"))
+	must(t, s.Commit("after", row()))
+	must(t, s.Close())
+}
+
+func TestReclassifyClearsCorruptAndClearReviewReleasesQuota(t *testing.T) {
+	path := setup(t)
+	s := open(t, path, "epoch")
+	// Corrupt hybrid_unresolved row must be deleted, not skipped, so Begin stays open.
+	must(t, s.Begin("corrupt"))
+	must(t, s.Unresolved("corrupt"))
+	_, err := s.db.Exec("UPDATE extra SET data=CAST('{bad' AS BLOB) WHERE name='hybrid_unresolved'")
+	must(t, err)
+	moved, err := s.ReclassifyUnresolved()
+	must(t, err)
+	if moved != 1 {
+		t.Fatalf("expected 1 moved/cleaned, got %d", moved)
+	}
+	counts(t, s, 0, 0)
+	must(t, s.Begin("after-corrupt"))
+	must(t, s.Commit("after-corrupt", row()))
+
+	// go_usage_review row with reservation holds quota until ClearUnresolved clears both.
+	must(t, s.BeginReserved("reviewed", "k1", 0, 100, .3, 4, .2))
+	must(t, s.Review("reviewed"))
+	expectError(t, s.BeginReserved("blocked-by-hold", "k1", 0, 100, .3, 90, 0), ErrQuota)
+	cleared, err := s.ClearUnresolved()
+	must(t, err)
+	if cleared != 1 {
+		t.Fatalf("expected 1 cleared (go_usage_review), got %d", cleared)
+	}
+	must(t, s.BeginReserved("fits-after-clear", "k1", 0, 100, .3, 90, 0))
+	must(t, s.CompleteRead("fits-after-clear"))
+	must(t, s.Close())
+}
+
+func TestBeginReservedFreeBypassesUnresolvedButNotStorageFault(t *testing.T) {
+	s := open(t, setup(t), "epoch")
+	must(t, s.Begin("paid-stuck"))
+	must(t, s.Unresolved("paid-stuck"))
+	// Paid reservations fail closed while unresolved exists.
+	expectError(t, s.BeginReserved("paid", "k1", 0, 0, 0, 1, 0), ErrBlocked)
+	// Free-model reservations succeed despite unresolved markers.
+	must(t, s.BeginReservedFree("free", "k1", 0, 100, 10, 1, 0))
+	must(t, s.Commit("free", row()))
+	// Storage fault must still fail closed even for free models.
+	s.storageFault = true
+	expectError(t, s.BeginReservedFree("free2", "k1", 0, 100, 10, 1, 0), ErrBlocked)
+	// Clearing unresolved clears storageFault as well.
+	_, err := s.ClearUnresolved()
+	must(t, err)
+	must(t, s.BeginReservedFree("free3", "k1", 0, 100, 10, 1, 0))
+	must(t, s.CompleteRead("free3"))
+	must(t, s.Close())
+}
+
+func TestReviewIdempotentAndLookupAcceptsReview(t *testing.T) {
+	s := open(t, setup(t), "epoch")
+	must(t, s.BeginReserved("rev-1", "k1", 0, 100, 10, 5, 1))
+	must(t, s.Review("rev-1"))
+	// Second Review call must be idempotent and never poison storageFault.
+	must(t, s.Review("rev-1"))
+	if s.StorageFault() {
+		t.Fatal("idempotent Review tripped storageFault")
+	}
+	// Duplicate Begin / late Commit / CompleteRead / Unresolved return normal domain errors, not ErrInvalid/storageFault.
+	expectError(t, s.BeginReserved("rev-1", "k1", 0, 100, 10, 5, 1), ErrDuplicate)
+	expectError(t, s.Commit("rev-1", row()), ErrConflict)
+	expectError(t, s.CompleteRead("rev-1"), ErrConflict)
+	expectError(t, s.Unresolved("rev-1"), ErrConflict)
+	if s.StorageFault() {
+		t.Fatal("lookup on go_usage_review tripped storageFault")
+	}
+	// Store stays open for subsequent reservations.
+	must(t, s.BeginReserved("rev-2", "k1", 0, 100, 10, 5, 1))
+	must(t, s.Commit("rev-2", row()))
+	must(t, s.Close())
+}
+
+func TestReclassifyValidatesReservationAndPreservesStorageFault(t *testing.T) {
+	s := open(t, setup(t), "epoch")
+	// Malformed JSON marker with a non-null invalid reservation must be deleted, not promoted to go_usage_review.
+	must(t, s.Begin("bad-res"))
+	must(t, s.Unresolved("bad-res"))
+	_, err := s.db.Exec("UPDATE extra SET data=CAST(? AS BLOB) WHERE name='hybrid_unresolved'",
+		`{"request_id":"bad-res","epoch":"epoch","reservation":{"key":"","tokens":-1,"credit":0}}`)
+	must(t, err)
+	moved, err := s.ReclassifyUnresolved()
+	must(t, err)
+	if moved != 1 {
+		t.Fatalf("expected 1 cleaned row, got %d", moved)
+	}
+	must(t, s.BeginReserved("metered-ok", "k1", 0, 100, 10, 5, 1))
+	must(t, s.Commit("metered-ok", row()))
+
+	// Real storage fault must NOT be silently cleared by ReclassifyUnresolved().
+	must(t, s.Begin("fault-req"))
+	_, err = s.db.Exec("PRAGMA query_only=ON")
+	must(t, err)
+	if err := s.Commit("fault-req", row()); err == nil {
+		t.Fatal("expected Commit failure under query_only=ON")
+	}
+	_, err = s.db.Exec("PRAGMA query_only=OFF")
+	must(t, err)
+	if !s.StorageFault() {
+		t.Fatal("expected StorageFault() == true after write error")
+	}
+	_, err = s.ReclassifyUnresolved()
+	must(t, err)
+	if !s.StorageFault() {
+		t.Fatal("ReclassifyUnresolved must not clear storageFault")
+	}
+	expectError(t, s.BeginReservedFree("free-blocked", "k1", 0, 100, 10, 1, 0), ErrBlocked)
+
+	// Explicit ClearUnresolved clears storageFault.
+	_, err = s.ClearUnresolved()
+	must(t, err)
+	if s.StorageFault() {
+		t.Fatal("ClearUnresolved did not clear storageFault")
+	}
+	must(t, s.BeginReservedFree("free-ok", "k1", 0, 100, 10, 1, 0))
+	must(t, s.CompleteRead("free-ok"))
+	must(t, s.Close())
+}
+
+func TestPutStateBestEffortDoesNotTripStorageFault(t *testing.T) {
+	s := open(t, setup(t), "epoch")
+	_, err := s.db.Exec("PRAGMA query_only=ON")
+	must(t, err)
+	if err := s.PutStateBestEffort("cooldown", "pool", []byte(`{"v":1}`)); err == nil {
+		t.Fatal("expected PutStateBestEffort error under query_only=ON")
+	}
+	_, err = s.db.Exec("PRAGMA query_only=OFF")
+	must(t, err)
+	if s.StorageFault() {
+		t.Fatal("PutStateBestEffort must not trip storageFault")
+	}
+	must(t, s.Begin("still-open"))
+	must(t, s.Commit("still-open", row()))
+	must(t, s.Close())
+}
+
+func TestWriteLockedRetriesTransientBusyWithoutPoisoningStorageFault(t *testing.T) {
+	s := open(t, setup(t), "epoch")
+	attempts := 0
+	err := s.write(func(tx *sql.Tx) error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("SQLITE_BUSY: database is locked")
+		}
+		return nil
+	})
+	must(t, err)
+	if attempts != 2 {
+		t.Fatalf("expected 2 attempts, got %d", attempts)
+	}
+	if s.StorageFault() {
+		t.Fatal("transient SQLITE_BUSY recovery must not trip storageFault")
+	}
+	must(t, s.Begin("after-busy"))
+	must(t, s.Commit("after-busy", row()))
+	must(t, s.Close())
+}

@@ -624,6 +624,7 @@ def remote_config_headers(account, realm, ua=None):
     cfg = wb_accounts.get_realm_config(realm)
     headers = {
         "Accept": "application/json, text/plain, */*",
+        "X-Requested-With": "XMLHttpRequest",
         "User-Agent": ua or cfg["chat_ua"],
         "Origin": cfg["origin"],
         "Referer": cfg["origin"] + "/",

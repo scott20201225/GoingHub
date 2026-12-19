@@ -217,7 +217,7 @@ class PrivateDataTests(unittest.TestCase):
         proxy.ACCOUNTS_DIR = self._old_dir
 
     def test_auto_keeps_each_identity_default(self):
-        self.assertEqual(proxy.wb_settings.identity_private_data(self.dir), "auto")
+        self.assertEqual(proxy.wb_settings.identity_private_data(self.dir), "true")
         self.assertEqual(
             wb_identity.build_identity_headers(
                 "workbuddy", "intl", "u", "t").get("X-Private-Data"), "true")
@@ -255,7 +255,7 @@ class PrivateDataTests(unittest.TestCase):
     def test_invalid_value_is_rejected(self):
         with self.assertRaises(ValueError):
             proxy.wb_settings.set_identity_private_data(self.dir, "yes")
-        self.assertEqual(proxy.wb_settings.identity_private_data(self.dir), "auto")
+        self.assertEqual(proxy.wb_settings.identity_private_data(self.dir), "true")
 
 
 if __name__ == "__main__":

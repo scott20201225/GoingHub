@@ -140,6 +140,12 @@ def write_log(rows):
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def write_events(rows):
+    with io.open(P.LIMIT_EVENTS_FILE, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 def append_log(rows):
     with io.open(P.USAGE_LOG, "a", encoding="utf-8") as fh:
         for row in rows:
@@ -234,6 +240,21 @@ class RemainingUsageTests(unittest.TestCase):
         clear_daily()
         clear_log()
         restart_fold()
+
+    def test_cap_event_without_successful_usage_still_shows_cooling_row(self):
+        now = time.time()
+        reset = now + 2 * HOUR
+        write_events([{
+            "at": now, "account": "acct-A", "realm": "intl",
+            "model": MODEL, "reset": reset, "sample": 0,
+        }])
+        data = payload([account("acct-A")], now=now)
+        row = find_row(data, "acct-A")
+        self.assertIsNotNone(row)
+        self.assertTrue(row["cooling"])
+        self.assertEqual(row["remaining"], 0)
+        self.assertIsNone(row["budget"])
+        self.assertEqual(row["reset_at"], reset)
     def test_sample_is_the_24h_before_the_reset(self):
         reset, detail = reset_epoch("2026-10-10 15:18:17")
         write_log([

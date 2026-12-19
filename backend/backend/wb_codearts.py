@@ -85,8 +85,9 @@ HEADER_MAAS_TYPE = "maas_type"
 MAAS_BENEFIT = "benefit"
 
 #: 冷启动种子：首次发现前也能列出/路由福利模型。
+#: deepseek-v4-flash-0731 / deepseek-v4-pro-0813 已从福利网关下线（2026-12-01 实测 TM.000010051），不再作为种子。
 SEED_BENEFIT_MODELS = (
-    "deepseek-v4-flash-0731", "deepseek-v4-pro-0813", "glm-5.3-flash",
+    "glm-5.3-flash",
 )
 SEED_KNOWN_MODELS = (
     "GLM-5.2", "GLM-5.2-ArkTS-SPARK", "GLM-5.1", "GLM-4.7",
@@ -268,6 +269,34 @@ def _check_moderation(payload, acct):
                 code = fields.get(key)
                 if code in ("InferHub.ModelArts.81011.403", "81011", 81011):
                     raise CodeArtsContentBlocked(code=str(code), account_uid=getattr(acct, "uid", None))
+
+
+def _is_waf_block_message(message):
+    text = str(message or "")
+    low = text.lower()
+    return ("inferhub.maas.003002002.502" in low
+            and ("cloudwaf" in low or "访问被拦截" in text))
+
+
+def _is_param_error_message(message):
+    low = str(message or "").lower()
+    for sig in ("inferhub.001001005", "request param is invalid",
+                "inferhub.001001014", "tool type is invalid",
+                "inferhub.001001017", "length over limit",
+                "inferhub.001001028", "top_p cannot be zero"):
+        if sig in low:
+            return True
+    return False
+
+
+def _validate_top_p(body):
+    if "top_p" not in body or body["top_p"] is None:
+        return
+    val = body["top_p"]
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise CodeArtsBadRequest("top_p must be a number in (0, 1]", status=400)
+    if val <= 0 or val > 1:
+        raise CodeArtsBadRequest("top_p must be > 0 and <= 1", status=400)
 
 
 class CodeArtsServerError(CodeArtsError):
@@ -2043,6 +2072,7 @@ def build_chat_body(payload, session_key=None):
     body["prompt_cache_key"] = chat_id
     body["stream"] = True
     body["tool_stream"] = True
+    _validate_top_p(body)
     # CodeArts deepseek 不接受 image/bmp 等格式：发出前按策略转码。
     _normalize_bmp_images(body.get("messages"))
     return body
@@ -2242,11 +2272,14 @@ class CodeArtsStream(object):
             message = str(payload.get("error_msg") or payload.get("message")
                           or text)[:300]
             lowered = message.lower()
+            if _is_waf_block_message(message) or _is_waf_block_message(text):
+                raise CodeArtsServerError(
+                    message, status=502, account_uid=getattr(self.acct, "uid", None),
+                    retryable=True)
             if _is_credit_exhausted_message(message):
                 raise CodeArtsUpstreamError(
                     message, status=429, code="CREDIT_EXHAUSTED")
-            if ("request param is invalid" in lowered
-                    or "request model is not multimodal" in lowered
+            if _is_param_error_message(message) or ("request model is not multimodal" in lowered
                     or "tool function cannot empty" in lowered):
                 if in_stream:
                     # 同一句话在两种位置含义不同：首包就被拒，说明请求确实不
@@ -2851,6 +2884,10 @@ def _client_chat(acct, body, session_key):
             if exc.code in (400, 403):
                 _check_moderation(err, acct)
             message = _error_text(err)
+            if _is_waf_block_message(message) or _is_waf_block_message(err.decode("utf-8", "replace")):
+                raise CodeArtsServerError(
+                    "CodeArts WAF blocked: %s" % message,
+                    status=502, account_uid=getattr(acct, "uid", None), retryable=True)
             if exc.code in (401, 403):
                 raise CodeArtsAuthError(message, status=exc.code)
             if exc.code == 400 and _is_concurrency_message(message):
@@ -4047,17 +4084,17 @@ def _checkin_account(acct, timeout=30.0):
 _AUTO_CHECKIN_SUPPRESS = threading.local()
 
 
-def checkin(config, uid=""):
+def checkin(config, uid="", uids=None):
     """手动签到入口（面板按钮 / `/codearts/accounts/checkin`）。"""
     depth = getattr(_AUTO_CHECKIN_SUPPRESS, "depth", 0)
     _AUTO_CHECKIN_SUPPRESS.depth = depth + 1
     try:
-        return _checkin(config, uid)
+        return _checkin(config, uid, uids=uids)
     finally:
         _AUTO_CHECKIN_SUPPRESS.depth = depth
 
 
-def _checkin(config, uid=""):
+def _checkin(config, uid="", uids=None):
     pool = pool_for(config["accounts_dir"])
     if uid:
         acct = pool.get(uid)
@@ -4065,11 +4102,21 @@ def _checkin(config, uid=""):
             raise CodeArtsNotFound("account not found")
         _ensure_token(acct)
         return checkin_account(acct)
+    uid_set = ({str(u).strip() for u in uids if str(u).strip()}
+               if isinstance(uids, list) and uids else None)
     results = []
     pending = []
+    skipped_disabled = 0
+    skipped_tasks_off = 0
     now = time.time()
     for acct in list(pool.accounts):
+        if uid_set is not None and acct.uid not in uid_set:
+            continue
         if acct.disabled:
+            skipped_disabled += 1
+            continue
+        if not getattr(acct, "tasks_enabled", True):
+            skipped_tasks_off += 1
             continue
         if acct.checked_in_today(now):
             results.append({"uid": acct.uid, "ok": True, "already": True,
@@ -4088,9 +4135,14 @@ def _checkin(config, uid=""):
         except CodeArtsError as exc:
             results.append({"uid": acct.uid, "ok": False, "message": str(exc)})
     total = sum(float(r.get("credits") or 0) for r in results)
+    skipped_total = skipped_disabled + skipped_tasks_off
+    message = "已处理 %d 个账号，共领取 %g 积分" % (len(results), total)
+    if skipped_total > 0:
+        message += "（另跳过 %d 个停用/任务关账号）" % skipped_total
     return {"ok": all(r.get("ok") for r in results) if results else True,
             "credits": total,
-            "message": "已处理 %d 个账号，共领取 %g 积分" % (len(results), total),
+            "message": message,
+            "skipped": {"disabled": skipped_disabled, "tasks_off": skipped_tasks_off, "total": skipped_total},
             "results": results}
 
 

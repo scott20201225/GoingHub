@@ -75,7 +75,7 @@ try:
           payload)
     check("seed benefit flag",
           any(m.get("benefit") for m in payload["data"]
-              if m["id"] == "deepseek-v4-pro-0813"), payload)
+              if m["id"] == "glm-5.3-flash"), payload)
 
     # 加一个账号
     auth = {
@@ -153,6 +153,29 @@ try:
     C.save_config(ACCOUNTS, {"enabled": False})
     status, payload = get(HUB + "/v1/models?realm=codearts", "hub-key-1234")
     check("disabled 503", status == 503, (status, payload))
+
+    # Retired benefit seeds must be gone; param/WAF/top_p helpers behave.
+    check("retired seeds removed",
+          "deepseek-v4-flash-0731" not in C.SEED_BENEFIT_MODELS
+          and "deepseek-v4-pro-0813" not in C.SEED_BENEFIT_MODELS
+          and "glm-5.3-flash" in C.SEED_BENEFIT_MODELS,
+          C.SEED_BENEFIT_MODELS)
+    check("waf message detected",
+          C._is_waf_block_message("InferHub.MaaS.003002002.502 CloudWAF 访问被拦截")
+          and not C._is_waf_block_message("InferHub.MaaS.003002002.502 upstream"))
+    check("param errors detected",
+          all(C._is_param_error_message(m) for m in (
+              "InferHub.001001014", "InferHub.001001017",
+              "InferHub.001001028 top_p cannot be zero",
+              "tool type is invalid")))
+    for bad in (0, -0.1, 1.5, True, "0.5"):
+        try:
+            C._validate_top_p({"top_p": bad})
+            check("top_p reject %r" % (bad,), False)
+        except C.CodeArtsBadRequest:
+            check("top_p reject %r" % (bad,), True)
+    C._validate_top_p({"top_p": 0.95})
+    check("top_p accept 0.95", True)
 finally:
     try:
         hub.shutdown()

@@ -4,6 +4,8 @@ import "time"
 
 type CreditSchedule struct {
 	Until                     int64
+	TodayUntil                int64
+	TodayFirst                bool
 	ShareCap, Urgency, Weight int
 }
 type expiryPick struct {

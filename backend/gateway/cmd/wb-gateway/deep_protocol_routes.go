@@ -26,7 +26,7 @@ func protocolResponses(body, out protocolObject, names *protocolToolNames) ([]pr
 	}
 	if v := body["reasoning"]; v != nil {
 		r := chatMap(v)
-		if r == nil || !protocolKeys(r, "effort summary generate_summary") {
+		if r == nil {
 			return nil, errProtocolField
 		}
 		if r["effort"] != nil {
@@ -35,7 +35,7 @@ func protocolResponses(body, out protocolObject, names *protocolToolNames) ([]pr
 	}
 	if v := body["text"]; v != nil {
 		text := chatMap(v)
-		if text == nil || !protocolKeys(text, "format verbosity") {
+		if text == nil {
 			return nil, errProtocolField
 		}
 		if f := text["format"]; f != nil {
@@ -263,7 +263,7 @@ func protocolResponses(body, out protocolObject, names *protocolToolNames) ([]pr
 func protocolAnthropicThinking(body, out protocolObject) error {
 	if v := body["thinking"]; v != nil {
 		m := chatMap(v)
-		if !protocolKeys(m, "type budget_tokens display") {
+		if m == nil {
 			return errProtocolField
 		}
 		switch m["type"] {
@@ -293,7 +293,7 @@ func protocolAnthropicThinking(body, out protocolObject) error {
 	}
 	if v := body["output_config"]; v != nil {
 		cfg := chatMap(v)
-		if cfg == nil || !protocolKeys(cfg, "effort format") {
+		if cfg == nil {
 			return errProtocolField
 		}
 		if e := cfg["effort"]; e != nil {
@@ -336,7 +336,7 @@ func protocolMessages(body, out protocolObject) ([]protocolObject, error) {
 	for _, v := range chatList(body["messages"]) {
 		m := chatMap(v)
 		role := chatString(m["role"])
-		if !protocolKeys(m, "role content") {
+		if !protocolKeys(m, "role content cache_control") {
 			return nil, errProtocolField
 		}
 		if role == "developer" {

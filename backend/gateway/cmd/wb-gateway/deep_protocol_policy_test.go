@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -196,5 +197,47 @@ func TestDeepProtocolMessagesContextManagementAndSpeed(t *testing.T) {
 		if _, err := deepProtocol("messages", protocolTestBody(t, bad), "mock", ""); err == nil {
 			t.Fatalf("expected rejection for %s", bad)
 		}
+	}
+}
+
+func TestPR193EffortAndIssue190ProtocolLooseningAndBillingCCH(t *testing.T) {
+	// PR #193 fixed: top-level effort works both alone and alongside thinking:adaptive.
+	for _, raw := range []string{
+		`{"messages":[{"role":"user","content":"hi"}],"effort":"high"}`,
+		`{"messages":[{"role":"user","content":"hi"}],"effort":"MAX","thinking":{"type":"adaptive","future_key":true}}`,
+		`{"messages":[{"role":"user","content":"hi","cache_control":{"type":"ephemeral"}}],"output_config":{"effort":"low","extra_opt":1}}`,
+	} {
+		plan, err := deepProtocol("messages", protocolTestBody(t, raw), "mock", "")
+		if err != nil {
+			t.Fatalf("expected accepted messages payload %s, got %v", raw, err)
+		}
+		out := protocolTestBody(t, string(plan.Upstream.Body))
+		if out["reasoning_effort"] == nil {
+			t.Fatalf("expected reasoning_effort mapped for %s, got %v", raw, out)
+		}
+	}
+	// Issue #190 #4: unknown keys inside responses reasoning/text are ignored safely.
+	respRaw := `{"input":"hi","reasoning":{"effort":"medium","unknown_hint":1},"text":{"verbosity":"low","unknown_text_hint":true}}`
+	respPlan, err := deepProtocol("responses", protocolTestBody(t, respRaw), "mock", "")
+	if err != nil {
+		t.Fatalf("expected accepted responses payload, got %v", err)
+	}
+	if respOut := protocolTestBody(t, string(respPlan.Upstream.Body)); respOut["reasoning_effort"] != "medium" {
+		t.Fatalf("expected reasoning_effort=medium, got %v", respOut)
+	}
+	// Issue #190 #5: empty cch=; in billing header metadata must be recognized and scrubbed.
+	if !billingPayloadIsMetadata("cc_version=2.1.345; cch=;") {
+		t.Fatal("billingPayloadIsMetadata rejected empty cch=;")
+	}
+	if !billingPayloadGluedProse("cc_version=2.1.345; cch=;You are Claude") {
+		t.Fatal("billingPayloadGluedProse rejected empty cch=;")
+	}
+	cleaned := sanitizeText("x-anthropic-billing-header: cc_version=2.1.345; cch=;\nHello", false, true, false)
+	if strings.Contains(cleaned, "cch=") || !strings.Contains(cleaned, "Hello") {
+		t.Fatalf("unexpected sanitized billing header result: %q", cleaned)
+	}
+	cleanedUpper := sanitizeText("CCH=abc123; Hello", false, true, false)
+	if strings.Contains(strings.ToLower(cleanedUpper), "cch=") || !strings.Contains(cleanedUpper, "Hello") {
+		t.Fatalf("unexpected sanitized uppercase CCH result: %q", cleanedUpper)
 	}
 }

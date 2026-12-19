@@ -117,6 +117,9 @@ func (p *Pool) creditReady(a *Account, r creditRequest, now time.Time) (bool, bo
 	}
 	balance := *g.Remain - spent
 	floor := g.Reserve
+	if a.Schedule.TodayFirst && a.Schedule.TodayUntil > now.Unix() && balance-held > 0 {
+		floor = 0
+	}
 	if !r.skipSession && g.NewSession > floor && balance-held <= g.NewSession {
 		bound := false
 		if e := p.sessions[r.id]; r.session && e != nil {

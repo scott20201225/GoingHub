@@ -238,7 +238,7 @@ def clean_chunk(raw):
         if fc is not None:
             fc_empty = False
             if isinstance(fc, dict):
-                fc_empty = not fc.get("name")
+                fc_empty = not fc.get("name") and not fc.get("arguments")
             else:
                 fc_empty = not fc
             if fc_empty:
@@ -261,7 +261,7 @@ def _strip_empty_fc(obj):
     changed = False
     if isinstance(obj, dict):
         fc = obj.get("function_call")
-        if isinstance(fc, dict) and not fc.get("name"):
+        if isinstance(fc, dict) and not fc.get("name") and not fc.get("arguments"):
             obj.pop("function_call", None)
             changed = True
         tc = obj.get("tool_calls")

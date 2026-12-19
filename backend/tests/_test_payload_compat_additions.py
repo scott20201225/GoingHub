@@ -442,5 +442,88 @@ class ClientOnlyChatHintsTests(unittest.TestCase):
         self.assertEqual(body["model"], "GLM-5.2")
 
 
+class CodexCatalogAndRedactTests(unittest.TestCase):
+    def test_codex_models_payload_version_gate_and_media_skip(self):
+        import wb_http_models
+
+        entries = [
+            {
+                "id": "intl:gpt-5.4",
+                "name": "GPT 5.4",
+                "description_en": "Coding flagship",
+                "context_length": 272000,
+                "supports_vision": True,
+                "reasoning_efforts": ["low", "medium", "high", "xhigh", "max", "disabled"],
+                "default_reasoning_effort": "max",
+            },
+            {
+                "id": "plain-text",
+                "reasoning_efforts": ["off", "high"],
+            },
+            {"id": "img-gen", "mode": "image_generation"},
+            {"id": "vid-gen", "type": "video_generation"},
+        ]
+        legacy = wb_http_models.build_codex_models_payload(entries, "0.137.9")["models"]
+        self.assertEqual(len(legacy), 2)
+        self.assertEqual(legacy[0]["slug"], "intl:gpt-5.4")
+        self.assertEqual(legacy[0]["input_modalities"], ["text", "image"])
+        self.assertNotIn("default_reasoning_level", legacy[0])
+        self.assertEqual(
+            [lvl["effort"] for lvl in legacy[0]["supported_reasoning_levels"]],
+            ["low", "medium", "high", "xhigh", "none"],
+        )
+        self.assertNotIn("context_window", legacy[1])
+        self.assertEqual(legacy[1]["input_modalities"], ["text"])
+
+        modern = wb_http_models.build_codex_models_payload(entries, "0.145.0")["models"]
+        self.assertEqual(modern[0]["default_reasoning_level"], "max")
+        self.assertEqual(
+            [lvl["effort"] for lvl in modern[0]["supported_reasoning_levels"]],
+            ["low", "medium", "high", "xhigh", "max", "disabled"],
+        )
+
+    def test_redact_roundtrip_json_and_char_by_char_stream(self):
+        import json as _json
+        import wb_redact
+
+        secret_word = 'val"with\\quote'
+        session = wb_redact.RedactSession({
+            "enabled": True,
+            "words": ["InternalCodename", "ProjectPhoenix", secret_word],
+            "allow": ["ProjectPhoenix"],
+        })
+        raw = (
+            'key=sk-proj-1234567890abcdefghij auth=Bearer tok_1234567890abcdefghij '
+            'db=postgres://user:superpass@host/db password="mysecret123" '
+            'code=InternalCodename ok=ProjectPhoenix q=' + secret_word
+        )
+        r1 = session.redact_text(raw)
+        r2 = session.redact_text(raw)
+        self.assertEqual(r1, r2)
+        for leak in ("sk-proj-1234567890abcdefghij", "tok_1234567890abcdefghij", "superpass", "mysecret123", "InternalCodename"):
+            self.assertNotIn(leak, r1)
+        self.assertIn("ProjectPhoenix", r1)
+        self.assertEqual(session.restore_text(r1), raw)
+
+        tok = session.redact_text(secret_word)
+        msg = {
+            "choices": [{
+                "message": {
+                    "content": "got " + tok,
+                    "tool_calls": [{"function": {"name": "echo", "arguments": _json.dumps({"arg": tok})}}],
+                }
+            }]
+        }
+        session.restore_chat_response(msg)
+        self.assertEqual(msg["choices"][0]["message"]["content"], "got " + secret_word)
+        parsed = _json.loads(msg["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
+        self.assertEqual(parsed["arg"], secret_word)
+
+        stream_in = "a { b {{not_token}} " + tok + " end"
+        sr = session.make_stream_restorer(json_escape=False)
+        out = "".join(sr.feed(ch) for ch in stream_in) + sr.flush()
+        self.assertEqual(out, "a { b {{not_token}} " + secret_word + " end")
+
+
 if __name__ == "__main__":
     unittest.main()

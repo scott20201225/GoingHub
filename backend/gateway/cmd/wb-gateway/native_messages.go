@@ -74,7 +74,7 @@ func translateMessages(plan nativePlan, src io.Reader, emit func([]byte) error) 
 	}
 	if plan.Stream {
 		s := msgStream{model: model, emit: emit, thinking: -1, text: -1, tools: make(map[int]int)}
-		usage, err := readChatSSE(src, s.consume)
+		usage, err := readChatSSERedacted(src, plan.Redact, s.consume)
 		result := nativeResult{ContentType: "text/event-stream; charset=utf-8", Usage: usage}
 		if err != nil {
 			return result, err
@@ -83,7 +83,7 @@ func translateMessages(plan nativePlan, src io.Reader, emit func([]byte) error) 
 		return result, err
 	}
 	a := msgAggregate{tools: chatTools{}, finish: "stop"}
-	usage, err := readChatSSE(src, a.consume)
+	usage, err := readChatSSERedacted(src, plan.Redact, a.consume)
 	result := nativeResult{ContentType: "application/json; charset=utf-8", Usage: usage}
 	if err != nil {
 		return result, err
@@ -278,7 +278,7 @@ func (a *msgAggregate) consume(chunk msgObject) error {
 			}
 			a.tools.merge(idx, call, chatMap(call["function"]), false)
 		}
-		if fn := chatMap(delta["function_call"]); chatString(fn["name"]) != "" {
+		if fn := chatMap(delta["function_call"]); chatString(fn["name"]) != "" || chatString(fn["arguments"]) != "" {
 			a.tools.merge(0, nil, fn, true)
 		}
 		if f := chatString(choice["finish_reason"]); f != "" {

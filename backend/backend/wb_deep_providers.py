@@ -96,6 +96,8 @@ def _chat(mod, pool, a, realm, now):
     if a.session_capped() or not a.access_token():
         return
     headers = mod._auth_headers(a, pool.config)
+    for k in [k for k in headers if str(k).lower() == "x-client-device-id"]:
+        headers.pop(k, None)
     if headers.get("Authorization") != "Bearer " + a.access_token():
         return
     headers.update({"User-Agent": mod.USER_AGENT, "Cache-Control": "no-cache"})

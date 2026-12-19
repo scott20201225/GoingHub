@@ -951,6 +951,52 @@ class RaccoonNativeTests(unittest.TestCase):
         }, config=cfg)
         self.assertEqual(b_exp_off.get("raccoon_thinking_level"), "level_1")
 
+    def test_raccoon_sampling_constraints_and_signals(self):
+        # Kimi-K3 sampling constraints only rewrite explicitly provided values.
+        body, _ = R.build_chat_body({
+            "model": "sn-kimi-k3-1-pro",
+            "messages": [{"role": "user", "content": "hi"}],
+            "top_p": 0.7,
+            "presence_penalty": 0.4,
+            "frequency_penalty": -0.3,
+        })
+        self.assertEqual(body.get("top_p"), 0.95)
+        self.assertEqual(body.get("presence_penalty"), 0)
+        self.assertEqual(body.get("frequency_penalty"), 0)
+        # Omitted parameters must not be injected.
+        minimal, _ = R.build_chat_body({
+            "model": "sn-kimi-k3-1-pro",
+            "messages": [{"role": "user", "content": "hi"}],
+        })
+        self.assertNotIn("top_p", minimal)
+        self.assertNotIn("presence_penalty", minimal)
+        self.assertNotIn("frequency_penalty", minimal)
+        # Other models are untouched.
+        other, _ = R.build_chat_body({
+            "model": "sn-glm-5-4",
+            "messages": [{"role": "user", "content": "hi"}],
+            "top_p": 0.7,
+        })
+        self.assertEqual(other.get("top_p"), 0.7)
+
+        # New signal classification and daily grant handling.
+        self.assertTrue(R._quota_signal("code=1000007 insufficient balance"))
+        self.assertTrue(R._session_dead_signal("error code 200009"))
+        self.assertTrue(R._content_filter_signal("common_sensitive_words"))
+        self.assertTrue(R._content_filter_signal("code 1026 sensitive"))
+        self.assertEqual(R._classify_error(400, '{"code":"100041","message":"common_sensitive_words"}'), "content_blocked")
+        self.assertEqual(R._classify_stream_text('{"error":"sensitive_words_error"}'), "content_blocked")
+        today_ok, ever_ok = R._check_daily_grant([
+            {"biz_type": "daily_grant", "points": 0, "created_at": "2026-12-19T01:00:00"},
+        ])
+        self.assertFalse(today_ok)
+        self.assertFalse(ever_ok)
+        today_ok, ever_ok = R._check_daily_grant([
+            {"biz_type": "daily_grant", "points": 10, "created_at": R._beijing_today() + "T01:00:00", "grant_at": "2020-01-01"},
+        ])
+        self.assertTrue(today_ok)
+        self.assertTrue(ever_ok)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -6,6 +6,8 @@ import urllib.request
 import wb_accounts
 import wb_codearts
 import wb_realm_fallback
+import wb_redact
+import wb_settings
 from wb_usage_events import codearts_blocked_response
 
 
@@ -51,6 +53,11 @@ class MessagesRoutes:
             chat_req = app.messages_to_chat(payload)
         except ValueError as exc:
             return self._anthropic_error(400, str(exc), "invalid_request_error")
+        redact_cfg = wb_settings.prompt_redact(app.ACCOUNTS_DIR)
+        redact_session = wb_redact.RedactSession(redact_cfg) if redact_cfg.get("enabled") else None
+        self._redact_session = redact_session
+        if redact_session is not None:
+            chat_req = redact_session.redact_payload(chat_req, route="chat")
         if req_realm not in ("codearts", "raccoon"):
             app._normalize_client_effort(self, chat_req)
         model = chat_req.get("model") or "unknown"
@@ -178,6 +185,9 @@ class MessagesRoutes:
                                      effort=None, web_meta=None):
         try:
             chat_obj = app.aggregate_stream(upstream, model, None)
+            redact_session = getattr(self, "_redact_session", None)
+            if redact_session is not None and redact_session.has_entries():
+                redact_session.restore_chat_response(chat_obj)
             result = app.chat_to_messages(chat_obj)
             if web_meta:
                 try:

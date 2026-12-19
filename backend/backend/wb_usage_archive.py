@@ -676,7 +676,9 @@ def _invalidate_usage_after_prune():
                               "pruned_stamp": None, "pruned_loaded": False})
     with app._daily_usage_lock:
         app._daily_usage.update({"day": None, "totals": None, "credits": None,
-                             "models": None, "keytokens": None, "offset": 0,
+                             "models": None, "keytokens": None,
+                             "requests": None, "ok_tokens": None, "cached": None,
+                             "offset": 0,
                              "key": None, "tail": None, "pruned_stamp": None,
                              "pruned_loaded": False, "at": 0.0})
     with app._model_credit_trend_lock:

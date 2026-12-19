@@ -3,12 +3,14 @@ import base64
 import hashlib
 import io
 import json
+import os
 import secrets
 import threading
 import time
 from http.client import HTTPMessage
 
 import wb_ledger
+import wb_settings
 
 ROUTES = {"/v1/chat/completions": "chat", "/v1/responses": "responses",
           "/v1/messages": "messages"}
@@ -24,6 +26,22 @@ def _authorization(entry):
     return {k: v for k, v in entry.items() if k not in ("created_at", "name")}
 
 
+def _extract_supplied_key(lower_headers):
+    header = (lower_headers.get("authorization") or "").strip()
+    if header:
+        scheme, _, value = header.partition(" ")
+        supplied = value.strip() if scheme.lower() == "bearer" else header
+        if len(supplied) >= 2 and supplied[0] == supplied[-1] and supplied[0] in "\"'":
+            supplied = supplied[1:-1].strip()
+        if supplied:
+            return supplied
+    for name in ("x-api-key", "api-key", "x-auth-token"):
+        value = (lower_headers.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
 class _Decision(BaseException):
     """Leave the Python retry loop without being treated as a failed upstream."""
 
@@ -32,11 +50,13 @@ class _Decision(BaseException):
 
 
 class Lease:
-    def __init__(self, owner, msg, route):
+    def __init__(self, owner, msg, route, free_model=False):
         self.owner = owner
         self.p = owner.p
         self.rid = msg["request_id"]
         self.route = route
+        self.free_model = bool(free_model)
+        self.requested_model = (msg.get("body") or {}).get("model")
         self.lock = threading.Lock()
         self.token = secrets.token_hex(16)
         self.attempt = ""
@@ -123,9 +143,19 @@ class Lease:
             return result.result
         raise RuntimeError("missing admission decision")
 
-    def authorized(self, account):
+    def authorized(self, account, model=None):
         p, h = self.p, self.handler
-        if (not self.owner.active() or self.owner.blocked or self.cancelled.is_set()
+        blocked = self.owner.blocked
+        if blocked:
+            if not self.owner.is_strict_settlement():
+                blocked = False
+            else:
+                target_model = model if model is not None else self.requested_model
+                target_realm = str(getattr(account, "realm", "") or "").strip().lower()
+                is_free = self.owner._is_free_model_for_realm(target_model, target_realm)
+                if not is_free:
+                    return False
+        if (not self.owner.active() or self.cancelled.is_set()
                 or not account.enabled or
                 _authorization(p.identify_key(h._supplied_key())) != _authorization(h.key_entry) or
                 (not h.key_entry and p.auth_required()) or
@@ -145,7 +175,7 @@ class Lease:
         try:
             if self.route == "responses" and payload.get("_web_tools") is True:
                 raise _Decision(dict(decision="delegate", reason="local_web_tools"))
-            if account.uid in self.seen or not self.authorized(account):
+            if account.uid in self.seen or not self.authorized(account, model=model):
                 raise _Decision(dict(decision="reject", status=403,
                                      body={"error": {"message": "authorization changed"}}))
             upstream = dict(url=url, headers=headers, body_b64=base64.b64encode(data).decode(),
@@ -226,17 +256,24 @@ class Lease:
             try:
                 release(*args)
             except Exception:
-                self.owner.blocked = True
+                if self.owner.is_strict_settlement():
+                    self.owner.blocked = True
                 p.log("hybrid slot release failed", level="ERROR")
         with self.owner.lock:
             self.owner.live.pop(self.rid, None)
 
     def abandon(self):
-        self.owner.blocked = True
-        try:
-            self.owner.db.hybrid_unresolved(self.rid, self.owner.epoch)
-        finally:
-            self.release()
+        if self.owner.is_strict_settlement():
+            self.owner.blocked = True
+            try:
+                self.owner.db.hybrid_unresolved(self.rid, self.owner.epoch)
+            finally:
+                self.release()
+        else:
+            try:
+                self.owner.db.hybrid_review(self.rid, self.owner.epoch)
+            finally:
+                self.release()
 
     def finish(self, msg, digest):
         # After a write fault the only safe retry is the identical terminal
@@ -248,7 +285,8 @@ class Lease:
         except Exception:
             if not self.closed:
                 self.finish_digest = digest
-                self.owner.blocked = True
+                if self.owner.is_strict_settlement():
+                    self.owner.blocked = True
                 self.deadline = min(self.deadline, time.monotonic() + 4)
             raise
 
@@ -285,7 +323,8 @@ class Lease:
                         self.account.note_success(model=self.model)
                         p.reset_switch_counter(self.account, self.model)
             except Exception:
-                self.owner.blocked = True
+                if self.owner.is_strict_settlement():
+                    self.owner.blocked = True
                 p.log("hybrid post-commit accounting failed", level="ERROR")
                 raise
             finally:
@@ -299,12 +338,39 @@ class Native:
         self.db = wb_ledger.store(proxy.USAGE_LOG)
         self._ledger_owner = self.db.hybrid_recover(epoch, restart=True)
         self._close_lock = threading.Lock()
-        self.blocked = bool(self.db.hybrid_counts()["unresolved"])
+        self.strict_settlement = self._is_strict_settlement(proxy)
+        if self.strict_settlement:
+            self.blocked = bool(self.db.hybrid_counts()["unresolved"])
+        else:
+            self.blocked = False
+            try:
+                if self.db.hybrid_counts()["unresolved"] > 0:
+                    self.db.reclassify_unresolved_to_review()
+            except Exception:
+                pass
         self.lock = threading.Lock()
         self.live = {}
         self.stop = threading.Event()
         self.worker = threading.Thread(target=self.reap, daemon=True)
         self.worker.start()
+
+    @staticmethod
+    def _is_strict_settlement(proxy):
+        env = os.environ.get("WB_GATEWAY_STRICT_SETTLEMENT", "").strip().lower()
+        if env in ("1", "true", "yes", "on"):
+            return True
+        if env in ("0", "false", "no", "off"):
+            return False
+        accounts_dir = getattr(proxy, "ACCOUNTS_DIR", "")
+        if accounts_dir:
+            try:
+                return wb_settings.load(accounts_dir).get("strict_settlement") is True
+            except Exception:
+                pass
+        return False
+
+    def is_strict_settlement(self):
+        return self._is_strict_settlement(self.p)
 
     def active(self):
         return not self.stop.is_set() and self.db.hybrid_current(self._ledger_owner)
@@ -352,10 +418,98 @@ class Native:
                 self.p.log("hybrid shutdown recovery pending", level="ERROR")
                 raise
 
+    def _pre_block_auth_reject(self, lower_headers, route):
+        auth_required = getattr(self.p, "auth_required", None)
+        if not (callable(auth_required) and auth_required()):
+            return None
+        panel = getattr(self.p, "PANEL", None)
+        panel_valid = getattr(panel, "valid", None)
+        panel_token = (lower_headers.get("x-panel-token") or "").strip()
+        if panel_token and callable(panel_valid):
+            try:
+                if panel_valid(panel_token):
+                    return None
+            except Exception:
+                pass
+        token = _extract_supplied_key(lower_headers)
+        if not token:
+            msg = "missing API key"
+        else:
+            identify = getattr(self.p, "identify_key", None)
+            if callable(identify) and identify(token) is None:
+                msg = "invalid API key"
+            else:
+                return None
+        if route == "messages":
+            body = {"type": "error",
+                    "error": {"type": "authentication_error", "message": msg}}
+        else:
+            body = {"error": {"message": msg}}
+        return dict(decision="reject", status=401, body=body)
+
+    def _resolve_model_alias(self, raw_model):
+        model = str(raw_model or "").strip().lower()
+        if not model:
+            return ""
+        accounts_dir = getattr(self.p, "ACCOUNTS_DIR", "")
+        if accounts_dir:
+            try:
+                aliases = wb_settings.effective_model_aliases(accounts_dir)
+                if isinstance(aliases, dict):
+                    lower_aliases = {str(k).strip().lower(): str(v).strip().lower()
+                                     for k, v in aliases.items() if str(k).strip() and str(v).strip()}
+                    model = lower_aliases.get(model, model)
+            except Exception:
+                pass
+        return model
+
+    def _is_free_model_for_realm(self, raw_model, realm):
+        model = self._resolve_model_alias(raw_model)
+        if not model:
+            return False
+        r = str(realm or "").strip().lower()
+        # Prefer live catalog free sets whenever the realm is covered so
+        # non-zero catalog price overrides take precedence over fallbacks.
+        free_fn = getattr(self.p, "free_models_by_realm", None)
+        if callable(free_fn):
+            try:
+                by_realm = free_fn()
+                if isinstance(by_realm, dict) and by_realm:
+                    if r and r in by_realm:
+                        items = by_realm.get(r) or ()
+                        return any(model == str(m).strip().lower() for m in items)
+                    if not r:
+                        items = [m for vals in by_realm.values() for m in (vals or ())]
+                        return any(model == str(m).strip().lower() for m in items)
+            except Exception:
+                pass
+        if model in ("hy4flash-free", "hy4free"):
+            return True
+        if model == "hy4-preview-f" and r in ("", "cn"):
+            return True
+        return False
+
+    def _is_free_model(self, raw_model, lower_headers):
+        request_realm = ""
+        token = _extract_supplied_key(lower_headers)
+        if token:
+            identify = getattr(self.p, "identify_key", None)
+            if callable(identify):
+                entry = identify(token)
+                if isinstance(entry, dict):
+                    request_realm = str(entry.get("realm") or "").strip().lower()
+        if not request_realm:
+            request_realm = (lower_headers.get("x-realm") or "").strip().lower()
+        if not request_realm:
+            request_realm = str(getattr(self.p, "CURRENT_REALM", "") or "").strip().lower()
+        return self._is_free_model_for_realm(raw_model, request_realm)
+
     def prepare(self, msg):
         import wb_webgateway
         route = ROUTES.get(msg.get("route"))
         body = msg["body"]
+        headers = msg.get("headers") or {}
+        lower_headers = {str(k).lower(): str(v) for k, v in headers.items()}
         if route not in self.routes or msg.get("method") != "POST":
             return dict(decision="delegate", reason="unsupported_route")
         if wb_webgateway.is_web_model(str(body.get("model") or "").strip()):
@@ -368,22 +522,47 @@ class Native:
                 isinstance(t, dict) and str(t.get("type")).strip().startswith("web_")
                 for t in body.get("tools") or []):
             return dict(decision="delegate", reason="web_tools")
-        lease = Lease(self, msg, route)
+        if self.blocked and not self.is_strict_settlement():
+            try:
+                if self.db.hybrid_counts()["unresolved"] > 0:
+                    self.db.reclassify_unresolved_to_review()
+                self.blocked = False
+            except Exception:
+                pass
+        free_model = self._is_free_model(body.get("model"), lower_headers)
+        lease = Lease(self, msg, route, free_model=free_model)
         # Publish only while holding the new lease lock. A concurrent replay
         # must see the finished admission decision, not an empty plan.
+        inactive_reject = False
+        blocked_reject = False
         with lease.lock:
             with self.lock:
-                if self.blocked or not self.active():
-                    return dict(decision="reject", status=503,
-                                body={"error": {"message": "settlement unavailable"}})
-                original = self.live.setdefault(lease.rid, lease)
-            if original is lease:
+                if not self.active():
+                    inactive_reject = True
+                elif self.blocked and not free_model:
+                    blocked_reject = True
+                else:
+                    original = self.live.setdefault(lease.rid, lease)
+            if not inactive_reject and not blocked_reject and original is lease:
                 try:
                     return lease.start(msg)
                 finally:
                     if not lease.account:
                         with self.lock:
                             self.live.pop(lease.rid, None)
+        if inactive_reject:
+            return dict(decision="reject", status=503,
+                        headers={"Retry-After": "5"},
+                        body={"error": {"message": "gateway inactive",
+                                        "code": "gateway_inactive"}})
+        if blocked_reject:
+            auth_reject = self._pre_block_auth_reject(lower_headers, route)
+            if auth_reject is not None:
+                return auth_reject
+            return dict(decision="reject", status=503,
+                        headers={"Retry-After": "5"},
+                        body={"error": {"message": "settlement unavailable",
+                                        "code": "ledger_unresolved"}})
         with original.lock:
             if (original.fingerprint == lease.fingerprint and original.plan and
                     not original.closed and len(original.seen) == 1 and

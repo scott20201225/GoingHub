@@ -135,6 +135,7 @@ func protocolTools(route string, body, out, plan protocolObject) error {
 		if !protocolLocalRefs(schema, 0) {
 			return errProtocolTool
 		}
+		schema = protocolDerefLocal(schema)
 		normalized, err := protocolSchema(schema, 0)
 		if err != nil {
 			return err
@@ -416,4 +417,158 @@ func protocolLocalRefs(value any, depth int) bool {
 		}
 	}
 	return true
+}
+
+func protocolHasLocalRef(value any, depth int) bool {
+	if depth > 48 {
+		return false
+	}
+	switch node := value.(type) {
+	case protocolObject:
+		if ref, ok := node["$ref"].(string); ok && strings.HasPrefix(ref, "#/") {
+			return true
+		}
+		for k, v := range node {
+			if k == "default" || k == "example" || k == "examples" || k == "const" || k == "enum" {
+				continue
+			}
+			if protocolHasLocalRef(v, depth+1) {
+				return true
+			}
+		}
+	case []any:
+		for _, v := range node {
+			if protocolHasLocalRef(v, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func protocolCloneValue(v any) any {
+	switch x := v.(type) {
+	case protocolObject:
+		cp := make(protocolObject, len(x))
+		for k, val := range x {
+			cp[k] = protocolCloneValue(val)
+		}
+		return cp
+	case []any:
+		cp := make([]any, len(x))
+		for i, val := range x {
+			cp[i] = protocolCloneValue(val)
+		}
+		return cp
+	default:
+		return v
+	}
+}
+
+func protocolLookupPointer(root protocolObject, pointer string) (protocolObject, bool) {
+	if !strings.HasPrefix(pointer, "#/") {
+		return nil, false
+	}
+	parts := strings.Split(pointer[2:], "/")
+	var cur any = root
+	for _, raw := range parts {
+		key := strings.ReplaceAll(strings.ReplaceAll(raw, "~1", "/"), "~0", "~")
+		switch n := cur.(type) {
+		case protocolObject:
+			next, ok := n[key]
+			if !ok {
+				return nil, false
+			}
+			cur = next
+		case []any:
+			idx, err := strconv.Atoi(key)
+			if err != nil || idx < 0 || idx >= len(n) {
+				return nil, false
+			}
+			cur = n[idx]
+		default:
+			return nil, false
+		}
+	}
+	obj := chatMap(cur)
+	return obj, obj != nil
+}
+
+// protocolDerefLocal inlines local `#/...` JSON Pointer $ref nodes inside
+// schema positions (skipping default/example/examples/const/enum) and removes
+// root $defs/definitions once every reference resolves cleanly.
+func protocolDerefLocal(root protocolObject) protocolObject {
+	if root == nil || !protocolHasLocalRef(root, 0) {
+		return root
+	}
+	unresolved := false
+	var walk func(v any, visiting map[string]bool, depth int) any
+	walk = func(v any, visiting map[string]bool, depth int) any {
+		if depth > 32 {
+			unresolved = true
+			return v
+		}
+		switch node := v.(type) {
+		case []any:
+			out := make([]any, len(node))
+			for i, it := range node {
+				out[i] = walk(it, visiting, depth+1)
+			}
+			return out
+		case protocolObject:
+			if ref, ok := node["$ref"].(string); ok && strings.HasPrefix(ref, "#/") {
+				if visiting[ref] {
+					unresolved = true
+					return node
+				}
+				target, found := protocolLookupPointer(root, ref)
+				if !found {
+					unresolved = true
+					return node
+				}
+				nextVisit := maps.Clone(visiting)
+				if nextVisit == nil {
+					nextVisit = map[string]bool{}
+				}
+				nextVisit[ref] = true
+				resolved := chatMap(walk(protocolCloneValue(target), nextVisit, depth+1))
+				if resolved == nil {
+					unresolved = true
+					return node
+				}
+				merged := maps.Clone(resolved)
+				for k, val := range node {
+					if k == "$ref" {
+						continue
+					}
+					if k == "default" || k == "example" || k == "examples" || k == "const" || k == "enum" {
+						merged[k] = val
+					} else {
+						merged[k] = walk(val, visiting, depth+1)
+					}
+				}
+				return merged
+			}
+			out := make(protocolObject, len(node))
+			for k, val := range node {
+				if k == "default" || k == "example" || k == "examples" || k == "const" || k == "enum" {
+					out[k] = val
+				} else {
+					out[k] = walk(val, visiting, depth+1)
+				}
+			}
+			return out
+		default:
+			return v
+		}
+	}
+	res := chatMap(walk(root, map[string]bool{}, 0))
+	if res == nil {
+		return root
+	}
+	if !unresolved && !protocolHasLocalRef(res, 0) {
+		delete(res, "$defs")
+		delete(res, "definitions")
+	}
+	return res
 }

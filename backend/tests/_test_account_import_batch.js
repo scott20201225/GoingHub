@@ -126,6 +126,20 @@ const byId = id => document.getElementById(id);
     byId('importBody').innerHTML.includes('single.json'),
     byId('importBody').innerHTML);
 
+  // 4b. 蛇形单账号文件（cockpit 导出：access_token/refresh_token/auth_raw）
+  // 必须被前端接受并交给后端归一，不能因缺少 accessToken/auth 直接拒绝。
+  calls.length = 0;
+  await api.readImportFiles([file('snake.json', {
+    uid: 'cn-snake', nickname: '国内号',
+    access_token: 'a.b.c', refresh_token: 'r', expires_at: 1799797955,
+    auth_raw: {domain: 'www.workbuddy.cn'},
+  })]);
+  check('蛇形单账号文件被前端接受', api.rows() && api.rows().length === 1 &&
+    api.rows()[0].uid === 'cn-snake', api.rows());
+  check('蛇形单账号文件发出 dryRun', calls.length === 1 &&
+    calls[0].url === '/accounts/import' && calls[0].body.dryRun === true,
+    JSON.stringify(calls));
+
   // 5. 空文档被拒绝。
   calls.length = 0;
   await api.readImportFiles([file('empty.json', {accounts: []})]);

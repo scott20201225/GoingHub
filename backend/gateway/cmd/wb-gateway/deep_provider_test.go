@@ -436,6 +436,43 @@ func TestProviderResponsesCodexTools(t *testing.T) {
 	}
 }
 
+func TestRaccoonKimiK3SamplingConstraints(t *testing.T) {
+	body := providerObject{
+		"messages":         []any{providerObject{"role": "user", "content": "hi"}},
+		"top_p":            0.7,
+		"presence_penalty": 0.5,
+		"frequency_penalty": -0.5,
+	}
+	out, err := providerChatBody("raccoon", "chat", "sn-kimi-k3-1-pro", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["top_p"] != 0.95 || out["presence_penalty"] != float64(0) || out["frequency_penalty"] != float64(0) {
+		t.Fatalf("expected Kimi-K3 constraints applied, got %v", out)
+	}
+	if body["top_p"] != 0.7 {
+		t.Fatal("input body mutated")
+	}
+
+	// Unspecified fields must not be injected; other models remain untouched.
+	minimal := providerObject{"messages": []any{providerObject{"role": "user", "content": "hi"}}}
+	outMin, err := providerChatBody("raccoon", "chat", "sn-kimi-k3-1-pro", minimal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := outMin["top_p"]; ok {
+		t.Fatalf("top_p must not be injected when omitted: %v", outMin)
+	}
+	other := providerObject{"messages": []any{providerObject{"role": "user", "content": "hi"}}, "top_p": 0.7}
+	outOther, err := providerChatBody("raccoon", "chat", "sn-glm-5-4", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outOther["top_p"] != 0.7 {
+		t.Fatalf("non-Kimi model top_p modified: %v", outOther)
+	}
+}
+
 func TestRaccoonNoDisableAndLevel4Mapping(t *testing.T) {
 	// Known can_disable=false fallback without catalog file.
 	for _, tc := range []struct {

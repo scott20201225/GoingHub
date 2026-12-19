@@ -76,6 +76,22 @@ class CockpitRowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             wb_accounts.normalise_import_row(row)
 
+    def test_auth_raw_domain_is_used_when_top_level_domain_missing(self):
+        # Single-account files from desktop/cockpit dumps nest the domain under
+        # auth_raw; it must still drive CN realm detection.
+        row = {
+            "uid": "uid-cn-nested",
+            "nickname": "cn",
+            "access_token": fake_jwt("uid-cn-nested",
+                                     issuer="https://www.workbuddy.cn/auth/realms/copilot"),
+            "refresh_token": "refresh-token",
+            "expires_at": int(time.time()) + 3600,
+            "auth_raw": {"domain": "www.workbuddy.cn"},
+        }
+        kwargs = wb_accounts.normalise_import_row(row)
+        self.assertEqual(kwargs["realm"], "cn")
+        self.assertEqual(kwargs["domain"], "www.workbuddy.cn")
+
 
 class CockpitPoolImportTests(unittest.TestCase):
     def test_bare_snake_case_object_is_accepted(self):

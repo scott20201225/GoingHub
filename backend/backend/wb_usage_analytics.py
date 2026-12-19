@@ -123,14 +123,20 @@ def usage_by_account(ttl=None):
 def usage_by_account_etag():
     """usage_by_account() 当前缓存条目的 ETag；没有条目时返回 None。
 
-    这个视图只有一条缓存（没有窗口/区域参数），所以键是常量。配对调用由
-    _json_cached() 负责。
+    将今日日期与每日用量缓存时间戳一并纳入键中，跨零点或当日增量更新后
+    ETag 自动失效，避免面板命中旧的今日用量。
     """
     with app._byacct_lock:
         if app._byacct_cache["data"] is None:
             return None
         built_at = app._byacct_cache["at"]
-    return app._cache_etag("by-account", "all", built_at)
+    day = wb_time.day_key(time.time())
+    with app._daily_usage_lock:
+        c = app._daily_usage
+        if c.get("day") != day or c.get("totals") is None:
+            return None
+        daily_at = c.get("at") or 0.0
+    return app._cache_etag("by-account", f"all:{day}:{daily_at:.6f}", built_at)
 
 
 def _fold_usage_by_account(row, buckets):

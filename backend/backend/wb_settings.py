@@ -1425,6 +1425,94 @@ def set_realtime_credit_deduct(accounts_dir, value):
     return enabled
 
 
+EXPIRING_TODAY_FIRST_KEY = "expiring_today_first"
+
+
+def expiring_today_first(accounts_dir):
+    """Hard-drain credits expiring before local midnight ahead of sticky/reserve."""
+    with _lock:
+        return load(accounts_dir).get(EXPIRING_TODAY_FIRST_KEY) is True
+
+
+def set_expiring_today_first(accounts_dir, value):
+    enabled = value is True
+    with _lock:
+        data = load(accounts_dir)
+        data[EXPIRING_TODAY_FIRST_KEY] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
+PROMPT_REDACT_KEY = "prompt_redact"
+PROMPT_REDACT_DEFAULT = {"enabled": False, "words": [], "allow": []}
+PROMPT_REDACT_MAX_ITEMS = 200
+PROMPT_REDACT_MAX_WORD_LEN = 256
+
+
+def _clean_redact_list(raw, min_len=2):
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items = raw.splitlines()
+    elif isinstance(raw, (list, tuple)):
+        items = raw
+    else:
+        raise ValueError("redact list must be an array of strings")
+    out = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, str):
+            raise ValueError("redact list entries must be strings")
+        s = item.strip()
+        if len(s) < min_len or len(s) > PROMPT_REDACT_MAX_WORD_LEN:
+            continue
+        if s in seen:
+            continue
+        seen.add(s)
+        out.append(s)
+        if len(out) >= PROMPT_REDACT_MAX_ITEMS:
+            break
+    return out
+
+
+def normalize_prompt_redact(raw):
+    if not isinstance(raw, dict):
+        return {"enabled": False, "words": [], "allow": []}
+    enabled = raw.get("enabled") is True
+    try:
+        words = _clean_redact_list(raw.get("words"), min_len=2)
+    except ValueError:
+        words = []
+    try:
+        allow = _clean_redact_list(raw.get("allow"), min_len=1)
+    except ValueError:
+        allow = []
+    return {"enabled": enabled, "words": words, "allow": allow}
+
+
+def prompt_redact(accounts_dir):
+    with _lock:
+        raw = load(accounts_dir).get(PROMPT_REDACT_KEY)
+    return normalize_prompt_redact(raw)
+
+
+def set_prompt_redact(accounts_dir, raw):
+    if not isinstance(raw, dict):
+        raise ValueError("prompt_redact must be an object")
+    if "enabled" in raw and not isinstance(raw["enabled"], bool):
+        raise ValueError("prompt_redact.enabled must be true or false")
+    cfg = {
+        "enabled": raw.get("enabled") is True,
+        "words": _clean_redact_list(raw.get("words"), min_len=2),
+        "allow": _clean_redact_list(raw.get("allow"), min_len=1),
+    }
+    with _lock:
+        data = load(accounts_dir)
+        data[PROMPT_REDACT_KEY] = cfg
+        save(accounts_dir, data)
+    return cfg
+
+
 def set_credits_refresh_hours(accounts_dir, value):
     """Persist the refresh TTL. Returns the stored value."""
     try:
@@ -3238,15 +3326,16 @@ def set_auto_switch_products(accounts_dir, products):
 #: sends; true/false override it for every identity (issue #516).
 IDENTITY_KEY = "identity"
 IDENTITY_PRIVATE_DATA_VALUES = ("auto", "true", "false")
+IDENTITY_PRIVATE_DATA_DEFAULT = "true"
 
 
 def identity_private_data(accounts_dir):
     """The configured X-Private-Data override: auto, true or false."""
     raw = load(accounts_dir).get(IDENTITY_KEY)
     if not isinstance(raw, dict):
-        return "auto"
-    value = str(raw.get("private_data") or "auto").strip().lower()
-    return value if value in IDENTITY_PRIVATE_DATA_VALUES else "auto"
+        return IDENTITY_PRIVATE_DATA_DEFAULT
+    value = str(raw.get("private_data") or IDENTITY_PRIVATE_DATA_DEFAULT).strip().lower()
+    return value if value in IDENTITY_PRIVATE_DATA_VALUES else IDENTITY_PRIVATE_DATA_DEFAULT
 
 
 IDENTITY_VERSION_KEYS = (
@@ -3300,7 +3389,7 @@ def identity_config(accounts_dir):
 
 def set_identity_private_data(accounts_dir, value):
     """Persist the X-Private-Data override. Returns the normalized value."""
-    value = str(value or "auto").strip().lower()
+    value = str(value or IDENTITY_PRIVATE_DATA_DEFAULT).strip().lower()
     if value not in IDENTITY_PRIVATE_DATA_VALUES:
         raise ValueError("identity.private_data must be auto, true or false")
     with _lock:

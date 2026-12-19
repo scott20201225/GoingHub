@@ -48,7 +48,7 @@ func panelCatalog(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/v1/models", "/models", "/v1/media/models", "/v1/media/tasks", "/v1/usage", "/v1/balance-summary":
+	case "/v1/models", "/models", "/codex/models", "/v1/media/models", "/v1/media/tasks", "/v1/usage", "/v1/balance-summary":
 		// When WB_PANEL_LOOPBACK_OPEN is active, local dashboard requests have no
 		// panel token; forward these discovery/summary endpoints to Python so they
 		// retain full catalog metadata and dynamic model lists.
@@ -63,7 +63,7 @@ func panelPath(name string) bool {
 	if reserved(name) || deepRoute(clean) != "" {
 		return false
 	}
-	for _, prefix := range []string{"/v1", "/v1beta", "/models", "/messages", "/responses", "/completions", "/chat", "/images", "/audio", "/videos", "/embeddings", "/u"} {
+	for _, prefix := range []string{"/v1", "/v1beta", "/models", "/codex", "/messages", "/responses", "/completions", "/chat", "/images", "/audio", "/videos", "/embeddings", "/u"} {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
 			return false
 		}

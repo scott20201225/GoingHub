@@ -278,8 +278,9 @@ func (r *responseTranslator) consume(chunk responseObject) error {
 				r.tool(tc)
 			}
 		}
-		if fn, ok := delta["function_call"].(responseObject); ok && !r.stream && responseString(fn["name"]) != "" {
-			// Legacy function_call repeats its name on subsequent argument fragments.
+		if fn, ok := delta["function_call"].(responseObject); ok && (responseString(fn["name"]) != "" || responseString(fn["arguments"]) != "") {
+			// Legacy function_call may repeat its name on subsequent argument fragments
+			// or send arguments-only continuation deltas.
 			if t := r.tools[0]; t != nil && t.name != "" {
 				fn = responseObject{"arguments": fn["arguments"]}
 			}
@@ -392,7 +393,7 @@ func translateResponses(plan nativePlan, src io.Reader, emit func([]byte) error)
 	names, _ := plan.Plan["tool_names"].(*protocolToolNames)
 	r := responseTranslator{stream: plan.Stream, emit: emit, body: body, custom: custom, names: names, tools: make(map[float64]*responseTool),
 		msgID: responseID("msg_"), reasonID: responseID("rs_"), msgIndex: -1, reasonIndex: -1}
-	usage, err := readChatSSE(src, r.consume)
+	usage, err := readChatSSERedacted(src, plan.Redact, r.consume)
 	result := nativeResult{Usage: usage}
 	if err != nil {
 		return result, err

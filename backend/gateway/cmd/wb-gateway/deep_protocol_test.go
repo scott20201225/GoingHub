@@ -751,3 +751,74 @@ func TestDeepProtocolResponsesHistoryAndGLMCompat(t *testing.T) {
 		t.Fatalf("expected combined reasoning + reasoning_effort to succeed, got %v", err)
 	}
 }
+
+func TestProtocolRejectsZeroTopPAndAllowsZeroMinP(t *testing.T) {
+	if _, err := deepProtocol("chat", protocolTestBody(t, `{"messages":[{"role":"user","content":"hi"}],"top_p":0}`), "glm-5.4", ""); err == nil {
+		t.Fatal("expected top_p=0 to be rejected")
+	}
+	if _, err := deepProtocol("chat", protocolTestBody(t, `{"messages":[{"role":"user","content":"hi"}],"top_p":1.5}`), "glm-5.4", ""); err == nil {
+		t.Fatal("expected top_p>1 to be rejected")
+	}
+	if _, err := deepProtocol("chat", protocolTestBody(t, `{"messages":[{"role":"user","content":"hi"}],"min_p":0}`), "glm-5.4", ""); err != nil {
+		t.Fatalf("expected min_p=0 to be accepted, got %v", err)
+	}
+}
+
+func TestProtocolDerefLocalAndThinkingNormalization(t *testing.T) {
+	// Nested $defs/$ref is inlined and $defs removed.
+	_, out := protocolTestPlan(t, "chat", `{
+		"model":"deepseek-v4-pro",
+		"messages":[{"role":"user","content":"hi"}],
+		"tools":[{
+			"type":"function",
+			"function":{
+				"name":"create_user",
+				"parameters":{
+					"type":"object",
+					"$defs":{
+						"Addr":{"type":"object","properties":{"zip":{"type":"string"}}},
+						"User":{"type":"object","properties":{"addr":{"$ref":"#/$defs/Addr"}}}
+					},
+					"properties":{"user":{"$ref":"#/$defs/User","description":"target user"}}
+				}
+			}
+		}]
+	}`, "deepseek-v4-pro")
+	params := chatMap(chatMap(chatList(out["tools"])[0])["function"])["parameters"].(protocolObject)
+	if _, ok := params["$defs"]; ok {
+		t.Fatalf("expected $defs to be removed after deref: %v", params)
+	}
+	user := chatMap(chatMap(params["properties"])["user"])
+	if user["description"] != "target user" || chatMap(chatMap(chatMap(user["properties"])["addr"])["properties"])["zip"] == nil {
+		t.Fatalf("expected nested $ref inlined preserving sibling description: %v", user)
+	}
+	// Cyclic $ref does not infinite-loop.
+	_, cyc := protocolTestPlan(t, "chat", `{
+		"model":"deepseek-v4-pro",
+		"messages":[{"role":"user","content":"hi"}],
+		"tools":[{
+			"type":"function",
+			"function":{
+				"name":"walk_node",
+				"parameters":{
+					"type":"object",
+					"$defs":{"Node":{"type":"object","properties":{"next":{"$ref":"#/$defs/Node"}}}},
+					"properties":{"root":{"$ref":"#/$defs/Node"}}
+				}
+			}
+		}]
+	}`, "deepseek-v4-pro")
+	if len(chatList(cyc["tools"])) != 1 {
+		t.Fatalf("cyclic schema failed unexpectedly: %v", cyc)
+	}
+	// Conflicting thinking=disabled + reasoning_effort=high normalizes to none on non-mandatory model.
+	_, eff := protocolTestPlan(t, "chat", `{
+		"model":"deepseek-v4-pro",
+		"thinking":{"type":"disabled"},
+		"reasoning_effort":"high",
+		"messages":[{"role":"user","content":"hi"}]
+	}`, "deepseek-v4-pro")
+	if eff["reasoning_effort"] != "none" {
+		t.Fatalf("expected reasoning_effort normalized to none, got %v", eff["reasoning_effort"])
+	}
+}

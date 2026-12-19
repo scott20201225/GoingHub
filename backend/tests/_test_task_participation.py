@@ -255,6 +255,42 @@ class CheckinRouteTests(unittest.TestCase):
                 handler._route_accounts_checkin({"realm": "cn"})
                 self.assertEqual(called, ["uid-cn"])
 
+    def test_bulk_tasks_toggle_and_checkin_uids_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for uid, enabled, tasks in (
+                ("intl-on", False, True),
+                ("intl-off", False, False),
+                ("intl-other", False, True),
+            ):
+                with open(os.path.join(directory, f"{uid}.json"), "w", encoding="utf-8") as fh:
+                    json.dump({"uid": uid, "accessToken": jwt(uid), "realm": "intl",
+                               "enabled": enabled, "tasksEnabled": tasks}, fh)
+            pool = wb_accounts.AccountPool(directory)
+            pool.load()
+            called = []
+
+            def fake_checkin(account, trigger="unknown"):
+                called.append(account.uid)
+                return {"ok": True, "code": 0, "msg": "ok"}
+
+            handler = self.Handler()
+            with mock.patch.object(wb_proxy, "POOL", pool), \
+                    mock.patch.object(wb_accounts.Account, "checkin", fake_checkin):
+                handler._route_accounts_checkin({"realm": "intl", "uids": ["intl-on", "intl-off"]})
+                self.assertEqual(called, ["intl-on"])
+                self.assertEqual(handler.captured[1]["skipped"]["tasks_off"], 1)
+                self.assertEqual(handler.captured[1]["skipped"]["total"], 1)
+
+                called.clear()
+                handler._route_accounts_set_all({"uids": ["intl-off"], "tasksEnabled": True})
+                self.assertEqual(handler.captured[0], 200)
+                self.assertFalse(pool.get("intl-off").enabled)
+                self.assertTrue(pool.get("intl-off").tasks_enabled)
+
+                handler._route_accounts_checkin({"realm": "intl", "uids": ["intl-off"]})
+                self.assertEqual(called, ["intl-off"])
+                self.assertEqual(handler.captured[1]["skipped"]["tasks_off"], 0)
+
 
 class TaskPoolScopeTests(unittest.TestCase):
     """Media-pool labels must not remove an account from welfare tasks."""

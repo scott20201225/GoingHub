@@ -1377,6 +1377,134 @@ class ManagementRoutes:
     def _route_catalog_refresh(self, payload):
         return wb_management_usage.catalog_refresh(app, self, payload)
 
+    def _route_catalog_test_models(self, payload):
+        """Bounded concurrent connectivity probe across selected/visible models."""
+        import time as _time
+        from concurrent.futures import ThreadPoolExecutor
+        import wb_codearts
+        import wb_raccoon
+        import wb_tiers
+
+        raw_models = payload.get("models")
+        if not isinstance(raw_models, list) or not raw_models:
+            return self._error(400, "models must be a non-empty list", "invalid_request_error")
+        default_realm = str(payload.get("realm") or app.CURRENT_REALM or "intl").strip().lower()
+        if default_realm == "all":
+            default_realm = str(app.CURRENT_REALM or "intl").strip().lower()
+        items = []
+        seen = set()
+        for entry in raw_models[:60]:
+            if isinstance(entry, str):
+                mid = entry.strip()
+                realm = default_realm
+            elif isinstance(entry, dict):
+                mid = str(entry.get("id") or "").strip()
+                realm = str(entry.get("realm") or default_realm).strip().lower()
+            else:
+                continue
+            if not mid:
+                continue
+            if realm not in ("intl", "cn", "codearts", "raccoon"):
+                realm = default_realm
+            key = (realm, mid)
+            if key in seen:
+                continue
+            seen.add(key)
+            items.append((mid, realm))
+        if not items:
+            return self._error(400, "no valid model ids provided", "invalid_request_error")
+
+        def _probe_one(pair):
+            mid, realm = pair
+            t0 = _time.time()
+            base = {"id": mid, "realm": realm, "ok": False, "elapsed_ms": 0,
+                    "status": None, "reply": "", "error": "", "account": ""}
+            try:
+                if realm == "codearts":
+                    cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
+                    if not wb_codearts.configured_config(cfg):
+                        base.update(status=503, error="CodeArts 出口未启用")
+                        return base
+                    req = {"model": mid, "messages": [{"role": "user", "content": "hi"}],
+                           "max_tokens": 1, "stream": False}
+                    upstream, acct = wb_codearts.open_chat(cfg, req)
+                    with upstream:
+                        chat_obj = app.aggregate_stream(upstream, mid, None)
+                    base["elapsed_ms"] = int((_time.time() - t0) * 1000)
+                    choices = (chat_obj or {}).get("choices") or []
+                    msg = (choices[0].get("message") or {}) if choices else {}
+                    reply = str(msg.get("content") or msg.get("reasoning_content") or "OK").strip()
+                    base.update(ok=True, status=200,
+                                reply=reply[:60] + ("..." if len(reply) > 60 else ""),
+                                account=str(getattr(acct, "nickname", "") or getattr(acct, "uid", "")[:8] or ""))
+                    return base
+                if realm == "raccoon":
+                    cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+                    if not wb_raccoon.configured_config(cfg):
+                        base.update(status=503, error="小浣熊出口未启用")
+                        return base
+                    req = {"model": mid, "messages": [{"role": "user", "content": "hi"}],
+                           "max_tokens": 1, "stream": False}
+                    upstream, acct = wb_raccoon.open_chat(cfg, req)
+                    with upstream:
+                        chat_obj = app.aggregate_stream(upstream, mid, None)
+                    base["elapsed_ms"] = int((_time.time() - t0) * 1000)
+                    choices = (chat_obj or {}).get("choices") or []
+                    msg = (choices[0].get("message") or {}) if choices else {}
+                    reply = str(msg.get("content") or msg.get("reasoning_content") or "OK").strip()
+                    base.update(ok=True, status=200,
+                                reply=reply[:60] + ("..." if len(reply) > 60 else ""),
+                                account=str(getattr(acct, "nickname", "") or getattr(acct, "uid", "")[:8] or ""))
+                    return base
+                pool = getattr(app, "POOL", None)
+                if pool is None:
+                    base.update(status=503, error="账号池未初始化")
+                    return base
+                needs_pro = wb_tiers.requires_pro(mid, realm)
+                candidates = [
+                    a for a in (pool.accounts or [])
+                    if a.realm == realm and a.enabled and not getattr(a, "account_banned", False)
+                    and a.access_token and not getattr(a, "token_expired", False)
+                    and not a.model_disabled(mid)
+                ]
+                if not candidates:
+                    base.update(status=503, error="该出口暂无可用账号")
+                    return base
+                preferred = [a for a in candidates if (not needs_pro or getattr(a, "is_paid_user", False))]
+                acct = (preferred or candidates)[0]
+                row = wb_management_accounts._account_probe(app)(acct, mid)
+                base.update(
+                    ok=bool(row.get("ok")),
+                    elapsed_ms=int(row.get("elapsed_ms") or int((_time.time() - t0) * 1000)),
+                    status=200 if row.get("ok") else (row.get("status") or 500),
+                    reply=str(row.get("reply") or "")[:60],
+                    error=str(row.get("error") or "")[:200],
+                    account=str(acct.nickname or acct.uid[:8]),
+                )
+                return base
+            except Exception as exc:
+                base["elapsed_ms"] = int((_time.time() - t0) * 1000)
+                status = getattr(exc, "status", None) or getattr(exc, "code", None) or 502
+                try:
+                    status = int(status)
+                except (TypeError, ValueError):
+                    status = 502
+                base.update(status=status, error=str(exc)[:200])
+                return base
+
+        started = _time.time()
+        with ThreadPoolExecutor(max_workers=min(3, len(items))) as executor:
+            results = list(executor.map(_probe_one, items))
+        passed = sum(1 for r in results if r["ok"])
+        return self._json_panel(200, {
+            "ok": True,
+            "tested": len(results),
+            "passed": passed,
+            "failed": len(results) - passed,
+            "elapsed_ms": int((_time.time() - started) * 1000),
+            "results": results,
+        })
+
     def _route_logs_clear(self, payload):
         return wb_management_panel.logs_clear(app, self, payload)
 

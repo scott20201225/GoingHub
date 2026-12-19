@@ -116,6 +116,9 @@ class DailyUsageFoldTests(unittest.TestCase):
         self.assertEqual(stats["tokens"]["acct-B"], 800)
         self.assertEqual(stats["credits"]["acct-B"], 4.0)
         self.assertEqual(stats["models"]["acct-B"], {"hy4-preview": 700, "glm-5.3": 100})
+        today = P.usage_today_by_account(ttl=0)
+        self.assertEqual(today["acct-A"], {"requests": 2, "total_tokens": 1500, "cached_tokens": 0})
+        self.assertEqual(today["acct-B"], {"requests": 2, "total_tokens": 800, "cached_tokens": 0})
 
 
 class CreditGuardAccountTests(unittest.TestCase):

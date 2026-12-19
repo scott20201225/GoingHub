@@ -206,6 +206,9 @@ def realm(app, handler, payload):
 
 def accounts_checkin(app, payload):
     uid = payload.get("uid")
+    uids = payload.get("uids")
+    if "uids" in payload and not isinstance(uids, list):
+        raise AccountRequestError(400, "uids must be a list", "invalid_request_error")
     # 批量默认仍是国内版（老面板的「一键国内版签到」不带 realm）；国际版入口
     # 显式传 realm=intl，只处理国际版账号。
     realm_filter = str(payload.get("realm", "cn")).strip().lower()
@@ -215,14 +218,33 @@ def accounts_checkin(app, payload):
     # 只挑有个人成长体系的号：静态 API Key 与企业号都没有，签到端点对它们
     # 一律拒绝，发过去只是白烧一次上游请求。
     # 任务开关（#521）同样要遵守：停用任务参与的号不跑签到。
-    targets = ([app.POOL.get(uid)] if uid
-               else [a for a in (app.POOL.accounts if app.POOL else [])
-                     if a.realm == realm_filter
-                     and a.task_active()
-                     and not a.uses_enterprise_billing()])
-    targets = [a for a in targets if a is not None]
-    if uid and "realm" in payload and targets and targets[0].realm != realm_filter:
-        raise AccountRequestError(400, "account realm mismatch", "invalid_request_error")
+    skipped_api_key = 0
+    skipped_enterprise = 0
+    skipped_tasks_off = 0
+    realm_total = 0
+    if uid:
+        targets = [app.POOL.get(uid)]
+        targets = [a for a in targets if a is not None]
+        if "realm" in payload and targets and targets[0].realm != realm_filter:
+            raise AccountRequestError(400, "account realm mismatch", "invalid_request_error")
+    else:
+        uid_set = {str(u).strip() for u in uids if str(u).strip()} if isinstance(uids, list) and uids else None
+        pool_accounts = list(app.POOL.accounts if app.POOL else [])
+        realm_candidates = [
+            a for a in pool_accounts
+            if a.realm == realm_filter and (uid_set is None or str(a.uid) in uid_set)
+        ]
+        realm_total = len(realm_candidates)
+        targets = []
+        for a in realm_candidates:
+            if getattr(a, "is_api_key", False):
+                skipped_api_key += 1
+            elif a.uses_enterprise_billing():
+                skipped_enterprise += 1
+            elif not a.task_active():
+                skipped_tasks_off += 1
+            else:
+                targets.append(a)
     results = []
     if uid:
         for account in targets:
@@ -256,7 +278,18 @@ def accounts_checkin(app, payload):
             app.add_log_entry(f"[任务福利] 账号 [{nick}] 每日签到: {res.get('msg') if res.get('ok') else res.get('error')}",
                           level="INFO" if res.get("ok") else "WARN", tag="tasks")
             results.append({"uid": account.uid, "nickname": account.nickname, **res})
-    return {"results": results, "accounts": app.account_views()}
+    skipped_total = skipped_tasks_off + skipped_enterprise + skipped_api_key
+    return {
+        "results": results,
+        "accounts": app.account_views(),
+        "realm_total": realm_total,
+        "skipped": {
+            "tasks_off": skipped_tasks_off,
+            "enterprise": skipped_enterprise,
+            "api_key": skipped_api_key,
+            "total": skipped_total,
+        },
+    }
 
 
 def _daily_chat_retired_reply(app):
@@ -727,6 +760,20 @@ def accounts_set_all(app, payload):
             raise AccountRequestError(
                 404, "no such account: %s" % ", ".join(missing[:5]),
                 "invalid_request_error")
+        if "tasksEnabled" in payload and "enabled" not in payload:
+            raw_tasks = payload.get("tasksEnabled")
+            if not isinstance(raw_tasks, bool):
+                raise AccountRequestError(400, "tasksEnabled must be true or false",
+                                   "invalid_request_error")
+            changed = app.POOL.set_tasks_enabled_many(wanted, raw_tasks)
+            app.log("selected accounts tasks: %d %s"
+                % (len(changed),
+                   "enabled" if raw_tasks else "disabled"))
+            return {
+                "changed": len(changed),
+                "uids": changed,
+                "accounts": app.account_views(),
+            }
         raw_enabled = payload.get("enabled")
         if not isinstance(raw_enabled, bool):
             raise AccountRequestError(400, "enabled must be true or false",

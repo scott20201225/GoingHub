@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -28,6 +29,11 @@ func providerFailure(obj providerObject) int {
 		case "429", float64(429), "TM.00001041", "CREDIT_EXHAUSTED":
 			return 429
 		default:
+			raw := strings.TrimSpace(chatString(obj["error_msg"]) + " " + chatString(obj["message"]))
+			full := strings.TrimSpace(fmt.Sprint(obj[key]) + " " + raw)
+			if isCodeArtsParamErrorMessage(raw) || isCloudWAFMessage(raw) || isCloudWAFMessage(full) {
+				return 400
+			}
 			return 502
 		}
 	}

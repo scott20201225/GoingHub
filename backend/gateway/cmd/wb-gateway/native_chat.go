@@ -37,9 +37,9 @@ func translateNative(plan nativePlan, src io.Reader, emit func([]byte) error) (n
 		}
 		if plan.Stream {
 			include, ok := plan.Plan["include_usage"].(bool)
-			return streamNativeChat(model, !ok || include, src, emit)
+			return streamNativeChat(model, !ok || include, src, emit, plan.Redact)
 		}
-		return aggregateNativeChat(model, src)
+		return aggregateNativeChat(model, src, plan.Redact)
 	default:
 		return nativeResult{}, errors.New("unsupported native route")
 	}
@@ -69,7 +69,37 @@ func readChatSSE(src io.Reader, consume func(map[string]any) error) (map[string]
 	scanner.Buffer(make([]byte, 4096), maxEvent)
 	var data []byte
 	var usage map[string]any
+	var frameCredit float64
+	var hasFrameCredit bool
 	var terminalErr error
+	finishUsage := func() map[string]any {
+		if hasFrameCredit {
+			if usage == nil {
+				usage = map[string]any{}
+			}
+			if _, ok := usage["credit"]; !ok || chatNumber(usage["credit"]) < frameCredit {
+				usage["credit"] = frameCredit
+				if usage["credit_source"] == nil {
+					usage["credit_source"] = "upstream_response"
+				}
+			}
+		}
+		return usage
+	}
+	collectCredit := func(chunk map[string]any) {
+		if raw, ok := chunk["credit"]; ok && raw != nil {
+			n, ok := raw.(float64)
+			if !ok {
+				return
+			}
+			if n >= 0 && !math.IsInf(n, 0) && !math.IsNaN(n) {
+				if !hasFrameCredit || n > frameCredit {
+					frameCredit = n
+					hasFrameCredit = true
+				}
+			}
+		}
+	}
 	drained := 0
 	seen := false
 	errorEvent := false
@@ -85,7 +115,7 @@ func readChatSSE(src io.Reader, consume func(map[string]any) error) (map[string]
 				errorEvent = string(bytes.TrimSpace(value)) == "error"
 			case "data":
 				if len(data)+len(value)+1 > maxEvent {
-					return usage, errors.New("upstream SSE event too large")
+					return finishUsage(), errors.New("upstream SSE event too large")
 				}
 				data = append(data, value...)
 				data = append(data, '\n')
@@ -99,50 +129,52 @@ func readChatSSE(src io.Reader, consume func(map[string]any) error) (map[string]
 				continue
 			}
 			if bytes.Equal(payload, []byte("[DONE]")) {
-				return usage, terminalErr
+				return finishUsage(), terminalErr
 			}
 			var chunk map[string]any
 			if utf8.Valid(payload) && json.Unmarshal(payload, &chunk) == nil && chunk != nil {
 				if u := chatMap(chunk["usage"]); len(u) > 0 && chatNumber(u["total_tokens"]) >= chatNumber(usage["total_tokens"]) {
 					usage = u
 				}
+				collectCredit(chunk)
 			}
 			drained++
 			if drained >= maxErrorDrain {
-				return usage, terminalErr
+				return finishUsage(), terminalErr
 			}
 			continue
 		}
 		if errorEvent && (len(payload) == 0 || bytes.Equal(payload, []byte("[DONE]"))) {
-			return usage, errors.New("upstream SSE error")
+			return finishUsage(), errors.New("upstream SSE error")
 		}
 		if len(payload) == 0 {
 			continue
 		}
 		if bytes.Equal(payload, []byte("[DONE]")) {
 			if !seen {
-				return usage, io.ErrUnexpectedEOF
+				return finishUsage(), io.ErrUnexpectedEOF
 			}
-			return usage, nil
+			return finishUsage(), nil
 		}
 		var chunk map[string]any
 		if !utf8.Valid(payload) || json.Unmarshal(payload, &chunk) != nil || chunk == nil {
-			return usage, errors.New("invalid upstream SSE data")
+			return finishUsage(), errors.New("invalid upstream SSE data")
 		}
 		if u := chatMap(chunk["usage"]); len(u) > 0 && chatNumber(u["total_tokens"]) >= chatNumber(usage["total_tokens"]) {
 			usage = u
 		}
+		collectCredit(chunk)
 		if errorEvent || chunk["error"] != nil {
-			return usage, errors.New("upstream SSE error")
+			return finishUsage(), errors.New("upstream SSE error")
 		}
 		switch chunk["code"] {
 		case "11102", "11103", "11152", float64(11102), float64(11103), float64(11152):
-			return usage, errors.New("upstream request rejected")
+			return finishUsage(), errors.New("upstream request rejected")
 		}
 		for _, v := range chatList(chunk["choices"]) {
 			choice := chatMap(v)
 			if choice == nil {
-				return usage, errors.New("invalid upstream choice")
+				return finishUsage(), errors.New("invalid upstream choice")
 			}
 			if isErrorFinishReason(choice["finish_reason"]) {
 				reason := strings.ToLower(strings.TrimSpace(chatString(choice["finish_reason"])))
@@ -157,16 +189,16 @@ func readChatSSE(src io.Reader, consume func(map[string]any) error) (map[string]
 			continue
 		}
 		if err := consume(chunk); err != nil {
-			return usage, err
+			return finishUsage(), err
 		}
 	}
 	if terminalErr != nil {
-		return usage, terminalErr
+		return finishUsage(), terminalErr
 	}
 	if err := scanner.Err(); err != nil {
-		return usage, err
+		return finishUsage(), err
 	}
-	return usage, io.ErrUnexpectedEOF
+	return finishUsage(), io.ErrUnexpectedEOF
 }
 
 func newChatID(prefix string, size int) string {
@@ -269,7 +301,7 @@ func chatFrame(obj map[string]any) ([]byte, error) {
 
 // Match clean_chunk without suppressing meaningful reasoning or tool fragments.
 func cleanChatDelta(delta map[string]any) {
-	if chatString(chatMap(delta["function_call"])["name"]) == "" {
+	if fc := chatMap(delta["function_call"]); chatString(fc["name"]) == "" && chatString(fc["arguments"]) == "" {
 		delete(delta, "function_call")
 	}
 	if len(chatList(delta["tool_calls"])) == 0 {
@@ -479,7 +511,11 @@ func recoverPrintedCalls(content string, tools chatTools) string {
 	return strings.TrimSpace(clean.String())
 }
 
-func streamNativeChat(model string, include bool, src io.Reader, emit func([]byte) error) (nativeResult, error) {
+func streamNativeChat(model string, include bool, src io.Reader, emit func([]byte) error, redact ...*redactSession) (nativeResult, error) {
+	var rs *redactSession
+	if len(redact) > 0 {
+		rs = redact[0]
+	}
 	id := newChatID("chatcmpl-wb-", 8)
 	makeChunk := func(delta map[string]any, finish any) map[string]any {
 		return map[string]any{"id": id, "object": "chat.completion.chunk", "created": time.Now().Unix(), "model": model,
@@ -502,7 +538,7 @@ func streamNativeChat(model string, include bool, src io.Reader, emit func([]byt
 	}
 	var estimate chatTokenEstimate
 	var finish string
-	usage, err := readChatSSE(src, func(chunk map[string]any) error {
+	usage, err := readChatSSERedacted(src, rs, func(chunk map[string]any) error {
 		delete(chunk, "usage")
 		chunk["id"], chunk["model"] = id, model
 		choices := chatList(chunk["choices"])
@@ -614,13 +650,17 @@ func (tools chatTools) ordered(finish string) []any {
 	return calls
 }
 
-func aggregateNativeChat(model string, src io.Reader) (nativeResult, error) {
+func aggregateNativeChat(model string, src io.Reader, redact ...*redactSession) (nativeResult, error) {
+	var rs *redactSession
+	if len(redact) > 0 {
+		rs = redact[0]
+	}
 	start := time.Now()
 	var first float64
 	var content, reasoning strings.Builder
 	id, finish := "", "stop"
 	tools := chatTools{}
-	usage, err := readChatSSE(src, func(chunk map[string]any) error {
+	usage, err := readChatSSERedacted(src, rs, func(chunk map[string]any) error {
 		if first == 0 {
 			first = float64(time.Now().UnixNano()) / 1e9
 		}
@@ -640,7 +680,7 @@ func aggregateNativeChat(model string, src io.Reader) (nativeResult, error) {
 				}
 				tools.merge(index, tc, chatMap(tc["function"]), false)
 			}
-			if fc := chatMap(delta["function_call"]); chatString(fc["name"]) != "" {
+			if fc := chatMap(delta["function_call"]); chatString(fc["name"]) != "" || chatString(fc["arguments"]) != "" {
 				tools.merge(0, nil, fc, true)
 			}
 			if reason := chatString(choice["finish_reason"]); reason != "" {
@@ -683,6 +723,9 @@ func aggregateNativeChat(model string, src io.Reader) (nativeResult, error) {
 	body := map[string]any{"id": id, "model": model, "object": "chat.completion", "created": time.Now().Unix(),
 		"choices":    []any{map[string]any{"index": 0, "message": message, "finish_reason": finish}},
 		"elapsed_ms": time.Since(start).Milliseconds(), "first_chunk_at": first}
+	if rs.hasEntries() {
+		rs.restoreChatMessage(message)
+	}
 	if usage != nil {
 		body["usage"] = usage
 	}

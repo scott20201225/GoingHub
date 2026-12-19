@@ -51,10 +51,11 @@ func diskThirdPartySettings(realm string, cfg diskFields) (diskThirdPartyConfig,
 		}
 	} else {
 		c.maxConcurrent = 2
-		// The vendor's account-level rolling-window ceiling is ~50 successful
-		// calls per hour. Keep headroom so a burst cannot park every account
-		// with 200109; 0 disables the guard. WB_RACCOON_HOURLY_LIMIT overrides.
-		c.hourlyLimit = 40
+		// The vendor's account-level rolling-window ceiling was observed at
+		// ~50+ calls/hour in production; default 0 disables the local guard so
+		// normal accounts are not falsely throttled, while 200109/200108
+		// account-level cooldowns still park risky accounts. WB_RACCOON_HOURLY_LIMIT overrides.
+		c.hourlyLimit = 0
 		if !cfg.read("hourly_limit", &c.hourlyLimit) || c.hourlyLimit < 0 || c.hourlyLimit > 50 {
 			return c, errDiskPolicy
 		}

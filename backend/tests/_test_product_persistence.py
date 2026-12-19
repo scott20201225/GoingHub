@@ -225,15 +225,15 @@ check("uuid7 is time-ordered and version 7",
       (a7, b7))
 
 print()
-print("[6] the desktop identity matches the 5.11.7 capture")
+print("[6] the desktop identity matches the 5.12.5 capture")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
-check("X-IDE-Version is 5.11.7", d.get("X-IDE-Version") == "5.11.7",
+check("X-IDE-Version is 5.12.5", d.get("X-IDE-Version") == "5.12.5",
       d.get("X-IDE-Version"))
 check("the UA is the captured one",
-      d.get("User-Agent") == "WorkBuddy/5.11.7 workbuddy-ai/5.11.7 CLI/2.176.0",
+      d.get("User-Agent") == "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0",
       d.get("User-Agent"))
 check("X-Client-* headers present for intl desktop",
-      d.get("X-Client-Version") == "5.11.7"
+      d.get("X-Client-Version") == "5.12.5"
       and d.get("X-Client-Product") == "workbuddy-ai"
       and d.get("X-Client-Platform") in ("windows", "darwin", "linux"),
       (d.get("X-Client-Version"), d.get("X-Client-Product"), d.get("X-Client-Platform")))
@@ -254,7 +254,7 @@ check("the desktop trace keeps its old shape (no parent span, b3 in three parts)
       (d.get("X-B3-ParentSpanId"), d.get("b3")))
 check("the CN desktop keeps its own version and UA",
       wb_identity.build_identity_headers("workbuddy", "cn", "u1", "tok")["X-IDE-Version"]
-      == "5.11.3")
+      == "5.13.1")
 
 print()
 print("[6b] the CLI identity matches the official CodeBuddy CLI 2.168.2")

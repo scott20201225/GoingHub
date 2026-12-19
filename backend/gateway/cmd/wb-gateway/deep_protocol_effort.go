@@ -88,6 +88,24 @@ func protocolEffort(out protocolObject, model string) string {
 		out[key] = level
 	}
 	disabled := chatMap(out["thinking"])["type"] == "disabled"
+	if disabled {
+		if spec.mandatory {
+			delete(out, "thinking")
+			if level == "" || off {
+				level = spec.level
+				if level != "" {
+					out[key] = level
+				}
+			}
+			disabled = false
+		} else if level != "" && !off {
+			level = "none"
+			out[key] = "none"
+		}
+	} else if level == "none" && chatMap(out["thinking"])["type"] == "enabled" {
+		out["thinking"] = protocolObject{"type": "disabled"}
+		disabled = true
+	}
 	if model == "glm-5.1" {
 		if disabled {
 			delete(out, "thinking")

@@ -63,6 +63,8 @@ function gatewayActiveEngine(status){
   let data=null, dirty=false, reading=false, switching=false, submitting=false, until=0, timer=0, stale=false;
   let testing=false, managed=false, restarting=null, message='', actionError=false;
   let unresolvedMsg='', unresolvedError=false;
+  const clearDoneMsgs=new Set(['已核销未决账单并解除锁定。','已清除待核对记录。']);
+  const reviewMsgs=new Set(['正在清除待核对记录…','已清除待核对记录。','清除待核对记录失败，请检查运行日志。']);
   const upgradeReasons = new Map([
     ['ready','已通过 Go 启动检查。'],
     ['legacy','请先备份，再到用量存储将旧账本转换为 SQLite。'],
@@ -225,7 +227,8 @@ function gatewayActiveEngine(status){
     selftest.block(busy || (managed && (!data.runtime?.ok || data.runtime.panel_healthy===false)));
     el('RestartPanel').disabled=el('Reload').disabled=!managed || busy || testing || reading || !data.runtime?.ok;
     const hasUnresolved=(data?.ledger?.unresolved ?? data?.runtime?.unresolved)>0;
-    el('ClearUnresolved').disabled=busy || testing || reading || !hasUnresolved;
+    const hasReview=Number(data?.go_usage_review||0)>0;
+    el('ClearUnresolved').disabled=busy || testing || reading || !(hasUnresolved || hasReview);
     el('Rollback').disabled=busy || reading || testing || upgrade?.mode!=='go' || upgrade.locked!==false;
     el('SwitchGo').disabled=busy || reading || testing || !canUseGo();
     el('UpgradeLegacy').disabled=busy || testing;
@@ -270,11 +273,17 @@ function gatewayActiveEngine(status){
     el('Notice').hidden=!warnings.length;
     text('Notice',[...new Set(warnings)].map(tr).join('\n'));
     const hasUnresolved=unresolved>0;
-    if(!hasUnresolved && !unresolvedError && unresolvedMsg && unresolvedMsg!=='已核销未决账单并解除锁定。'){
+    const hasReview=Number(d.go_usage_review||0)>0;
+    if(hasUnresolved || hasReview){
+      if(clearDoneMsgs.has(unresolvedMsg)) unresolvedMsg='';
+    }else if(!unresolvedError && unresolvedMsg && !clearDoneMsgs.has(unresolvedMsg)){
       unresolvedMsg='';
     }
-    el('UnresolvedBar').hidden=!hasUnresolved && !unresolvedMsg;
-    text('UnresolvedStatus',tr(unresolvedMsg || (hasUnresolved?'存在未决账单时请先核对账本与最近请求，确认后可解除暂停锁。':'')));
+    el('UnresolvedBar').hidden=!hasUnresolved && !hasReview && !unresolvedMsg;
+    const reviewOnly=!hasUnresolved && (hasReview || reviewMsgs.has(unresolvedMsg));
+    text('ClearUnresolved',tr(reviewOnly?'清除待核对记录':'核销未决账单并解锁'));
+    const defaultUnresolvedText=hasUnresolved?'存在未决账单时请先核对账本与最近请求，确认后可解除暂停锁。':hasReview?'存在用量待核对记录，核对最近请求后可一键清除以释放预留额度。':'';
+    text('UnresolvedStatus',tr(unresolvedMsg || defaultUnresolvedText));
     el('UnresolvedStatus').dataset.warn=(unresolvedError || hasUnresolved)?'1':'0';
     const state=!rt.ok?'连接异常':blocked?(managed && !unresolved?'请求已暂停':'结算异常'):
       managed && rt.panel_healthy===false?'面板异常':'运行中';
@@ -403,11 +412,13 @@ function gatewayActiveEngine(status){
   el('Reload').onclick=()=>manage(false);
   el('ClearUnresolved').onclick=async ()=>{
     if(submitting || testing || reading || el('ClearUnresolved').disabled) return;
-    if(!confirm(tr('确定核销未决账单并恢复 Go 原生请求？请先确认账本与最近请求。'))) return;
+    const hasUnresolved=(data?.ledger?.unresolved ?? data?.runtime?.unresolved)>0;
+    const reviewOnly=!hasUnresolved && Number(data?.go_usage_review||0)>0;
+    if(!confirm(tr(reviewOnly?'确定清除用量待核对记录并释放预留额度？请先核对最近请求。':'确定核销未决账单并恢复 Go 原生请求？请先确认账本与最近请求。'))) return;
     submitting=true;
     clearTimeout(timer);
     unresolvedError=false;
-    unresolvedMsg='正在核销未决账单…';
+    unresolvedMsg=reviewOnly?'正在清除待核对记录…':'正在核销未决账单…';
     text('UnresolvedStatus',tr(unresolvedMsg));
     el('UnresolvedStatus').dataset.warn='0';
     controls();
@@ -415,10 +426,10 @@ function gatewayActiveEngine(status){
       const result=await postJSON('/settings/gateway/clear-unresolved',{});
       if(!result?.ok) throw new Error('clear failed');
       unresolvedError=false;
-      unresolvedMsg='已核销未决账单并解除锁定。';
+      unresolvedMsg=reviewOnly?'已清除待核对记录。':'已核销未决账单并解除锁定。';
     }catch{
       unresolvedError=true;
-      unresolvedMsg='核销未决账单失败，请检查运行日志。';
+      unresolvedMsg=reviewOnly?'清除待核对记录失败，请检查运行日志。':'核销未决账单失败，请检查运行日志。';
     }finally{
       submitting=false;
       controls();
@@ -663,6 +674,7 @@ function gatewayActiveEngine(status){
     if(!row) return '—';
     return row[lang==='en' ? 2 : lang==='zh-Hant' ? 1 : 0];
   };
+  review.textContent = t('review');
 
   const endpoint = '/settings/gateway/onboarding';
   const stepSelect = el('StepSelect');
@@ -967,6 +979,8 @@ function gatewayActiveEngine(status){
     snap = nextSnap;
     const lockHidden = !snap || (snap.locked && !snap.wizard && snap.storage !== 'jsonl');
     review.hidden = !PANEL_READY || lockHidden;
+    review.textContent = t('review');
+    review.disabled = busy;
     if(!snap) return;
 
     const wiz = snap.wizard;

@@ -51,6 +51,26 @@ func (p *Pool) RetryAfter(uid, model string, delay time.Duration) {
 	}
 }
 
+// HoldUntil applies an upstream-provided absolute model reset deadline. Unlike
+// a retry-after duration this is not clamped or extended: it is the quota
+// window boundary, and callers persist it in the cooldown snapshot.
+func (p *Pool) HoldUntil(uid, model string, until time.Time) {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if uid == "" || model == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !until.After(p.now()) {
+		return
+	}
+	target := scope{uid, model}
+	if until.After(p.cooldown[target]) {
+		p.cooldown[target] = until
+		p.notifyLocked()
+	}
+}
+
 // CooldownAccount places all models for uid on hold after an account-wide limit
 // signal (such as Raccoon's [200109] risk control).
 func (p *Pool) CooldownAccount(uid string, delay time.Duration) {

@@ -16,6 +16,7 @@ type routingPolicy struct {
 	RealmFallbackEnabled  bool                         `json:"realm_fallback_enabled"`
 	RealmFallbackKeyRealm string                       `json:"realm_fallback_key_realm"`
 	RemainingPriority     bool                         `json:"remaining_priority_enabled"`
+	ExpiringTodayFirst    bool                         `json:"expiring_today_first"`
 }
 
 func diskRouting(m diskFields, p *deepPolicy) bool {
@@ -25,7 +26,8 @@ func diskRouting(m diskFields, p *deepPolicy) bool {
 		!m.read("realm_fallback_enabled", &q.RealmFallbackEnabled) ||
 		!m.read("realm_fallback_chain", &q.RealmFallbackChain) ||
 		!m.read("realm_fallback_key_realm", &q.RealmFallbackKeyRealm) ||
-		!m.read("remaining_priority_enabled", &q.RemainingPriority) {
+		!m.read("remaining_priority_enabled", &q.RemainingPriority) ||
+		!m.read("expiring_today_first", &q.ExpiringTodayFirst) {
 		return false
 	}
 	if !m.read("realm_priority", &q.RealmPriority) {

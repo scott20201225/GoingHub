@@ -16,8 +16,8 @@ assert.ok(/col\.acct-col-reserve\{width:60px\}/.test(html),
   '桌面 colgroup 应为保留积分列设定基础宽度');
 assert.ok(/@media \(min-width:1280px\)[\s\S]*?col\.acct-col-reserve\{width:6%\}/.test(html),
   '保留积分列应参与宽屏比例分配');
-assert.ok(/@media \(max-width:640px\)[\s\S]*?table\.account-cards td:nth-child\(9\)::before\{content:'保留积分'/.test(html),
-  '窄屏卡片应给第 9 列保留积分加上前缀标签');
+assert.ok(/@media \(max-width:640px\)[\s\S]*?table\.account-cards td:nth-child\(10\)::before\{content:'保留积分'/.test(html),
+  '窄屏卡片应给第 10 列保留积分加上前缀标签');
 assert.ok(/<th style="text-align:center" title="[^"]*">保留积分<\/th>/.test(html),
   '账号表应有「保留积分」表头');
 assert.ok(/const RESERVE_OVERRIDE_TIP = /.test(script), '应定义 RESERVE_OVERRIDE_TIP');

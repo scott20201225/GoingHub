@@ -42,14 +42,18 @@ func (g *gateway) serveCompat(w http.ResponseWriter, r *http.Request) bool {
 	if !p.current() && g.panel != nil && g.panel.watcher.reload(time.Now()) {
 		p = d.policy.Load()
 	}
-	if !p.current() || d.blocked.Load() {
+	if !p.current() {
 		return reject(503, "Go policy or ledger unavailable")
 	}
 	if p.denied(r.RemoteAddr) {
 		return reject(403, "access denied")
 	}
-	if deepSecret(r) == "" {
+	secret := deepSecret(r)
+	if secret == "" {
 		return reject(401, "missing API key")
+	}
+	if !p.validSecret(secret) {
+		return reject(401, "invalid API key")
 	}
 	if r.Method != http.MethodPost {
 		return reject(405, "method not supported")
@@ -76,6 +80,13 @@ func (g *gateway) serveCompat(w http.ResponseWriter, r *http.Request) bool {
 	var body protocolObject
 	if json.Unmarshal(raw, &body) != nil || strings.TrimSpace(chatString(body["model"])) == "" {
 		return reject(400, "invalid JSON or missing model")
+	}
+	if d.blocked.Load() {
+		reqModel := strings.TrimSpace(chatString(body["model"]))
+		if !requestFreeModel(p, r, secret, reqModel, true) {
+			w.Header().Set("Retry-After", "5")
+			return reject(503, "Go policy or ledger unavailable")
+		}
 	}
 	if _, ok := body["stream"].(bool); body["stream"] != nil && !ok {
 		return reject(400, "invalid stream")
@@ -110,11 +121,17 @@ func compatJSON(w http.ResponseWriter, v any) {
 func (g *gateway) compatCount(w http.ResponseWriter, r *http.Request, p *deepPolicy, body protocolObject) {
 	d := g.deep
 	requested := strings.TrimSpace(chatString(body["model"]))
-	realm := r.Header.Get("X-Realm")
-	if realm == "" {
-		realm = r.URL.Query().Get("realm")
-	}
+	realm := requestRealm(r)
 	candidates := routeCandidates(p, p.Config, deepSecret(r), requested, realm)
+	if d.blocked.Load() {
+		filtered := candidates[:0]
+		for _, cand := range candidates {
+			if isFreeModelPolicyRealm(p, routeModel(p, requested, cand), cand) {
+				filtered = append(filtered, cand)
+			}
+		}
+		candidates = filtered
+	}
 	if len(candidates) == 0 {
 		nativeError(streamWriter{w}, "messages", 403, false, "admission denied")
 		return
@@ -125,7 +142,7 @@ func (g *gateway) compatCount(w http.ResponseWriter, r *http.Request, p *deepPol
 	load := func() (dispatch.Config, dispatch.Input, error) {
 		cfg := p.Config
 		cfg.Accounts = nil
-		if d.policy.Load() != p || !p.current() || d.blocked.Load() {
+		if d.policy.Load() != p || !p.current() || (d.blocked.Load() && !isFreeModelPolicyRealm(p, model, candidates[0])) {
 			return cfg, in, errors.New("policy changed")
 		}
 		for _, a := range p.Accounts {
@@ -225,6 +242,9 @@ func (c *compatCapture) WriteHeader(code int) {
 func (c *compatCapture) result(w http.ResponseWriter, kind string) protocolObject {
 	if c.status >= 400 {
 		w.Header().Set("Content-Type", c.Header().Get("Content-Type"))
+		if retryAfter := c.Header().Get("Retry-After"); retryAfter != "" {
+			w.Header().Set("Retry-After", retryAfter)
+		}
 		w.WriteHeader(c.status)
 		_, _ = w.Write(c.Bytes())
 		return nil

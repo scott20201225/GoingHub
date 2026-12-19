@@ -71,7 +71,7 @@ def initialize(runtime):
     # reads rows that arrived since the last scan.
     # ---------------------------------------------------------------------------
     app._daily_usage = {"day": "", "totals": None, "credits": None, "models": None,
-                    "keytokens": None,
+                    "keytokens": None, "requests": None, "ok_tokens": None, "cached": None,
                     "offset": 0, "at": 0.0,
                     # See _scan_daily_usage's caller: (size, dev, inode) of the log
                     # the cached offset was taken against, plus the 64 bytes just
@@ -930,6 +930,9 @@ def _daily_state_copy(source):
         # key 维度的同日用量（API Key 日限量用）。与 uid 视图是同一批行的
         # 两种折叠方式，多这一项不增加任何 I/O。
         "keytokens": dict(source.get("keytokens") or {}),
+        "requests": dict(source.get("requests") or {}),
+        "ok_tokens": dict(source.get("ok_tokens") or {}),
+        "cached": dict(source.get("cached") or {}),
     }
 
 
@@ -964,6 +967,16 @@ def _scan_daily_usage(offset, state):
         if mid:
             per = state["models"].setdefault(uid, {})
             per[mid] = per.get(mid, 0) + tokens
+        if not row.get("error"):
+            n = int(row.get("_agg_count") or 1)
+            requests = state.setdefault("requests", {})
+            requests[uid] = requests.get(uid, 0) + n
+            ok_tokens = state.setdefault("ok_tokens", {})
+            ok_tokens[uid] = ok_tokens.get(uid, 0) + tokens
+            cached = row.get("cached_tokens") or 0
+            if cached:
+                cached_map = state.setdefault("cached", {})
+                cached_map[uid] = cached_map.get(uid, 0) + cached
 
     offset, error = app._scan_usage_from(
         offset, fold, skip_raw=lambda raw: app._line_outside_window_bytes(raw, midnight, None),
@@ -993,7 +1006,8 @@ def daily_usage_stats(ttl=None):
         if c["day"] == day and c["totals"] is not None:
             state = app._daily_state_copy(c)
         else:
-            state = {"tokens": {}, "credits": {}, "models": {}, "keytokens": {}}
+            state = {"tokens": {}, "credits": {}, "models": {}, "keytokens": {},
+                     "requests": {}, "ok_tokens": {}, "cached": {}}
         offset = int(c["offset"] or 0)
         log_key = app._usage_log_key(app.USAGE_LOG)
         pruned_stamp = wb_usage_io.pruned_stamp(app.USAGE_LOG)
@@ -1003,7 +1017,8 @@ def daily_usage_stats(ttl=None):
                 and c.get("tail") is not None
                 and app._log_offset_holds(c["key"], log_key, offset)
                 and app._log_tail_signature(offset, app.USAGE_LOG) == c["tail"])):
-            state = {"tokens": {}, "credits": {}, "models": {}, "keytokens": {}}
+            state = {"tokens": {}, "credits": {}, "models": {}, "keytokens": {},
+                     "requests": {}, "ok_tokens": {}, "cached": {}}
             offset = 0
             state["_skip_pruned"] = False
         else:
@@ -1013,6 +1028,7 @@ def daily_usage_stats(ttl=None):
         except Exception as exc:
             app.log("daily token scan failed: %s" % exc)
             app._daily_usage.update({"day": day, "totals": None, "offset": 0,
+                                 "requests": None, "ok_tokens": None, "cached": None,
                                  "key": None, "tail": None,
                                  "pruned_stamp": None, "pruned_loaded": False,
                                  "at": time.time()})
@@ -1024,6 +1040,9 @@ def daily_usage_stats(ttl=None):
                              "credits": state["credits"],
                              "models": state["models"],
                              "keytokens": state["keytokens"],
+                             "requests": state["requests"],
+                             "ok_tokens": state["ok_tokens"],
+                             "cached": state["cached"],
                              "offset": offset,
                              "key": app._usage_log_key(app.USAGE_LOG),
                              "tail": app._log_tail_signature(offset, app.USAGE_LOG),
@@ -1043,6 +1062,24 @@ def daily_tokens_by_account(ttl=None):
     if stats is None:
         return None
     return stats["tokens"]
+
+
+def usage_today_by_account(ttl=None):
+    """uid -> {requests, total_tokens, cached_tokens} since local midnight."""
+    stats = app.daily_usage_stats(ttl=ttl)
+    if stats is None:
+        return {}
+    reqs = stats.get("requests") or {}
+    toks = stats.get("ok_tokens") or {}
+    cached = stats.get("cached") or {}
+    out = {}
+    for uid in set(reqs) | set(toks) | set(cached):
+        r = int(reqs.get(uid) or 0)
+        t = int(toks.get(uid) or 0)
+        c = int(cached.get(uid) or 0)
+        if r or t or c:
+            out[uid] = {"requests": r, "total_tokens": t, "cached_tokens": c}
+    return out
 
 
 def seconds_until_local_midnight():

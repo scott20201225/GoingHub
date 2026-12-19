@@ -270,6 +270,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     last_403_detail = ""
     transient_hits = 0
     degraded_retried = False
+    param_invalid_retried = False
     # 一次请求里因为 11140 换过的号数：默认 0，即第一个号被限制就停手。
     restricted_rotations = 0
     # 本机断网的次数：这一轮里只要出现过，最终报错就按「网络不可用」报，不按
@@ -818,6 +819,32 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                                    wb_rescue.RESCUE_STAGE_LABELS.get(rescue_stage, ""),
                                    account.uid[:8]))
                             continue
+                    detail_400_low = detail_400.lower()
+                    if (not param_invalid_retried
+                            and (str(app.upstream_error_code(detail_400) or "") == "11133"
+                                 or "model_param_invalid" in detail_400_low)):
+                        param_invalid_retried = True
+                        tried.discard(account.uid)
+                        if pinned is None and pool_account(account.uid) is not None:
+                            refresh_uid = account.uid
+                        attempt -= 1
+                        app.log("upstream 400 (11133) -> retrying once on same account %s (preserve prefix cache)"
+                                % account.uid[:8])
+                        if slot_held is not None:
+                            app.account_slot_release(slot_held)
+                            slot_held = None
+                        wait = float(getattr(app, "PARAM_INVALID_RETRY_WAIT", 0.5))
+                        if wait > 0:
+                            time.sleep(wait)
+                        continue
+                    if any(tok in detail_400_low for tok in (
+                            "insufficient balance", "insufficient credits",
+                            "insufficient_quota", "余额不足", "积分不足")):
+                        account.note_balance_cooled(detail_400[:240])
+                        app.log("account %s: HTTP 400 insufficient balance -> cooling and rotating"
+                                % account.uid[:8])
+                        last_error = exc
+                        continue
                     # A 400 is passed through unchanged. `11158` (model not allowed
                     # for this user type) used to be recorded here for the model
                     # catalogue label; the tier map from `/v3/config` now drives

@@ -48,6 +48,9 @@ func diskSchedule(m diskFields, p *deepPolicy) {
 			continue
 		}
 		a.Schedule = creditSchedule(info.Credits, now, value("expiring_window_days", a.Realm, 7), value("expiring_share_cap", a.Realm, 70), p.RemainingPriority)
+		if p.ExpiringTodayFirst && a.Schedule.TodayUntil > now.Unix() {
+			a.Schedule.TodayFirst = true
+		}
 	}
 }
 
@@ -86,9 +89,11 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 		}
 	}
 	if days <= 0 {
-		return s
+		// Still compute TodayUntil even when expiring_window_days is 0.
+		days = 0
 	}
-	window := min(days, 30) * 86400
+	endOfToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
+	window := min(max(days, 0), 30) * 86400
 	var risk, soonest float64
 	for _, pkg := range c.Packages {
 		if pkg.Expired || pkg.Perpetual || pkg.Code == "enterprise" || pkg.Status != 0 || pkg.Remain <= 0 {
@@ -116,7 +121,13 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 			end = time.Unix(int64(base+*pkg.Days*86400), 0)
 		}
 		left := end.Sub(now).Seconds()
-		if left <= 0 || left > window {
+		if left <= 0 {
+			continue
+		}
+		if !end.After(endOfToday) && (s.TodayUntil == 0 || end.Unix() < s.TodayUntil) {
+			s.TodayUntil = end.Unix()
+		}
+		if window <= 0 || left > window {
 			continue
 		}
 		risk += pkg.Remain * math.Sqrt(window/max(60, left))

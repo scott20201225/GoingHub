@@ -1,12 +1,139 @@
 """ModelRoutes mixin for the public gateway. See wb_proxy for runtime composition."""
 
 import os
+import re
 
 import wb_codearts
 import wb_modelsdev
 import wb_raccoon
 import wb_settings
 import wb_tiers
+
+
+_CODEX_EFFORT_DESCS = {
+    "none": "Disable extended reasoning.",
+    "minimal": "Minimal reasoning for fastest responses.",
+    "low": "Light reasoning for simple tasks.",
+    "medium": "Balanced reasoning depth.",
+    "high": "Deep reasoning for complex problems.",
+    "xhigh": "Maximum reasoning depth for the hardest tasks.",
+    "max": "Maximum reasoning depth.",
+}
+_CODEX_UNIVERSAL_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh"}
+_CODEX_MEDIA_MODES = {
+    "image_generation", "video_generation", "audio_transcription",
+    "text_to_speech", "embeddings",
+}
+_SEMVER_RE = re.compile(r"^\s*v?(\d+)\.(\d+)(?:\.(\d+))?")
+
+
+def _parse_semver(raw):
+    if not raw:
+        return None
+    m = _SEMVER_RE.match(str(raw))
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def _is_codex_media_model(entry):
+    if not isinstance(entry, dict):
+        return True
+    mode = str(entry.get("mode") or entry.get("type") or "").strip().lower()
+    if mode in _CODEX_MEDIA_MODES:
+        return True
+    caps = entry.get("capabilities")
+    if isinstance(caps, dict):
+        for flag in ("image_generation", "video_generation", "audio_transcription", "text_to_speech"):
+            if caps.get(flag) is True and not caps.get("chat", False):
+                return True
+    return False
+
+
+def _codex_input_modalities(entry):
+    mods = entry.get("input_modalities")
+    if isinstance(mods, (list, tuple)):
+        if any(str(x).strip().lower() == "image" for x in mods):
+            return ["text", "image"]
+    if any(bool(entry.get(k)) for k in ("supports_vision", "supports_images", "vision", "multimodal")):
+        return ["text", "image"]
+    return ["text"]
+
+
+def build_codex_models_payload(models_list, client_version=""):
+    """Project /v1/models entries into Codex CLI's GET /codex/models format."""
+    ver = _parse_semver(client_version)
+    allow_custom_efforts = ver is not None and ver >= (0, 138, 0)
+    out = []
+    for item in models_list or []:
+        if not isinstance(item, dict) or _is_codex_media_model(item):
+            continue
+        slug = str(item.get("id") or "").strip()
+        if not slug:
+            continue
+        display_name = str(item.get("name") or "").strip() or slug
+        raw_efforts = item.get("reasoning_efforts")
+        if not raw_efforts and item.get("reasoning_fixed_effort"):
+            raw_efforts = [item.get("reasoning_fixed_effort")]
+        levels = []
+        seen_levels = set()
+        for raw in raw_efforts or []:
+            lvl = str(raw or "").strip().lower()
+            if not lvl:
+                continue
+            if not allow_custom_efforts:
+                if lvl in ("off", "disabled"):
+                    lvl = "none"
+                if lvl not in _CODEX_UNIVERSAL_EFFORTS:
+                    continue
+            if lvl in seen_levels:
+                continue
+            seen_levels.add(lvl)
+            desc = _CODEX_EFFORT_DESCS.get(lvl, "Reasoning effort level: %s." % lvl)
+            levels.append({"effort": lvl, "description": desc})
+        entry = {
+            "slug": slug,
+            "display_name": display_name,
+            "supported_reasoning_levels": levels,
+            "shell_type": "shell_command",
+            "visibility": "list",
+            "supported_in_api": True,
+            "priority": len(out),
+            "support_verbosity": False,
+            "truncation_policy": {"mode": "tokens", "limit": 10000},
+            "experimental_supported_tools": [],
+            "input_modalities": _codex_input_modalities(item),
+            "base_instructions": "Help the user with their coding tasks.",
+            "supports_reasoning_summaries": False,
+            "supports_parallel_tool_calls": False,
+        }
+        description = str(
+            item.get("description_en")
+            or item.get("description")
+            or item.get("description_zh")
+            or ""
+        ).strip()
+        if description:
+            entry["description"] = description
+        default_lvl = str(
+            item.get("default_reasoning_effort")
+            or item.get("reasoning_default_effort")
+            or item.get("reasoning_fixed_effort")
+            or ""
+        ).strip().lower()
+        if default_lvl and not allow_custom_efforts and default_lvl in ("off", "disabled"):
+            default_lvl = "none"
+        if default_lvl and default_lvl in seen_levels:
+            entry["default_reasoning_level"] = default_lvl
+        ctx = item.get("context_length")
+        try:
+            ctx_int = int(ctx) if ctx is not None else 0
+        except (TypeError, ValueError):
+            ctx_int = 0
+        if ctx_int > 0:
+            entry["context_window"] = ctx_int
+        out.append(entry)
+    return {"models": out}
 
 
 def initialize(runtime):
@@ -79,6 +206,119 @@ def _all_models_payload(key_entry=None):
 
 
 
+def _collect_v1_models_payload(handler):
+    """Build (status, payload, error_msg) for /v1/models and /codex/models."""
+    requested = handler._request_realm()
+    pinned = app.pinned_account() if hasattr(app, "pinned_account") else None
+    # Match the Go catalog for an unbound key when cross-realm routing is on.
+    merge = requested == "all"
+    if requested is None and pinned is None:
+        override = os.environ.get("WB_GO_AUTO_ROUTE")
+        merge = (override == "1" if override is not None else
+                 wb_settings.go_options(app.ACCOUNTS_DIR)["go_auto_route"])
+    if merge and pinned is None:
+        return 200, _all_models_payload(handler.key_entry), None
+    req_realm = app.CURRENT_REALM if requested in (None, "all") else requested
+    if req_realm == "codearts":
+        cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
+        if not wb_codearts.configured_config(cfg):
+            return 503, None, "CodeArts 出口未启用：请到设置页填写 Base URL 和 API Key。"
+        try:
+            data = wb_codearts.model_entries(cfg)
+        except (wb_codearts.CodeArtsAuthError, wb_codearts.CodeArtsError) as exc:
+            return 502, None, str(exc)
+        if wb_settings.filter_models_by_key(app.ACCOUNTS_DIR) and handler.key_entry:
+            data = [m for m in data
+                    if wb_settings.key_allows_model(handler.key_entry, m.get("id"))]
+        return 200, {
+            "object": "list",
+            "data": data,
+            "realm": "codearts",
+            "catalog": wb_codearts.models_meta(cfg),
+        }, None
+    if req_realm == "raccoon":
+        cfg = wb_raccoon.load_config(app.ACCOUNTS_DIR)
+        if not wb_raccoon.configured_config(cfg):
+            return 503, None, "小浣熊出口未启用：请到设置页打开「启用小浣熊出口」。"
+        try:
+            data = wb_raccoon.model_entries(cfg)
+        except (wb_raccoon.RaccoonAuthError, wb_raccoon.RaccoonError) as exc:
+            return 502, None, str(exc)
+        try:
+            unified = wb_settings.effective_unified_models(app.ACCOUNTS_DIR)
+        except Exception:
+            unified = {}
+        if unified:
+            data = app.advertise_unified_models(data, unified, "raccoon")
+        if wb_settings.filter_models_by_key(app.ACCOUNTS_DIR) and handler.key_entry:
+            data = [m for m in data
+                    if wb_settings.key_allows_model(handler.key_entry, m.get("id"))]
+        return 200, {
+            "object": "list",
+            "data": data,
+            "realm": "raccoon",
+            "catalog": wb_raccoon.models_meta(cfg),
+        }, None
+    try:
+        entries = app.fetch_models(realm=req_realm)
+    except Exception as exc:
+        return 502, None, str(exc)
+    try:
+        wb_modelsdev.refresh_async(app.ACCOUNTS_DIR, log=app.log)
+    except Exception:
+        pass
+    data = [app.model_entry(mid, meta, req_realm) for mid, meta in entries]
+    try:
+        import wb_webgateway
+
+        if wb_settings.web_gateway(app.ACCOUNTS_DIR).get("enabled"):
+            data.extend(wb_webgateway.web_model_entries())
+    except Exception:
+        pass
+    try:
+        aliases = wb_settings.effective_model_aliases(app.ACCOUNTS_DIR)
+    except Exception:
+        aliases = {}
+    pinned = app.pinned_account()
+    if pinned is not None:
+        data = [m for m in data if not pinned.model_disabled(m.get("id"))]
+    if wb_settings.filter_models_by_key(app.ACCOUNTS_DIR) and handler.key_entry:
+        allowed_targets = {
+            target for alias, target in aliases.items()
+            if wb_settings.key_allows_model(handler.key_entry, alias)
+        }
+        data = [m for m in data
+                if wb_settings.key_allows_model(handler.key_entry, m.get("id"))
+                or m.get("id") in allowed_targets]
+    if wb_settings.models_only_available(app.ACCOUNTS_DIR):
+        data = [m for m in data
+                if app.models_available_for(m.get("id"),
+                                            req_realm or app.CURRENT_REALM)]
+    label_realm = req_realm or app.CURRENT_REALM
+    gate_at = wb_tiers.ingested_at(label_realm)
+    for m in data:
+        if wb_tiers.requires_pro(m.get("id"), label_realm):
+            m["entitlement"] = {
+                "source": "catalog",
+                "required": "standard",
+                "at": gate_at,
+            }
+    data = app.alias_model_entries(data, aliases)
+    try:
+        unified = wb_settings.effective_unified_models(app.ACCOUNTS_DIR)
+    except Exception:
+        unified = {}
+    if unified:
+        data = app.advertise_unified_models(
+            data, unified, req_realm or app.CURRENT_REALM)
+    payload = {"object": "list", "data": data,
+               "realm": req_realm or app.CURRENT_REALM}
+    meta = app.catalog_meta(req_realm)
+    if meta:
+        payload["catalog"] = meta
+    return 200, payload, None
+
+
 class ModelRoutes:
     def _get_codearts_models(self):
         """CodeArts 出口的模型目录：实时拉 codearts2api，失败回退缓存。"""
@@ -137,110 +377,23 @@ class ModelRoutes:
     def _get_v1_models(self):
         if not self._authorized():
             return
-        requested = self._request_realm()
-        pinned = app.pinned_account() if hasattr(app, "pinned_account") else None
-        # Match the Go catalog for an unbound key when cross-realm routing is on.
-        merge = requested == "all"
-        if requested is None and pinned is None:
-            override = os.environ.get("WB_GO_AUTO_ROUTE")
-            merge = (override == "1" if override is not None else
-                     wb_settings.go_options(app.ACCOUNTS_DIR)["go_auto_route"])
-        if merge and pinned is None:
-            return self._json(200, _all_models_payload(self.key_entry))
-        req_realm = app.CURRENT_REALM if requested in (None, "all") else requested
-        if req_realm == "codearts":
-            return self._get_codearts_models()
-        if req_realm == "raccoon":
-            return self._get_raccoon_models()
-        try:
-            entries = app.fetch_models(realm=req_realm)
-        except Exception as exc:
-            return self._error(502, str(exc))
-        # Level 4 is best effort: warm the local cache in the background at
-        # most once per cooldown; offline deployments just keep the fallback.
-        try:
-            wb_modelsdev.refresh_async(app.ACCOUNTS_DIR, log=app.log)
-        except Exception:
-            pass
-        data = [app.model_entry(mid, meta, req_realm) for mid, meta in entries]
-        try:
-            # web 网关开启时，把三个伪模型（wb-search / wb-fetch /
-            # wb-search-fetch）一起列出来，客户端才能在下拉框里选到。
-            import wb_webgateway
+        status, payload, err = _collect_v1_models_payload(self)
+        if err is not None:
+            return self._error(status, err, "invalid_request_error" if status == 503 else None)
+        return self._json(status, payload)
 
-            if wb_settings.web_gateway(app.ACCOUNTS_DIR).get("enabled"):
-                data.extend(wb_webgateway.web_model_entries())
-        except Exception:
-            pass
-        try:
-            # 别名开关关着时 effective_model_aliases() 返回空表：别名既不进
-            # 清单也不改写请求，原模型名照旧可用。
-            aliases = wb_settings.effective_model_aliases(app.ACCOUNTS_DIR)
-        except Exception:
-            aliases = {}
-        pinned = app.pinned_account()
-        if pinned is not None:
-            # 定址路由宣告的是「这个账号实际能接的模型」：该账号禁用的模型
-            # 不出现在清单里，客户端按账号拆 provider 时才不会选到必失败的项。
-            data = [m for m in data if not pinned.model_disabled(m.get("id"))]
-        # 可选：清单只宣告当前 Key 能用的模型。默认关闭时保持原来的全量
-        # 目录语义；打开后，配了模型限制的 Key 不会再看到会被本地 400 拒掉
-        # 的项，自动发现型客户端也就不会选到必失败的模型。
-        if wb_settings.filter_models_by_key(app.ACCOUNTS_DIR) and self.key_entry:
-            # An alias is a client-facing name, so a key restricted to that
-            # alias must keep the alias's target in the list: the alias entry
-            # appended below is a copy of it. Dropping the target here would
-            # make the alias disappear too, and the client would be told it
-            # has no model although calling the alias works.
-            allowed_targets = {
-                target for alias, target in aliases.items()
-                if wb_settings.key_allows_model(self.key_entry, alias)
-            }
-            data = [m for m in data
-                    if wb_settings.key_allows_model(self.key_entry, m.get("id"))
-                    or m.get("id") in allowed_targets]
-        # 可选：清单只宣告当前账号池里至少有一个账号能服务的模型。默认关闭
-        # 保持全量目录；PRO ONLY 模型只有在池里有付费账号时才列出。
-        if wb_settings.models_only_available(app.ACCOUNTS_DIR):
-            data = [m for m in data
-                    if app.models_available_for(m.get("id"),
-                                            req_realm or app.CURRENT_REALM)]
-        # #505: 单向标注——只说「免费账号不可用」，从不宣称可用。数据源就是
-        # 调度器拦人用的那份 tier map（上游目录的 `modelTiers`），所以标注与
-        # 实际拦截不可能互相矛盾：被门控的模型在本地就被拒，请求根本发不到
-        # 上游——这也是「撞到 11158 才写标」那条旧通道后来一直空着的原因。
-        # 没有标注 = 未知，不等于可用。
-        label_realm = req_realm or app.CURRENT_REALM
-        gate_at = wb_tiers.ingested_at(label_realm)
-        for m in data:
-            if wb_tiers.requires_pro(m.get("id"), label_realm):
-                m["entitlement"] = {
-                    "source": "catalog",
-                    "required": "standard",
-                    "at": gate_at,
-                }
-        # Operator aliases are advertised next to their target (see
-        # alias_model_entries): clients that discover the catalogue must be
-        # able to see the name they are expected to send.
-        data = app.alias_model_entries(data, aliases)
-        # Advertise unified names next to their per-exit target, the same way
-        # operator aliases are advertised: a client that discovers the
-        # catalogue must see the single name it is expected to send.
-        try:
-            unified = wb_settings.effective_unified_models(app.ACCOUNTS_DIR)
-        except Exception:
-            unified = {}
-        if unified:
-            data = app.advertise_unified_models(
-                data, unified, req_realm or app.CURRENT_REALM)
-        payload = {"object": "list", "data": data,
-                   "realm": req_realm or app.CURRENT_REALM}
-        # 来源说明（面板展示用）：这批清单是上游 API 实时取的，还是读的
-        # 本机桌面缓存文件/内置快照，以及各自的时间戳。
-        meta = app.catalog_meta(req_realm)
-        if meta:
-            payload["catalog"] = meta
-        return self._json(200, payload)
+    def _get_codex_models(self, query):
+        if not self._authorized():
+            return
+        status, payload, err = _collect_v1_models_payload(self)
+        if err is not None:
+            return self._error(status, err, "invalid_request_error" if status == 503 else None)
+        client_version = ""
+        if isinstance(query, dict):
+            vals = query.get("client_version") or []
+            if vals:
+                client_version = str(vals[0] or "")
+        return self._json(200, build_codex_models_payload(payload.get("data") or [], client_version))
 
     def _get_v1_balance_summary(self):
         if not self._authorized():

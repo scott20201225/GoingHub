@@ -2,8 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -74,13 +78,85 @@ func TestRaccoonRequestHeadersCompleteFingerprint(t *testing.T) {
 	}
 }
 
+func TestCodeArtsParityHelpers(t *testing.T) {
+	if !isCloudWAFMessage(`{"error_code":"InferHub.MaaS.003002002.502","error_msg":"请求被 CloudWAF 访问被拦截"}`) {
+		t.Fatal("expected CloudWAF message detected")
+	}
+	if isCloudWAFMessage(`{"error_code":"InferHub.MaaS.003002002.502","error_msg":"upstream unavailable"}`) {
+		t.Fatal("non-WAF 502 must not match")
+	}
+	for _, msg := range []string{
+		"InferHub.001001014 invalid",
+		"InferHub.001001017 length over limit",
+		"InferHub.001001028 top_p cannot be zero",
+		"tool type is invalid",
+	} {
+		if !isCodeArtsParamErrorMessage(msg) {
+			t.Fatalf("expected param error for %q", msg)
+		}
+	}
+	if isCodeArtsParamErrorMessage("InferHub.MaaS.003002002.502 cloudwaf") {
+		t.Fatal("WAF block must not be classified as param error")
+	}
+	if got := canonicalCodeArtsModel("glm-5.2", nil); got != "GLM-5.2" {
+		t.Fatalf("canonical model = %q", got)
+	}
+	if got := canonicalCodeArtsModel("custom-id", []string{"Custom-ID"}); got != "Custom-ID" {
+		t.Fatalf("account model canonical = %q", got)
+	}
+	payload := providerObject{"max_tokens": float64(99999)}
+	clampCodeArtsMaxTokens(payload, map[string]any{"maxOutputTokens": float64(8192)})
+	if payload["max_tokens"] != float64(8192) {
+		t.Fatalf("clamped max_tokens = %v", payload["max_tokens"])
+	}
+}
+
+func TestProviderFailureWAFAndParamStatus(t *testing.T) {
+	if st := providerFailure(providerObject{"error_code": "InferHub.MaaS.003002002.502", "error_msg": "CloudWAF 访问被拦截"}); st != 400 {
+		t.Fatalf("WAF stream failure status=%d want 400", st)
+	}
+	if st := providerFailure(providerObject{"error_code": "InferHub.001001028", "error_msg": "top_p cannot be zero"}); st != 400 {
+		t.Fatalf("param stream failure status=%d want 400", st)
+	}
+}
+
+func TestCodeArtsProviderWAFAndImagePrecheck(t *testing.T) {
+	// WAF error returns 400 with waf flag so engine releases account neutrally.
+	g, a := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		io.WriteString(w, `{"error_code":"InferHub.MaaS.003002002.502","error_msg":"CloudWAF 访问被拦截"}`)
+	})
+	w := httptest.NewRecorder()
+	_, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "chat", providerInput(t, providerChatFixture), "GLM-5.2")
+	var httpErr *providerHTTPError
+	if status != 400 || !errors.As(err, &httpErr) || !httpErr.waf {
+		t.Fatalf("expected 400 waf providerHTTPError, got status=%d err=%#v", status, err)
+	}
+
+	// Oversized encoded image payload is rejected before hitting upstream.
+	var called atomic.Int32
+	g2, a2 := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		called.Add(1)
+		w.WriteHeader(http.StatusOK)
+	})
+	big := strings.Repeat("A", maxCodeArtsImageBytes+16)
+	imgBody := providerObject{"messages": []any{providerObject{"role": "user", "content": []any{
+		providerObject{"type": "image_url", "image_url": providerObject{"url": "data:image/png;base64," + big}},
+	}}}}
+	_, status2, err2 := g2.deepProvider(httptest.NewRecorder(), httptest.NewRequest("POST", "/", nil), a2, "chat", imgBody, "GLM-5.2")
+	if status2 != 400 || err2 == nil || !strings.Contains(err2.Error(), "image_payload_too_large") || called.Load() != 0 {
+		t.Fatalf("expected local image_payload_too_large rejection, got status=%d err=%v calls=%d", status2, err2, called.Load())
+	}
+}
+
 func TestRaccoonThirdPartyHourlyLimitDefaultsAndOverride(t *testing.T) {
 	cfg, err := diskThirdPartySettings("raccoon", diskFields{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.hourlyLimit != 40 || cfg.maxConcurrent != 2 {
-		t.Fatalf("expected 40/h and maxConcurrent=2, got %+v", cfg)
+	if cfg.hourlyLimit != 0 || cfg.maxConcurrent != 2 {
+		t.Fatalf("expected 0/h default and maxConcurrent=2, got %+v", cfg)
 	}
 	t.Setenv("WB_RACCOON_HOURLY_LIMIT", "25")
 	cfg, err = diskThirdPartySettings("raccoon", diskFields{})

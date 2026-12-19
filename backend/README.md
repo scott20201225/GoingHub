@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.0-2496ED?style=flat-square" alt="Version 2.8.0"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.1-2496ED?style=flat-square" alt="Version 2.8.1"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -30,6 +30,14 @@ IPWO动态住宅代理免费测试，静态住宅代理低至9.9元/月/条，�
 支持 HTTP(S) 和 SOCKS5 协议、国家与城市级定位及灵活会话设置，可为 AI API 网关、多账号管理和跨区域网络访问提供代理支持。优惠码：`0204`
 
 注册地址：https://www.ipwo.net/?ref=githubworkbuddy2apihub
+
+---
+
+<a href="https://proxylane.dev/go/wb2api-gh"><img width="2560" height="320" alt="ProxyLane 住宅代理" src="https://github.com/niyouqianma/workbuddy2api-hub/releases/download/v2.8.0/proxylane_workbuddy2api_2560x320.png" /></a>
+
+ProxyLane：原生静态 ISP 和动态住宅代理，支持 HTTP 和 SOCKS5，可以给每个账号的代理槽配一个固定 IP。98.7%的住宅 IP 经 Scamalytics 评定为低风险。群友首单输入优惠码 `WB2API30` 享 7 折，静态ISP、住宅、手机代理都适用。
+
+注册地址：https://proxylane.dev/go/wb2api-gh
 
 ## 核心特性
 

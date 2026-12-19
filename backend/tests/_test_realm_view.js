@@ -39,7 +39,7 @@ const api = new Function(script + `
     initRealm,
     refreshActiveRealm,
     doCheckin,
-    doDailyChat,
+    doIntlCheckin,
     view: () => window.VIEW_REALM,
     active: () => window.ACTIVE_GATEWAY_REALM,
   };`)();
@@ -78,11 +78,11 @@ const pin = search => { window.location.search = search; };
   await api.doCheckin(button());
   assert.equal(window.VIEW_REALM, 'cn', 'doCheckin must not jump to the intl view');
 
-  // 5. The symmetric case: 活跃打卡 from the intl view while the exit is cn.
+  // 5. The symmetric case: 国际版签到 from the intl view while the exit is cn.
   activeRealm = 'cn';
   window.VIEW_REALM = 'intl';
-  await api.doDailyChat(button());
-  assert.equal(window.VIEW_REALM, 'intl', 'doDailyChat must not jump to the cn view');
+  await api.doIntlCheckin(button());
+  assert.equal(window.VIEW_REALM, 'intl', 'doIntlCheckin must not jump to the cn view');
 
   // 6. A pinned ?view= in the entry URL must not resurface on an action: the
   //    panel is opened as ?view=intl, the user switches to cn by hand (which
@@ -98,9 +98,9 @@ const pin = search => { window.location.search = search; };
   activeRealm = 'cn';
   window.VIEW_REALM = 'intl';
   pin('?view=cn');
-  await api.doDailyChat(button());
+  await api.doIntlCheckin(button());
   assert.equal(window.VIEW_REALM, 'intl',
-    'doDailyChat must keep a manually switched view even when the URL says ?view=cn');
+    'doIntlCheckin must keep a manually switched view even when the URL says ?view=cn');
   pin('');
 
   console.log('realm view assertions passed');

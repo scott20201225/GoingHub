@@ -530,7 +530,7 @@ def _hybrid_entry(cx, request_id):
     if item is None:
         return idx, None, None
     name, raw = item
-    if name in ("hybrid_intent", "hybrid_unresolved", "hybrid_settled"):
+    if name in ("hybrid_intent", "hybrid_unresolved", "hybrid_settled", "go_usage_review"):
         data = json.loads(raw)
         if data["request_id"] == request_id:
             return idx, name, data
@@ -539,6 +539,37 @@ def _hybrid_entry(cx, request_id):
 
 def _hybrid_replay(data, digest):
     return "already_committed" if data["digest"] == digest else "conflict"
+
+
+def _valid_review_marker(data):
+    """Match Go reserve.go:89-98 invariants before promoting a row to go_usage_review."""
+    if not isinstance(data, dict):
+        return False
+    req_id = data.get("request_id")
+    epoch = data.get("epoch")
+    digest = data.get("digest", "")
+    ts_ms = data.get("ts_ms", 0)
+    if (not isinstance(req_id, str) or not req_id.strip()
+            or not isinstance(epoch, str) or not epoch.strip()
+            or digest not in ("", None)
+            or type(ts_ms) is not int or not (-2**63 <= ts_ms < 2**63)):
+        return False
+    res = data.get("reservation")
+    if not isinstance(res, dict):
+        return False
+    key = res.get("key")
+    tokens = res.get("tokens", 0)
+    credit = res.get("credit", 0)
+    if (not isinstance(key, str) or not key.strip()
+            or type(tokens) is not int or not (0 <= tokens < 2**63)
+            or type(credit) not in (int, float) or credit < 0):
+        return False
+    try:
+        if not math.isfinite(credit):
+            return False
+    except OverflowError:
+        return False
+    return True
 
 
 class Ledger:
@@ -807,6 +838,36 @@ class Ledger:
                 _write_one(cx, "UPDATE extra SET name='hybrid_unresolved',stamp=? WHERE id=?",
                            (time.time_ns(), idx))
 
+    def hybrid_review(self, request_id, epoch):
+        """Convert an intent into a non-blocking go_usage_review row (lightweight mode)."""
+        with self._hybrid_write() as cx:
+            idx, name, data = _hybrid_entry(cx, request_id)
+            if name == "hybrid_intent" and data["epoch"] == epoch:
+                if _valid_review_marker(data):
+                    _write_one(cx, "UPDATE extra SET name='go_usage_review',stamp=? WHERE id=?",
+                               (time.time_ns(), idx))
+                else:
+                    _write_one(cx, "DELETE FROM extra WHERE id=? AND name='hybrid_intent'", (idx,))
+
+    def reclassify_unresolved_to_review(self):
+        """Move historical hybrid_unresolved markers to non-blocking go_usage_review."""
+        with self._hybrid_write() as cx:
+            rows = cx.execute("SELECT id,data FROM extra WHERE name='hybrid_unresolved'").fetchall()
+            moved = 0
+            now = time.time_ns()
+            for idx, raw in rows:
+                try:
+                    data = json.loads(raw)
+                except Exception:
+                    data = None
+                if _valid_review_marker(data):
+                    _write_one(cx, "UPDATE extra SET name='go_usage_review',stamp=? WHERE id=? AND name='hybrid_unresolved'",
+                               (now, idx))
+                else:
+                    _write_one(cx, "DELETE FROM extra WHERE id=? AND name='hybrid_unresolved'", (idx,))
+                moved += 1
+            return moved
+
     @staticmethod
     def _quarantine(cx, *, only_epoch=None, keep_epoch=None):
         now = time.time_ns()
@@ -847,12 +908,12 @@ class Ledger:
     def clear_hybrid_unresolved(self):
         if self._hybrid_identity is not None:
             with self._hybrid_write() as cx:
-                cur = cx.execute("DELETE FROM extra WHERE name='hybrid_unresolved'")
+                cur = cx.execute("DELETE FROM extra WHERE name IN ('hybrid_unresolved','go_usage_review')")
                 return int(cur.rowcount or 0)
         with self._hybrid_lock:
             self._drop_hybrid_writer()
             with self.connect(True) as cx:
-                cur = cx.execute("DELETE FROM extra WHERE name='hybrid_unresolved'")
+                cur = cx.execute("DELETE FROM extra WHERE name IN ('hybrid_unresolved','go_usage_review')")
                 return int(cur.rowcount or 0)
 
     def hybrid_counts(self):

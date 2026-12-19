@@ -111,6 +111,19 @@ func protocolHints(route string, body, out protocolObject) error {
 				return errProtocolInput
 			}
 		}
+		// Anthropic Messages API (effort beta): top-level effort mirrors the
+		// chat route's reasoning.effort. Newer Claude Code sends both
+		// thinking: {"type":"adaptive"} and top-level effort together, so do
+		// not reject when thinking is also present.
+		if v := body["effort"]; v != nil {
+			s, ok := v.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return errProtocolInput
+			}
+			if out["reasoning_effort"] == nil {
+				out["reasoning_effort"] = strings.ToLower(strings.TrimSpace(s))
+			}
+		}
 	}
 	return nil
 }

@@ -2074,6 +2074,19 @@ class Account(object):
             out.append((seconds, remain))
         return out
 
+    def soonest_today_expiring_ts(self, now=None):
+        """Soonest Unix expiry timestamp before local midnight, or None."""
+        now_ts = time.time() if now is None else float(now)
+        lt = time.localtime(now_ts)
+        end_of_today = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 23, 59, 59, 0, 0, lt.tm_isdst))
+        best = None
+        for epoch, remain in self._expiry_epochs_cached():
+            if remain <= 0 or epoch <= now_ts or epoch > end_of_today:
+                continue
+            if best is None or epoch < best:
+                best = epoch
+        return best
+
     def soonest_expiring_info(self):
         """(seconds_left, remain) of the soonest-lapsing funded package, or None."""
         best = None
@@ -2435,7 +2448,7 @@ class Account(object):
             return False
         return str(model).strip().lower() in self.disabled_models
 
-    def ready(self, model=None, refresh=True):
+    def ready(self, model=None, refresh=True, skip_reserve=False):
         if (self.account_banned or not self.enabled
                 or not self.access_token or getattr(self, "token_expired", False)):
             return False
@@ -2454,7 +2467,7 @@ class Account(object):
             return False
         # A positive reserve stops paid requests below the floor; catalogue-
         # free models cannot spend the balance this guard protects.
-        if self.reserve_blocked(model):
+        if not skip_reserve and self.reserve_blocked(model):
             return False
         # Today's token budget is spent: keep the seat for tomorrow instead
         # of letting the upstream answer 429 for the rest of the day.
@@ -2565,7 +2578,8 @@ class Account(object):
                     enterprise_id=self.enterprise_id,
                     tenant_id=self.enterprise_id,
                     private_data=(wb_settings.identity_private_data(
-                        accounts_dir) if accounts_dir else "auto"),
+                        accounts_dir) if accounts_dir
+                        else wb_settings.IDENTITY_PRIVATE_DATA_DEFAULT),
                     accounts_dir=accounts_dir,
                 ))
                 if self.enterprise_id:
@@ -2633,7 +2647,8 @@ class Account(object):
             turn_request_id=turn_request_id,
             model=model,
             private_data=(wb_settings.identity_private_data(
-                accounts_dir) if accounts_dir else "auto"),
+                accounts_dir) if accounts_dir
+                else wb_settings.IDENTITY_PRIVATE_DATA_DEFAULT),
             accounts_dir=accounts_dir,
         )
         if self.is_cli_identity() or (
@@ -3621,6 +3636,8 @@ class Account(object):
         cfg = get_realm_config(self.realm)
         url = cfg["billing_upstream"] + CHECKIN_PATH
         headers = self.headers(purpose="billing")
+        headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
+        headers.pop("Accept-Language", None)
         try:
             payload = http_json(url, data=b"{}", method="POST", headers=headers, timeout=15,
                                 proxy=self.proxy)
@@ -3877,7 +3894,10 @@ class Account(object):
         checkin_info = None
         try:
             checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
-            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=headers,
+            checkin_headers = dict(headers)
+            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
+            checkin_headers.pop("Accept-Language", None)
+            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
                               timeout=10, proxy=self.proxy)
             c_data = c_res.get("data") or {}
             if c_data:
@@ -5095,6 +5115,7 @@ class AccountPool(object):
         self._manual_weights = {}
         # 临期层最近 60 秒的选择记录：[(stamp, uid)]，用于份额上限。
         self._expiry_pick_log = []
+        self.expiring_today_first = False
         # 页内轮转（超限对话）的每页游标，键是 (页号, 页大小)；整池轮转仍用
         # _cursor，两条轮转互不挪动对方的位置。派生值，不落盘。
         self._page_cursors = {}
@@ -5505,11 +5526,15 @@ class AccountPool(object):
         if values is None:
             values = wb_settings.limit_values(self.dir, "expiring_window_days")
             share_values = wb_settings.limit_values(self.dir, "expiring_share_cap")
+            today_first = wb_settings.expiring_today_first(self.dir)
         else:
             # 显式传值时（测试/迁移）只改窗口：份额上限保持账号自身设定，
             # 避免一次窗口写入顺手改掉另一个护栏的默认值。
             share_values = None
+            today_first = None
         with self._lock:
+            if today_first is not None:
+                self.expiring_today_first = bool(today_first)
             for account in self.accounts:
                 account.expiring_window_days = _realm_limit(values, account.realm)
                 if share_values is not None:
@@ -5700,6 +5725,19 @@ class AccountPool(object):
         self.apply_proxy_slots()
         return changed
 
+    def set_tasks_enabled_many(self, uids, tasks_enabled):
+        """Toggle tasks_enabled on the exact selected accounts without changing API enabled state."""
+        wanted = {str(uid) for uid in uids if uid}
+        changed = []
+        with self._lock:
+            for account in self.accounts:
+                if str(account.uid) not in wanted:
+                    continue
+                account.tasks_enabled = bool(tasks_enabled)
+                account.save(self.dir)
+                changed.append(account.uid)
+        return changed
+
     def set_group_enabled(self, group, enabled):
         """Enable/disable exactly the accounts carrying one non-empty group."""
         group = str(group or "").strip()
@@ -5795,6 +5833,16 @@ class AccountPool(object):
           every oversized body onto a single account.
         """
         exclude = exclude or set()
+        if getattr(self, "expiring_today_first", False):
+            with self._lock:
+                today_snap = [a for a in self.accounts if not realm or a.realm == realm]
+            if scope is not None:
+                today_snap = [a for a in today_snap if wb_pool_scope.in_scope(a, scope)]
+            if allowed is not None:
+                today_snap = [a for a in today_snap if a.uid in allowed]
+            picked_today = self._pick_expiring_today_first(today_snap, exclude, model)
+            if picked_today is not None:
+                return picked_today
         # A page that covers the whole realm is not a page at all: every
         # oversized conversation would rotate through the entire pool and lose
         # its prefix cache every turn (issue #718). Bind it like a normal
@@ -5856,6 +5904,9 @@ class AccountPool(object):
             snapshot = self._page_slice(snapshot, page)
         if not snapshot:
             return None
+        account = self._pick_expiring_today_first(snapshot, exclude, model)
+        if account is not None:
+            return account
         # Expiring-credits preference: accounts whose soonest-expiring credit
         # package is inside the window are served first, so credits about to
         # lapse get spent. It only reorders who is offered; an account the
@@ -5882,6 +5933,26 @@ class AccountPool(object):
         if account is not None:
             return account
         return self._rotate_pick(snapshot, exclude, model, cursor_key=page)
+
+    def _pick_expiring_today_first(self, snapshot, exclude, model):
+        """Hard-drain eligible accounts with credits expiring today by (expire_ts, uid)."""
+        if not getattr(self, "expiring_today_first", False):
+            return None
+        now_ts = time.time()
+        candidates = []
+        for account in snapshot:
+            if account.uid in exclude:
+                continue
+            exp_ts = account.soonest_today_expiring_ts(now=now_ts)
+            if exp_ts is None:
+                continue
+            if not account.ready(model=model, skip_reserve=True):
+                continue
+            candidates.append((exp_ts, str(account.uid or ""), account))
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        return candidates[0][2]
 
     def _pick_weighted_first(self, snapshot, exclude, model):
         """手动权重 > 1 的账号优先接单，或 None（没有可交的）。
@@ -6427,7 +6498,7 @@ def desktop_auth_dirs():
     Support, so probe the plausible app names there too. Missing
     directories are harmless: callers only read the files that exist.
     """
-    dirs = []
+    dirs = [os.path.join(os.path.expanduser("~"), ".workbuddy", "auth")]
     if os.name == "nt":
         local = os.environ.get("LOCALAPPDATA")
         if not local:
@@ -6666,10 +6737,11 @@ def normalise_import_row(row, realm=None):
     # is milliseconds, which normalize_epoch() below converts to seconds.
     if (isinstance(row, dict) and "access_token" in row
             and "accessToken" not in row):
+        auth_raw = row.get("auth_raw") if isinstance(row.get("auth_raw"), dict) else {}
         row = {
             "uid": row.get("uid"),
             "nickname": row.get("nickname") or row.get("email") or "",
-            "domain": row.get("domain"),
+            "domain": row.get("domain") or auth_raw.get("domain"),
             "accessToken": row.get("access_token"),
             "refreshToken": row.get("refresh_token"),
             "expiresAt": row.get("expires_at"),

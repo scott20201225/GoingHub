@@ -29,8 +29,9 @@ type diskAccountOptions struct {
 	Identity struct {
 		Private string `json:"private_data"`
 	}
-	Limits  map[string]map[string]*float64
-	Reserve float64 `json:"reserve_credits"`
+	Limits             map[string]map[string]*float64
+	Reserve            float64 `json:"reserve_credits"`
+	ExpiringTodayFirst bool    `json:"expiring_today_first"`
 }
 type diskAccountDetails struct {
 	Domain, Product, PoolScope, EnterpriseID, DeviceToken   string
@@ -61,13 +62,39 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 	}
 	p.Guards = opts.Guards
 	free := map[string][]string{}
+	freeByRealm := map[string][]string{}
+	freeSet := map[string]bool{}
 	for _, realm := range []string{"cn", "intl"} {
+		models := creditFreeModels(dir, realm)
+		if len(models) > 0 {
+			slices.Sort(models)
+			freeByRealm[realm] = models
+			for _, m := range models {
+				if lm := strings.ToLower(strings.TrimSpace(m)); lm != "" {
+					freeSet[lm] = true
+				}
+			}
+		}
 		if opts.Guards.resolve(realm) != nil {
-			free[realm] = creditFreeModels(dir, realm)
+			free[realm] = models
 		}
 	}
+	if len(freeByRealm) > 0 {
+		p.FreeModelsByRealm = freeByRealm
+		allFree := make([]string, 0, len(freeSet))
+		for m := range freeSet {
+			allFree = append(allFree, m)
+		}
+		slices.Sort(allFree)
+		p.FreeModels = allFree
+	} else {
+		p.FreeModelsByRealm = nil
+		p.FreeModels = nil
+	}
 	switch opts.Identity.Private {
-	case "", "auto", "true", "false":
+	case "":
+		opts.Identity.Private = "true"
+	case "auto", "true", "false":
 	default:
 		return invalid
 	}
@@ -244,7 +271,16 @@ func (o *diskAccountOptions) permits(info diskAccountDetails, realm string) bool
 		}
 		balance = obj.Remain
 	}
-	return reserve > 0 && balance != nil && *balance > reserve
+	if reserve > 0 && balance != nil && *balance > reserve {
+		return true
+	}
+	if o.ExpiringTodayFirst && balance != nil && *balance > 0 {
+		sched := creditSchedule(info.Credits, time.Now(), 0, 0, false)
+		if sched.TodayUntil > time.Now().Unix() {
+			return true
+		}
+	}
+	return false
 }
 
 // Do not interpret an unknown permission vocabulary as a public account.

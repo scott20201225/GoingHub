@@ -359,6 +359,7 @@ func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, p
 		if n := msgInt(dst["max_tokens"]); n > 0 && n < 2048 {
 			dst["max_tokens"] = 2048
 		}
+		applyRaccoonSamplingConstraints(dst, model)
 		opts := currentSanitizeOptions()
 		if !opts.preserveContract {
 			protoMsgs := make([]protocolObject, 0, len(messages))
@@ -391,6 +392,26 @@ func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, p
 		dst["stream_options"] = providerObject{"include_usage": true}
 	}
 	return dst, nil
+}
+
+func applyRaccoonSamplingConstraints(dst providerObject, model string) {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if !strings.Contains(m, "kimi-k3") && !strings.Contains(m, "kimi_k3") {
+		return
+	}
+	for key, want := range map[string]float64{"top_p": 0.95, "presence_penalty": 0, "frequency_penalty": 0} {
+		raw, exists := dst[key]
+		if !exists || raw == nil {
+			continue
+		}
+		n, ok := protocolNumber(raw)
+		if !ok {
+			continue
+		}
+		if n != want {
+			dst[key] = want
+		}
+	}
 }
 
 func isRaccoonOffLevel(raw string) bool {

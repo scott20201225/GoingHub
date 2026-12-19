@@ -36,6 +36,7 @@ const (
 	intent  = "hybrid_intent"
 	unknown = "hybrid_unresolved"
 	settled = "hybrid_settled"
+	review  = "go_usage_review"
 )
 
 // Store serializes local transactions; SQLite's immediate transactions also
@@ -47,8 +48,9 @@ type Store struct {
 	path    string
 	file    os.FileInfo
 	epoch   string
-	stamp   int64
-	blocked bool
+	stamp        int64
+	blocked      bool
+	storageFault bool
 	// A failed event write may only be retried verbatim or quarantined.
 	// On restart, takeover quarantines every remaining intent.
 	settling map[string]string
@@ -193,9 +195,25 @@ func (s *Store) write(fn func(*sql.Tx) error) error {
 	return s.writeLocked(fn)
 }
 
+func isTransientBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_busy") || strings.Contains(msg, "database is locked")
+}
+
 func (s *Store) writeLocked(fn func(*sql.Tx) error) error {
-	err := s.transaction(writeTx, fn)
-	if err != nil && !errors.Is(err, ErrDuplicate) && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrQuota) {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		err = s.transaction(writeTx, fn)
+		if err == nil || !isTransientBusy(err) || attempt == 2 {
+			break
+		}
+		time.Sleep(time.Duration(25*(attempt+1)) * time.Millisecond)
+	}
+	if err != nil && !errors.Is(err, ErrDuplicate) && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrQuota) && !errors.Is(err, ErrBlocked) {
+		s.storageFault = true
 		s.blocked = true
 	}
 	return err
@@ -242,10 +260,13 @@ func lookup(tx *sql.Tx, id string) (string, marker, error) {
 	if err != nil {
 		return "", m, err
 	}
-	if (name != intent && name != unknown && name != settled) || json.Unmarshal(raw, &m) != nil || m.ID != id || !validID(m.Epoch) {
+	if (name != intent && name != unknown && name != settled && name != review) || json.Unmarshal(raw, &m) != nil || m.ID != id || !validID(m.Epoch) {
 		return "", m, fmt.Errorf("%w: marker collision or corruption", ErrInvalid)
 	}
 	if name == intent && (m.Digest != "" || (m.Reservation != nil && !m.Reservation.valid())) {
+		return "", m, ErrInvalid
+	}
+	if name == review && (m.Digest != "" || m.Reservation == nil || !m.Reservation.valid()) {
 		return "", m, ErrInvalid
 	}
 	return name, m, nil
@@ -276,23 +297,28 @@ func (s *Store) quarantine(tx *sql.Tx) (int64, error) {
 // Begin reserves a single upstream attempt group. Even a pending duplicate
 // must not authorize another upstream call.
 func (s *Store) Begin(id string) error {
-	return s.begin(id, nil, budget{})
+	return s.begin(id, nil, budget{}, false)
 }
 
-func (s *Store) begin(id string, r *reservation, b budget) error {
+func (s *Store) begin(id string, r *reservation, b budget, allowUnresolved bool) error {
 	if !validID(id) {
 		return ErrConflict
 	}
 	return s.grouped("", func(tx *sql.Tx) error {
-		if s.blocked {
+		if s.storageFault {
 			return ErrBlocked
 		}
-		var blocked bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM extra WHERE name='hybrid_unresolved')").Scan(&blocked); err != nil {
-			return err
-		}
-		if blocked {
-			return ErrBlocked
+		if !allowUnresolved {
+			if s.blocked {
+				return ErrBlocked
+			}
+			var blocked bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM extra WHERE name='hybrid_unresolved')").Scan(&blocked); err != nil {
+				return err
+			}
+			if blocked {
+				return ErrBlocked
+			}
 		}
 		name, _, err := lookup(tx, id)
 		if err != nil {
@@ -387,6 +413,98 @@ func (s *Store) CompleteRead(id string) error {
 	})
 }
 
+// Review converts an outstanding intent into a non-blocking review record.
+// It never sets Store.blocked: unknown usage stays visible in go_usage_review
+// (for quota accounting and operator inspection) without pausing new traffic.
+func (s *Store) Review(id string) error {
+	if !validID(id) {
+		return ErrConflict
+	}
+	return s.write(func(tx *sql.Tx) error {
+		name, m, err := lookup(tx, id)
+		if err != nil {
+			return err
+		}
+		if name == "" || name == unknown || name == review || name == settled {
+			return nil
+		}
+		if name != intent {
+			return ErrConflict
+		}
+		if m.Reservation == nil {
+			return one(tx, "DELETE FROM extra WHERE id=? AND name='hybrid_intent'", markerID(id))
+		}
+		return one(tx, "UPDATE extra SET name='go_usage_review',stamp=? WHERE id=? AND name='hybrid_intent'", time.Now().UnixNano(), markerID(id))
+	})
+}
+
+// ReclassifyUnresolved converts previously quarantined hybrid_unresolved rows
+// into non-blocking go_usage_review entries and clears the sticky block flag.
+// Used when lightweight settlement mode is active (strict_settlement=false).
+func (s *Store) ReclassifyUnresolved() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var moved int64
+	err := s.writeLocked(func(tx *sql.Tx) error {
+		rows, err := tx.Query("SELECT id,data FROM extra WHERE name='hybrid_unresolved'")
+		if err != nil {
+			return err
+		}
+		type item struct {
+			id  int64
+			raw []byte
+		}
+		var items []item
+		for rows.Next() {
+			var it item
+			if err := rows.Scan(&it.id, &it.raw); err != nil {
+				rows.Close()
+				return err
+			}
+			items = append(items, it)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		now := time.Now().UnixNano()
+		for _, it := range items {
+			var m marker
+			validReview := json.Unmarshal(it.raw, &m) == nil &&
+				validID(m.ID) &&
+				validID(m.Epoch) &&
+				m.Digest == "" &&
+				m.Reservation != nil &&
+				m.Reservation.valid()
+			if !validReview {
+				if _, err := tx.Exec("DELETE FROM extra WHERE id=? AND name='hybrid_unresolved'", it.id); err != nil {
+					return err
+				}
+			} else {
+				if _, err := tx.Exec("UPDATE extra SET name='go_usage_review',stamp=? WHERE id=? AND name='hybrid_unresolved'", now, it.id); err != nil {
+					return err
+				}
+			}
+			moved++
+		}
+		return nil
+	})
+	if err == nil {
+		s.blocked = s.storageFault
+	}
+	return moved, err
+}
+
+// StorageFault reports whether a prior durable ledger write failed with a
+// storage/integrity error requiring explicit operator ClearUnresolved().
+func (s *Store) StorageFault() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.storageFault
+}
+
 // Unresolved preserves the intent without inventing usage or debiting credit.
 func (s *Store) Unresolved(id string) error {
 	if !validID(id) {
@@ -415,7 +533,7 @@ func (s *Store) ClearUnresolved() (int64, error) {
 	defer s.mu.Unlock()
 	var cleared int64
 	err := s.writeLocked(func(tx *sql.Tx) error {
-		res, err := tx.Exec("DELETE FROM extra WHERE name='hybrid_unresolved'")
+		res, err := tx.Exec("DELETE FROM extra WHERE name IN ('hybrid_unresolved','go_usage_review')")
 		if err != nil {
 			return err
 		}
@@ -428,6 +546,7 @@ func (s *Store) ClearUnresolved() (int64, error) {
 	})
 	if err == nil {
 		s.blocked = false
+		s.storageFault = false
 	}
 	return cleared, err
 }

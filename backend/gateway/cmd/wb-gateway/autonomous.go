@@ -445,7 +445,7 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 	appVersion := os.Getenv("WB_UPGRADE_VERSION")
 	reportVersion := os.Getenv("WB_UPGRADE_LAUNCH") == "1" && regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+(-rc[.][1-9][0-9]*)?$`).MatchString(appVersion)
 	handler := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" && (r.URL.Path == "/health" || r.URL.Path == "/v1/models" || r.URL.Path == "/models") {
+		if r.Method == "GET" && (r.URL.Path == "/health" || r.URL.Path == "/v1/models" || r.URL.Path == "/models" || r.URL.Path == "/codex/models") {
 			w.readyPolicy()
 		}
 		if r.Method == "GET" && r.URL.Path == "/health" {

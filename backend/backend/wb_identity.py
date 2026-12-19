@@ -67,11 +67,11 @@ import uuid
 
 import wb_settings
 
-# 5.11.7 实测（国际版桌面客户端 5.11.7 真机抓包）: 对话请求的版本号与 UA。
-# UA 末段 CLI/2.176.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
+# 5.12.5 实测（国际版桌面客户端 5.12.5 真机抓包）: 对话请求的版本号与 UA。
+# UA 末段 CLI/2.181.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
 # 自己的版本。
-DESKTOP_VERSION_INTL = "5.11.7"
-DESKTOP_CLI_INTL = "2.176.0"
+DESKTOP_VERSION_INTL = "5.12.5"
+DESKTOP_CLI_INTL = "2.181.0"
 # 对话请求由客户端内置 CLI 子进程发出，该进程带 CLIENT_INFO_IDE_TYPE=WorkBuddy
 # （sidecar-manager.js 硬编码），buildUserAgent 里 platform 段取它、application
 # 段取 product.json 的 applicationName（国际版为 workbuddy-ai），所以首段是大写
@@ -81,9 +81,9 @@ DESKTOP_CLI_INTL = "2.176.0"
 DESKTOP_UA_INTL = (
     f"WorkBuddy/{DESKTOP_VERSION_INTL} workbuddy-ai/{DESKTOP_VERSION_INTL} CLI/{DESKTOP_CLI_INTL}"
 )
-# CN version defaults from workbuddy2api-panel v2026.11.21.939.
-DESKTOP_VERSION_CN = "5.11.3"
-DESKTOP_CLI_CN = "2.176.0"
+# CN version defaults from workbuddy2api-panel 2026-12-16 5.13.1 capture.
+DESKTOP_VERSION_CN = "5.13.1"
+DESKTOP_CLI_CN = "2.185.0"
 DESKTOP_UA_CN = (
     f"WorkBuddy/{DESKTOP_VERSION_CN} WorkBuddy/{DESKTOP_VERSION_CN} CLI/{DESKTOP_CLI_CN}"
 )
@@ -253,6 +253,20 @@ def desktop_ua(realm):
         cli = _version("desktop_cli")
     product = "WorkBuddy" if realm == "cn" else "workbuddy-ai"
     return "WorkBuddy/%s %s/%s CLI/%s" % (app, product, app, cli)
+
+
+def checkin_ua(realm):
+    """Electron full browser UA sent by desktop 5.12.5/5.13.1 on checkin endpoints."""
+    ver = desktop_version(realm)
+    if realm == "cn":
+        brand = "WorkBuddy/%s" % ver
+    else:
+        brand = "WorkBuddyAI/%s workbuddy-ai/%s" % (ver, ver)
+    return (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) %s Chrome/138.0.7204.251 Electron/37.10.3 Safari/537.36"
+        % brand
+    )
 
 
 def _client_platform():

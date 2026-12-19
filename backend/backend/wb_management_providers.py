@@ -131,8 +131,8 @@ def codearts(app, handler, path, payload):
         if path == "/codearts/credits/refresh":
             return handler._json(200, wb_codearts.refresh_credits(cfg))
         if path == "/codearts/accounts/checkin":
-            # uid 可空：空 = 全员签到。
-            result = wb_codearts.checkin(cfg, uid)
+            # uid 可空：空 = 全员签到（支持可选 uids 范围）。
+            result = wb_codearts.checkin(cfg, uid, uids=payload.get("uids"))
             wb_codearts.invalidate_overview()
             return handler._json(200, result)
         if not uid:

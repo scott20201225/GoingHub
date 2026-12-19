@@ -45,7 +45,7 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 	g.mu.Unlock()
 	defer g.active.Done()
 	d := g.deep
-	if d == nil || d.blocked.Load() {
+	if d == nil {
 		return fail(503, "policy unavailable")
 	}
 	p := d.policy.Load()
@@ -60,6 +60,26 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 		return fail(400, "invalid query")
 	}
 	secret := deepSecret(r)
+	if secret == "" {
+		return fail(401, "invalid API key")
+	}
+	// Authenticate the credential before checking the ledger block so missing
+	// or wrong keys always surface as 401 instead of 503.
+	if len(p.Keys) > 0 {
+		matched := false
+		for _, k := range p.Keys {
+			if k.Enabled && k.Secret == secret {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fail(401, "invalid API key")
+		}
+	}
+	if d.blocked.Load() {
+		return fail(503, "policy unavailable")
+	}
 	// Keep duplicate IDs, disabled keys and ambiguous secrets under dispatch's rules.
 	if _, ok := dispatch.Catalog(dispatch.Config{Keys: p.Keys}, secret, "", nil); !ok || strings.TrimSpace(secret) != secret || strings.ContainsAny(secret, "\r\n\x00") {
 		return fail(401, "invalid API key")

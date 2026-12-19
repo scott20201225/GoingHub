@@ -187,7 +187,7 @@ from wb_usage_performance import (
     _perf_new_bucket, _perf_new_agg, _perf_put, _perf_apply, _perf_at_token, _perf_line_entry,
     _perf_drop_oldest, _perf_push, _perf_pop_last, _perf_fold, _perf_payload, _log_complete_frontier,
     _perf_rebuild, _perf_trim_states, _perf_stats_incremental, _daily_state_copy, _scan_daily_usage,
-    daily_usage_stats, daily_tokens_by_account, seconds_until_local_midnight, apply_daily_token_limit,
+    daily_usage_stats, daily_tokens_by_account, usage_today_by_account, seconds_until_local_midnight, apply_daily_token_limit,
     apply_daily_credit_limit, apply_reserve_credits, apply_model_daily_token_limit, apply_daily_guards,
     initialize as _init_usage_performance,
 )
@@ -471,7 +471,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.0"
+    server_version = "wb-proxy/2.8.1"
 
 
 def agents_module():
@@ -536,7 +536,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.0",
+        "version": "2.8.1",
     }
 
 

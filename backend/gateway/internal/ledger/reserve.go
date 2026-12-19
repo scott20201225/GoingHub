@@ -36,7 +36,17 @@ func (s *Store) BeginReserved(id, key string, since, tokenLimit int64, creditLim
 	if !r.valid() || tokenLimit < 0 || !validCredit(creditLimit) {
 		return ErrConflict
 	}
-	return s.begin(id, r, budget{since, tokenLimit, creditLimit})
+	return s.begin(id, r, budget{since, tokenLimit, creditLimit}, false)
+}
+
+// BeginReservedFree reserves a zero-cost free-model request without blocking
+// on unresolved paid settlements, while still failing closed on storage faults.
+func (s *Store) BeginReservedFree(id, key string, since, tokenLimit int64, creditLimit float64, tokenEstimate int64, creditEstimate float64) error {
+	r := &reservation{key, tokenEstimate, creditEstimate}
+	if !r.valid() || tokenLimit < 0 || !validCredit(creditLimit) {
+		return ErrConflict
+	}
+	return s.begin(id, r, budget{since, tokenLimit, creditLimit}, true)
 }
 
 // check runs inside the same BEGIN IMMEDIATE as the intent insert.

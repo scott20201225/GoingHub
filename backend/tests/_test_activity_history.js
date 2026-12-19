@@ -85,7 +85,7 @@ const api = new Function(code + `
   window.updateUI = updateUI;
   window.toast = toast;
   return { loadAccounts, loadActivityToday, renderAccounts, openActivityHistory,
-           closeActivityHistory, setActivityFilter, loadActivityHistory };`)();
+           closeActivityHistory, setActivityFilter, loadActivityHistory, activityTaskLabel };`)();
 
 // --- tiny row reader --------------------------------------------------------
 // Same shape as the other dashboard suites: split rows, read a labelled cell.
@@ -309,7 +309,12 @@ const check = (label, cond, extra) => {
   const modal = page.slice(page.indexOf('id="activityHistoryModal"'),
                            page.indexOf('id="creditsDetailModal"'));
   check('the modal markup is in the shipped page',
-        modal.includes('签到与每日活跃记录'), modal.slice(0, 80));
+        modal.includes('<h2>签到记录</h2>'), modal.slice(0, 80));
+  check('intl checkin label is distinct from cn checkin',
+        api.activityTaskLabel({task: 'checkin', realm: 'intl'}) === '国际版每日签到');
+  check('accounts toolbar check-in buttons are renamed to 快捷签到',
+        /id="btnCheckin"[^>]*>快捷签到<\/button>/.test(page)
+        && /id="btnIntlCheckin"[^>]*>快捷签到<\/button>/.test(page));
   check('the history table is a data-cards table, so it collapses on a phone',
         modal.includes('<table class="data-cards activity-table">'));
   check('every filter control is in the modal',

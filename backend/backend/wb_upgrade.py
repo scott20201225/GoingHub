@@ -90,6 +90,15 @@ def write_choice(accounts, engine):
         Path(name).unlink(missing_ok=True)
 
 
+def _is_strict_settlement(accounts):
+    env = os.environ.get("WB_GATEWAY_STRICT_SETTLEMENT", "").strip().lower()
+    if env in ("1", "true", "yes", "on"):
+        return True
+    if env in ("0", "false", "no", "off"):
+        return False
+    return _settings(Path(accounts)).get("strict_settlement") is True
+
+
 def select(accounts, usage, engine):
     info = status(accounts, usage)
     if not info or info["locked"] or engine not in ("go", "python"):
@@ -97,14 +106,19 @@ def select(accounts, usage, engine):
     if engine == "python":
         # A stale intent must not be silently bypassed by the classic engine.
         # Active requests will drain before the launcher validates again.
-        db = Path(usage).resolve() / wb_ledger.NAME
-        if db.is_file():
-            try:
-                with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True, timeout=2)) as cx:
-                    if cx.execute("SELECT 1 FROM extra WHERE name='hybrid_unresolved' LIMIT 1").fetchone():
-                        raise ValueError("unresolved settlement")
-            except sqlite3.Error:
-                raise ValueError("ledger unavailable") from None
+        try:
+            strict = _is_strict_settlement(accounts)
+        except Blocked:
+            raise ValueError("settings unavailable") from None
+        if strict:
+            db = Path(usage).resolve() / wb_ledger.NAME
+            if db.is_file():
+                try:
+                    with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True, timeout=2)) as cx:
+                        if cx.execute("SELECT 1 FROM extra WHERE name='hybrid_unresolved' LIMIT 1").fetchone():
+                            raise ValueError("unresolved settlement")
+                except sqlite3.Error:
+                    raise ValueError("ledger unavailable") from None
     if engine == "go":
         if not (Path(usage) / wb_ledger.NAME).is_file() or _probe(accounts, usage) != "ready":
             raise ValueError("incompatible configuration")
@@ -169,7 +183,7 @@ def _settings(accounts):
         raise Blocked("settings") from None
 
 
-def _verify(usage, python=False, inspect_only=False):
+def _verify(usage, python=False, inspect_only=False, strict_settlement=False):
     path = usage / wb_ledger.NAME
     for name in (path, *(usage / (wb_ledger.NAME + suffix) for suffix in ("-wal", "-journal", "-shm"))):
         if backup._exists(name) and (backup._link(name.lstat()) or not name.is_file()):
@@ -185,12 +199,12 @@ def _verify(usage, python=False, inspect_only=False):
                 for source in (path, usage / (wb_ledger.NAME + "-wal"), usage / (wb_ledger.NAME + "-journal")):
                     if source.exists():
                         shutil.copyfile(source, Path(work) / source.name)
-                return _verify(Path(work), python)
+                return _verify(Path(work), python, strict_settlement=strict_settlement)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("BEGIN")
             wb_ledger._verify(db)
-            if python and db.execute("SELECT 1 FROM extra WHERE name IN "
+            if python and strict_settlement and db.execute("SELECT 1 FROM extra WHERE name IN "
                                      "('hybrid_unresolved','hybrid_intent') LIMIT 1").fetchone():
                 raise Blocked("ledger")
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
@@ -242,7 +256,7 @@ def prepare(accounts, usage, forced="", convert=False, *, endpoint=None):
         and not wb_wizard._is_go(accounts, usage, cfg)
     )
     preference = wb_wizard.recommended_engine() if fresh_install else (forced or _choice(accounts))
-    native = _verify(usage, preference == "python")
+    native = _verify(usage, preference == "python", strict_settlement=_is_strict_settlement(accounts))
     archive = _archive(accounts, usage)
     legacy = not native and (_legacy(usage) or cfg.get("usage_db_enabled") is False)
     if legacy and not convert and cfg.get("usage_db_enabled") is not True:
@@ -256,7 +270,7 @@ def prepare(accounts, usage, forced="", convert=False, *, endpoint=None):
             wb_settings.ensure_launcher_key(str(accounts))
         result = _probe(accounts, usage)
         if result == "missing_go" and not forced and cfg.get("auth_disabled") is not True:
-            _verify(usage, python=True)
+            _verify(usage, python=True, strict_settlement=_is_strict_settlement(accounts))
         elif result != "ready":
             raise Blocked(result)
     if not native:
@@ -354,7 +368,7 @@ def launch(args):
         with _exclusive(backup._private_dir(_control(accounts)) / "upgrade.lock"), \
                 _exclusive(usage / ".wb-gateway.lock"):
             mode, reason, archive = prepare(accounts, usage, forced, args.convert, endpoint=(host, args.port))
-    print("v2.8.0", mode, REASONS[reason], flush=True)
+    print("v2.8.1", mode, REASONS[reason], flush=True)
     if archive:
         print("Verified backup", Path(archive).name, flush=True)
     env = os.environ.copy()
@@ -430,7 +444,7 @@ def main():
         reason = str(exc) if isinstance(exc, Blocked) else "restore" if isinstance(exc, backup.BackupError) else "settings"
         if args.check:
             print(json.dumps(dict(ok=False, reason=reason)))
-        print("v2.8.0 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
+        print("v2.8.1 stopped", reason, REASONS.get(reason, "preflight failed"), file=sys.stderr)
         return 1
 
 

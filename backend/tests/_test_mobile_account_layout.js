@@ -83,12 +83,11 @@ assert.ok(/function poolChip\(cls, a, uidAttr\)\{/.test(html),
 assert.ok(/poolChip\('acct-pool-chip', a, uidAttr\)/.test(html),
   '标签列中的号池标签缺失');
 
-// 任务开关：统一与「今日活动」同格（桌面纵向堆叠，窄屏行内横排）。
-assert.ok(/const taskChip = \(a\.apiKey \? ''/.test(html),
+// 任务开关：独立「任务」列由 taskChip 生成，桌面与窄屏共用。
+assert.ok(/const taskChip = \(a\.apiKey/.test(html),
   '任务开关应由 taskChip 统一生成');
-assert.ok(/class="acct-task-mobile"/.test(html)
-      && html.indexOf('class="acct-task-mobile"') > html.indexOf('activityStatusChip(a)'),
-  '任务开关要挂在「今日活动」那一格');
+assert.ok(/data-label="任务">' \+ taskChip/.test(html),
+  '任务开关应挂在独立的「任务」列');
 
 // 昵称右侧只留版本 + 账户类型，可用状态窄屏挪到标签行。
 assert.ok(/\.acct-state-mobile\{display:none\}/.test(html)
@@ -113,12 +112,12 @@ assert.ok(/table\.account-cards td:nth-child\(3\)\{order:0;grid-column:1\/-1;gri
 assert.ok(/table\.account-cards td:nth-child\(3\)::before\{content:none\}/.test(html),
   '窄屏卡片里不该再出现「账号」这个列标签');
 
-// 保留积分单独一行（第 9 列），积分（第 10 列）与用量（第 11 列）并排两列。
-assert.ok(/table\.account-cards td:nth-child\(9\)\{order:6;grid-column:span 6;/.test(html),
+// 保留积分单独一行（第 10 列），积分（第 11 列）、总用量（第 12 列）与今日用量（第 13 列）三列等宽并排。
+assert.ok(/table\.account-cards td:nth-child\(10\)\{order:6;grid-column:span 6;/.test(html),
   '窄屏下保留积分应占据独立一行');
-assert.ok(/table\.account-cards td:nth-child\(10\),\s*table\.account-cards td:nth-child\(11\)\{order:7;grid-column:span 3;/
+assert.ok(/table\.account-cards td:nth-child\(11\),\s*table\.account-cards td:nth-child\(12\),\s*table\.account-cards td:nth-child\(13\)\{order:7;grid-column:span 2;/
     .test(html),
-  '窄屏下积分与用量应各占半行并排');
+  '窄屏下积分、总用量与今日用量应三格等宽并排');
 
 // 顺序契约：昵称行先渲染，chip 行在它之后。
 const nameRowAt = html.indexOf('class="acct-name-row"');

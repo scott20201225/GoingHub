@@ -112,13 +112,13 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 	}
 	switch info.Product {
 	case "", "workbuddy":
-		ver, name := "5.11.7", "workbuddy-ai"
+		ver, name, cli := "5.12.5", "workbuddy-ai", "2.181.0"
 		if realm == "cn" {
-			ver, name = "5.11.3", "WorkBuddy"
+			ver, name, cli = "5.13.1", "WorkBuddy", "2.185.0"
 		}
 		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "WorkBuddy", "WorkBuddy", ver
 		h["X-Client-Platform"], h["X-Client-Product"], h["X-Client-Version"] = runtime.GOOS, name, ver
-		h["User-Agent"] = "WorkBuddy/" + ver + " " + name + "/" + ver + " CLI/2.176.0"
+		h["User-Agent"] = "WorkBuddy/" + ver + " " + name + "/" + ver + " CLI/" + cli
 		h["X-Private-Data"] = "true"
 		if opts.Compat {
 			profile = "desktop_compat"

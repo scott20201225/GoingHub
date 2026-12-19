@@ -1021,7 +1021,7 @@ try:
           business_names(raw, config_headers))
     check("config：不带 chat / billing 独有头",
           not any(name.lower() in {
-              "x-request-with", "x-requested-with", "x-codebuddy-request",
+              "x-request-with", "x-codebuddy-request",
               "x-machine-id", "x-session-id", "x-conversation-id",
           } for name, _value in raw), raw)
 

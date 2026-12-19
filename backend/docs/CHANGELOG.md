@@ -1,3 +1,16 @@
+## v2.8.1
+
+- **Go 原生内核账本结算轻量化**：新增 `strict_settlement` 开关（默认关闭），轻量模式下上游中途断流/未返回 usage 时不再全局锁死 503，而是记为 `go_usage_review` 供面板核对，仅返回 502；`?key=` 查询参数现在也可走原生路由；鉴权校验先于结算锁返回 401，免费模型不受结算锁阻断（且以实时目录价格为准）。
+- **新增 `GET /codex/models` 接口**：为 Codex 客户端提供独立模型清单。
+- **新增「当日到期积分硬优先」开关**：默认关闭；开启后存在今日到期积分包时按到期时间从早到晚集中消耗，保留冷却/并发/日限额保护。
+- **新增「出站提示词双向脱敏」**：Python 与 Go 双内核同步支持请求/响应脱敏与白名单放行。
+- **模型页新增批量连通性测试**：支持并发测试与中止。
+- **小浣熊（Raccoon）12 月更新对齐**：`hourly_limit` 默认改为 0（关闭）；`200009` 登录态失效与 `1000007` 余额不足业务码识别；每日积分校验跳过 `points <= 0` 并优先 `created_at`；Kimi-K3 采样参数预修正；内容审核业务码归类为 `content_blocked` 返回 400 不冷却账号；控制面认证携带 `X-Client-Device-ID` 且聊天路径严格剥离。
+- **华为云 CodeArts 12 月更新对齐**：移除已下线的福利种子模型（`deepseek-v4-flash-0731`、`deepseek-v4-pro-0813`）；补充参数错误识别并拒绝 `top_p <= 0`；CloudWAF 拦截不冷却/不轮换账号；Go 侧补齐模型名归一、9.5 MiB 图片前置拦截与 `max_tokens` 前置钳制。
+- **合入社区 PR #193/#192 与 Issue #190 改进（轻量兼容版）**：`/v1/messages` 支持顶层 `effort`（兼容 `thinking.type="adaptive"`）、放宽消息级 `cache_control` 与未知子键、支持空 `cch=;` 计费头清洗（大小写无关）；保留仅含 `arguments` 的旧版 `function_call` 续片（Go + Python）；WorkBuddy `429+6004` 模型上限冷却持久化至 SQLite `extra`（轻量模式 best-effort 不锁全局，支持旧 `limit-events.jsonl` 幂等迁移与尾换行补齐）；`403/11140` 整号冷却 12h、`401`/`dial_error`/`header_timeout`/无正文 5xx 支持未输出前切号；`unexpected_status` 不再入 `unresolved`；瞬态 `SQLITE_BUSY` 在 `ledger.writeLocked` 内短退避重试且不毒化 `storageFault`；SSE 顶层 `credit` 严格校验数值并独立判断 token usage 缺失。
+- **控制台与账号导入修复**：支持单账号 snake_case（Cockpit 格式）国内版导入（含 `auth_raw.domain`）；拆出独立「任务」列（14 列布局）、活动改用横排短标签、补齐内容最小列宽与表头居中并修复冻结列/隐藏列宽与排序索引；修复 `#gwReview` 按钮初始文案与纯待核对提示语义；隐藏列偏好键升版为 `wb.accounts.hiddenColumns.v2`。
+- **修复 `_scan_daily_usage` 旧状态字典缺少 `requests/ok_tokens/cached` 键导致的 `KeyError`**，并在 `release/portable.txt` 补齐 `wb_redact.py`。
+
 ## v2.8.0
 
 - `#186` / `#187` **修复 Go 内核统一模型对外名被 API Key 模型准入误拒**：API Key 的 `models` 白名单同时匹配客户端请求的统一对外名与解析后的真实模型 ID，并补充请求列表 `unified_name` 标记。

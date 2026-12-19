@@ -182,6 +182,7 @@ wb_realm_fallback.py
 wb_proxy.py
 wb_quota_scan.py
 wb_raccoon.py
+wb_redact.py
 wb_rescue.py
 wb_scheduler.py
 wb_settings.py
