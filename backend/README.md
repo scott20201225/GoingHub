@@ -7,7 +7,7 @@
 >
 > **官方交流群**：[https://t.me/wb2apihub](https://t.me/wb2apihub)
 >
-> **赞助与合作**：诚邀赞助本项目持续开发与维护，欢迎联系 [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com)，或通过官方交流群 [https://t.me/wb2apihub](https://t.me/wb2apihub) 联系。
+> **赞助与合作**：诚邀赞助本项目持续开发与维护，欢迎联系 [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com)，或通过官方交流群联系。
 >
 > **凭证安全**：本网关在本地运行并仅从本地账号目录（源码新装 `data/accounts/`，便携/Docker 发行包 `accounts/`）读取用户导入的凭证，不包含任何第三方上传或隐蔽收集逻辑。如曾暴露到公网，请立即停止暴露并前往官方吊销授权。
 
@@ -15,12 +15,21 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.9-2496ED?style=flat-square" alt="Version 2.7.9"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.0-2496ED?style=flat-square" alt="Version 2.8.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
   <img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" alt="License">
 </p>
+
+## 合作伙伴
+
+<a href="https://www.ipwo.net/?ref=githubworkbuddy2apihub"><img width="5120" height="601" alt="IPWO 住宅代理" src="https://github.com/user-attachments/assets/e74e1c0a-d60f-46df-ae2f-84cbfb796db2" /></a>
+
+IPWO动态住宅代理免费测试，静态住宅代理低至9.9元/月/条，覆盖195+地区纯净代理资源。
+支持 HTTP(S) 和 SOCKS5 协议、国家与城市级定位及灵活会话设置，可为 AI API 网关、多账号管理和跨区域网络访问提供代理支持。优惠码：`0204`
+
+注册地址：https://www.ipwo.net/?ref=githubworkbuddy2apihub
 
 ## 核心特性
 

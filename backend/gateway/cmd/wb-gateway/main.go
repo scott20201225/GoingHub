@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	version     = "2.7.9"
+	version     = "2.8.0"
 	major       = 1
 	minor       = 0
 	tokenHeader = "X-WB-Internal-Token"
@@ -239,8 +239,19 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && r.URL.Path == "/policy" && g.deep != nil && g.panel == nil:
 		var p deepPolicy
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxFrame))
-		if err != nil || json.Unmarshal(data, &p) != nil || !g.deep.install(&p) {
-			http.Error(w, "policy rejected", 400)
+		if err != nil {
+			log.Printf("Go /policy rejected: body read failed: %v", err)
+			http.Error(w, "policy rejected: body read failed", 400)
+			return
+		}
+		if err := json.Unmarshal(data, &p); err != nil {
+			log.Printf("Go /policy rejected: invalid JSON: %v", err)
+			http.Error(w, "policy rejected: invalid JSON", 400)
+			return
+		}
+		if reason := g.deep.installWithReason(&p); reason != "" {
+			log.Printf("Go /policy rejected: %s", reason)
+			http.Error(w, "policy rejected: "+reason, 400)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "renew_uid": g.deep.renewDue(&p, time.Now().Unix())})

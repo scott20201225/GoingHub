@@ -56,6 +56,11 @@ assert.ok(script.includes('a.model_cooldowns') && script.includes('a.rpm_1m'),
   '小浣熊账号表缺少模型冷却或 1m RPM 展示');
 assert.ok(html.includes('id="setRaccoonPricingEstimate"'), '缺少设置页小浣熊估价开关');
 assert.ok(html.includes('id="setRaccoonHourlyLimit"'), '缺少设置页小浣熊小时调用预算输入框');
+assert.ok(html.includes('每天自动探测每日积分'), '设置页应明确自动任务只做每日积分探测');
+assert.ok(script.includes('a.checkin.status === "claimable" ? "待领取" : "未到账"'),
+  '账号页应区分新版待领取与普通未到账状态');
+assert.ok(script.includes('>探测</button>') && html.includes('>全员探测</button>'),
+  '账号操作应命名为探测而不是代签到');
 assert.ok(html.includes('id="chooseRaccoonCols"') && html.includes('id="raccoonColumnDialog"'),
   '小浣熊账号区缺少「显示列」按钮/弹窗');
 assert.ok(html.includes('id="chooseCodeartsCols"') && html.includes('id="codeartsColumnDialog"'),
@@ -237,7 +242,7 @@ assert.ok(/realm-badge-raccoon[^>]*>固定小浣熊出口</.test(api.keyRealmBad
   api.toggleRaccoonSelection({checked: true, dataset: {uid: 'rc-2'}});
   assert.deepEqual(api.raccoonScopeUids(), {uids: ['rc-2'], selected: true});
   assert.equal(byId('btnRaccoonBulkEnable').textContent, '启用 (1)');
-  assert.equal(byId('btnRaccoonBulkCheckin').textContent, '签到 (1)');
+  assert.equal(byId('btnRaccoonBulkCheckin').textContent, '探测 (1)');
 
   posts.length = 0;
   await api.raccoonSetAll(true, null);

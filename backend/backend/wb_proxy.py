@@ -471,7 +471,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.7.9"
+    server_version = "wb-proxy/2.8.0"
 
 
 def agents_module():
@@ -536,7 +536,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.7.9",
+        "version": "2.8.0",
     }
 
 

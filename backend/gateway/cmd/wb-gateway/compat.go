@@ -121,7 +121,7 @@ func (g *gateway) compatCount(w http.ResponseWriter, r *http.Request, p *deepPol
 	}
 	owner, _ := r.Context().Value(pinnedAccount{}).(string)
 	model := routeModel(p, requested, candidates[0])
-	in := dispatch.Input{Secret: deepSecret(r), Model: model, Realm: candidates[0], SkipCreditGuard: true, SkipSessionGuard: true}
+	in := dispatch.Input{Secret: deepSecret(r), Model: model, Requested: requested, Realm: candidates[0], SkipCreditGuard: true, SkipSessionGuard: true}
 	load := func() (dispatch.Config, dispatch.Input, error) {
 		cfg := p.Config
 		cfg.Accounts = nil

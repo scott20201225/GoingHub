@@ -401,8 +401,12 @@ class RaccoonNativeTests(unittest.TestCase):
         self.assertEqual(detail["balance"]["remain"], 1234.5)
         self.assertGreater(len(detail["sources"]), 0)
 
+        # 旧账单模式仍是主判定；新版状态与首登奖励都不能干扰它。
+        self.state.income_items[0]["created_at"] = R._beijing_iso()
         chk = R.checkin(cfg, "10086")
         self.assertTrue(chk["ok"], chk)
+        self.assertEqual(chk["status"], "already")
+        self.assertFalse(any("/login/points/grant" in path for _, path in self.state.requests))
 
         R.set_note(cfg, "10086", "测试备注")
         R.set_tasks_enabled(cfg, "10086", False)
@@ -461,6 +465,47 @@ class RaccoonNativeTests(unittest.TestCase):
         self.assertEqual(chk_scoped["total"], 1)
         ka_scoped = R.keepalive(cfg, uids=["10091"])
         self.assertIn("已检查 1 个账号", ka_scoped["message"])
+
+    def test_09b_daily_claim_probe_never_claims_first_login_rewards(self):
+        cfg = R.save_config(self.accounts_dir, {
+            "enabled": True,
+            "credits_auto_claim": True,
+        })
+        R.import_credentials(cfg, {
+            "uid": "10086",
+            "access_token": make_jwt("10086", exp_offset=7200),
+        })
+        self.state.income_items = []
+        self.state.recent_items = []
+        self.state.device_state = "bound"
+        self.state.daily_claim = {
+            "enabled": True, "status": "claimable", "points": 300,
+        }
+        pending = R.checkin(cfg, "10086")
+        self.assertFalse(pending["ok"])
+        self.assertEqual(pending["status"], "claimable")
+        self.assertIn("人机验证", pending["message"])
+        self.assertFalse(any("/login/points/grant" in path for _, path in self.state.requests))
+        self.assertFalse(any("/daily-claim" in path for _, path in self.state.requests))
+
+        self.state.daily_claim["status"] = "claimed"
+        claimed = R.checkin(cfg, "10086")
+        self.assertTrue(claimed["ok"])
+        self.assertEqual(claimed["status"], "already")
+        self.assertIn("客户端状态确认", claimed["message"])
+        self.assertFalse(any("/login/points/grant" in path for _, path in self.state.requests))
+
+        # 旧账单模式不变；非布尔 enabled 不得被当成新版状态。
+        self.state.daily_claim = {"enabled": "true", "status": "claimable"}
+        self.state.income_items = [{
+            "biz_type": "daily_grant", "points": 300,
+            "created_at": R._beijing_iso(),
+        }]
+        billed = R.checkin(cfg, "10086")
+        self.assertTrue(billed["ok"])
+        self.assertEqual(billed["status"], "already")
+        self.assertNotIn("daily_claim", billed)
+        self.assertFalse(any("/login/points/grant" in path for _, path in self.state.requests))
 
     def test_10_dynamic_distribution_and_429_backoff(self):
         from unittest import mock
@@ -772,6 +817,10 @@ class RaccoonNativeTests(unittest.TestCase):
         # keepalive 冷却期内不发起网络动作
         result = R.keepalive(cfg)
         self.assertEqual(result["refreshed"], 0)
+        from unittest import mock
+        with mock.patch.object(R.threading, "Thread") as thread:
+            R._maybe_auto_checkin(pool)
+        thread.assert_not_called()
 
     def test_risk_control_code_classifier(self):
         self.assertEqual(R._risk_control_code('{"code":200109,"message":"x"}'), "200109")
@@ -848,6 +897,59 @@ class RaccoonNativeTests(unittest.TestCase):
         }, config=cfg)
         self.assertEqual(explicit.get("raccoon_thinking_level"), "level_2")
         self.assertNotIn("reasoning_effort", explicit)
+
+    def test_raccoon_no_disable_and_level_4_mapping(self):
+        import wb_provider_catalog
+        cfg = R.save_config(self.accounts_dir, {"enabled": True})
+        # Known can_disable=false model must fall back to lowest non-off level (level_1).
+        for effort in ("off", "none"):
+            body, _ = R.build_chat_body({
+                "model": "sn-minimax-m4",
+                "messages": [{"role": "user", "content": "hi"}],
+                "reasoning_effort": effort,
+            }, config=cfg)
+            self.assertEqual(body.get("raccoon_thinking_level"), "level_1")
+        glm_disabled, _ = R.build_chat_body({
+            "model": "sn-glm-5-4",
+            "messages": [{"role": "user", "content": "hi"}],
+            "thinking": {"type": "disabled"},
+        }, config=cfg)
+        self.assertEqual(glm_disabled.get("raccoon_thinking_level"), "level_1")
+
+        # Catalog metadata with rawLevels containing level_4 and level_5 maps high->level_4, max->level_5.
+        wb_provider_catalog.save_models(
+            os.path.join(self.accounts_dir, "raccoon"),
+            "rc-meta",
+            ["sn-minimax-m4"],
+            metadata={
+                "sn-minimax-m4": {
+                    "supportsReasoning": True,
+                    "reasoning": {
+                        "canDisableThinking": False,
+                        "supportedEfforts": ["low", "medium", "high", "max"],
+                        "rawLevels": ["level_1", "level_3", "level_4", "level_5"],
+                    },
+                }
+            },
+        )
+        b_high, _ = R.build_chat_body({
+            "model": "sn-minimax-m4",
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "high",
+        }, config=cfg)
+        self.assertEqual(b_high.get("raccoon_thinking_level"), "level_4")
+        b_max, _ = R.build_chat_body({
+            "model": "sn-minimax-m4",
+            "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "max",
+        }, config=cfg)
+        self.assertEqual(b_max.get("raccoon_thinking_level"), "level_5")
+        b_exp_off, _ = R.build_chat_body({
+            "model": "sn-minimax-m4",
+            "messages": [{"role": "user", "content": "hi"}],
+            "raccoon_thinking_level": "off",
+        }, config=cfg)
+        self.assertEqual(b_exp_off.get("raccoon_thinking_level"), "level_1")
 
 
 if __name__ == "__main__":

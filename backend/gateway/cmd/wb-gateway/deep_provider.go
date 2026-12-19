@@ -112,10 +112,15 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		}
 	}
 	var payload providerObject
+	responsePlan := providerObject{"response_meta": body, "include_usage": chatMap(body["stream_options"])["include_usage"]}
 	if route == "embeddings" {
 		payload, err = providerEmbeddingBody(model, body)
 	} else {
-		payload, err = providerChatBody(realm, route, model, body)
+		accountsDir := ""
+		if policy != nil {
+			accountsDir = policy.AccountsDir
+		}
+		payload, err = providerChatBodyPlanForDir(realm, route, model, accountsDir, body, responsePlan)
 	}
 	if err != nil {
 		return nil, 400, err
@@ -295,9 +300,7 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	if route == "embeddings" {
 		final, usage, status, err = providerEmbeddings(src, model, len(payload["input"].([]string)))
 	} else {
-		plan := nativePlan{RouteKind: route, Model: model, EchoModel: model, Stream: stream, Plan: providerObject{
-			"response_meta": body, "include_usage": chatMap(body["stream_options"])["include_usage"],
-		}}
+		plan := nativePlan{RouteKind: route, Model: model, EchoModel: model, Stream: stream, Plan: responsePlan}
 		input := newProviderStream(src, realm, res.Header.Get("Content-Type"))
 		result, translateErr := translateNative(plan, input, send)
 		final, usage, err = result.Final, input.usage, translateErr

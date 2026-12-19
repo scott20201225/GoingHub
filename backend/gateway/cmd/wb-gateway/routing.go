@@ -49,6 +49,25 @@ func routeModel(p *deepPolicy, requested, realm string) string {
 	return name
 }
 
+// routeUnifiedName returns the client-facing unified name when the unified
+// table changed the request's model (forward name or reverse cross-exit id).
+// Mirrors Python's handler._wb_unified_name so usage rows carry the marker the
+// dashboard renders as「对外名 xxx」. Operator aliases alone are not unified
+// hits.
+func routeUnifiedName(p *deepPolicy, requested, realm, model string) string {
+	if !p.UnifiedModelsEnabled || strings.TrimSpace(realm) == "" || model == "" {
+		return ""
+	}
+	name := strings.TrimSpace(requested)
+	if alias := p.Aliases[strings.ToLower(name)]; alias != "" {
+		name = alias
+	}
+	if name == "" || name == model {
+		return ""
+	}
+	return name
+}
+
 func routeCandidates(p *deepPolicy, cfg dispatch.Config, secret, requested, explicitRealm string) []string {
 	key, valid := dispatch.RouteKey(cfg, secret)
 	primary := p.Default
@@ -74,7 +93,7 @@ func routeCandidates(p *deepPolicy, cfg dispatch.Config, secret, requested, expl
 			if routes, ok := p.RouteModels[a.UID]; ok {
 				a.Models = routes["chat"]
 			}
-			if key.Serves(a, model) {
+			if key.Serves(a, model, requested) {
 				supported[realm] = true
 				break
 			}

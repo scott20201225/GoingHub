@@ -20,14 +20,17 @@ import (
 )
 
 type Input struct {
-	Cost             float64  `json:"cost,omitempty"`
-	SkipSessionGuard bool     `json:"-"`
-	SkipCreditGuard  bool     `json:"-"`
-	Secret           string   `json:"secret"`
-	Realm            string   `json:"realm"`
-	Model            string   `json:"model"`
-	Session          string   `json:"session"`
-	Exclude          []string `json:"exclude"`
+	Cost             float64 `json:"cost,omitempty"`
+	SkipSessionGuard bool    `json:"-"`
+	SkipCreditGuard  bool    `json:"-"`
+	Secret           string  `json:"secret"`
+	Realm            string  `json:"realm"`
+	Model            string  `json:"model"`
+	// Requested is the client-facing model before alias / unified-model
+	// resolution. Key model restrictions accept either spelling.
+	Requested string   `json:"-"`
+	Session   string   `json:"session"`
+	Exclude   []string `json:"exclude"`
 }
 
 type Config struct {
@@ -85,6 +88,16 @@ func (e *CooldownError) Error() string {
 	return "all eligible accounts are cooling down"
 }
 
+// HourlyLimitError indicates every non-expired candidate account is blocked by
+// its rolling 1-hour call budget.
+type HourlyLimitError struct {
+	RetryAfter time.Duration
+}
+
+func (e *HourlyLimitError) Error() string {
+	return "hourly limit reached"
+}
+
 func effectiveAccountLimit(global, account int) int {
 	if global > 0 && account > 0 {
 		return min(global, account)
@@ -117,6 +130,33 @@ func (p *Pool) allCooling(accounts []Account, in Input, id sessionID, limit int,
 		seen = true
 	}
 	return seen
+}
+
+func (p *Pool) allBlockedHourly(accounts []Account, in Input, id sessionID, limit int, now time.Time) bool {
+	seenHourly := false
+	for i := range accounts {
+		a := &accounts[i]
+		if a.Expires != 0 && a.Expires <= now.Unix() {
+			continue
+		}
+		if a.Guard != nil {
+			if ready, _ := p.creditReady(a, creditInput(in, id), now); !ready {
+				return false
+			}
+		}
+		accLimit := effectiveAccountLimit(limit, a.MaxConcurrent)
+		if accLimit > 0 && p.accounts[a.UID] >= accLimit {
+			return false
+		}
+		if p.holdUntil(a.UID, in.Model).After(now) {
+			return false
+		}
+		if ok, _ := p.hourlyAvailable(a.UID, a.HourlyLimit, now); ok {
+			return false
+		}
+		seenHourly = true
+	}
+	return seenHourly
 }
 
 // Pool is shared across config revisions. Counters live under stable IDs,
@@ -551,6 +591,7 @@ func (p *Pool) Acquire(ctx context.Context, cfg Config, in Input, quota func(key
 // publication. Reloads run outside mu and cannot extend the original wait.
 func (p *Pool) AcquireLive(ctx context.Context, load func() (Config, Input, error), quota func(string) (int64, float64, error)) (*Lease, int, error) {
 	var deadline time.Time
+	var updateDeadline time.Time
 	var ticket waiter
 	queued := false
 	defer func() {
@@ -569,14 +610,28 @@ reload:
 		revision, policyWake := p.revision, p.changed
 		p.mu.Unlock()
 		cfg, in, err := load()
-		if queued && errors.Is(err, ErrPolicyUpdating) {
-			// A second save may race the first wake-up. Wait for publication
-			// within the original queue deadline, then recheck all permissions.
-			left := time.Until(deadline)
-			if left <= 0 {
-				return nil, http.StatusTooManyRequests, errors.New("dispatch wait timed out")
+		if errors.Is(err, ErrPolicyUpdating) {
+			// Wait briefly for policy publication both while queued and during
+			// initial admission when credential files are being refreshed.
+			waitLimit := updateDeadline
+			if queued {
+				waitLimit = deadline
+			} else if waitLimit.IsZero() {
+				waitLimit = time.Now().Add(1500 * time.Millisecond)
+				updateDeadline = waitLimit
 			}
-			timer := time.NewTimer(min(left, time.Second))
+			left := time.Until(waitLimit)
+			if left <= 0 {
+				if queued {
+					return nil, http.StatusTooManyRequests, errors.New("dispatch wait timed out")
+				}
+				return nil, http.StatusServiceUnavailable, err
+			}
+			waitStep := min(left, time.Second)
+			if !queued {
+				waitStep = min(left, 100*time.Millisecond)
+			}
+			timer := time.NewTimer(waitStep)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
@@ -585,6 +640,9 @@ reload:
 				timer.Stop()
 				continue reload
 			case <-timer.C:
+				if !queued {
+					continue reload
+				}
 				return nil, http.StatusServiceUnavailable, err
 			}
 		}
@@ -607,7 +665,8 @@ reload:
 			in.Realm = k.Realm
 		}
 		in.Model = strings.ToLower(strings.TrimSpace(in.Model))
-		if !allows(k.Models, in.Model) {
+		in.Requested = strings.ToLower(strings.TrimSpace(in.Requested))
+		if !allows(k.Models, in.Model) && !allows(k.Models, in.Requested) {
 			return nil, http.StatusForbidden, errors.New("model not permitted")
 		}
 		accounts := candidates(cfg, k, in)
@@ -647,6 +706,7 @@ reload:
 				return nil, http.StatusServiceUnavailable, errors.New("no eligible account")
 			}
 			coolingOnly := selected == nil && capacity && wake > 0 && p.allCooling(accounts, in, id, cfg.AccountLimit, now)
+			hourlyOnly := selected == nil && capacity && wake > 0 && !coolingOnly && p.allBlockedHourly(accounts, in, id, cfg.AccountLimit, now)
 			if selected != nil && available {
 				a := *selected
 				if queued {
@@ -676,7 +736,13 @@ reload:
 			}
 			remaining := time.Until(deadline)
 			if remaining <= 0 {
+				if hourlyOnly {
+					return nil, http.StatusTooManyRequests, &HourlyLimitError{RetryAfter: wake}
+				}
 				return nil, http.StatusTooManyRequests, errors.New("dispatch capacity unavailable")
+			}
+			if hourlyOnly && wake > remaining {
+				return nil, http.StatusTooManyRequests, &HourlyLimitError{RetryAfter: wake}
 			}
 			if coolingOnly && wake > remaining {
 				return nil, http.StatusTooManyRequests, &CooldownError{RetryAfter: wake}

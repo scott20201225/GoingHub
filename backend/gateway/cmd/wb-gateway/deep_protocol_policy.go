@@ -83,8 +83,10 @@ func protocolHints(route string, body, out protocolObject) error {
 			}
 		}
 	case "messages":
-		if v := body["speed"]; v != nil && v != "standard" {
-			return errProtocolField
+		if v := body["speed"]; v != nil {
+			if _, ok := v.(string); !ok {
+				return errProtocolField
+			}
 		}
 		if v := body["cache_control"]; v != nil {
 			m := chatMap(v)
@@ -95,8 +97,13 @@ func protocolHints(route string, body, out protocolObject) error {
 		if v := body["context_management"]; v != nil {
 			m := chatMap(v)
 			edits, ok := m["edits"].([]any)
-			if !ok || len(edits) != 0 || !protocolKeys(m, "edits") {
+			if !ok || !protocolKeys(m, "edits") {
 				return errProtocolField
+			}
+			for _, item := range edits {
+				if chatMap(item) == nil {
+					return errProtocolField
+				}
 			}
 		}
 		if v := chatMap(body["metadata"])["user_id"]; v != nil {

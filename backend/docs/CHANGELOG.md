@@ -1,3 +1,14 @@
+## v2.8.0
+
+- `#186` / `#187` **修复 Go 内核统一模型对外名被 API Key 模型准入误拒**：API Key 的 `models` 白名单同时匹配客户端请求的统一对外名与解析后的真实模型 ID，并补充请求列表 `unified_name` 标记。
+- `#180` **小浣熊每日积分改为只探测，停用错误的首登奖励签到路径**：保留已有 `daily_grant` 账单主判定（已验证对现有账号准确）；没有当天账单时读取 `setting_info.daily_point_claim`，`claimed` 作为补充确认、`claimable` 显示「待领取 / 需官方客户端人机验证」。不再从每日流程调用桌面/移动一次性 `login/points/grant`，也不伪造或代提交 `daily-claim`。定时日志、账号操作和设置开关改为「探测 / 待领取 / 未到账」，不再声称网关已代签到。
+- `#188` **修复 Go 内核小浣熊与 CodeArts 的 Codex 工具转换**：`/v1/responses` 携带 `namespace` / `custom` 工具时复用公共工具映射与返回事件转换，解决返回 400 的问题。
+- `#189` **Go 内核记录 WorkBuddy 6004 额度耗尽事件**：将有效重置时间（晚于当前且 ≤ 7 天）的 HTTP 429 `6004` 额度事件写入 `limit-events.jsonl`，与 Python 看板 `/usage/remaining` 兼容。
+- `#185` **修复 Go 内核 `[WARN] Go usage/policy update failed` 持续刷屏并补齐诊断信息**：修复 `UsageObserver.observe()` 中误引用未定义变量 `app` 导致 Go 结算事件回放抛 `NameError` 的问题（改为 `self.p.apply_credit_to_account`）；日志打印具体异常信息，`_admin()` 非 200 错误附带 HTTP 状态码与响应片段，Go `/policy` 拒绝时记录具体原因。
+- `#184` **放宽 Go 内核 `/v1/messages` 对 `speed` 与 `context_management.edits` 的校验**：支持 Claude Code CLI 2.1.332 发送的 `speed: "fast"` 及非空 `context_management.edits`（仅校验字段类型并避免透传上游），解决全量 400 问题。
+- `#183` **修复 Go 内核凭证刷新时约 1 秒的 `503 admission denied` 竞态并区分小时限额 429 文案**：当候选账号凭证文件刚被改写导致快照失效时，立即触发一次重载并在首轮 `AcquireLive` 短暂等待新 policy 发布（最长 1.5s）；全部候选账号仅因滚动 1 小时调用预算被拦截时返回 `hourly limit reached (retry after Xs)`。
+- `#179` **补齐小浣熊不可关闭思考模型的边界兜底与 `level_4` 映射**：目录中 `can_disable=false` 的模型（如 `sn-minimax-m4`、`sn-glm-5-4` 等 7 个）在收到 `off` / `none` / `thinking.type=disabled` 时自动回落至目录最低非关闭档（默认 `level_1`），含 `level_4` 与 `level_5` 的模型将 `high` 映射为 `level_4`、`max` 映射为 `level_5`（Python + Go 双内核同步）。
+
 ## v2.7.9
 
 - `#179` **小浣熊思考档位适配**：支持官方 `params.raccoon_thinking` 与通用 `reasoning_effort` → `raccoon_thinking_level`（`off`/`low`/`medium`/`high`），并在模型目录与 Go `/v1/models` 元数据中补充支持档位与默认档位，解决无法关闭或调节小浣熊深度思考的问题。

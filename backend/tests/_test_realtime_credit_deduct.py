@@ -51,4 +51,44 @@ import wb_classic_chat, inspect
 chat_src = inspect.getsource(wb_classic_chat.ChatRoutes._chat_stream_response)
 assert 'last_usage["credit"] = frame_credit' in chat_src
 
+# Issue #185: Go UsageObserver must invoke self.p.apply_credit_to_account (not undefined `app`)
+# and include exception detail when logging update failures.
+import wb_gateway_policy, threading
+obs_acc = FakeAccount()
+obs_acc.uid = 'u-obs-1'
+obs_acc.credits = {'remain': 100.0}
+applied = []
+logs = []
+class _FakeConn:
+    def __init__(self, rows): self._rows = rows
+    def execute(self, *args): return self
+    def fetchall(self): return self._rows
+    def close(self): pass
+class _FakeDB:
+    def __init__(self, rows): self._rows = rows
+    def connection(self): return _FakeConn(self._rows)
+class _ObsProxy:
+    def __init__(self):
+        self.POOL = type('P', (), {'accounts': [obs_acc]})()
+    def _after_usage_commit(self, row): pass
+    def apply_credit_to_account(self, a, row): applied.append((a.uid, row.get('credit')))
+    def log(self, msg): logs.append(msg)
+obs = wb_gateway_policy.UsageObserver.__new__(wb_gateway_policy.UsageObserver)
+obs.p = _ObsProxy()
+obs.cursor = 0
+obs.db = _FakeDB([(1, json.dumps({'engine': 'go', 'account': 'u-obs-1', 'credit': 2.5, 'outcome': 'completed'}))])
+obs.observe()
+assert applied == [('u-obs-1', 2.5)], applied
+assert obs.cursor == 1
+
+class _StopOnce:
+    def __init__(self): self.calls = 0
+    def wait(self, _):
+        self.calls += 1
+        return self.calls > 1
+obs.stop = _StopOnce()
+obs.tick = lambda: (_ for _ in ()).throw(RuntimeError('boom-detail'))
+obs.run()
+assert len(logs) == 1 and 'boom-detail' in logs[0], logs
+
 print('PASS realtime credit hook')

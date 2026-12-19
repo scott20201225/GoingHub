@@ -9,7 +9,7 @@ import threading
 import time
 
 
-GATEWAY_VERSION = "2.7.9"
+GATEWAY_VERSION = "2.8.0"
 PROTOCOL_MAJOR = 1
 PROTOCOL_MINOR = 0
 _BUCKETS = ("delegate", "native", "rejected")
@@ -128,7 +128,11 @@ class GatewayControl:
                 conn.request("POST", path, json.dumps(payload).encode(), headers)
             with conn.getresponse() as response:
                 if response.status != 200:
-                    raise ValueError("gateway admin request failed")
+                    detail = response.read(256).decode("utf-8", "replace").strip()
+                    msg = f"gateway admin request failed: HTTP {response.status}"
+                    if detail:
+                        msg += f" {detail}"
+                    raise ValueError(msg)
                 body = response.read(65537)
                 if len(body) > 65536:
                     raise ValueError("gateway admin response too large")

@@ -85,6 +85,7 @@ class FakeRaccoonState(object):
         self.device_already_bound_error = False  # True 时 /devices_current_bind 返回 400 100002
         self.desktop_granted = True
         self.mobile_granted = True
+        self.daily_claim = None
 
         self.catalog_categories = [
             {
@@ -239,6 +240,13 @@ def _make_handler(state):
                         "device_state": state.device_state,
                     },
                 })
+                return
+
+            if path == "/api/web/office/v3/setting_info":
+                data = {"point_grant_popups": None}
+                if state.daily_claim is not None:
+                    data["daily_point_claim"] = state.daily_claim
+                self._send_json(200, {"code": 0, "data": data})
                 return
 
             if path == "/api/web/points/v1/balance":

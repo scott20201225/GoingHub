@@ -15,12 +15,21 @@
 > **Risk Notice**: Since 2026-10-23, upstream has significantly tightened detection and blocking of unofficial clients. This project is strictly for protocol research and personal use. Prefer the official client, do not use your primary account, and do not share or resell access; all rate-limit or ban risks rest with the user.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.7.9-2496ED?style=flat-square" alt="Version 2.7.9"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.0-2496ED?style=flat-square" alt="Version 2.8.0"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
   <img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" alt="License">
 </p>
+
+## Partners
+
+<a href="https://www.ipwo.net/?ref=githubworkbuddy2apihub"><img width="5120" height="601" alt="IPWO Residential Proxies" src="https://github.com/user-attachments/assets/e74e1c0a-d60f-46df-ae2f-84cbfb796db2" /></a>
+
+IPWO dynamic residential proxies with free trial; static residential proxies starting at ¥9.9/month per IP, covering clean proxy resources across 195+ regions.
+Supports HTTP(S) and SOCKS5 protocols, country & city-level targeting, and flexible session settings for AI API gateways, multi-account management, and cross-region network access. Promo code: `0204`
+
+Sign up: https://www.ipwo.net/?ref=githubworkbuddy2apihub
 
 ## Key Features
 

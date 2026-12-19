@@ -174,3 +174,27 @@ func TestDeepProtocolUnsupportedCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestDeepProtocolMessagesContextManagementAndSpeed(t *testing.T) {
+	// Issue #184: Claude Code CLI 2.1.332 sends speed:"fast" and non-empty
+	// context_management.edits on /v1/messages.
+	valid := `{"messages":[{"role":"user","content":"hi"}],"speed":"fast","context_management":{"edits":[{"type":"clear_tool_uses_20250919"},{"type":"clear_thinking_20251015"}]}}`
+	plan, err := deepProtocol("messages", protocolTestBody(t, valid), "mock", "")
+	if err != nil {
+		t.Fatalf("expected valid messages hints, got %v", err)
+	}
+	wire := protocolTestBody(t, string(plan.Upstream.Body))
+	if wire["speed"] != nil || wire["context_management"] != nil {
+		t.Fatalf("hints must not leak upstream: %v", wire)
+	}
+	for _, bad := range []string{
+		`{"messages":[{"role":"user","content":"hi"}],"speed":123}`,
+		`{"messages":[{"role":"user","content":"hi"}],"context_management":{"edits":"bad"}}`,
+		`{"messages":[{"role":"user","content":"hi"}],"context_management":{"edits":["not-object"]}}`,
+		`{"messages":[{"role":"user","content":"hi"}],"context_management":{"edits":[],"extra":1}}`,
+	} {
+		if _, err := deepProtocol("messages", protocolTestBody(t, bad), "mock", ""); err == nil {
+			t.Fatalf("expected rejection for %s", bad)
+		}
+	}
+}

@@ -16,6 +16,15 @@ func Catalog(cfg Config, secret, realm string, aliases map[string]string) ([]str
 	if k.Realm != "" {
 		realm = k.Realm
 	}
+	// A key restricted to a client-facing alias / unified name must keep that
+	// alias's target in the concrete set, otherwise the alias entry appended
+	// below has no source and the model disappears from discovery.
+	allowedTargets := make(map[string]bool)
+	for alias, target := range aliases {
+		if alias != "" && target != "" && allows(k.Models, strings.ToLower(alias)) {
+			allowedTargets[strings.ToLower(target)] = true
+		}
+	}
 	now := time.Now().Unix()
 	ids := make(map[string]bool)
 	for _, a := range cfg.Accounts {
@@ -24,7 +33,11 @@ func Catalog(cfg Config, secret, realm string, aliases map[string]string) ([]str
 			continue
 		}
 		for _, model := range a.Models {
-			if model == "" || strings.ContainsAny(model, "*?[]") || !allows(k.Models, strings.ToLower(model)) {
+			if model == "" || strings.ContainsAny(model, "*?[]") {
+				continue
+			}
+			lower := strings.ToLower(model)
+			if !allows(k.Models, lower) && !allowedTargets[lower] {
 				continue
 			}
 			ids[model] = true

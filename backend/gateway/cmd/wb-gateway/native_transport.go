@@ -14,6 +14,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -390,6 +393,56 @@ func upstreamFailureCode(detail []byte) int64 {
 	return 0
 }
 
+var upstreamResetPattern = regexp.MustCompile(`(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\s*UTC([+-]\d{1,2})(?::?(\d{2}))?`)
+
+func upstreamCapReset(detail []byte) (time.Time, bool) {
+	match := upstreamResetPattern.FindSubmatch(detail)
+	if len(match) != 4 {
+		return time.Time{}, false
+	}
+	hour, err := strconv.Atoi(string(match[2]))
+	if err != nil {
+		return time.Time{}, false
+	}
+	minute := 0
+	if len(match[3]) > 0 {
+		minute, err = strconv.Atoi(string(match[3]))
+		if err != nil || minute > 59 {
+			return time.Time{}, false
+		}
+	}
+	offset := hour * 3600
+	if hour < 0 {
+		offset -= minute * 60
+	} else {
+		offset += minute * 60
+	}
+	stamp := strings.ReplaceAll(string(match[1]), "T", " ")
+	parsed, err := time.ParseInLocation("2006-01-02 15:04:05", stamp, time.FixedZone("upstream", offset))
+	return parsed.UTC(), err == nil
+}
+
+func persistUpstreamModelCap(file, account, realm, model string, at, reset time.Time) error {
+	if file == "" || account == "" || model == "" || reset.IsZero() || !reset.After(at) || reset.After(at.Add(7*24*time.Hour)) {
+		return errors.New("invalid upstream model cap")
+	}
+	raw, err := json.Marshal(map[string]any{"at": float64(at.UnixMilli()) / 1000, "account": account, "model": model, "realm": realm, "reset": float64(reset.UnixMilli()) / 1000, "sample": 0})
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(raw)
+	return err
+}
+
 func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte) error) (out attemptResult) {
 	u := p.Upstream
 	started := time.Now()
@@ -488,6 +541,13 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			}
 			if len(detail) <= 16384 && strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") {
 				code = upstreamFailureCode(detail)
+			}
+			if code == 6004 && res.StatusCode == http.StatusTooManyRequests && g.deep != nil {
+				if reset, ok := upstreamCapReset(detail); ok {
+					if capErr := persistUpstreamModelCap(g.deep.limitEventsPath, u.AccountUID, p.Realm, p.Model, started, reset); capErr != nil {
+						log.Printf("Go model-cap event persistence failed")
+					}
+				}
 			}
 			out.kind = "unexpected_status"
 			if res.StatusCode >= 400 && res.StatusCode <= 599 {

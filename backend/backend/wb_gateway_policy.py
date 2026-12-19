@@ -165,7 +165,7 @@ class UsageObserver:
                     if (isinstance(balance, dict)
                             and getattr(a, "_go_credit_base", (None,))[0] is not balance):
                         a._go_credit_base = (balance, balance.get("remain"))
-                    app.apply_credit_to_account(a, row)
+                    self.p.apply_credit_to_account(a, row)
 
     def tick(self):
         self.observe()
@@ -176,9 +176,9 @@ class UsageObserver:
             try:
                 self.tick()
                 failed = False
-            except Exception:
+            except Exception as exc:
                 if not failed:
-                    self.p.log("[WARN] Go usage/policy update failed")
+                    self.p.log(f"[WARN] Go usage/policy update failed: {exc!r}")
                 failed = True
 
     def close(self):

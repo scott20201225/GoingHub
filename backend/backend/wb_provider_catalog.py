@@ -79,6 +79,11 @@ def _clean_metadata_entry(row):
             clean_efforts = [str(e).strip() for e in efforts if isinstance(e, str) and e.strip()][:16]
             if clean_efforts:
                 r_clean["supportedEfforts"] = clean_efforts
+        raw_levels = reasoning.get("rawLevels")
+        if isinstance(raw_levels, list):
+            clean_raw = [str(e).strip() for e in raw_levels if isinstance(e, str) and e.strip()][:16]
+            if clean_raw:
+                r_clean["rawLevels"] = clean_raw
         for key in ("effort", "defaultEffort"):
             val = reasoning.get(key)
             if isinstance(val, str) and val.strip():

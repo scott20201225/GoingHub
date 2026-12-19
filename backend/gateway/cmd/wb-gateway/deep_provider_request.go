@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -255,9 +256,39 @@ func providerHash(s string) string {
 }
 
 func providerChatBody(realm, route, model string, body providerObject) (providerObject, error) {
-	messages, err := providerMessages(route, body)
-	if err != nil {
-		return nil, err
+	return providerChatBodyPlanForDir(realm, route, model, "", body, providerObject{})
+}
+
+func providerChatBodyPlan(realm, route, model string, body, plan providerObject) (providerObject, error) {
+	return providerChatBodyPlanForDir(realm, route, model, "", body, plan)
+}
+
+func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, plan providerObject) (providerObject, error) {
+	if route == "responses" && body["previous_response_id"] != nil {
+		return nil, errProviderInput
+	}
+	var messages []any
+	toolBody := body
+	if route == "responses" && (body["tools"] != nil || body["tool_choice"] != nil) {
+		// Use the same tool identities for history and outgoing SSE events.
+		toolBody = providerObject{}
+		if err := protocolTools(route, body, toolBody, plan); err != nil {
+			return nil, err
+		}
+		names, _ := plan["tool_names"].(*protocolToolNames)
+		rows, err := protocolResponses(body, toolBody, names)
+		if err != nil || len(rows) == 0 {
+			return nil, errProviderInput
+		}
+		for _, row := range rows {
+			messages = append(messages, row)
+		}
+	} else {
+		var err error
+		messages, err = providerMessages(route, body)
+		if err != nil {
+			return nil, err
+		}
 	}
 	dst := providerObject{"messages": messages, "model": model, "stream": true}
 	for _, key := range []string{"temperature", "top_p", "top_k", "stop", "seed", "reasoning_effort", "frequency_penalty", "presence_penalty", "parallel_tool_calls", "response_format"} {
@@ -285,7 +316,7 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 			break
 		}
 	}
-	if err := providerTools(body, dst, realm == "codearts"); err != nil {
+	if err := providerTools(toolBody, dst, realm == "codearts"); err != nil {
 		return nil, err
 	}
 	switch realm {
@@ -304,8 +335,13 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 		dst["chat_id"], dst["prompt_cache_key"], dst["tool_stream"] = id, id, true
 	case "raccoon":
 		delete(dst, "temperature")
+		canDisable, rawLevels := raccoonThinkingSpec(accountsDir, model)
 		if lvl := strings.TrimSpace(chatString(body["raccoon_thinking_level"])); lvl != "" {
-			dst["raccoon_thinking_level"] = lvl
+			if isRaccoonOffLevel(lvl) && !canDisable {
+				dst["raccoon_thinking_level"] = lowestRaccoonLevel(rawLevels)
+			} else {
+				dst["raccoon_thinking_level"] = lvl
+			}
 		} else {
 			effortRaw := dst["reasoning_effort"]
 			if effortRaw == nil {
@@ -315,7 +351,7 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 					effortRaw = "medium"
 				}
 			}
-			if mapped := raccoonThinkingLevel(effortRaw); mapped != "" {
+			if mapped := raccoonThinkingLevelForModel(effortRaw, canDisable, rawLevels); mapped != "" {
 				dst["raccoon_thinking_level"] = mapped
 			}
 		}
@@ -355,6 +391,66 @@ func providerChatBody(realm, route, model string, body providerObject) (provider
 		dst["stream_options"] = providerObject{"include_usage": true}
 	}
 	return dst, nil
+}
+
+func isRaccoonOffLevel(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "none", "disabled", "false":
+		return true
+	}
+	return false
+}
+
+func raccoonNoDisableModel(model string) bool {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "raccoon-090dd3", "raccoon-19b265", "raccoon-405a1c",
+		"sn-minimax-m4", "sn-glm-5-4", "sn-kimi-k3-1-pro", "sn-glm-5-3-flash":
+		return true
+	}
+	return false
+}
+
+func raccoonThinkingSpec(accountsDir, model string) (canDisable bool, rawLevels []string) {
+	canDisable = !raccoonNoDisableModel(model)
+	mid := strings.ToLower(strings.TrimSpace(model))
+	if accountsDir == "" || mid == "" {
+		return canDisable, nil
+	}
+	meta, _ := readProviderCatalogMetadata(accountsDir, "raccoon")
+	reasoning := chatMap(meta[mid]["reasoning"])
+	if reasoning == nil {
+		return canDisable, nil
+	}
+	if value, ok := reasoning["canDisableThinking"]; ok && value != nil {
+		canDisable = catalogBool(value)
+	}
+	for _, item := range catalogStrings(reasoning["rawLevels"]) {
+		if v := strings.ToLower(strings.TrimSpace(item)); v != "" {
+			rawLevels = append(rawLevels, v)
+		}
+	}
+	return canDisable, rawLevels
+}
+
+func lowestRaccoonLevel(rawLevels []string) string {
+	for _, lvl := range rawLevels {
+		if lvl != "" && !isRaccoonOffLevel(lvl) {
+			return lvl
+		}
+	}
+	return "level_1"
+}
+
+func raccoonThinkingLevelForModel(raw any, canDisable bool, rawLevels []string) string {
+	key := strings.ToLower(strings.TrimSpace(chatString(raw)))
+	if key == "high" && slices.Contains(rawLevels, "level_4") && slices.Contains(rawLevels, "level_5") {
+		return "level_4"
+	}
+	mapped := raccoonThinkingLevel(raw)
+	if mapped == "off" && !canDisable {
+		return lowestRaccoonLevel(rawLevels)
+	}
+	return mapped
 }
 
 func raccoonThinkingLevel(raw any) string {

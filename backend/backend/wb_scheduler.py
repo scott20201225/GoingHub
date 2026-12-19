@@ -1009,14 +1009,14 @@ class Scheduler:
             try:
                 res = wb_raccoon.checkin(cfg, acct.uid)
             except Exception as exc:
-                self.log(f"! 小浣熊账号 [{uid8}] 自动签到失败: {exc}")
+                self.log(f"! 小浣熊账号 [{uid8}] 每日积分探测失败: {exc}")
                 continue
             if res.get("ok"):
                 checked += 1
-                self.log(f"✓ 小浣熊账号 [{uid8}] 自动签到成功: "
+                self.log(f"✓ 小浣熊账号 [{uid8}] 每日积分已到账: "
                          f"{res.get('message') or ''}")
             else:
-                self.log(f"! 小浣熊账号 [{uid8}] 自动签到未成功: "
+                self.log(f"! 小浣熊账号 [{uid8}] 每日积分探测: "
                          f"{res.get('message') or ''}")
         return checked
 

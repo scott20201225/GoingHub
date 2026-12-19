@@ -9,12 +9,45 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestUpstreamCapResetAndPersistence(t *testing.T) {
+	reset, ok := upstreamCapReset([]byte("Your usage will reset at 2026-12-19 04:00:00 UTC+8"))
+	if !ok || reset.Format(time.RFC3339) != "2026-12-18T20:00:00Z" {
+		t.Fatalf("unexpected reset %v, %v", reset, ok)
+	}
+	if _, ok := upstreamCapReset([]byte("temporary rate limit")); ok {
+		t.Fatal("temporary 429 was classified as a model cap")
+	}
+	file := filepath.Join(t.TempDir(), "limit-events.jsonl")
+	at := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	if err := persistUpstreamModelCap(file, "account-1", "intl", "deepseek-v4.1-flash", at, reset); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event struct {
+		Account string  `json:"account"`
+		Realm   string  `json:"realm"`
+		Model   string  `json:"model"`
+		Reset   float64 `json:"reset"`
+	}
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Account != "account-1" || event.Realm != "intl" || event.Model != "deepseek-v4.1-flash" || event.Reset != float64(reset.Unix()) {
+		t.Fatalf("unexpected persisted cap event: %+v", event)
+	}
+}
 
 const transportSSE = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"}}]}\n\n" +
 	"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n"

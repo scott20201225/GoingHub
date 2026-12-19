@@ -11821,7 +11821,7 @@ html[data-ui="next"] #codeartsAccountsSection #chooseCodeartsCols.is-custom{
         <button class="sec" id="btnRaccoonExport" onclick="exportRaccoonAccounts(this)" title="有勾选时只导出勾选的账号，没有勾选时导出当前筛选结果的全部账号">导出</button>
       </div>
       <div class="tb-group tb-quick">
-        <button class="sec" id="btnRaccoonBulkCheckin" onclick="raccoonCheckinAll(this)" title="有勾选时只签到勾选的账号，没有勾选时对当前筛选结果已启用账号签到">全员签到</button>
+        <button class="sec" id="btnRaccoonBulkCheckin" onclick="raccoonCheckinAll(this)" title="只探测每日积分是否到账，不调用首登奖励；有勾选时只探测勾选账号">全员探测</button>
         <button class="sec" id="btnRaccoonBulkCredits" onclick="refreshRaccoonCredits(this)" title="有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果已启用账号">刷新积分</button>
         <button class="sec" id="btnRaccoonBulkKeepalive" onclick="raccoonKeepalive(this)" title="有勾选时只保活勾选的账号，没有勾选时保活当前筛选结果已启用账号">保活</button>
         <button class="sec" id="btnRaccoonBulkTest" onclick="raccoonTestAll(this)" title="逐个检查凭证与模型/余额连通性，测试通过自动清冷却">测试</button>
@@ -12930,9 +12930,9 @@ html[data-ui="next"] #codeartsAccountsSection #chooseCodeartsCols.is-custom{
           <input id="setRaccoonEnabled" type="checkbox" class="tw-check">
           启用小浣熊出口
         </label>
-        <label class="tw-check-row" title="跟随国内版签到时段；只对已启用账号执行">
+        <label class="tw-check-row" title="跟随国内版签到时段；只探测每日积分状态，不调用首登奖励">
           <input id="setRaccoonAutoCheckin" type="checkbox" class="tw-check">
-          每天自动签到
+          每天自动探测每日积分
         </label>
         <label class="tw-check-row">
           <input id="setRaccoonImagesEnabled" type="checkbox" class="tw-check" checked>
@@ -16599,7 +16599,7 @@ function updateRaccoonSelectionUI(){
   const visibleUids = raccoonVisibleAccounts().map(a => String(a.uid || "")).filter(Boolean);
   const n = raccoonSelUids().length;
   [
-    ["btnRaccoonBulkCheckin", "全员签到", "签到"],
+    ["btnRaccoonBulkCheckin", "全员探测", "探测"],
     ["btnRaccoonBulkCredits", "刷新积分", "刷新积分"],
     ["btnRaccoonBulkKeepalive", "保活", "保活"],
     ["btnRaccoonBulkTest", "测试", "测试"],
@@ -16855,7 +16855,8 @@ function raccoonAccountRowHtml(a){
     checkin = '<span class="badge ok mini" title="' + escapeHtml(a.checkin.message || '') + '">已签到</span>'
       + (atShort ? '<div class="mono" style="font-size:9.5px;color:var(--dim);line-height:1.25">' + escapeHtml(atShort) + '</div>' : '');
   } else if(a.checkin && a.checkin.message){
-    checkin = '<span class="badge warn mini" title="' + escapeHtml(a.checkin.message) + '">未签到</span>';
+    const pendingText = a.checkin.status === "claimable" ? "待领取" : "未到账";
+    checkin = '<span class="badge warn mini" title="' + escapeHtml(a.checkin.message) + '">' + pendingText + '</span>';
   }
   const row1 = [
     a.disabled
@@ -16864,7 +16865,7 @@ function raccoonAccountRowHtml(a){
     '<button class="sec mini" onclick="raccoonAccountAction(\'test\',\'' + uidSafe + '\')">测试</button>',
     '<button class="sec mini" onclick="raccoonRelogin(\'' + uidSafe + '\')">重新登录</button>',
     '<button class="sec mini" onclick="raccoonAccountAction(\'clear-cooldown\',\'' + uidSafe + '\')">清冷却</button>',
-    '<button class="sec mini" onclick="raccoonAccountAction(\'checkin\',\'' + uidSafe + '\')">签到</button>',
+    '<button class="sec mini" onclick="raccoonAccountAction(\'checkin\',\'' + uidSafe + '\')">探测</button>',
   ];
   const row2 = [
     '<button class="sec mini" onclick="raccoonAccountAction(\'bind-device\',\'' + uidSafe + '\')">绑设备</button>',
@@ -17535,10 +17536,10 @@ async function raccoonCheckinAll(btn){
   try{
     const hasFilter = !!(RACCOON_FILTERS.query || RACCOON_FILTERS.status || RACCOON_FILTERS.group || RACCOON_FILTERS.errorCode);
     const r = await postJSON("/raccoon/accounts/checkin", (scope.selected || hasFilter) ? {uids: scope.uids} : {});
-    toast((r && r.message) || "已发起签到", "ok");
+    toast((r && r.message) || "已完成每日积分探测", "ok");
     await loadRaccoonOverview(true);
   }catch(e){
-    toast("签到失败: " + e.message, "bad");
+    toast("探测失败: " + e.message, "bad");
   }finally{
     if(btn) btn.disabled = false;
   }

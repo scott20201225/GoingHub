@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -399,4 +401,80 @@ func TestDeepProviderErrorFinishReason(t *testing.T) {
 			t.Fatalf("expected 502 error with usage=7 and empty body: status=%d err=%v usage=%v body=%s", status, err, usage, w.Body.String())
 		}
 	})
+}
+
+func TestProviderResponsesCodexTools(t *testing.T) {
+	for _, realm := range []string{"raccoon", "codearts"} {
+		t.Run(realm, func(t *testing.T) {
+			body := providerObject{"input": "hello", "tools": []any{
+				providerObject{"type": "namespace", "name": "functions", "tools": []any{providerObject{"type": "function", "name": "ping", "parameters": providerObject{"type": "object", "properties": providerObject{}}}}},
+				providerObject{"type": "custom", "name": "apply_patch", "format": providerObject{"type": "text"}},
+			}}
+			plan := providerObject{}
+			payload, err := providerChatBodyPlan(realm, "responses", "test", body, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools := chatList(payload["tools"])
+			if len(tools) != 2 {
+				t.Fatalf("tools: %v", tools)
+			}
+			for _, tool := range tools {
+				if chatMap(tool)["type"] != "function" {
+					t.Fatal(tool)
+				}
+			}
+			names, _ := plan["tool_names"].(*protocolToolNames)
+			if names == nil || names.byWire["ping"].namespace != "functions" || chatMap(plan["custom_names"])["apply_patch"] != true {
+				t.Fatal(plan)
+			}
+			body["previous_response_id"] = "resp_1"
+			if _, err := providerChatBody(realm, "responses", "test", body); err == nil {
+				t.Fatal("accepted unsupported previous response")
+			}
+		})
+	}
+}
+
+func TestRaccoonNoDisableAndLevel4Mapping(t *testing.T) {
+	// Known can_disable=false fallback without catalog file.
+	for _, tc := range []struct {
+		model string
+		body  providerObject
+		want  string
+	}{
+		{"sn-minimax-m4", providerObject{"messages": []any{providerObject{"role": "user", "content": "hi"}}, "reasoning_effort": "off"}, "level_1"},
+		{"sn-glm-5-4", providerObject{"messages": []any{providerObject{"role": "user", "content": "hi"}}, "thinking": providerObject{"type": "disabled"}}, "level_1"},
+		{"sn-minimax-m4", providerObject{"messages": []any{providerObject{"role": "user", "content": "hi"}}, "raccoon_thinking_level": "off"}, "level_1"},
+		{"sn-deepseek-v4-1-flash-1017", providerObject{"messages": []any{providerObject{"role": "user", "content": "hi"}}, "reasoning_effort": "off"}, "off"},
+	} {
+		out, err := providerChatBody("raccoon", "chat", tc.model, tc.body)
+		if err != nil || out["raccoon_thinking_level"] != tc.want {
+			t.Fatalf("%s: got %v err=%v want %s", tc.model, out["raccoon_thinking_level"], err, tc.want)
+		}
+	}
+
+	// Catalog with level_4 & level_5 maps high->level_4, max->level_5.
+	dir := t.TempDir()
+	racDir := filepath.Join(dir, "raccoon")
+	if err := os.MkdirAll(racDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	cat := `{"metadata":{"sn-minimax-m4":{"supportsReasoning":true,"reasoning":{"canDisableThinking":false,"supportedEfforts":["low","medium","high","max"],"rawLevels":["level_1","level_3","level_4","level_5"]}}}}`
+	if err := os.WriteFile(filepath.Join(racDir, diskProviderCatalogFile), []byte(cat), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ effort, want string }{
+		{"off", "level_1"},
+		{"high", "level_4"},
+		{"max", "level_5"},
+	} {
+		out, err := providerChatBodyPlanForDir("raccoon", "chat", "sn-minimax-m4", dir, providerObject{
+			"messages":         []any{providerObject{"role": "user", "content": "hi"}},
+			"reasoning_effort": tc.effort,
+		}, providerObject{})
+		if err != nil || out["raccoon_thinking_level"] != tc.want {
+			t.Fatalf("effort=%s: got %v err=%v want %s", tc.effort, out["raccoon_thinking_level"], err, tc.want)
+		}
+	}
 }
