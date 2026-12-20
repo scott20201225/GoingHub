@@ -19,6 +19,8 @@ type diskCredential struct {
 	UID, Realm, AccessToken, Proxy, ProxySlot string
 	Enabled                                   *bool
 	AccountBanned, TokenExpired               bool
+	RefreshRevoked                            bool
+	LastAuthError                             string
 	ExpiresAt                                 json.RawMessage
 	RestrictedUntil, CooldownUntil            float64
 	Weight                                    int
@@ -140,6 +142,12 @@ func matchCredential(h map[string]string, name, value string) bool {
 	return found
 }
 
+// The panel does not persist runtime flags on every save. Older records can
+// also have refreshRevoked set for an ambiguous invalid_grant.
+func (d diskCredential) explicitlyRevoked() bool {
+	return d.RefreshRevoked && !staticKey(d.AccessToken) && refreshRevocationReason(d.LastAuthError) != ""
+}
+
 func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy, now int64) (credentialStamp, bool) {
 	var empty credentialStamp
 	if d.file.path == "" || d.AccountBanned || d.TokenExpired || d.Enabled != nil && !*d.Enabled || d.RestrictedUntil > float64(now) || d.CooldownUntil > float64(now) || d.Capped {
@@ -163,7 +171,7 @@ func (d diskCredential) bind(id accountSource, a dispatch.Account, p *deepPolicy
 			expires = localEpoch(d.RaccoonExpires)
 		}
 	default:
-		if d.Realm != "" && d.Realm != id.realm || staticKey(token) && id.realm != "cn" {
+		if d.explicitlyRevoked() || d.Realm != "" && d.Realm != id.realm || staticKey(token) && id.realm != "cn" {
 			return empty, false
 		}
 		if media := p.Headers[id.uid]; len(media) > 0 && !matchCredential(media, "Authorization", "Bearer "+token) {

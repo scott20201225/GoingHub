@@ -749,7 +749,7 @@ func TestIssue190CreditUnexpectedStatusFunctionCallAnd11140(t *testing.T) {
 		t.Fatalf("expected 0 unresolved after 302, got %d (%v)", unresolved, err)
 	}
 
-	// #2: 403/11140 cools down account for 12h and does NOT fail over to account-2.
+	// #2: 403/11140 persistently disables the account without failover.
 	var acc2Calls int
 	server11140 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
@@ -764,7 +764,10 @@ func TestIssue190CreditUnexpectedStatusFunctionCallAnd11140(t *testing.T) {
 	g2 := newGateway(bootstrap{Token: "local", Epoch: "test", Internal: "http://127.0.0.1:1", NativeRoutes: []string{"chat"}})
 	defer g2.transport.CloseIdleConnections()
 	defer g2.upstream.CloseIdleConnections()
-	g2.deep = mediaEngine(t, mediaDB(t), "test")
+	db11140 := mediaDB(t)
+	t.Setenv("WB_GO_DISABLE_ON_11140", "1")
+	g2.panel = &managedPanel{}
+	g2.deep = mediaEngine(t, db11140, "test")
 	g2.deep.standalone = true
 	p2 := &deepPolicy{Settings: file, Default: "cn", Upstream: defaultUpstreamTimeouts()}
 	p2.Digest = p.Digest
@@ -783,5 +786,25 @@ func TestIssue190CreditUnexpectedStatusFunctionCallAnd11140(t *testing.T) {
 	g2.deepRequest(rec11140, req11140, "chat")
 	if rec11140.Code != 403 || acc2Calls != 0 {
 		t.Fatalf("expected 403 with zero failover on 11140, got code=%d acc2Calls=%d", rec11140.Code, acc2Calls)
+	}
+	if !strings.Contains(rec11140.Body.String(), "11140") {
+		t.Fatal("missing restriction detail")
+	}
+	g2.deep.store.Close()
+	g2.deep = mediaEngine(t, db11140, "test-next")
+	g2.deep.standalone = true
+	if _, held := g2.deep.restricted.Load("account-1"); !held {
+		t.Fatal("lost restriction across restart")
+	}
+	p2.Accounts = p2.Accounts[:1]
+	if why := g2.deep.installWithReason(p2); why != "" {
+		t.Fatal("cannot restore test policy", why)
+	}
+	replayReq := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"demo","messages":[{"role":"user","content":"hi"}]}`))
+	replayReq.Header.Set("Authorization", "Bearer synthetic")
+	replayRec := httptest.NewRecorder()
+	g2.deepRequest(replayRec, replayReq, "chat")
+	if replayRec.Code != 503 {
+		t.Fatalf("expected restricted account unavailable, got %d", replayRec.Code)
 	}
 }

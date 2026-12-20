@@ -119,7 +119,7 @@ function gatewayActiveEngine(status){
        (rollback ? upgrade.mode!=='go' : !canUseGo())) return;
     const question=rollback?'确定回退到 Python？网关会停止接收新请求，等待在途请求完成后自动重启。请先保存其他修改。':
       '确定下次启动使用 Go？保存后需手动重启容器或启动器。';
-    if(!confirm(tr(question)+'\n\n'+tr('切换沿用当前账本，不会用备份覆盖历史记录。'))) return;
+    if(!(await (typeof window.wbConfirm==='function'?window.wbConfirm(tr(question)+'\n\n'+tr('切换沿用当前账本，不会用备份覆盖历史记录。')):confirm(tr(question)+'\n\n'+tr('切换沿用当前账本，不会用备份覆盖历史记录。'))))) return;
     submitting=true;
     clearTimeout(timer);
     controls();
@@ -389,7 +389,8 @@ function gatewayActiveEngine(status){
   }
   async function manage(restart){
     if(!managed || el(restart?'RestartPanel':'Reload').disabled) return;
-    if(!confirm(tr(restart?'确定重启 Python 管理面板？面板会短暂断开，可能需要重新登录。':'确定让 Go 重新读取已保存的账号和调度配置？'))) return;
+    const msg=tr(restart?'确定重启 Python 管理面板？面板会短暂断开，可能需要重新登录。':'确定让 Go 重新读取已保存的账号和调度配置？');
+    if(!(await (typeof window.wbConfirm==='function'?window.wbConfirm(msg):confirm(msg)))) return;
     submitting=true;
     clearTimeout(timer);
     controls();
@@ -414,7 +415,8 @@ function gatewayActiveEngine(status){
     if(submitting || testing || reading || el('ClearUnresolved').disabled) return;
     const hasUnresolved=(data?.ledger?.unresolved ?? data?.runtime?.unresolved)>0;
     const reviewOnly=!hasUnresolved && Number(data?.go_usage_review||0)>0;
-    if(!confirm(tr(reviewOnly?'确定清除用量待核对记录并释放预留额度？请先核对最近请求。':'确定核销未决账单并恢复 Go 原生请求？请先确认账本与最近请求。'))) return;
+    const msg=tr(reviewOnly?'确定清除用量待核对记录并释放预留额度？请先核对最近请求。':'确定核销未决账单并恢复 Go 原生请求？请先确认账本与最近请求。');
+    if(!(await (typeof window.wbConfirm==='function'?window.wbConfirm(msg):confirm(msg)))) return;
     submitting=true;
     clearTimeout(timer);
     unresolvedError=false;
@@ -438,7 +440,7 @@ function gatewayActiveEngine(status){
   };
   async function save(apply){
     if(upgrade || managed || testing || !data || submitting || switching || stale) return;
-    if(apply && !confirm(tr('确定重启网关内核？切换期间暂不接收新请求，超时后保留当前内核。'))) return;
+    if(apply && !(await (typeof window.wbConfirm==='function'?window.wbConfirm(tr('确定重启网关内核？切换期间暂不接收新请求，超时后保留当前内核。')):confirm(tr('确定重启网关内核？切换期间暂不接收新请求，超时后保留当前内核。'))))) return;
     submitting=true;
     clearTimeout(timer);
     controls();

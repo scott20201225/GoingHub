@@ -324,7 +324,8 @@ class HttpTransport:
                     if entry is not None:
                         app._JSON_ETAG_BYTES_CACHE.move_to_end(cache_key)
                 if entry is None:
-                    raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+                    out_data = app._redact_account_names(data) if _redacted else data
+                    raw = json.dumps(out_data, ensure_ascii=False).encode("utf-8")
                     entry = {"raw": raw, "gz": None}
                     with app._JSON_ETAG_BYTES_LOCK:
                         app._JSON_ETAG_BYTES_CACHE[cache_key] = entry
@@ -333,7 +334,8 @@ class HttpTransport:
                             app._JSON_ETAG_BYTES_CACHE.popitem(last=False)
                 return self._send_json_bytes(
                     code, entry["raw"], gz_bytes=entry.get("gz"), cache_entry=entry)
-            return self._json(code, data)
+            out_data = app._redact_account_names(data) if _redacted else data
+            return self._json(code, out_data)
         finally:
             # 无论 _json() 是否抛异常，都不能把这次请求的 tag 留给下一次。
             self._json_etag = None
@@ -347,11 +349,9 @@ class HttpTransport:
         return self._json(code, app._redact_account_names(obj))
 
     def _json_cached_panel(self, code, data_fn, etag_fn):
-        # 脱敏只发生在 data_fn 的返回值上；ETag 由 (kind, key, built_at) 决定、
-        # 与响应体无关，所以掩码不会造成「缓存体与校验符对不上」。
-        return self._json_cached(code,
-                                 lambda: app._redact_account_names(data_fn()),
-                                 etag_fn, _redacted=True)
+        # 脱敏推迟到 304 与 _JSON_ETAG_BYTES_CACHE 未命中后再执行；ETag 由
+        # (kind, key, built_at) 决定、与响应体无关，且 cache_key 含 _redacted。
+        return self._json_cached(code, data_fn, etag_fn, _redacted=True)
 
     def _discard_body(self):
         """Drain the request body so the connection stays in sync.

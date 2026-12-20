@@ -212,12 +212,12 @@ def strip_data_prefix(line):
     return line
 
 
-def clean_chunk(raw):
-    """Drop the empty noise fields the WorkBuddy gateway pads deltas with."""
-    try:
-        obj = json.loads(raw)
-    except Exception:
-        return raw
+def _clean_chunk_obj(obj):
+    """In-place cleanup of empty noise fields on a parsed chunk dict.
+
+    Returns (changed, drop): drop=True means the chunk became an empty delta
+    shell with no finish_reason and should be suppressed.
+    """
     changed = False
     if isinstance(obj.get("usage"), dict):
         before = dict(obj["usage"])
@@ -252,7 +252,31 @@ def clean_chunk(raw):
                 delta.pop(key)
                 changed = True
         if not delta and not choice.get("finish_reason"):
-            return ""
+            return changed, True
+    return changed, False
+
+
+def clean_chunk_dict(obj):
+    """Clean a parsed chunk dict directly without a redundant JSON round-trip."""
+    if not isinstance(obj, dict):
+        return ""
+    _changed, drop = _clean_chunk_obj(obj)
+    if drop:
+        return ""
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def clean_chunk(raw):
+    """Drop the empty noise fields the WorkBuddy gateway pads deltas with."""
+    try:
+        obj = json.loads(raw)
+    except Exception:
+        return raw
+    if not isinstance(obj, dict):
+        return raw
+    changed, drop = _clean_chunk_obj(obj)
+    if drop:
+        return ""
     return json.dumps(obj, ensure_ascii=False) if changed else raw
 
 
@@ -284,6 +308,9 @@ def clean_responses_frame(frame):
     event: 行原样保留。解析失败原样返回（不破坏未知格式）。
     """
     if not frame:
+        return frame
+    # Fast path: skip decode + JSON parse when neither target key appears.
+    if b"function_call" not in frame and b"tool_calls" not in frame:
         return frame
     try:
         text = frame.decode("utf-8")
@@ -565,13 +592,30 @@ def sanitize_tools(tools):
 def sanitize_tool_calls(tool_calls):
     if not isinstance(tool_calls, list):
         return tool_calls
+    # Drop truncated/invalid JSON string arguments before normalization so
+    # half-written calls never reach the upstream (code 11133). Empty strings,
+    # whitespace, valid JSON, and non-string values stay intact.
+    kept = app.drop_truncated_tool_calls(tool_calls)
+    if len(kept) != len(tool_calls):
+        kept_ids = {id(c) for c in kept}
+        dropped_names = []
+        for tc in tool_calls:
+            if id(tc) in kept_ids:
+                continue
+            fn = tc.get("function") if isinstance(tc, dict) else None
+            name = fn.get("name") if isinstance(fn, dict) else None
+            dropped_names.append(str(name).strip() if name else "<unnamed>")
+        log = getattr(app, "log", None)
+        if callable(log):
+            log("sanitize_tool_calls: dropped %d truncated tool call(s): %s"
+                % (len(tool_calls) - len(kept), ", ".join(dropped_names[:6])))
     # Arguments are serialized application data, not a client fingerprint.
     # Even when preservation is on, a non-string value still has to become a
     # JSON string: the upstream Go struct rejects a dict with code 11101
     # (#446). Preservation only skips the text rewrite for string values.
     preserve = app.preserve_request_contract_enabled()
     out = []
-    for tc in tool_calls:
+    for tc in kept:
         if isinstance(tc, dict):
             item = dict(tc)
             fn = item.get("function")
@@ -646,7 +690,20 @@ def sanitize_messages(messages):
                 item["reasoning"] = app.sanitize_text(
                     item["reasoning"], identity=False, billing=False)
             if "tool_calls" in item:
-                item["tool_calls"] = app.sanitize_tool_calls(item["tool_calls"])
+                raw_tool_calls = item["tool_calls"]
+                cleaned_tool_calls = app.sanitize_tool_calls(raw_tool_calls)
+                if isinstance(cleaned_tool_calls, list) and not cleaned_tool_calls:
+                    item.pop("tool_calls", None)
+                    if (isinstance(raw_tool_calls, list) and raw_tool_calls
+                            and item.get("role") == "assistant"
+                            and app._empty_content(item.get("content"))
+                            and not (isinstance(item.get("reasoning_content"), str)
+                                     and item["reasoning_content"])
+                            and not (isinstance(item.get("reasoning"), str)
+                                     and item["reasoning"])):
+                        continue
+                else:
+                    item["tool_calls"] = cleaned_tool_calls
             out.append(item)
         else:
             out.append(m)

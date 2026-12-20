@@ -152,8 +152,57 @@ def normalize_tool_choice(obj):
         obj.pop("tool_choice", None)
 
 
+def _has_re2_unsupported_pattern(pattern):
+    """Detect ECMA-262 / PCRE constructs rejected by Go RE2 (lookarounds, backrefs, etc.)."""
+    i = 0
+    n = len(pattern)
+    in_class = False
+    class_start = False
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                return False
+            nxt = pattern[i + 1]
+            if nxt == "Q":
+                end = pattern.find(r"\E", i + 2)
+                if end < 0:
+                    return False
+                i = end + 2
+                continue
+            if not in_class and (nxt in "123456789" or (nxt == "k" and i + 2 < n and pattern[i + 2] == "<")):
+                return True
+            i += 2
+            continue
+        if in_class:
+            if ch == "]" and not class_start:
+                in_class = False
+            class_start = False
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+            class_start = True
+            i += 1
+            if i < n and pattern[i] == "^":
+                i += 1
+            continue
+        if ch == "(" and i + 2 < n and pattern[i + 1] == "?":
+            nxt = pattern[i + 2]
+            if nxt in ("=", "!", ">", "("):
+                return True
+            if nxt == "<" and i + 3 < n and pattern[i + 3] in ("=", "!"):
+                return True
+        i += 1
+    return False
+
+
 def _normalize_schema_pattern(pattern):
-    """Translate Unicode escapes while keeping escaped slashes and quoted text."""
+    """Translate Unicode escapes and drop patterns unsupported by Go RE2.
+
+    Returns None when the pattern uses syntax RE2 rejects (lookarounds,
+    backreferences, atomic/conditional groups) so callers omit the constraint.
+    """
     def replace(match):
         if match["high"]:
             high, low = int(match["high"], 16), int(match["low"], 16)
@@ -165,7 +214,10 @@ def _normalize_schema_pattern(pattern):
             return r"\x{%04X}" % ord(match["surrogate"])
         return match[0]
 
-    return app._SCHEMA_PATTERN_ESCAPE.sub(replace, pattern)
+    normalized = app._SCHEMA_PATTERN_ESCAPE.sub(replace, pattern)
+    if _has_re2_unsupported_pattern(normalized):
+        return None
+    return normalized
 
 
 def _coerce_schema_number(value):
@@ -226,7 +278,11 @@ def _harden_schema_keywords(s):
         elif not isinstance(value, str):
             s[key] = str(value)
         elif key == "pattern":
-            s[key] = app._normalize_schema_pattern(value)
+            normalized_pattern = app._normalize_schema_pattern(value)
+            if normalized_pattern is None:
+                s.pop(key, None)
+            else:
+                s[key] = normalized_pattern
     # additionalProperties is a bool or a nested schema, never a string
     if "additionalProperties" in s:
         extra = s["additionalProperties"]
@@ -333,6 +389,18 @@ def _deep_normalize_schema(s):
     return s
 
 
+def _copy_json(val):
+    """Fast recursive copy for JSON-compatible dicts/lists (avoids copy.deepcopy overhead)."""
+    t = type(val)
+    if t is dict:
+        return {k: _copy_json(v) for k, v in val.items()}
+    if t is list:
+        return [_copy_json(x) for x in val]
+    if t in (str, int, float, bool, type(None)):
+        return val
+    return copy.deepcopy(val)
+
+
 def _normalize_tool_parameters(fn):
     """Ensure function parameters comply with strict upstream schema (avoids code 11129).
 
@@ -357,7 +425,7 @@ def _normalize_tool_parameters(fn):
     if params is None or not isinstance(params, dict):
         fn["parameters"] = {"type": "object", "properties": {}}
         return
-    p = copy.deepcopy(params)
+    p = _copy_json(params)
     if p.get("type") != "object":
         p["type"] = "object"
     if "properties" not in p or not isinstance(p.get("properties"), dict):
@@ -758,7 +826,11 @@ def repair_leaked_tool_calls(message):
 
 def could_be_leaked_call(tail):
     """True while `tail` (starting at "<") may still grow into printed markup."""
-    low = app._normalize_dsml_bars(tail).lower()
+    # Only the opening tag up to its closing '>' (or 128 chars if unclosed) can
+    # match; slicing before normalizing/lowercasing avoids O(N^2) work on large holds.
+    gt = tail.find(">")
+    head = tail[:gt + 1] if gt != -1 else tail[:128]
+    low = app._normalize_dsml_bars(head).lower()
     m = app.LEAK_TAG_RE.match(low)
     if m and any(m.group(0).startswith(p) for p in app.LEAK_TAG_PREFIXES):
         return True
@@ -767,14 +839,14 @@ def could_be_leaked_call(tail):
     return any(p.startswith(low) or low.startswith(p) for p in app.LEAK_TAG_PREFIXES)
 
 
-def _split_at_call_close(text):
+def _split_at_call_close(text, start=0):
     """Split `text` after the first complete call-closing tag.
 
     Returns (prefix, rest), or (None, text) while no call has closed yet.
     Consecutive closing tags belong to the same block and are swallowed
     with it, so a trailing </calls> cannot later leak out as prose.
     """
-    for match in app.LEAK_CLOSE_RE.finditer(text):
+    for match in app.LEAK_CLOSE_RE.finditer(text, start):
         if match.group("name").lower() not in app.CALL_CLOSE_TAGS:
             continue
         end = match.end()
@@ -792,9 +864,11 @@ def _split_at_call_close(text):
 
 def _first_call_candidate(text):
     """Index of the first "<" that may still become printed markup."""
-    for idx, ch in enumerate(text):
-        if ch == "<" and app.could_be_leaked_call(text[idx:]):
-            return idx
+    pos = text.find("<")
+    while pos != -1:
+        if app.could_be_leaked_call(text[pos:]):
+            return pos
+        pos = text.find("<", pos + 1)
     return None
 
 
@@ -813,27 +887,44 @@ class LeakedToolCallStreamFilter:
 
     def __init__(self):
         self.buf = ""
+        self._confirmed = False
+        self._close_pos = 0
 
     def _release_all(self):
         out, self.buf = self.buf, ""
+        self._confirmed = False
+        self._close_pos = 0
         return [("text", out)] if out else []
 
     def feed(self, text):
         if not text:
             return []
         self.buf += text
-        idx = app._first_call_candidate(self.buf)
-        if idx is None:
-            return self._release_all()
         out = []
-        if idx:
-            out.append(("text", self.buf[:idx]))
-            self.buf = self.buf[idx:]
+        if not self._confirmed:
+            idx = app._first_call_candidate(self.buf)
+            if idx is None:
+                return self._release_all()
+            if idx:
+                out.append(("text", self.buf[:idx]))
+                self.buf = self.buf[idx:]
+                self._close_pos = 0
+            # Once the opening tag at index 0 is closed with '>', appending more
+            # bytes cannot invalidate it as a candidate; skip prefix rescanning.
+            if ">" in self.buf:
+                self._confirmed = True
         if len(self.buf) > self.MAX_HOLD:
             out.extend(self._release_all())
             return out
-        prefix, rest = app._split_at_call_close(self.buf)
+        prefix, rest = app._split_at_call_close(self.buf, self._close_pos)
         if prefix is None:
+            # Keep any trailing unclosed '<' inside the next scan window so a
+            # closing tag of arbitrary length split across chunks is never missed.
+            last_lt = self.buf.rfind("<", self._close_pos)
+            if last_lt != -1 and ">" not in self.buf[last_lt:]:
+                self._close_pos = last_lt
+            else:
+                self._close_pos = len(self.buf)
             return out
         calls, clean = app.parse_leaked_tool_calls(prefix)
         if not calls:
@@ -841,6 +932,8 @@ class LeakedToolCallStreamFilter:
         if not calls:
             return out
         self.buf = rest
+        self._confirmed = False
+        self._close_pos = 0
         out.append(("calls", calls))
         if clean:
             out.append(("text", clean))
@@ -852,12 +945,16 @@ class LeakedToolCallStreamFilter:
         elif idx:
             out.append(("text", self.buf[:idx]))
             self.buf = self.buf[idx:]
+        if self.buf and ">" in self.buf:
+            self._confirmed = True
         return out
 
     def flush(self):
         if not self.buf:
             return []
         buf, self.buf = self.buf, ""
+        self._confirmed = False
+        self._close_pos = 0
         calls, clean = app.parse_leaked_tool_calls(buf)
         if not calls:
             calls, clean = app.parse_dsml_tool_calls(buf)

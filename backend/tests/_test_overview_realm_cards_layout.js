@@ -43,7 +43,9 @@ assert.ok(/grid-template-columns\s*:\s*1fr\s*!important/.test(narrow),
 assert.ok(html.includes('id="tabIntl"') && html.includes('id="tabCn"') &&
           html.includes('id="cardGatewayCtrl"'),
   '国际版、国内版和默认出口三张卡片都必须存在');
-assert.ok(/id="btnToggleRealm"[^>]*onclick="toggleActiveGatewayRealm\(\)"/.test(html),
-  '默认出口卡片必须保留一键切换按钮');
+assert.ok(html.includes('id="gatewayRealmButtons"') &&
+          ['intl', 'cn', 'codearts', 'raccoon'].every(r =>
+            new RegExp('data-gateway-opt="' + r + '"[^>]*onclick="setActiveGatewayRealm\\(\'' + r + '\'\\)"').test(html)),
+  '默认出口卡片必须为各渠道提供直选切换按钮');
 
 console.log('overview realm card layout assertions passed');

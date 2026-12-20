@@ -63,7 +63,8 @@ def _execute(op, args, content):
         return account_models(args[0])
     if op == "messages":
         import wb_classic_messages as m
-        m.initialize(m)
+        if not hasattr(m, "app"):
+            m.initialize(m)
         return m._convert_message_items(*args)
     if op == "responses":
         import wb_classic_response_input as r
@@ -248,6 +249,7 @@ _pressure = _recycled = _local = 0
 _last_work = _last_shrink = 0.
 _mode = "manual"
 _limit = 0
+_net_lock = threading.Condition()
 _net_limit = 1
 _net_active = {"credits": 0, "refresh": 0}
 _cpu_limit = 1
@@ -358,8 +360,12 @@ def _watch(stop):
                 except (OSError, ValueError, IndexError, AttributeError):
                     pass
             if limits:
-                _cpu_limit, _limit, _net_limit = limits
+                _cpu_limit, _limit, new_net = limits
                 _lock.notify_all()
+                with _net_lock:
+                    if new_net != _net_limit:
+                        _net_limit = new_net
+                        _net_lock.notify_all()
             if _auto:
                 _resize(_limit, current-prev, time.monotonic())
             prev = current
@@ -407,17 +413,20 @@ def configure(count):
         _auto = _mode == "auto"
         _pressure = _recycled = 0
         _last_work = _last_shrink = time.monotonic()
-        _cpu_limit, _limit, _net_limit = _limits()
+        _cpu_limit, _limit, new_net = _limits()
         children = 0
         if _mode == "manual":
             processes = count if type(count) is int else count["processes"]
-            _net_limit = min(4, processes) if type(count) is int else count["threads"]
+            new_net = min(4, processes) if type(count) is int else count["threads"]
             children = processes if processes > 1 else 0
             _limit = children
         elif _mode == "eco":
-            _limit, _net_limit = 0, 1
+            _limit, new_net = 0, 1
         elif _mode == "performance":
             children = _limit = min(4, _limit)
+        with _net_lock:
+            _net_limit = new_net
+            _net_lock.notify_all()
         _running = True
         _count = max(1, children)
         _slots = [Slot() for _ in range(children)]
@@ -436,7 +445,9 @@ def stop():
     global _running, _slots, _count, _auto, _net_limit
     with _lock:
         _running = _auto = False
-        _net_limit = 1
+        with _net_lock:
+            _net_limit = 1
+            _net_lock.notify_all()
         _watch_stop.set()
         old, _slots, _count = _slots, [], 1
         _lock.notify_all()
@@ -457,9 +468,11 @@ def stop():
 def snapshot(active):
     with _lock:
         _parent.busy = active
+        with _net_lock:
+            io_view = dict(_net_active, limit=_net_limit)
         return dict(count=_count, running=_running, waiting=_waiting, auto=_auto, recycled=_recycled,
                     mode=_mode, capacity=_limit, cores=_cpu_limit,
-                    io=dict(_net_active, limit=_net_limit), local_tasks=_local,
+                    io=io_view, local_tasks=_local,
                     memory=_memory_report(), parent=_parent.stats(True),
                     workers=[s.stats() for s in _slots])
 
@@ -562,15 +575,15 @@ def network_width():
 
 
 def network_call(fn, *args, kind="credits"):
-    with _lock:
-        _lock.wait_for(lambda: sum(_net_active.values()) < _net_limit)
+    with _net_lock:
+        _net_lock.wait_for(lambda: sum(_net_active.values()) < _net_limit)
         _net_active[kind] += 1
     try:
         return fn(*args)
     finally:
-        with _lock:
+        with _net_lock:
             _net_active[kind] -= 1
-            _lock.notify_all()
+            _net_lock.notify_all()
 
 
 def paced_map(fn, items, pause, size=None, kind="credits"):

@@ -652,9 +652,8 @@ class Scheduler:
             if run_keepalive and not getattr(acc, "is_api_key", False):
                 no_rt = hasattr(acc, "refresh_token") and not getattr(acc, "refresh_token", "")
                 if getattr(acc, "refresh_revoked", False) or no_rt:
-                    why_nr = ("refresh token 已吊销"
-                              if getattr(acc, "refresh_revoked", False)
-                              else "缺少 refresh token")
+                    why_nr = ("上游已吊销会话" if getattr(acc, "refresh_revocation_confirmed", False)
+                              else "缺少 refresh token" if no_rt else "刷新凭据失效")
                     self.log(f"跳过账号 [{uid8}] 保活：不可续期（{why_nr}），请重新登录")
                 else:
                     exp = acc.expires_at or 0
@@ -1011,6 +1010,25 @@ class Scheduler:
             except Exception as exc:
                 self.log(f"! 小浣熊账号 [{uid8}] 每日积分探测失败: {exc}")
                 continue
+            if (not res.get("ok") and res.get("status") == "claimable"
+                    and cfg.get("daily_claim_browser", False)):
+                self.log(f"· 小浣熊账号 [{uid8}] 待领取，启动官方页面领取")
+                try:
+                    import wb_raccoon_claim_agent as claim_agent
+                    out = claim_agent.claim_uid(cfg, acct.uid)
+                except Exception as exc:
+                    out = None
+                    self.log(f"! 小浣熊账号 [{uid8}] 领取异常: {exc}")
+                if out and out.get("ok"):
+                    try:
+                        res = wb_raccoon.checkin_account(acct, cfg=cfg)
+                    except Exception as exc:
+                        self.log(f"! 小浣熊账号 [{uid8}] 领取后回读失败: {exc}")
+                elif out:
+                    res = dict(res)
+                    res.update(ok=False, status=out.get("stage") or "failed",
+                               message=str(out.get("message") or
+                                          out.get("error") or "官方页面领取未成功")[:300])
             if res.get("ok"):
                 checked += 1
                 self.log(f"✓ 小浣熊账号 [{uid8}] 每日积分已到账: "

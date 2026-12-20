@@ -483,14 +483,41 @@ def fill_rates(row):
 def recent(db, state, realm, filters, cap, page, limit):
     where, params = ["id>0"], []
     _realm(state, realm, where, params)
+    has_selective = any(field in filters for field in ("account", "model", "key"))
     for field in ("account", "model", "key"):
         if field in filters:
             where.append(field + "=?")
             params.append(filters[field])
     if filters.get("outcome") == "failed":
-        where.append("outcome!='completed'")
+        has_outcome_idx = (
+            not state.get("pending")
+            and not has_selective
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='index' AND name='event_outcome'"
+            ).fetchone() is not None
+        )
+        if has_outcome_idx:
+            # Loose index scan over event_outcome(outcome, id) finds all distinct
+            # non-completed outcomes in O(K log N), letting SQLite use event_outcome.
+            non_ok = [r[0] for r in db.execute(
+                "WITH RECURSIVE o(v) AS ("
+                "SELECT min(outcome) FROM events "
+                "UNION ALL "
+                "SELECT (SELECT min(outcome) FROM events WHERE outcome>o.v) "
+                "FROM o WHERE o.v IS NOT NULL"
+                ") SELECT v FROM o WHERE v IS NOT NULL AND v!='completed' LIMIT 33")]
+            if not non_ok:
+                return None, False, 0, 1, 1, []
+            if len(non_ok) <= 32:
+                where.append("outcome IN (" + ",".join("?" * len(non_ok)) + ")")
+                params.extend(non_ok)
+            else:
+                where.append("outcome!='completed'")
+        else:
+            where.append("+outcome!='completed'" if has_selective else "outcome!='completed'")
     elif filters.get("outcome") == "completed":
-        where.append("outcome='completed'")
+        # Avoid low-selectivity event_outcome overriding selective account/model/key indexes.
+        where.append("+outcome='completed'" if has_selective else "outcome='completed'")
     if len(where) == 1:
         count = state["rows"]
     else:
@@ -504,24 +531,37 @@ def recent(db, state, realm, filters, cap, page, limit):
     rows = db.execute(sql + " ORDER BY id DESC LIMIT ? OFFSET ?",
                       bindings + [min(total - offset, limit), offset])
     page_rows = []
-    has_extra = None
+    estimate_targets = []
     for raw, _ in rows:
         row = json.loads(raw)
         fill_rates(row)
         if row.get("realm") in ("codearts", "raccoon") and not row.get("credit"):
+            estimate_targets.append((row, raw))
+        page_rows.append(row)
+    if estimate_targets:
+        has_extra = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='extra'").fetchone()
+        if has_extra:
             from wb_credit_sync import estimate_key
-            if has_extra is None:
-                has_extra = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='extra'").fetchone()
-            if has_extra:
-                estimate = db.execute("SELECT data FROM extra WHERE name=? LIMIT 1", (estimate_key(raw),)).fetchone()
-                if estimate:
+            keyed = [(row, estimate_key(raw)) for row, raw in estimate_targets]
+            found = {}
+            unique_keys = list(dict.fromkeys(k for _, k in keyed))
+            for i in range(0, len(unique_keys), 500):
+                chunk = unique_keys[i:i + 500]
+                placeholders = ",".join("?" * len(chunk))
+                for name, data in db.execute(
+                        "SELECT name, data FROM extra WHERE name IN (" + placeholders + ")", chunk):
+                    if name not in found:
+                        found[name] = data
+            for row, key in keyed:
+                data = found.get(key)
+                if data is not None:
                     try:
-                        value = float(estimate[0])
+                        value = float(data)
                         if 0 < value < 5000:
                             row["credit_estimate"] = value
                     except (ValueError, TypeError, OverflowError):
                         pass
-        page_rows.append(row)
     return None if filters else count, total < count, total, pages, page, page_rows
 
 
@@ -552,8 +592,12 @@ def series(db, state, realm, lo, hi, step, origin, entry, keep):
         bucket.update(zip(TOKENS, values))
         bucket["credit"] = values[-1]
         buckets.append(bucket)
-    sql, bindings = _select(state, "at,raw,id", where + ["credit>0", "id>0"],
-                            params, " INDEXED BY event_credit")
-    rows = db.execute(sql + " ORDER BY at DESC,id ASC LIMIT ?", bindings + [keep])
+    if keep > 0:
+        sql, bindings = _select(state, "at,raw,id", where + ["credit>0", "id>0"],
+                                params, " INDEXED BY event_credit")
+        rows = db.execute(sql + " ORDER BY at DESC,id ASC LIMIT ?", bindings + [keep])
+        credits = [entry(at, json.loads(raw)) for at, raw, _ in rows]
+    else:
+        credits = []
     return dict(ok=True, realm=realm or "all", bucket_seconds=step, since=lo, until=hi,
-                series=buckets, credits=[entry(at, json.loads(raw)) for at, raw, _ in rows])
+                series=buckets, credits=credits)

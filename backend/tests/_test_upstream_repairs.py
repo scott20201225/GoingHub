@@ -724,5 +724,144 @@ check("build_upstream_body fills an empty part in a user content list",
       built_list["messages"][-1]["content"])
 
 print()
+print("[8] code 11133: sanitize_messages drops truncated tool_calls cleanly")
+
+mixed_turn = [
+    {"role": "user", "content": "run both"},
+    {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {"id": "ok_1", "type": "function",
+             "function": {"name": "good_tool", "arguments": '{"a": 1}'}},
+            {"id": "bad_1", "type": "function",
+             "function": {"name": "cut_tool", "arguments": '{"secret": "never-log-me'}},
+        ],
+    },
+    tool_result("ok_1"),
+    tool_result("bad_1"),
+]
+logs_11133 = []
+_orig_log = P.log
+try:
+    P.log = lambda msg, *a, **kw: logs_11133.append(str(msg))
+    sanitized_mixed = P.sanitize_messages(copy.deepcopy(mixed_turn))
+finally:
+    P.log = _orig_log
+cleaned_mixed, _ = P.cleanup_orphan_tool_calls(sanitized_mixed)
+check("mixed turn keeps only the valid tool call",
+      [tc["id"] for tc in cleaned_mixed[1].get("tool_calls", [])] == ["ok_1"],
+      cleaned_mixed[1])
+check("mixed turn keeps only the valid tool result",
+      [m["tool_call_id"] for m in cleaned_mixed if m.get("role") == "tool"] == ["ok_1"],
+      cleaned_mixed)
+check("drop log records count and tool name without leaking arguments",
+      len(logs_11133) == 1
+      and "1" in logs_11133[0]
+      and "cut_tool" in logs_11133[0]
+      and "never-log-me" not in logs_11133[0],
+      logs_11133)
+
+with_content_turn = [
+    {"role": "user", "content": "try"},
+    {
+        "role": "assistant",
+        "content": "Let me check that for you.",
+        "tool_calls": [
+            {"id": "cut_c", "type": "function",
+             "function": {"name": "broken_fn", "arguments": '{"x":'}},
+        ],
+    },
+    tool_result("cut_c"),
+]
+sanitized_wc = P.sanitize_messages(copy.deepcopy(with_content_turn))
+cleaned_wc, _ = P.cleanup_orphan_tool_calls(sanitized_wc)
+check("truncated call with assistant content removes tool_calls key",
+      "tool_calls" not in cleaned_wc[1], cleaned_wc[1])
+check("truncated call with assistant content preserves the content",
+      cleaned_wc[1].get("content") == "Let me check that for you.", cleaned_wc[1])
+check("truncated call with assistant content drops matching tool result",
+      [m for m in cleaned_wc if m.get("role") == "tool"] == [], cleaned_wc)
+
+empty_assistant_turn = [
+    {"role": "user", "content": "try"},
+    {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {"id": "cut_e", "type": "function",
+             "function": {"name": "broken_empty", "arguments": '{"x":'}},
+        ],
+    },
+    tool_result("cut_e"),
+]
+sanitized_ea = P.sanitize_messages(copy.deepcopy(empty_assistant_turn))
+cleaned_ea, _ = P.cleanup_orphan_tool_calls(sanitized_ea)
+check("truncated call on empty assistant drops the empty assistant message",
+      [m.get("role") for m in cleaned_ea] == ["user"], cleaned_ea)
+
+reasoning_assistant_turn = [
+    {"role": "user", "content": "think"},
+    {
+        "role": "assistant",
+        "content": "",
+        "reasoning_content": "important trace",
+        "tool_calls": [
+            {"id": "cut_r", "type": "function",
+             "function": {"name": "broken_reason", "arguments": '{"x":'}},
+        ],
+    },
+    tool_result("cut_r"),
+]
+sanitized_ra = P.sanitize_messages(copy.deepcopy(reasoning_assistant_turn))
+cleaned_ra, _ = P.cleanup_orphan_tool_calls(sanitized_ra)
+check("truncated call on reasoning-only assistant keeps reasoning_content and pops tool_calls",
+      len(cleaned_ra) == 2
+      and "tool_calls" not in cleaned_ra[1]
+      and cleaned_ra[1].get("reasoning_content") == "important trace",
+      cleaned_ra)
+
+valid_variants = [
+    {"id": "v_empty", "type": "function", "function": {"name": "f", "arguments": ""}},
+    {"id": "v_ws", "type": "function", "function": {"name": "f", "arguments": "   "}},
+    {"id": "v_json", "type": "function", "function": {"name": "f", "arguments": '{"k": 1}'}},
+    {"id": "v_null_json", "type": "function", "function": {"name": "f", "arguments": "null"}},
+    {"id": "v_dict", "type": "function", "function": {"name": "f", "arguments": {"k": 2}}},
+    {"id": "v_none", "type": "function", "function": {"name": "f", "arguments": None}},
+]
+kept_variants = P.sanitize_tool_calls(copy.deepcopy(valid_variants))
+check("empty, whitespace, valid JSON, and non-string arguments are preserved",
+      [tc["id"] for tc in kept_variants] == [tc["id"] for tc in valid_variants]
+      and kept_variants[0]["function"]["arguments"] == ""
+      and kept_variants[1]["function"]["arguments"] == "   "
+      and kept_variants[2]["function"]["arguments"] == '{"k": 1}'
+      and kept_variants[3]["function"]["arguments"] == "null"
+      and kept_variants[4]["function"]["arguments"] == '{"k": 2}'
+      and kept_variants[5]["function"]["arguments"] == "{}",
+      kept_variants)
+
+# Worker subprocess parity: sanitize_tool_calls must not crash when app lacks .log
+import types
+import wb_classic_content as _wcc
+_saved_app = _wcc.app
+try:
+    _no_log_app = types.SimpleNamespace(
+        drop_truncated_tool_calls=_wcc.drop_truncated_tool_calls,
+        is_truncated_arguments=_wcc.is_truncated_arguments,
+        preserve_request_contract_enabled=lambda: False,
+        sanitize_text=_wcc.sanitize_text,
+        has_fingerprint=_wcc.has_fingerprint,
+    )
+    _wcc.initialize(_no_log_app)
+    _worker_out = _wcc.sanitize_tool_calls([
+        {"id": "w_ok", "type": "function", "function": {"name": "ok", "arguments": "{}"}},
+        {"id": "w_cut", "type": "function", "function": {"name": "cut", "arguments": "{"}},
+    ])
+    check("sanitize_tool_calls works without app.log (worker subprocess)",
+          [tc["id"] for tc in _worker_out] == ["w_ok"], _worker_out)
+finally:
+    _wcc.app = _saved_app
+
+print()
 print("PASS=%d FAIL=%d" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

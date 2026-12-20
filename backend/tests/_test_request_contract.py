@@ -16,7 +16,7 @@ FLAG = "WB_PRESERVE_REQUEST_CONTRACT"
 SCHEMA = {"type": "object", "properties": {"code": {"type": "integer"}},
           "required": ["code"], "additionalProperties": False}
 CODE = "11" + "-" + "128"
-DATA = '{"code":%s,"literal":"%s"}' % (CODE, CODE)
+DATA = '{"code":"%s","literal":"%s"}' % (CODE, CODE)
 
 
 class RequestContractTests(unittest.TestCase):

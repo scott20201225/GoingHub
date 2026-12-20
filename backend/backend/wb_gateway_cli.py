@@ -304,12 +304,20 @@ def _usage_warmup_enabled():
 
 def _run_usage_warmup():
     """Prewarm pricing tables, recent index/cache, and summary stats asynchronously."""
+    def _recent_max_rows():
+        try:
+            return wb_settings.usage_config(app.ACCOUNTS_DIR)["recent_max_rows"]
+        except Exception:
+            return None
+
     steps = (
         wb_pricing.load_policies,
         wb_pricing.load_timeline,
         lambda: app.fetch_models("intl"),
-        lambda: app._recent_cached_entry((20, app.CURRENT_REALM, 1, None, None, None, None)),
-        lambda: app._recent_cached_entry((12, "all", 1, None, None, None, None)),
+        lambda: app._recent_cached_entry(
+            (20, app.CURRENT_REALM, 1, None, None, None, None, _recent_max_rows())),
+        lambda: app._recent_cached_entry(
+            (12, "all", 1, None, None, None, None, _recent_max_rows())),
         lambda: app.usage_snapshot(realm=app.CURRENT_REALM),
         lambda: app.perf_stats(realm=app.CURRENT_REALM),
         lambda: app.usage_timeseries(realm=app.CURRENT_REALM, range="today"),

@@ -118,7 +118,7 @@ func TestDiskRefreshRotation(t *testing.T) {
 }
 
 func TestDiskRefreshLockAndConflict(t *testing.T) {
-	for _, kind := range []string{"account", "identity", "slot", "restore", "cancel"} {
+	for _, kind := range []string{"account", "identity", "slot", "restore", "cancel", "revoked"} {
 		t.Run(kind, func(t *testing.T) {
 			dir, path, doc := refreshFixture(t)
 			settings := filepath.Join(dir, "settings.json")
@@ -144,6 +144,10 @@ func TestDiskRefreshLockAndConflict(t *testing.T) {
 				case "account":
 					doc["note"] = "updated"
 					want = refreshSave(t, path, doc)
+				case "revoked":
+					doc["refreshToken"] = "new-login"
+					want = refreshSave(t, path, doc)
+					return refreshResponse(401, `{"msg":"refresh token revoked"}`), nil
 				case "slot":
 					refreshSave(t, settings, map[string]any{})
 				case "restore":
@@ -216,6 +220,14 @@ func TestDiskRefreshFailure(t *testing.T) {
 		raw    string
 	}{
 		{0, "mock-old"}, {307, "redirect"}, {401, "mock-old"}, {200, `{"data":{}}`}, {200, `{"data":{"accessToken":"invalid"}}`},
+		{401, `{"code":12153,"msg":"refresh token failed"}`},
+		{400, `{"error":"invalid_grant","error_description":"token expired"}`},
+		{401, `{"code":12153,"msg":"invalid_grant","externalRevocation":false}`},
+		{401, `{"msg":"invalid_grant (externalRevocation=false)"}`},
+		{401, `<html>refresh token revoked</html>`},
+		{401, `{"msg":"unauthorized","debug":"refresh token revoked"}`},
+		{401, `{"msg":"refresh token revoked","msg":"other"}`},
+		{503, `{"msg":"refresh token revoked"}`},
 		{200, `{"data":{"accessToken":"` + refreshJWT("wrong", time.Now().Unix()+600) + `"}}`},
 		{200, `{"data":{"accessToken":"` + refreshJWT("acct", 1) + `"}}`},
 		{200, `{"data":{"accessToken":"duplicate","accessToken":"` + refreshJWT("acct", time.Now().Unix()+600) + `"}}`},
@@ -235,6 +247,81 @@ func TestDiskRefreshFailure(t *testing.T) {
 	}
 }
 
+func TestDiskRefreshRevoked(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		body, want string
+	}{
+		{401, `{"code":12153,"msg":"12153:refresh token failed:idsvc token: invalid_grant: refresh token revoked (http 401) private-detail"}`, "HTTP 401: 12153 invalid_grant refresh token revoked"},
+		{401, `{"code":"12153","msg":"refresh token revoked","reason":"externalRevocation"}`, "HTTP 401: 12153 refresh token revoked externalRevocation"},
+		{401, `{"msg":"externalRevocation"}`, "HTTP 401: externalRevocation"},
+		{401, `{"data":{"externalRevocation":true,"code":12153}}`, "HTTP 401: 12153 externalRevocation"},
+		{400, `{"error":"invalid_grant","error_description":"refresh token revoked"}`, "HTTP 400: invalid_grant refresh token revoked"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			dir, path, doc := refreshFixture(t)
+			now := time.Now().Unix()
+			// The old access token would still be usable without the durable marker.
+			doc["accessToken"], doc["expiresAt"] = refreshJWT("acct", now+120), now+120
+			doc["tokenExpired"], doc["credits"] = false, 500
+			refreshSave(t, path, doc)
+			calls := 0
+			tr := refreshMock(func(*http.Request) (*http.Response, error) {
+				calls++
+				return refreshResponse(tc.status, tc.body), nil
+			})
+			err := diskRefreshWith(context.Background(), dir, "acct", tr)
+			if err != refreshRevocation(tc.want) {
+				t.Fatal("unexpected error", err)
+			}
+			raw, _ := localRead(path)
+			var saved map[string]any
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				t.Fatal(err)
+			}
+			when, _ := saved["lastAuthErrorAt"].(float64)
+			if saved["refreshRevoked"] != true || saved["tokenExpired"] != true ||
+				saved["authFailed401"] != true || saved["lastAuthError"] != tc.want || when < float64(now) ||
+				saved["accessToken"] != doc["accessToken"] || saved["refreshToken"] != doc["refreshToken"] || bytes.Contains(raw, []byte("private-detail")) {
+				t.Fatal("missing revocation, changed credentials or unredacted error")
+			}
+			// A panel save may drop runtime flags before the next Go startup.
+			delete(saved, "tokenExpired")
+			delete(saved, "authFailed401")
+			refreshSave(t, path, saved)
+			p := &deepPolicy{}
+			if err := diskAccounts(dir, []byte("{}"), p); err != nil || len(p.Accounts) != 0 || len(p.Renew) != 0 {
+				t.Fatal("revoked account was admitted or scheduled", err)
+			}
+			for _, force := range []bool{false, true} {
+				if err := diskRefreshForceWith(context.Background(), dir, "acct", tr, force); err != errRefreshAccount || calls != 1 {
+					t.Fatal("revoked account retried", err)
+				}
+			}
+			saved["refreshRevoked"], saved["lastAuthError"] = false, ""
+			saved["refreshToken"], saved["accessToken"] = "new-login", refreshJWT("acct", now+600)
+			refreshSave(t, path, saved)
+			if err := diskAccounts(dir, []byte("{}"), p); err != nil || len(p.Accounts) != 1 || len(p.Renew) != 1 {
+				t.Fatal("new login not usable", err)
+			}
+		})
+	}
+}
+
+func TestDiskRefreshLegacyRevocation(t *testing.T) {
+	for message, want := range map[string]bool{
+		`HTTP 401: {"code":12153,"msg":"invalid_grant: refresh token revoked"}`:     true,
+		`HTTP 401: {"code":12153,"msg":"invalid_grant","externalRevocation":false}`: false,
+		`HTTP 503: refresh token revoked`:                                           false,
+		`HTTP 401: invalid_grant`:                                                   false,
+	} {
+		doc := diskCredential{RefreshRevoked: true, LastAuthError: message}
+		if doc.explicitlyRevoked() != want {
+			t.Errorf("unexpected diagnosis for %s", message)
+		}
+	}
+}
+
 func TestDiskRefreshForceNonExpiring(t *testing.T) {
 	dir, path, doc := refreshFixture(t)
 	doc["expiresAt"] = time.Now().Unix() + 7200
@@ -249,6 +336,9 @@ func TestDiskRefreshForceNonExpiring(t *testing.T) {
 		t.Fatal("non-forced healthy skip:", err)
 	}
 
+	// Legacy invalid_grant records should retain the existing manual action.
+	doc["refreshRevoked"], doc["lastAuthError"] = true, "HTTP 401: invalid_grant"
+	refreshSave(t, path, doc)
 	nextDeadline := time.Now().Unix() + 10800
 	nextToken := refreshJWT("acct", nextDeadline)
 	calls := 0

@@ -1,5 +1,8 @@
 """Local dashboard assembly without starting a gateway."""
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -23,9 +26,45 @@ class PanelAssets(unittest.TestCase):
         self.assertEqual(page.count(b'id="kernelClearUnresolved"'), 1)
         self.assertEqual(page.count(b"'/settings/gateway/clear-unresolved'"), 1)
         self.assertIn(b'data-ui-language="__WB_UI_LANGUAGE__"', page)
+        self.assertRegex(page, rb'<button\b[^>]*\bid\s*=\s*["\']inkLayoutOption["\']')
         for name in ("kernel.js", "go-policies.js", "kernel.css", "kernel.html", "monitor.html",
-                     "selftest.html", "selftest.css", "selftest.js"):
+                     "selftest.html", "selftest.css", "selftest.js", "ink.css", "ink.js"):
             self.assertIn((root / "web" / name).read_bytes(), page)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for dashboard behavior tests")
+    def test_ink_first_paint_is_opt_in(self):
+        root = Path(__file__).resolve().parents[2] / "frontend"
+        head = (root / "dashboard.html").read_text(encoding="utf8").split("</head>", 1)[0]
+        script = re.search(r'<script\b[^>]*\bid\s*=\s*["\']inkPreference["\'][^>]*>(.*?)</script>',
+                           head, re.DOTALL)
+        self.assertIsNotNone(script, "the layout preference must run before first paint")
+        harness = """
+            const assert = require('node:assert/strict');
+            const vm = require('node:vm');
+            const source = require('node:fs').readFileSync(0, 'utf8');
+            function enabled(next, saved, blocked = false) {
+                const attrs = new Set();
+                const page = {
+                    __NEXT_UI__: next,
+                    document: {documentElement: {setAttribute(name) { attrs.add(name); }}},
+                    localStorage: {getItem(key) {
+                        if (blocked) throw new Error('storage unavailable');
+                        return key === 'wb-ink' ? saved : null;
+                    }},
+                };
+                page.window = page;
+                vm.runInNewContext(source, page);
+                return attrs.has('data-ink');
+            }
+            assert.equal(enabled(true, null), false, 'new browser defaults to original Next UI layout');
+            assert.equal(enabled(true, '0'), false, 'next layout selected');
+            assert.equal(enabled(true, '1'), true, 'ink layout selected');
+            assert.equal(enabled(false, '1'), false, 'classic layout takes precedence');
+            assert.equal(enabled(true, '1', true), false, 'storage unavailable');
+        """
+        result = subprocess.run(["node", "-e", harness], input=script.group(1), encoding="utf8",
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_go_policy_save(self):
         from types import SimpleNamespace

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 var protocolToolName = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
@@ -263,6 +264,84 @@ func protocolType(v any) (string, error) {
 	return "", errProtocolTool
 }
 
+func protocolHexDigit(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+func protocolParseHex4(s string) (uint64, bool) {
+	if len(s) < 4 {
+		return 0, false
+	}
+	for i := 0; i < 4; i++ {
+		if !protocolHexDigit(s[i]) {
+			return 0, false
+		}
+	}
+	v, err := strconv.ParseUint(s[:4], 16, 32)
+	return v, err == nil
+}
+
+// Translate JSON Schema ECMA-262 \uXXXX escapes into Go RE2 \x{XXXX} syntax,
+// preserving escaped backslashes and \Q...\E literals. Drop patterns that RE2
+// still cannot compile (such as lookarounds or backreferences).
+func protocolNormalizePattern(pattern string) (string, bool) {
+	var b strings.Builder
+	b.Grow(len(pattern))
+	for i := 0; i < len(pattern); {
+		if pattern[i] == '\\' && i+1 < len(pattern) {
+			if pattern[i+1] == '\\' {
+				b.WriteString(`\\`)
+				i += 2
+				continue
+			}
+			if pattern[i+1] == 'Q' {
+				end := strings.Index(pattern[i+2:], `\E`)
+				if end < 0 {
+					b.WriteString(pattern[i:])
+					break
+				}
+				b.WriteString(pattern[i : i+2+end+2])
+				i += 2 + end + 2
+				continue
+			}
+			if pattern[i+1] == 'u' {
+				if hi, ok := protocolParseHex4(pattern[i+2:]); ok {
+					if hi >= 0xD800 && hi <= 0xDBFF && i+12 <= len(pattern) && pattern[i+6] == '\\' && pattern[i+7] == 'u' {
+						if lo, ok2 := protocolParseHex4(pattern[i+8:]); ok2 && lo >= 0xDC00 && lo <= 0xDFFF {
+							cp := 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
+							b.WriteString(`\x{`)
+							b.WriteString(strings.ToUpper(strconv.FormatUint(cp, 16)))
+							b.WriteByte('}')
+							i += 12
+							continue
+						}
+					}
+					b.WriteString(`\x{`)
+					b.WriteString(pattern[i+2 : i+6])
+					b.WriteByte('}')
+					i += 6
+					continue
+				}
+			}
+		}
+		r, size := utf8.DecodeRuneInString(pattern[i:])
+		if r >= 0xD800 && r <= 0xDFFF {
+			b.WriteString(`\x{`)
+			b.WriteString(strings.ToUpper(strconv.FormatInt(int64(r), 16)))
+			b.WriteByte('}')
+			i += size
+			continue
+		}
+		b.WriteString(pattern[i : i+size])
+		i += size
+	}
+	out := b.String()
+	if _, err := regexp.Compile(out); err != nil {
+		return "", false
+	}
+	return out, true
+}
+
 // Only descend through schema nodes, never into example values or defaults.
 // Clone each changed node, since response_meta keeps the original tool list.
 func protocolSchema(src protocolObject, depth int) (protocolObject, error) {
@@ -368,6 +447,17 @@ func protocolSchema(src protocolObject, depth int) (protocolObject, error) {
 				} else {
 					delete(out, k)
 				}
+			}
+		case "pattern":
+			s, ok := v.(string)
+			if !ok {
+				delete(out, k)
+				continue
+			}
+			if normalized, valid := protocolNormalizePattern(s); valid {
+				out[k] = normalized
+			} else {
+				delete(out, k)
 			}
 		case "uniqueItems", "readOnly", "writeOnly", "deprecated":
 			if _, ok := v.(bool); !ok {

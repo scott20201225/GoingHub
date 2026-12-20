@@ -297,7 +297,7 @@ def raccoon(app, handler, path, payload):
                 cfg, payload.get("session_id"),
                 payload.get("callback_url")))
         raw_uids = payload.get("uids")
-        uids = ([str(u).strip() for u in raw_uids if str(u).strip()]
+        uids = (list(dict.fromkeys(str(u).strip() for u in raw_uids if str(u).strip()))
                 if isinstance(raw_uids, list) else None)
         if path == "/raccoon/keepalive":
             return handler._json(200, wb_raccoon.keepalive(cfg, uids=uids))
@@ -307,6 +307,16 @@ def raccoon(app, handler, path, payload):
             return handler._json(200, wb_raccoon.refresh_credits(cfg, uids=uids))
         if path == "/raccoon/accounts/checkin":
             return handler._json(200, wb_raccoon.checkin(cfg, uid, uids=uids))
+        if path == "/raccoon/accounts/daily-claim":
+            import wb_raccoon_claim_api as claim_api
+            if str(payload.get("mode") or "").strip() == "status":
+                return handler._json(200, claim_api.status(uid))
+            targets = uids or ([uid] if uid else [])
+            if not targets:
+                return handler._error(400, "uid required", "invalid_request_error")
+            return handler._json(200, {
+                "ok": True,
+                "jobs": [claim_api.start(cfg, target) for target in targets]})
         if path == "/raccoon/accounts/set-all":
             return handler._json(200, wb_raccoon.set_all(
                 cfg, bool(payload.get("enabled", True)),

@@ -395,5 +395,32 @@ check("decoded surrogate is safe to encode", props["surrogate"]["pattern"] == pr
 check("surrogate pair becomes one Unicode code point", props["astral"]["pattern"] == r"^\x{1F600}$")
 
 print()
+print("[20] RE2-incompatible patterns (lookarounds/backrefs) are dropped")
+fn = {"name": "t20", "parameters": {"type": "object", "properties": {
+    "sourcePath": {"type": "string", "pattern": r"^[^\u0000]*$"},
+    "path": {"type": "string", "pattern": r"^/(?!/)(?:[^\u0000-\u0020\u007f\\#%]|%[0-9a-fA-F]{2})*(?![\s\S])"},
+    "lookbehind": {"type": "string", "pattern": r"(?<=foo)bar"},
+    "negLookbehind": {"type": "string", "pattern": r"(?<!foo)bar"},
+    "backref": {"type": "string", "pattern": r"(\w+)\s+\1"},
+    "namedBackref": {"type": "string", "pattern": r"(?<n>a)\k<n>"},
+    "inClass": {"type": "string", "pattern": r"^[(?!]+$"},
+    "quotedLook": {"type": "string", "pattern": r"\Q(?!\E\u0041"},
+    "namedGroup": {"type": "string", "pattern": r"(?P<id>[a-z]+)"},
+    "bracketFirst": {"type": "string", "pattern": r"[^](?!]+"},
+}}}
+P._normalize_tool_parameters(fn)
+props = fn["parameters"]["properties"]
+check("extension sourcePath \\u0000 translates to RE2 \\x{0000}", props["sourcePath"].get("pattern") == r"^[^\x{0000}]*$", props["sourcePath"])
+check("miniapp path negative lookahead pattern is dropped", "pattern" not in props["path"], props["path"])
+check("lookbehind pattern is dropped", "pattern" not in props["lookbehind"], props["lookbehind"])
+check("negative lookbehind pattern is dropped", "pattern" not in props["negLookbehind"], props["negLookbehind"])
+check("numeric backref pattern is dropped", "pattern" not in props["backref"], props["backref"])
+check("named backref pattern is dropped", "pattern" not in props["namedBackref"], props["namedBackref"])
+check("literal (?! inside character class is preserved", props["inClass"].get("pattern") == r"^[(?!]+$", props["inClass"])
+check("quoted \\Q(?!\\E is preserved while \\u0041 translates", props["quotedLook"].get("pattern") == r"\Q(?!\E\x{0041}", props["quotedLook"])
+check("RE2 named group (?P<...>) is preserved", props["namedGroup"].get("pattern") == r"(?P<id>[a-z]+)", props["namedGroup"])
+check("leading ] in negated class does not close class early", props["bracketFirst"].get("pattern") == r"[^](?!]+", props["bracketFirst"])
+
+print()
 print("SUMMARY: PASS=%d FAIL=%d" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

@@ -553,16 +553,16 @@ def _pricing_timeline_digest(timeline, record):
     if tl_lock is not None:
         with tl_lock:
             if isinstance(tl_memo, collections.OrderedDict):
-                while len(tl_memo) >= 64:
+                while len(tl_memo) >= 4:
                     tl_memo.popitem(last=False)
                 tl_memo[id(timeline)] = val
                 tl_memo.move_to_end(id(timeline))
             else:
-                if len(tl_memo) > 64:
+                if len(tl_memo) > 4:
                     tl_memo.clear()
                 tl_memo[id(timeline)] = val
     else:
-        if len(tl_memo) > 64:
+        if len(tl_memo) > 4:
             tl_memo.clear()
         tl_memo[id(timeline)] = val
     return digest
@@ -700,17 +700,21 @@ def _realm_inputs():
 
 def _account_files_key(directory):
     """账号目录的便宜指纹：文件名 + (size, mtime)；读不到返回 None。"""
+    entries = []
     try:
-        names = sorted(n for n in os.listdir(directory) if n.endswith(".json"))
+        with os.scandir(directory) as it:
+            for entry in it:
+                name = entry.name
+                if not name.endswith(".json"):
+                    continue
+                try:
+                    info = entry.stat()
+                except OSError:
+                    return None
+                entries.append((name, info.st_size, info.st_mtime_ns))
     except OSError:
         return None
-    entries = []
-    for name in names:
-        try:
-            info = os.stat(os.path.join(directory, name))
-        except OSError:
-            return None
-        entries.append((name, info.st_size, info.st_mtime_ns))
+    entries.sort(key=lambda item: item[0])
     return (directory, tuple(entries))
 
 

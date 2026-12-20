@@ -3,16 +3,21 @@
 
 Run with: python tests/_test_token_revoked_diag.py
 """
+import io
 import json
 import os
 import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
+import wb_management_accounts
 import wb_scheduler
 
 
@@ -44,7 +49,7 @@ class TokenRevokedDiagTests(unittest.TestCase):
         acc.save(self.tmp.name)
 
         def fail_invalid_grant(*args, **kwargs):
-            raise RuntimeError('HTTP 400 {"error":"invalid_grant","error_description":"refresh token revoked"}')
+            raise RuntimeError('HTTP 400 {"error":"invalid_grant"}')
 
         wb_accounts.http_json = fail_invalid_grant
         self.assertFalse(acc.refresh())
@@ -56,6 +61,7 @@ class TokenRevokedDiagTests(unittest.TestCase):
         pub = acc.public()
         self.assertTrue(pub["nonRenewable"])
         self.assertTrue(pub["refreshRevoked"])
+        self.assertFalse(pub["refreshRevocationConfirmed"])
         self.assertTrue(pub["authFailed401"])
         self.assertEqual(pub["domain"], "auth.workbuddy.test")
         self.assertIsInstance(pub["accessTokenLeftSeconds"], int)
@@ -74,6 +80,84 @@ class TokenRevokedDiagTests(unittest.TestCase):
         self.assertFalse(acc.auth_failed_401)
         self.assertFalse(acc.token_expired)
         self.assertFalse(acc.public()["nonRenewable"])
+
+    def test_revoked_before_local_expiry_survives_restart_until_relogin(self):
+        pool = wb_accounts.AccountPool(self.tmp.name)
+        data = {"uid": "revoked", "realm": "cn", "accessToken": "at-1",
+                "refreshToken": "rt-1", "expiresAt": time.time() + 86400}
+        acc = pool.add(wb_accounts.Account(data))
+        body = {"code": 12153, "requestId": "private-id",
+                "msg": "12153:refresh token failed:idsvc token: invalid_grant: refresh token revoked (http 401)"}
+        exc = urllib.error.HTTPError("https://example.invalid", 401, "Unauthorized", {},
+                                     io.BytesIO(json.dumps(body).encode()))
+        with mock.patch.object(wb_accounts, "http_json", side_effect=exc) as send:
+            self.assertFalse(acc.refresh())
+            acc.note_success()  # an older in-flight reply is not a new login
+            self.assertTrue(acc.public()["refreshRevocationConfirmed"])
+            acc = pool.load()[0]
+            pub = acc.public()
+            self.assertTrue(pub["refreshRevocationConfirmed"])
+            self.assertTrue(pub["needRelogin"])
+            self.assertGreater(pub["accessTokenLeftSeconds"], 0)
+            self.assertEqual(pub["lastAuthError"], "HTTP 401: 12153 invalid_grant refresh token revoked")
+            self.assertNotIn("private-id", json.dumps(pub))
+            self.assertFalse(acc.ready())
+            self.assertFalse(acc.task_active())
+            self.assertFalse(acc.refresh())
+            self.assertFalse(acc.fetch_credits()["ok"])
+            send.assert_called_once()
+
+        pool.add(wb_accounts.Account(dict(data, accessToken="at-2", refreshToken="rt-2")))
+        fresh = pool.load()[0].public()
+        self.assertFalse(fresh["refreshRevocationConfirmed"])
+        self.assertFalse(fresh["needRelogin"])
+        self.assertIsNone(fresh["lastAuthError"])
+
+    def test_only_explicit_revocation_is_confirmed(self):
+        for detail in ("HTTP 401", "HTTP 401: 12153", "HTTP 400: invalid_grant",
+                       'HTTP 401: {"code":12153, "externalRevocation":false}',
+                       'HTTP 401: {"requestId":"externalRevocation"}',
+                       'HTTP 401: {"message":"externalRevocation=false"}',
+                       "HTTP 401: externalRevocation=0", "HTTP 502: refresh token revoked"):
+            with self.subTest(detail=detail):
+                self.assertFalse(wb_accounts._refresh_revocation_diagnostic(detail))
+        self.assertEqual(wb_accounts._refresh_revocation_diagnostic(
+            'HTTP 401: {"data":{"externalRevocation":true}}'), "HTTP 401: externalRevocation")
+        key = wb_accounts.Account({"uid": "api", "accessToken": "ck_123.secret",
+                                   "refreshRevoked": True, "lastAuthError": "externalRevocation"})
+        self.assertFalse(key.public()["refreshRevocationConfirmed"])
+
+    def test_go_revocation_syncs_without_rotation_and_survives_panel_save(self):
+        pool = wb_accounts.AccountPool(self.tmp.name)
+        acc = pool.add(wb_accounts.Account({"uid": "managed", "accessToken": "at-1",
+                                            "refreshToken": "rt-1", "expiresAt": time.time() + 3600}))
+        data = acc.to_dict()
+
+        def update(**changes):
+            data.update(changes)
+            with open(acc.path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+
+        with mock.patch.dict(os.environ, {"WB_GO_PARENT": "1"}):
+            update(refreshRevoked=True, lastAuthError="HTTP 401: 12153 externalRevocation", lastAuthErrorAt=123)
+            self.assertTrue(pool.list_public()[0]["refreshRevocationConfirmed"])
+            self.assertFalse(acc.sync_managed_credential())
+            self.assertIn("吊销", acc.fetch_credits()["error"])
+            control = mock.Mock(managed_panel=True)
+            app = SimpleNamespace(POOL=pool, ACCOUNTS_DIR=self.tmp.name, _HYBRID_CONTROL=control)
+            res = wb_management_accounts.accounts_refresh(app, {"uid": acc.uid})
+            self.assertIn("吊销", res["results"][0]["error"])
+            control.refresh_account.assert_not_called()
+            handler = mock.Mock()
+            wb_management_accounts.account_credits_detail(app, handler, {"uid": acc.uid})
+            self.assertTrue(handler._json_panel.call_args[0][1]["refreshRevocationConfirmed"])
+            acc.save(self.tmp.name)
+            with open(acc.path, encoding="utf-8") as fh:
+                self.assertTrue(json.load(fh)["refreshRevoked"])
+            update(accessToken="at-2", refreshToken="rt-2", refreshRevoked=False,
+                   lastAuthError="", lastAuthErrorAt=0)
+            self.assertTrue(acc.sync_managed_credential())
+            self.assertFalse(acc.public()["needRelogin"])
 
     def test_missing_refresh_token_and_api_key_public_flags(self):
         no_rt = wb_accounts.Account({

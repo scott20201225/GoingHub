@@ -620,6 +620,8 @@ class Ledger:
                                  check_same_thread=check_same_thread, factory=_LedgerConnection)
         try:
             cx.execute("PRAGMA trusted_schema=OFF")
+            cx.execute("PRAGMA temp_store=MEMORY")
+            cx.execute("PRAGMA cache_size=-16000")
             return cx
         except BaseException:
             cx.close()
@@ -670,17 +672,39 @@ class Ledger:
             failure = None
             try:
                 with self.connect(True) as cx:
-                    for item in batch:
-                        if len(batch) == 1:
-                            self._append(cx, item[0], item[1])
-                            continue
-                        cx.execute("SAVEPOINT usage_row")
-                        try:
-                            self._append(cx, item[0], item[1])
-                        except Exception as exc:
-                            cx.execute("ROLLBACK TO usage_row")
-                            item[3] = exc
-                        cx.execute("RELEASE usage_row")
+                    use_inline_batch = (
+                        len(batch) > 1
+                        and "_append" not in self.__dict__
+                        and getattr(self._append, "__func__", None) is Ledger._append
+                    )
+                    if use_inline_batch:
+                        state = _meta(cx)
+                        changed = False
+                        for item in batch:
+                            snap = dict(state)
+                            cx.execute("SAVEPOINT usage_row")
+                            try:
+                                _insert(cx, state, item[0], item[1])
+                                changed = True
+                            except Exception as exc:
+                                cx.execute("ROLLBACK TO usage_row")
+                                state = snap
+                                item[3] = exc
+                            cx.execute("RELEASE usage_row")
+                        if changed:
+                            _save(cx, state)
+                    else:
+                        for item in batch:
+                            if len(batch) == 1:
+                                self._append(cx, item[0], item[1])
+                                continue
+                            cx.execute("SAVEPOINT usage_row")
+                            try:
+                                self._append(cx, item[0], item[1])
+                            except Exception as exc:
+                                cx.execute("ROLLBACK TO usage_row")
+                                item[3] = exc
+                            cx.execute("RELEASE usage_row")
             except BaseException as exc:
                 # A commit error must reach every waiter. Never blindly replay.
                 failure = exc

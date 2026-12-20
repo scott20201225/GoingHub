@@ -1104,8 +1104,20 @@ class _PooledResponse(http.client.HTTPResponse):
         self._release()
 
 
+def _set_tcp_nodelay(sock):
+    if sock is not None:
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except (OSError, AttributeError):
+            pass
+
+
 class _PooledHTTPConnection(http.client.HTTPConnection):
     response_class = _PooledResponse
+
+    def connect(self):
+        http.client.HTTPConnection.connect(self)
+        _set_tcp_nodelay(self.sock)
 
 
 class _PooledHTTPSConnection(http.client.HTTPSConnection):
@@ -1122,6 +1134,7 @@ class _PooledHTTPSConnection(http.client.HTTPSConnection):
             self._connect_via_tls_bridge(route, target_host, target_port)
             return
         http.client.HTTPSConnection.connect(self)
+        _set_tcp_nodelay(self.sock)
 
     def _connect_via_tls_bridge(self, route, target_host, target_port):
         bridge_host, bridge_port = route["bridge_address"]
@@ -1130,6 +1143,7 @@ class _PooledHTTPSConnection(http.client.HTTPSConnection):
             try:
                 sock = socket.create_connection(
                     (bridge_host, bridge_port), self.timeout)
+                _set_tcp_nodelay(sock)
             except Exception as exc:
                 raise TlsBridgeConnectError(
                     "bridge_local_unavailable", True) from exc
@@ -1158,23 +1172,49 @@ class _PooledHTTPSConnection(http.client.HTTPSConnection):
             except Exception as exc:
                 raise TlsBridgeConnectError(
                     "bridge_local_io", True) from exc
-            buf = b""
+            buf = bytearray()
+            peek_ok = hasattr(socket, "MSG_PEEK")
             while b"\r\n\r\n" not in buf:
                 try:
-                    chunk = sock.recv(1)
+                    if peek_ok:
+                        peeked = sock.recv(4096, socket.MSG_PEEK)
+                        if not peeked:
+                            raise TlsBridgeConnectError("bridge_local_io", True)
+                        # Check boundary spanning buf tail + peeked head FIRST so
+                        # we never swallow tunneled bytes containing a later CRLFCRLF.
+                        need = None
+                        if buf:
+                            tail_len = min(3, len(buf))
+                            combined = bytes(buf[-tail_len:]) + peeked[:3]
+                            span = combined.find(b"\r\n\r\n")
+                            if span != -1:
+                                need = span + 4 - tail_len
+                        if need is None:
+                            sep = peeked.find(b"\r\n\r\n")
+                            need = (sep + 4) if sep != -1 else len(peeked)
+                        chunk = sock.recv(need)
+                    else:
+                        chunk = sock.recv(1)
+                except TlsBridgeConnectError:
+                    raise
                 except socket.timeout as exc:
                     raise TlsBridgeConnectError(
                         "bridge_connect_timeout", False) from exc
+                except (OSError, TypeError):
+                    if peek_ok:
+                        peek_ok = False
+                        continue
+                    raise TlsBridgeConnectError("bridge_local_io", True)
                 except Exception as exc:
                     raise TlsBridgeConnectError(
                         "bridge_local_io", True) from exc
                 if not chunk:
                     raise TlsBridgeConnectError("bridge_local_io", True)
-                buf += chunk
+                buf.extend(chunk)
                 if len(buf) > 16384:
                     raise TlsBridgeConnectError(
                         "bridge_local_protocol_error", True)
-            status_line = buf.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+            status_line = bytes(buf).split(b"\r\n", 1)[0].decode("latin-1", "replace")
             parts = status_line.split(None, 2)
             code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
             if code != 200:
@@ -1231,8 +1271,9 @@ class _KeepAlivePool(object):
         conn = None
         now = time.monotonic()
         ttl = _idle_ttl()
+        to_close = []
         with self._lock:
-            self._sweep_locked(now)
+            to_close.extend(self._sweep_locked(now))
             entries = self._idle.get(key)
             while entries:
                 cand, ts = entries.pop()      # LIFO：最近用过的优先复用
@@ -1243,9 +1284,11 @@ class _KeepAlivePool(object):
                 # （全局扫描刚跑过，这条只在同一次取用里被 release 又塞回来时
                 # 才可能命中；留着重在防御，成本是一次比较。）
                 self.stats["evicted"] += 1
-                self._close(cand)
+                to_close.append(cand)
             if entries is not None and not entries:
                 self._idle.pop(key, None)
+        for dead in to_close:
+            self._close(dead)
         if conn is not None:
             if not _connection_looks_alive(conn):
                 self.stats["dead"] += 1
@@ -1270,24 +1313,22 @@ class _KeepAlivePool(object):
     def release(self, key, conn):
         """把读完的连接放回池；已满就关掉最旧的一条腾位置。"""
         cap = _pool_size()
+        to_close = []
         with self._lock:
-            self._sweep_locked(time.monotonic())
+            to_close.extend(self._sweep_locked(time.monotonic()))
             entries = self._idle.setdefault(key, [])
             while len(entries) >= cap:
                 oldest, _ts = entries.pop(0)
                 self.stats["evicted"] += 1
-                self._close(oldest)
+                to_close.append(oldest)
             entries.append((conn, time.monotonic()))
+        for dead in to_close:
+            self._close(dead)
 
     def _sweep_locked(self, now):
-        """把所有池键里超龄的空闲连接关掉（调用方必须持有 self._lock）。
-
-        每次取用/归还都扫一遍全部键，而不是只扫本次碰到的那个：否则一条连接
-        所属的键之后再没人用过时（账号被禁用、代理被换掉），它会一直占着
-        socket 直到进程退出。池键数就是「目标 × 代理出口」的组合数，量级是
-        个位数，全扫一遍是几次 dict 遍历，热路径上可以忽略。
-        """
+        """把所有池键里超龄的空闲连接摘出（调用方必须持有 self._lock，返回待关闭列表）。"""
         ttl = _idle_ttl()
+        to_close = []
         for key in list(self._idle):
             alive = []
             for conn, ts in self._idle[key]:
@@ -1295,11 +1336,12 @@ class _KeepAlivePool(object):
                     alive.append((conn, ts))
                 else:
                     self.stats["evicted"] += 1
-                    self._close(conn)
+                    to_close.append(conn)
             if alive:
                 self._idle[key] = alive
             else:
                 self._idle.pop(key, None)
+        return to_close
 
     def discard(self, conn):
         """这条连接不可信（或对端要关）：从池的角度彻底放弃它。"""
@@ -1458,19 +1500,39 @@ def _proxy_url(proxy_info):
     return "http://" + authority
 
 
-def _proxy_bypassed(host):
-    """目标主机是否在系统代理旁路清单里（判定与 urllib ProxyHandler 完全一致）。
+_PROXY_BYPASS_CACHE = {}
+_PROXY_BYPASS_LOCK = threading.Lock()
+_PROXY_BYPASS_TTL = 30.0
+_ORIG_PROXY_BYPASS = urllib.request.proxy_bypass
 
-    urllib 的 proxy_open 在套用代理前会先问 proxy_bypass(host)：Windows 看注册表
-    的 ProxyOverride（默认常含 <local> / 127.*），Linux 看 no_proxy 环境变量。
-    池这边必须做同样的判断，否则同一份配置下「改动前直连、改动后走代理」——
-    出站路径变了，而这不是本 PR 要改的东西。旁路命中时按直连处理，连接也归到
-    直连那个池键，与不配代理的账号共用。
-    """
+
+def _proxy_bypassed(host):
+    """目标主机是否在系统代理旁路清单里（判定与 urllib ProxyHandler 完全一致）。"""
+    fn = urllib.request.proxy_bypass
+    if fn is not _ORIG_PROXY_BYPASS:
+        try:
+            return bool(fn(host))
+        except Exception:
+            return False
+    cache_key = (
+        host,
+        os.environ.get("no_proxy", ""),
+        os.environ.get("NO_PROXY", ""),
+    )
+    now = time.monotonic()
+    with _PROXY_BYPASS_LOCK:
+        hit = _PROXY_BYPASS_CACHE.get(cache_key)
+        if hit is not None and now - hit[0] < _PROXY_BYPASS_TTL:
+            return hit[1]
     try:
-        return bool(urllib.request.proxy_bypass(host))
+        result = bool(fn(host))
     except Exception:
-        return False
+        result = False
+    with _PROXY_BYPASS_LOCK:
+        if len(_PROXY_BYPASS_CACHE) >= 256:
+            _PROXY_BYPASS_CACHE.clear()
+        _PROXY_BYPASS_CACHE[cache_key] = (now, result)
+    return result
 
 
 def _new_connection(scheme, host, port, proxy_info, timeout, route=None):

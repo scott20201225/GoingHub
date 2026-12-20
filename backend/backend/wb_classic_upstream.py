@@ -80,10 +80,16 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     def _texts_count_ready(target_model):
         if texts is None:
             return 1
+        kwargs = {"model": target_model, "refresh": False}
         if allowed_accounts is not None:
-            return texts.count_ready(realm, model=target_model,
-                                     allowed=allowed_accounts)
-        return texts.count_ready(realm, model=target_model)
+            kwargs["allowed"] = allowed_accounts
+        try:
+            return texts.count_ready(realm, **kwargs)
+        except TypeError as exc:
+            if "refresh" not in str(exc):
+                raise
+            kwargs.pop("refresh", None)
+            return texts.count_ready(realm, **kwargs)
 
     def _pick_fallback_model(current_model, visited_set):
         if not fb_enabled:

@@ -195,6 +195,7 @@ try {
       applyAccountsTabLayout: applyAccountsTabLayout,
       accountsSeparateTab: accountsSeparateTab,
       updateProductAllButton: updateProductAllButton,
+      setAccountProduct: setAccountProduct,
       cycleAllProducts: cycleAllProducts,
       accountErrorCode: accountErrorCode,
       accountMatchesFilters: accountMatchesFilters,
@@ -484,13 +485,14 @@ function check(label, ok, detail){
   // 2i. 切到自动化页会拉起记录，且在自动化页执行完单次打卡后仅在首页尺寸时自动刷新
   REQUESTS = [];
   api.switchMainTab('tasks');
-  await new Promise(r => setTimeout(r, 0));
+  // 假 DOM 的 setTimeout 不执行回调，会让 Node 在后续断言前直接退出。
+  await new Promise(setImmediate);
   check('切到自动化页触发一次读取',
     REQUESTS.some(u => u.indexOf('/activity/history') === 0), JSON.stringify(REQUESTS));
 
   REQUESTS = [];
   api.refreshActivityBoardOnTasks();
-  await new Promise(r => setTimeout(r, 0));
+  await new Promise(setImmediate);
   check('停留在自动化页且未翻页时会自动刷新记录',
     REQUESTS.some(u => u.indexOf('/activity/history') === 0), JSON.stringify(REQUESTS));
 
@@ -621,6 +623,41 @@ function check(label, ok, detail){
   await api.cycleAllProducts(null);
   check('没有账号时不发请求', POSTS.length === 0, JSON.stringify(POSTS));
 
+  // #199：仅对本次涉及的国内版 CLI 账号提示，取消后不提交。
+  const notice = '有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。';
+  window.ACCOUNTS = [
+    {uid: 'one', realm: 'cn', product: 'vscode'},
+    {uid: 'two', realm: 'intl', product: 'vscode'},
+  ];
+  let prompt = '';
+  const oldConfirm = global.confirm;
+  global.confirm = message => { prompt = message; return false; };
+  await api.setAccountProduct('one', 'cli');
+  check('单个国内版切到 CLI 有风险提示', prompt.includes(notice));
+  check('英文提示保留因果不确定性', window.WB_I18N.translate(prompt).includes('It is unclear whether CLI was the cause.'));
+  check('正体提示保留因果不确定性', window.WB_I18N.translateHant(prompt).includes('尚未確認是否與 CLI 有關。'));
+  await api.setAccountProduct('two', 'cli');
+  check('国际版切到 CLI 不提示', !prompt.includes(notice));
+  await api.setAccountProduct('one', 'workbuddy');
+  check('国内版切回 WB 不提示', !prompt.includes(notice));
+  for(const realm of ['cn', 'intl']){
+    window.VIEW_REALM = realm;
+    await api.cycleAllProducts(null);
+    check('批量切换只看当前筛选范围 ' + realm, prompt.includes(notice) === (realm === 'cn'));
+  }
+  global.confirm = oldConfirm;
+  check('取消身份切换不提交', POSTS.length === 0);
+
+  el('accountGroupFilter').options = [];
+  el('a2AcctEditDialog').showModal = () => {};
+  window.a2OpenEditAccount('one');
+  check('编辑国内版账号时先显示 CLI 提示', el('a2EditCliWarning').hidden === false);
+  window.a2OpenEditAccount('two');
+  check('切到国际版编辑时隐藏提示', el('a2EditCliWarning').hidden === true);
+  check('自动切换设置保留风险说明',
+    html.slice(html.indexOf('id="setAutoSwitchState"'), html.indexOf('id="setAutoSwitch"')).includes(notice));
+  check('编辑弹窗保留风险说明',
+    html.slice(html.indexOf('id="a2EditCliWarning"'), html.indexOf('id="a2EditTasksRow"')).includes(notice));
 
   console.log = realLog;
   console.log('ok - accounts page & activity history (structure + behaviour)');

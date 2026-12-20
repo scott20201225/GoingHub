@@ -140,7 +140,7 @@ def reasoning_only_response(result):
             and obj.get("status") != "incomplete")
 
 
-def stream_responses_events(upstream, model, holder):
+def stream_responses_events(upstream, model, holder, before_read=None):
     """Yield Responses-API SSE frames translated from chat-completions chunks."""
     logical_model = model
     resp_id, msg_id, rs_id = app._new_id("resp_"), app._new_id("msg_"), app._new_id("rs_")
@@ -450,7 +450,7 @@ def stream_responses_events(upstream, model, holder):
     if not holder.get("suppress_lifecycle"):
         yield ev("response.created", {"response": resp_obj("in_progress")})
         yield ev("response.in_progress", {"response": resp_obj("in_progress")})
-    for raw in upstream:
+    for raw in app.iter_sse_lines(upstream, before_read=before_read):
         data = app.strip_data_prefix(raw.decode("utf-8", "replace"))
         if data == "[DONE]":
             saw_done = True

@@ -78,12 +78,51 @@ func TestDeepProtocolNamespaceRoundTrip(t *testing.T) {
 }
 
 func TestDeepProtocolHistoryTruncatedPair(t *testing.T) {
-	_, out := protocolTestPlan(t, "chat", `{"messages":[{"role":"assistant","tool_calls":[{"id":"c","function":{"name":"lookup","arguments":"{\"id\":"}}]},{"role":"tool","tool_call_id":"c","content":"ok"}]}`, "mock")
-	msgs := chatList(out["messages"])
-	call := chatMap(chatList(chatMap(msgs[1])["tool_calls"])[0])
-	if len(msgs) != 3 || call["_truncated"] != nil || chatMap(call["function"])["arguments"] != `{"id":` {
-		t.Fatal(out)
-	}
+	t.Run("paired_empty_assistant_dropped", func(t *testing.T) {
+		_, out := protocolTestPlan(t, "chat", `{"messages":[{"role":"user","content":"hi"},{"role":"assistant","tool_calls":[{"id":"c","function":{"name":"lookup","arguments":"{\"id\":"}}]},{"role":"tool","tool_call_id":"c","content":"ok"}]}`, "deepseek-v4.1-flash")
+		msgs := chatList(out["messages"])
+		if len(msgs) != 2 || chatMap(msgs[0])["role"] != "system" || chatMap(msgs[1])["role"] != "user" || chatMap(msgs[1])["content"] != "hi" {
+			t.Fatalf("expected truncated pair and empty assistant message dropped, got %v", msgs)
+		}
+	})
+
+	t.Run("mixed_valid_and_truncated_keeps_only_valid_pair", func(t *testing.T) {
+		_, out := protocolTestPlan(t, "chat", `{"messages":[{"role":"assistant","tool_calls":[{"id":"ok1","function":{"name":"lookup","arguments":"{\"id\":1}"}},{"id":"bad1","function":{"name":"lookup","arguments":"{\"id\":"}},{"id":"ok2","function":{"name":"lookup","arguments":""}}]},{"role":"tool","tool_call_id":"ok1","content":"first"},{"role":"tool","tool_call_id":"bad1","content":"drop"},{"role":"tool","tool_call_id":"ok2","content":"third"}]}`, "deepseek-v4.1-flash")
+		msgs := chatList(out["messages"])
+		if len(msgs) != 4 {
+			t.Fatalf("expected system + assistant + 2 valid tool results, got %d: %v", len(msgs), msgs)
+		}
+		calls := chatList(chatMap(msgs[1])["tool_calls"])
+		if len(calls) != 2 || chatMap(calls[0])["id"] != "ok1" || chatMap(calls[1])["id"] != "ok2" || chatMap(calls[0])["_truncated"] != nil || chatMap(calls[1])["_truncated"] != nil {
+			t.Fatalf("unexpected tool_calls: %v", calls)
+		}
+		if chatMap(chatMap(calls[1])["function"])["arguments"] != "{}" {
+			t.Fatalf("expected empty args normalized to {}, got %v", calls[1])
+		}
+		if chatMap(msgs[2])["tool_call_id"] != "ok1" || chatMap(msgs[3])["tool_call_id"] != "ok2" {
+			t.Fatalf("unexpected tool results: %v %v", msgs[2], msgs[3])
+		}
+	})
+
+	t.Run("truncated_with_assistant_content_preserves_content", func(t *testing.T) {
+		_, out := protocolTestPlan(t, "chat", `{"messages":[{"role":"assistant","content":"Checking now.","tool_calls":[{"id":"c","function":{"name":"lookup","arguments":"{\"id\":"}}]},{"role":"tool","tool_call_id":"c","content":"drop"}]}`, "deepseek-v4.1-flash")
+		msgs := chatList(out["messages"])
+		if len(msgs) != 2 {
+			t.Fatalf("expected system + assistant message, got %d: %v", len(msgs), msgs)
+		}
+		asst := chatMap(msgs[1])
+		if asst["role"] != "assistant" || asst["content"] != "Checking now." || asst["tool_calls"] != nil {
+			t.Fatalf("unexpected assistant message: %v", asst)
+		}
+	})
+
+	t.Run("unpaired_truncated_dropped_cleanly", func(t *testing.T) {
+		_, out := protocolTestPlan(t, "chat", `{"messages":[{"role":"user","content":"hi"},{"role":"assistant","reasoning_content":"partial","tool_calls":[{"id":"c","function":{"name":"lookup","arguments":"{\"id\":"}}]},{"role":"user","content":"retry"}]}`, "deepseek-v4.1-flash")
+		msgs := chatList(out["messages"])
+		if len(msgs) != 3 || chatMap(msgs[1])["content"] != "hi" || chatMap(msgs[2])["content"] != "retry" {
+			t.Fatalf("expected unpaired truncated assistant dropped cleanly, got %v", msgs)
+		}
+	})
 }
 
 func TestDeepProtocolCollidingNamespacedTools(t *testing.T) {
@@ -239,5 +278,83 @@ func TestPR193EffortAndIssue190ProtocolLooseningAndBillingCCH(t *testing.T) {
 	cleanedUpper := sanitizeText("CCH=abc123; Hello", false, true, false)
 	if strings.Contains(strings.ToLower(cleanedUpper), "cch=") || !strings.Contains(cleanedUpper, "Hello") {
 		t.Fatalf("unexpected sanitized uppercase CCH result: %q", cleanedUpper)
+	}
+}
+
+func TestProtocolSchemaPatternNormalization(t *testing.T) {
+	raw := `{
+		"input": "ping",
+		"tools": [
+			{
+				"type": "function",
+				"name": "extension",
+				"parameters": {
+					"type": "object",
+					"properties": {
+						"sourcePath": {"type": "string", "pattern": "^[^\\u0000]*$", "default": "\\u00E9"},
+						"escaped": {"type": "string", "pattern": "\\\\u0041\\u0042"},
+						"quoted": {"type": "string", "pattern": "\\Q\\u0041\\E\\u0042"},
+						"astral": {"type": "string", "pattern": "^\\uD83D\\uDE00$"},
+						"inClass": {"type": "string", "pattern": "^[(?!]+$"},
+						"badNum": {"type": "string", "pattern": 123}
+					}
+				}
+			},
+			{
+				"type": "function",
+				"name": "miniapp",
+				"parameters": {
+					"type": "object",
+					"properties": {
+						"path": {"type": "string", "pattern": "^/(?!/)(?:[^\\u0000-\\u0020\\u007f\\\\#%]|%[0-9a-fA-F]{2})*(?![\\s\\S])"},
+						"backref": {"type": "string", "pattern": "(\\w+)\\s+\\1"}
+					}
+				}
+			}
+		]
+	}`
+	plan, err := deepProtocol("responses", protocolTestBody(t, raw), "mock", "")
+	if err != nil {
+		t.Fatalf("expected responses payload accepted, got %v", err)
+	}
+	out := protocolTestBody(t, string(plan.Upstream.Body))
+	tools := chatList(out["tools"])
+	if len(tools) != 2 {
+		t.Fatalf("expected 2 tools, got %d", len(tools))
+	}
+	extProps := chatMap(chatMap(chatMap(chatMap(tools[0])["function"])["parameters"])["properties"])
+	if got := chatString(chatMap(extProps["sourcePath"])["pattern"]); got != `^[^\x{0000}]*$` {
+		t.Fatalf("unexpected sourcePath pattern: %q", got)
+	}
+	if got := chatString(chatMap(extProps["sourcePath"])["default"]); got != `\u00E9` {
+		t.Fatalf("default literal must be untouched: %q", got)
+	}
+	if got := chatString(chatMap(extProps["escaped"])["pattern"]); got != `\\u0041\x{0042}` {
+		t.Fatalf("unexpected escaped pattern: %q", got)
+	}
+	if got := chatString(chatMap(extProps["quoted"])["pattern"]); got != `\Q\u0041\E\x{0042}` {
+		t.Fatalf("unexpected quoted pattern: %q", got)
+	}
+	if got := chatString(chatMap(extProps["astral"])["pattern"]); got != `^\x{1F600}$` {
+		t.Fatalf("unexpected astral pattern: %q", got)
+	}
+	if got := chatString(chatMap(extProps["inClass"])["pattern"]); got != `^[(?!]+$` {
+		t.Fatalf("unexpected inClass pattern: %q", got)
+	}
+	if _, exists := chatMap(extProps["badNum"])["pattern"]; exists {
+		t.Fatalf("non-string pattern must be dropped")
+	}
+	miniProps := chatMap(chatMap(chatMap(chatMap(tools[1])["function"])["parameters"])["properties"])
+	if _, exists := chatMap(miniProps["path"])["pattern"]; exists {
+		t.Fatalf("miniapp path lookahead pattern must be dropped, got %v", chatMap(miniProps["path"])["pattern"])
+	}
+	if _, exists := chatMap(miniProps["backref"])["pattern"]; exists {
+		t.Fatalf("backref pattern must be dropped, got %v", chatMap(miniProps["backref"])["pattern"])
+	}
+	// response_meta keeps original tool list untouched
+	origTools := chatList(chatMap(plan.Plan["response_meta"])["tools"])
+	origPath := chatMap(chatMap(chatMap(chatMap(origTools[1])["parameters"])["properties"])["path"])
+	if origPath["pattern"] == nil {
+		t.Fatalf("response_meta original tool schema must not be mutated")
 	}
 }

@@ -99,7 +99,7 @@ func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTri
 	defer release()
 	// Match the policy reader, including imported filenames and duplicate UIDs.
 	id := readCredentials(dir, "")[uid]
-	if id.file.path == "" || id.Capped || !restoreClear(dir) {
+	if id.file.path == "" || id.Capped || id.explicitlyRevoked() || !restoreClear(dir) {
 		return errRefreshAccount
 	}
 	original, err := refreshIdentity(id.file.path)
@@ -177,25 +177,32 @@ func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTri
 	if !current() {
 		return errRefreshChanged
 	}
-	access, refresh, expires, err := exchangeRefresh(ctx, a, proxy, tr)
-	if err != nil {
-		return err
-	}
-	doc["accessToken"], _ = json.Marshal(access)
-	if refresh != "" {
-		doc["refreshToken"], _ = json.Marshal(refresh)
-	}
-	doc["expiresAt"], _ = json.Marshal(expires)
-	doc["refreshRevoked"] = json.RawMessage("false")
-	doc["lastAuthError"] = json.RawMessage(`""`)
-	doc["lastAuthErrorAt"] = json.RawMessage("0")
-	for _, key := range []string{"tokenExpired", "authFailed401"} {
-		if _, ok := doc[key]; ok {
-			doc[key] = json.RawMessage("false")
+	access, refresh, expires, exchangeErr := exchangeRefresh(ctx, a, proxy, tr)
+	if revoked, ok := exchangeErr.(refreshRevocation); ok {
+		doc["refreshRevoked"] = json.RawMessage("true")
+		doc["tokenExpired"] = json.RawMessage("true")
+		doc["authFailed401"] = json.RawMessage("true")
+		doc["lastAuthError"], _ = json.Marshal(revoked)
+		doc["lastAuthErrorAt"], _ = json.Marshal(time.Now().Unix())
+	} else if exchangeErr != nil {
+		return exchangeErr
+	} else {
+		doc["accessToken"], _ = json.Marshal(access)
+		if refresh != "" {
+			doc["refreshToken"], _ = json.Marshal(refresh)
 		}
+		doc["expiresAt"], _ = json.Marshal(expires)
+		doc["refreshRevoked"] = json.RawMessage("false")
+		doc["lastAuthError"] = json.RawMessage(`""`)
+		doc["lastAuthErrorAt"] = json.RawMessage("0")
+		for _, key := range []string{"tokenExpired", "authFailed401"} {
+			if _, ok := doc[key]; ok {
+				doc[key] = json.RawMessage("false")
+			}
+		}
+		delete(doc, "lastError")
+		delete(doc, "cooldownUntil")
 	}
-	delete(doc, "lastError")
-	delete(doc, "cooldownUntil")
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil || len(data) >= 16<<20 {
 		return errRefreshWrite
@@ -238,7 +245,7 @@ func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTri
 		parent.Sync()
 		parent.Close()
 	}
-	return nil
+	return exchangeErr
 }
 
 func diskRefreshProxy(dir string, a refreshAccount) (string, fileStamp, error) {

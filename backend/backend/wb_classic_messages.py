@@ -631,7 +631,7 @@ def _web_meta_frames(meta):
         return []
 
 
-def stream_messages_events(raw_iter, model, holder=None, web_meta=None):
+def stream_messages_events(raw_iter, model, holder=None, web_meta=None, before_read=None):
     """Yield Anthropic Messages SSE frames from a chat-completions SSE stream.
 
     ``web_meta`` 非空时，在 message_start 之后先补出 server_tool_use 与
@@ -711,7 +711,7 @@ def stream_messages_events(raw_iter, model, holder=None, web_meta=None):
             }))
         return frames
 
-    for line in app.iter_sse_lines(raw_iter):
+    for line in app.iter_sse_lines(raw_iter, before_read=before_read):
         if state["done"] or state["failed"]:
             break
         data = app.strip_data_prefix(line.decode("utf-8", "replace"))

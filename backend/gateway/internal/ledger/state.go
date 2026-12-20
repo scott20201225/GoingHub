@@ -11,7 +11,7 @@ import (
 // separate from both compatibility files and negative request marker IDs.
 func statePrefix(kind string) (string, error) {
 	switch kind {
-	case "cooldown", "video":
+	case "cooldown", "video", "restriction":
 		return "hybrid_state_v1:" + kind + ":", nil
 	default:
 		return "", ErrConflict

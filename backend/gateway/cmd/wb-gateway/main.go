@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	version     = "2.8.1"
+	version     = "2.8.3"
 	major       = 1
 	minor       = 0
 	tokenHeader = "X-WB-Internal-Token"
@@ -195,12 +195,13 @@ func (g *gateway) admin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid refresh request", 400)
 			return
 		}
-		if err := diskRefreshForce(r.Context(), g.panel.accounts, req.UID, true); err != nil {
+		err = diskRefreshForce(r.Context(), g.panel.accounts, req.UID, true)
+		if _, revoked := err.(refreshRevocation); g.panel.watcher != nil && (err == nil || revoked) {
+			g.panel.watcher.reload(time.Now())
+		}
+		if err != nil {
 			json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": g.cfg.Epoch, "refreshed": false, "error": err.Error()})
 			return
-		}
-		if g.panel.watcher != nil {
-			g.panel.watcher.reload(time.Now())
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "epoch": g.cfg.Epoch, "refreshed": true})
 	case r.Method == "POST" && g.panel != nil && r.URL.Path == "/switch-python":

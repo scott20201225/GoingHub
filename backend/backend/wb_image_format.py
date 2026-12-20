@@ -362,20 +362,22 @@ def convert_bytes(data, declared_mime="", policy_name=None, accounts_dir=None):
 
 def normalize_data_url(url, policy_name=None, accounts_dir=None):
     """Convert a data:image/...;base64 URL; return (url, info or None)."""
-    if not isinstance(url, str) or not url.lower().startswith("data:image/"):
+    if not isinstance(url, str) or not url[:16].lower().startswith("data:image/"):
         return url, None
-    head, sep, payload = url.partition(",")
-    if not sep or "base64" not in head.lower():
+    comma = url.find(",", 0, 512)
+    if comma < 0:
+        return url, None
+    head = url[:comma]
+    if "base64" not in head.lower():
         return url, None
     mime = head[5:].split(";")[0].strip().lower()
     src = sniff_format(b"", mime)
-    if not src:
+    if not src or src in NATIVE_FORMATS:
         return url, None
+    payload = url[comma + 1:]
     try:
         raw = base64.b64decode(payload, validate=False)
     except Exception:
-        return url, None
-    if src in NATIVE_FORMATS:
         return url, None
     data, out_mime, src_fmt, dst = convert_bytes(raw, mime, policy_name, accounts_dir)
     return "data:%s;base64,%s" % (out_mime, base64.b64encode(data).decode("ascii")), {

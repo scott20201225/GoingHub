@@ -167,15 +167,6 @@ ok('只看此组 = 切筛选条上的分组下拉', () => {
   assert.ok(renders > 0, 'changing the group filter must repaint the table');
 });
 
-ok('本组启停走服务端的 group 作用域', () => {
-  posts.length = 0;
-  // 请求在第一个 await 之前就发出去了，后面的回读不参与断言。
-  api.setGroupAccountsEnabled('Team A', true, null);
-  assert.strictEqual(posts.length, 1, 'exactly one request for one click');
-  assert.strictEqual(posts[0].url, '/accounts/set-all');
-  assert.deepStrictEqual(posts[0].body, {enabled: true, group: 'Team A'});
-});
-
 ok('未分组不做批量启停（空分组不能退化成全池操作）', () => {
   posts.length = 0;
   toasts.length = 0;
@@ -194,4 +185,13 @@ ok('开关切换会接管 / 归还排序开关', () => {
   assert.ok(!deny.has('accounts'), 'flat view must restore the table sort');
 });
 
-console.log('\n  ' + passed + ' assertions passed (account group view)');
+(async () => {
+  posts.length = 0;
+  await api.setGroupAccountsEnabled('Team A', true, null);
+  assert.strictEqual(posts.length, 1, 'exactly one request for one click');
+  assert.strictEqual(posts[0].url, '/accounts/set-all');
+  assert.deepStrictEqual(posts[0].body, {enabled: true, group: 'Team A'});
+  passed += 1;
+  console.log('  ok 本组启停走服务端的 group 作用域');
+  console.log('\n  ' + passed + ' assertions passed (account group view)');
+})().catch((err) => { console.error(err); process.exit(1); });

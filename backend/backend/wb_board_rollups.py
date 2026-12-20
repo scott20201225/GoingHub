@@ -64,18 +64,27 @@ class Snapshot:
         db, p = self.db, self.p
         args = realm, at
         if daily:
-            row = db.execute("SELECT series,summary FROM usage_daily WHERE realm=? AND at=?", args).fetchone()
+            columns = ",".join("t%d.payload" % i for i in range(len(AXES)))
+            joins = " ".join("JOIN %s t%d USING(realm,at)" % (t, i)
+                             for i, (_, t) in enumerate(AXES))
+            row = db.execute(
+                "SELECT series,summary," + columns + " FROM usage_daily " + joins +
+                " WHERE realm=? AND at=?", args).fetchone()
             if row:
                 maps = {"summary": json.loads(row[1])}
-                for axis, table in AXES:
-                    maps[axis] = json.loads(db.execute(
-                        "SELECT payload FROM " + table + " WHERE realm=? AND at=?", args).fetchone()[0])
+                for (axis, _), value in zip(AXES, row[2:]):
+                    maps[axis] = json.loads(value)
                 return json.loads(row[0]), maps
         else:
             row = db.execute("SELECT series,payload FROM usage_hourly WHERE realm=? AND at=?", args).fetchone()
             if row:
                 return json.loads(row[0]), json.loads(row[1])
         return p._new_series_bucket(at), p._new_analytics_maps()
+
+    def needs_sync(self):
+        sig = signature(self.p, self.state, self.pricing)
+        old = self.db.execute("SELECT signature,pos FROM checkpoint WHERE id=1").fetchone()
+        return not (old and old == (sig, self.state["offset"]))
 
     def sync(self, stop, progress):
         p, db = self.p, self.db
@@ -102,7 +111,7 @@ class Snapshot:
 
         # Accumulate deltas only. Merge each delta into both saved levels
         # exactly once, including late writes into an already sealed hour.
-        def commit_deltas():
+        def commit_deltas(flush_all=False):
             for (realm, at), (series, maps) in hours.items():
                 key = realm, self.floor(at, 86400)
                 if key not in days:
@@ -116,7 +125,8 @@ class Snapshot:
                 db.execute("INSERT OR REPLACE INTO usage_hourly VALUES(?,?,?,?)",
                            (realm, at, pack(prev), pack(previous)))
             hours.clear()
-            flush_days()
+            if flush_all or len(days) >= 32:
+                flush_days()
 
         sql = "SELECT id,raw FROM events" + ("" if reset else " WHERE id>?") + " ORDER BY id"
         for i, (idx, raw) in enumerate(self.source.execute(sql, () if reset else (pos,))):
@@ -139,8 +149,8 @@ class Snapshot:
             p._fold_usage_analytics(row, None, *targets[0], self.pricing[0],
                                     also=targets[1:], pricing=self.pricing)
             if len(hours) >= 128 or i % 4096 == 4095:
-                commit_deltas()
-        commit_deltas()
+                commit_deltas(False)
+        commit_deltas(True)
         for realm, maps in totals.items():
             db.execute("INSERT OR REPLACE INTO lifetime VALUES(?,?)", (realm, pack(maps)))
         db.execute("INSERT OR REPLACE INTO checkpoint VALUES(1,?,?)", (sig, target))
@@ -192,8 +202,15 @@ class Snapshot:
         for a, b in edges:
             if a > b or (hi is None and a == end):
                 continue
-            for raw, in self.source.execute("SELECT raw FROM events INDEXED BY event_time "
-                                            "WHERE at BETWEEN ? AND ? ORDER BY at", (a, b)):
+            if realm != "all" and not self.state["legacy"]:
+                edge_rows = self.source.execute(
+                    "SELECT raw FROM events INDEXED BY event_time "
+                    "WHERE at BETWEEN ? AND ? AND realm=? ORDER BY at", (a, b, realm))
+            else:
+                edge_rows = self.source.execute(
+                    "SELECT raw FROM events INDEXED BY event_time "
+                    "WHERE at BETWEEN ? AND ? ORDER BY at", (a, b))
+            for raw, in edge_rows:
                 p._fold_usage_analytics(json.loads(raw), realm, window, p._ANALYTICS_WINDOW,
                                         self.pricing[0], pricing=self.pricing)
         return total, window
@@ -235,17 +252,34 @@ class Snapshot:
                      self.db.execute("SELECT signature FROM checkpoint").fetchone()[0])
         cache = getattr(p.USAGE_DB, "_board_heat_cache", {})
         if cache_key not in cache:
-            days = {}
-            for raw, in self.db.execute("SELECT series FROM usage_hourly WHERE realm=? "
-                                        "AND at>=? AND at<? ORDER BY at", (realm, lo, hi)):
-                bucket = json.loads(raw)
-                day = p._local_midnight(bucket["at"])
-                entry = days.setdefault(day, dict(at=day, requests=0, total_tokens=0))
-                for field in ("requests", "total_tokens"):
-                    entry[field] += bucket[field]
+            # Fixed UTC offset (wb_time or no DST): daily rollup buckets align
+            # 1:1 with local midnight, scanning ~373 rows instead of ~8,952.
+            aligned_daily = (
+                (wb_time.enabled() or not time.daylight)
+                and (lo - self.origin) % 86400 == 0
+                and (hi - lo) % 86400 == 0
+            )
+            if aligned_daily:
+                series = []
+                for raw, in self.db.execute("SELECT series FROM usage_daily WHERE realm=? "
+                                            "AND at>=? AND at<? ORDER BY at", (realm, lo, hi)):
+                    bucket = json.loads(raw)
+                    series.append(dict(at=bucket["at"], requests=bucket["requests"],
+                                       total_tokens=bucket["total_tokens"]))
+                result = {"series": series}
+            else:
+                days = {}
+                for raw, in self.db.execute("SELECT series FROM usage_hourly WHERE realm=? "
+                                            "AND at>=? AND at<? ORDER BY at", (realm, lo, hi)):
+                    bucket = json.loads(raw)
+                    day = p._local_midnight(bucket["at"])
+                    entry = days.setdefault(day, dict(at=day, requests=0, total_tokens=0))
+                    for field in ("requests", "total_tokens"):
+                        entry[field] += bucket[field]
+                result = {"series": list(days.values())}
             if len(cache) >= 8:
                 cache.clear()
-            cache[cache_key] = {"series": list(days.values())}
+            cache[cache_key] = result
             p.USAGE_DB._board_heat_cache = cache
         return cache[cache_key]
 
@@ -260,6 +294,10 @@ def snapshot(p, ledger, stop, progress):
             pass
     with LOCK, closing(sqlite3.connect(path, timeout=2)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=NORMAL")
+        db.execute("PRAGMA temp_store=MEMORY")
+        db.execute("PRAGMA cache_size=-8000")
         db.executescript(SCHEMA)
         with ledger.connect() as source:
             state = wb_ledger._meta(source)
@@ -267,7 +305,8 @@ def snapshot(p, ledger, stop, progress):
                 source.create_function("legacy_realm", 2, lambda a, m: p.row_realm(
                     {"account": a, "model": m}))
             view = Snapshot(p, db, source, state, p._pricing_inputs())
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                view.sync(stop, progress)
-                yield view
+            if view.needs_sync():
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    view.sync(stop, progress)
+            yield view

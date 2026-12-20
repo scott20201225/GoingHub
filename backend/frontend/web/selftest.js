@@ -91,8 +91,9 @@ function createKernelSelftest(onBusy) {
   button.onclick = async () => {
     const request = {model:model.value.trim(), realm:realm.value, key_id:key.value};
     if (button.disabled || busy || !request.model || !available().some(k => k.id === request.key_id)) return;
-    if (!confirm([t('warning'), t(request.realm) + ' · ' + request.model + ' · ' + request.key_id,
-                  t('confirm')].join('\n\n'))) return;
+    const stMsg = [t('warning'), t(request.realm) + ' · ' + request.model + ' · ' + request.key_id,
+      t('confirm')].join('\n\n');
+    if (!(await (typeof window.wbConfirm === 'function' ? window.wbConfirm(stMsg) : confirm(stMsg)))) return;
     busy = true;
     result = null;
     failed = false;

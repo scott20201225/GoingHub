@@ -1,5 +1,6 @@
 """MessagesRoutes mixin for the public gateway. See wb_proxy for runtime composition."""
 
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -229,15 +230,32 @@ class MessagesRoutes:
         self.end_headers()
         holder = {"usage": None}
         first_ms = None
+        out_buf = []
         heartbeat = app.SSEHeartbeat(
             lambda data: (self.wfile.write(data), self.wfile.flush()))
+
+        def flush_out():
+            if out_buf:
+                heartbeat.write(b"".join(out_buf))
+                del out_buf[:]
+
+        disconnect = app.Handler._ChatDisconnect(
+            getattr(self, "connection", None), upstream)
+
+        def before_read():
+            flush_out()
+            if disconnect.cancelled or (not isinstance(disconnect.sock, socket.socket)
+                    and isinstance(disconnect.client, socket.socket) and disconnect._gone()):
+                raise ConnectionAbortedError("messages client disconnected")
+
         try:
-            with heartbeat:
-                for frame in app.stream_messages_events(upstream, model, holder,
-                                                    web_meta=web_meta):
+            with heartbeat, disconnect:
+                for frame in app.stream_messages_events(
+                        upstream, model, holder, web_meta=web_meta, before_read=before_read):
                     if first_ms is None:
                         first_ms = int((time.time() - t_start) * 1000)
-                    heartbeat.write(frame)
+                    out_buf.append(frame)
+                flush_out()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             wall = int((time.time() - t_start) * 1000)
             app.record_upstream_usage(upstream, model, holder.get("usage"), stream=True, elapsed_ms=wall,
@@ -247,10 +265,24 @@ class MessagesRoutes:
                          outcome="client_aborted", key=self._key_id(), effort=effort)
             return
         except wb_codearts.CodeArtsContentBlocked as exc:
+            try:
+                if out_buf:
+                    self.wfile.write(b"".join(out_buf))
+                    self.wfile.flush()
+                    del out_buf[:]
+            except Exception:
+                pass
             return codearts_blocked_response(
                 self, model, exc, t_start, self._key_id(), protocol="messages",
                 streaming=True, usage=holder.get("usage"), first_ms=first_ms)
         except Exception as exc:
+            try:
+                if out_buf:
+                    self.wfile.write(b"".join(out_buf))
+                    self.wfile.flush()
+                    del out_buf[:]
+            except Exception:
+                pass
             wall = int((time.time() - t_start) * 1000)
             app.record_error(model, 502, "messages stream aborted: %s" % exc,
                          elapsed_ms=wall, account=account.uid,

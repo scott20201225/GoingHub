@@ -43,6 +43,16 @@ const PANEL_REMEMBER_KEY = 'wb-proxy-panel-remember';
   if(next && typeof document !== 'undefined' && document.documentElement) document.documentElement.setAttribute('data-ui', 'next');
 })();
 </script>
+<script id="inkPreference">
+// 3-way layout: classic (wb-ui-mode='classic'), next (default), ink (wb-ink='1').
+// Monochrome color theme (wb-theme-style='mono') is completely independent.
+try {
+  if (window.__NEXT_UI__ && localStorage.getItem('wb-ink') === '1') {
+    document.documentElement.setAttribute('data-ink', '');
+    window.__INK_UI__ = true;
+  }
+} catch (_) { /* Storage may be disabled. */ }
+</script>
 <style>
 :root{
   /* 对比度增强 v2（2026-10-15）：信号元素进一步推强。
@@ -852,6 +862,42 @@ a:hover{text-decoration:underline}
   transition:all .15s ease;
 }
 .toggle-realm-btn:hover{background:var(--panel2);box-shadow:var(--shadow-md)}
+.gw-realm-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+.gw-realm-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-width:0;min-height:36px;padding:7px 10px;border-radius:8px;
+  border:1px solid var(--line);background:var(--panel);color:var(--dim);
+  font:inherit;font-size:12.5px;font-weight:500;line-height:1.2;
+  cursor:pointer;white-space:nowrap;text-align:center;box-shadow:none;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease,opacity .15s ease;
+}
+.gw-realm-btn::before{
+  content:"";width:6px;height:6px;border-radius:50%;flex:0 0 6px;
+  background:var(--dim);opacity:.45;
+}
+.gw-realm-btn[hidden]{display:none!important}
+.gw-realm-btn:hover:not(:disabled):not(.active){
+  background:var(--panel2);border-color:var(--line-hover);color:var(--fg);
+}
+.gw-realm-btn:disabled{opacity:.6;cursor:wait}
+.gw-realm-btn.active{
+  background:var(--accent2-soft);border-color:var(--accent2);color:var(--accent2);
+  font-weight:600;
+}
+.gw-realm-btn.active::before{background:var(--accent2);opacity:1}
+#cardGatewayCtrl .tw-card-realm{display:none!important}
+#cardGatewayCtrl .tw-card-kicker-row{margin-bottom:10px}
+html[data-theme-style="mono"] .gw-realm-btn{
+  background:var(--panel)!important;border-color:var(--line)!important;color:var(--dim)!important;box-shadow:none!important;
+}
+html[data-theme-style="mono"] .gw-realm-btn::before{background:var(--dim);opacity:.5}
+html[data-theme-style="mono"] .gw-realm-btn:hover:not(:disabled):not(.active){
+  background:var(--panel2)!important;color:var(--fg)!important;
+}
+html[data-theme-style="mono"] .gw-realm-btn.active{
+  background:var(--fg)!important;border-color:var(--fg)!important;color:var(--bg)!important;
+}
+html[data-theme-style="mono"] .gw-realm-btn.active::before{background:var(--bg);opacity:1}
 .realm-endpoint-info{font-size:12px;color:var(--dim)}
 
 .main-nav{display:inline-flex;gap:4px;background:var(--panel2);padding:4px;border-radius:10px;border:1px solid var(--line)}
@@ -884,6 +930,11 @@ a:hover{text-decoration:underline}
 
 /* The default gateway exit is separate from the panel's view selector. */
 #headerRealmPill,#headerViewPill{position:relative;display:inline-flex;flex:0 0 auto}
+/* 卡片已有网关默认出口切换，顶栏不重复显示（保留 DOM 供首屏注入）。 */
+#headerRealmPill{display:none!important}
+/* 新导航布局各页已有卡片或页内筛选，不再重复显示顶栏视图切换；水墨布局仅保留总览页标题栏里的快捷切换。 */
+html[data-ui="next"]:not([data-ink]) #nextRealmPill,
+html[data-ui="next"][data-ink] #nextTopbar #nextRealmPill{display:none!important}
 /* 新布局有自己的版本选择器，传统布局新增的顶栏视图下拉不重复显示。 */
 html[data-ui="next"] #headerViewPill{display:none!important}
 #headerRealmToggle,#headerViewToggle{
@@ -938,6 +989,7 @@ html[data-ui="next"] #headerViewPill{display:none!important}
 }
 .theme-dropdown.open{display:block;animation:themePop .12s cubic-bezier(0,0,.2,1)}
 @keyframes themePop{from{opacity:0;transform:scale(.96) translateY(-4px)}to{opacity:1;transform:scale(1) translateY(0)}}
+#inkLayoutOption[hidden]{display:none!important}
 .theme-option{
   width:100%;display:flex;align-items:center;gap:8px;padding:7px 10px;
   border-radius:6px;border:none;background:transparent;color:var(--fg);
@@ -2345,8 +2397,9 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     material: {label:'Material', light:{"--bg":"#fefbff","--panel":"#ffffff","--panel2":"#f5eff7","--panel3":"#ece6f0","--line":"#cac4d0","--line-hover":"#b4aab8","--fg":"#1d1b20","--dim":"#5b5b66","--dim-light":"#767680","--accent":"#6750a4","--accent-hover":"#4f378b","--accent-soft":"#eaddff","--accent-selected-bg":"#e8def8","--accent2":"#006a60","--accent2-soft":"#ccfbee","--warn":"#7e5260","--bad":"#b3261e","--bad-soft":"#f9dedc","--think":"#5e5891","--think-soft":"#e5dffa","--shadow-sm":"0 1px 2px 0 rgba(29,27,32,.15)","--shadow":"0 1px 2px 0 rgba(29,27,32,.18),0 1px 3px 1px rgba(29,27,32,.10)","--shadow-md":"0 2px 4px -1px rgba(29,27,32,.12),0 4px 6px 1px rgba(29,27,32,.10)","--header-bg":"rgba(254,251,255,.94)","--hm0":"#e8def8","--hm1":"#d3c2f1","--hm2":"#b8a1ec","--hm3":"#9a82e3","--hm4":"#6750a4"}, dark:{"--bg":"#141218","--panel":"#211f26","--panel2":"#2b2930","--panel3":"#36343b","--line":"#49454f","--line-hover":"#5b5963","--fg":"#e6e1e5","--dim":"#c4c5d0","--dim-light":"#928f9a","--accent":"#d0bcff","--accent-hover":"#b9a4fa","--accent-soft":"rgba(208,188,255,.24)","--accent-selected-bg":"rgba(208,188,255,.30)","--accent2":"#4ecdb4","--accent2-soft":"rgba(78,205,180,.24)","--warn":"#f2b8b4","--bad":"#f2b8b4","--bad-soft":"rgba(242,184,180,.24)","--think":"#cfc4f7","--think-soft":"rgba(207,196,247,.18)","--shadow-sm":"0 1px 2px 0 rgba(0,0,0,.30)","--shadow":"0 1px 2px 0 rgba(0,0,0,.40),0 1px 3px 1px rgba(0,0,0,.30)","--shadow-md":"0 2px 4px -1px rgba(0,0,0,.45),0 4px 6px 1px rgba(0,0,0,.32)","--header-bg":"rgba(20,18,24,.88)","--hm0":"#2b2930","--hm1":"#332e44","--hm2":"#3d3460","--hm3":"#4d4080","--hm4":"#d0bcff"}},
     miuix: {label:'MiuiX', light:{"--bg":"#f6f7fa","--panel":"#ffffff","--panel2":"#eef0f4","--panel3":"#e2e6ee","--line":"#dde1e8","--line-hover":"#c9d0db","--fg":"#1f2024","--dim":"#5f6671","--dim-light":"#8c93a0","--accent":"#ff5c00","--accent-hover":"#ff7a33","--accent-soft":"rgba(255,92,0,.10)","--accent-selected-bg":"rgba(255,92,0,.18)","--accent2":"#07c160","--accent2-soft":"rgba(7,193,96,.12)","--warn":"#d48200","--bad":"#e53935","--bad-soft":"rgba(229,57,53,.10)","--think":"#7c4dff","--think-soft":"rgba(124,77,255,.10)","--shadow-sm":"0 1px 2px 0 rgba(31,32,36,.05)","--shadow":"0 2px 6px 0 rgba(31,32,36,.08)","--shadow-md":"0 6px 16px 0 rgba(31,32,36,.10)","--header-bg":"rgba(255,255,255,.85)","--hm0":"#ffece0","--hm1":"#ffd0b8","--hm2":"#ffb085","--hm3":"#ff8c4a","--hm4":"#ff5c00"}, dark:{"--bg":"#0e0f12","--panel":"#191b1f","--panel2":"#22252b","--panel3":"#2a2d34","--line":"#2e3239","--line-hover":"#3a3f48","--fg":"#f0f1f4","--dim":"#9aa0aa","--dim-light":"#7a8090","--accent":"#ff7a33","--accent-hover":"#ff9056","--accent-soft":"rgba(255,122,51,.18)","--accent-selected-bg":"rgba(255,122,51,.26)","--accent2":"#3ed984","--accent2-soft":"rgba(62,217,132,.20)","--warn":"#ffb852","--bad":"#ff6f6f","--bad-soft":"rgba(255,111,111,.16)","--think":"#a78bff","--think-soft":"rgba(167,139,255,.18)","--shadow-sm":"0 1px 2px 0 rgba(0,0,0,.40)","--shadow":"0 2px 6px 0 rgba(0,0,0,.55)","--shadow-md":"0 6px 18px 0 rgba(0,0,0,.60)","--header-bg":"rgba(14,15,18,.78)","--hm0":"#22252b","--hm1":"#332820","--hm2":"#4a2c20","--hm3":"#5c3220","--hm4":"#ff7a33"}}
   };
+  THEME_STYLES.mono = {label:'黑白', light:{"--bg":"#ffffff","--panel":"#ffffff","--panel2":"#f6f6f6","--panel3":"#ededed","--line":"#e5e5e5","--line-hover":"#d5d5d5","--fg":"#161616","--dim":"#656565","--dim-light":"#757575","--accent":"#161616","--accent-hover":"#484848","--accent-soft":"#f6f6f6","--accent-selected-bg":"#ededed","--on-accent":"#ffffff","--accent2":"#161616","--accent2-soft":"#f6f6f6","--warn":"#484848","--warn-soft":"#f6f6f6","--think":"#484848","--think-soft":"#f6f6f6","--bad":"#161616","--bad-soft":"#ededed","--shadow-sm":"none","--shadow":"none","--shadow-md":"0 10px 40px #0001,0 2px 8px #0001","--header-bg":"#ffffff","--hm0":"#f6f6f6","--hm1":"#cccccc","--hm2":"#999999","--hm3":"#666666","--hm4":"#161616"}, dark:{"--bg":"#131313","--panel":"#131313","--panel2":"#202020","--panel3":"#303030","--line":"#333333","--line-hover":"#464646","--fg":"#f2f2f2","--dim":"#aaaaaa","--dim-light":"#aaaaaa","--accent":"#f2f2f2","--accent-hover":"#d0d0d0","--accent-soft":"#202020","--accent-selected-bg":"#303030","--on-accent":"#101010","--accent2":"#f2f2f2","--accent2-soft":"#202020","--warn":"#d0d0d0","--warn-soft":"#202020","--think":"#d0d0d0","--think-soft":"#202020","--bad":"#f2f2f2","--bad-soft":"#303030","--shadow-sm":"none","--shadow":"none","--shadow-md":"0 10px 40px #0004,0 2px 8px #0003","--header-bg":"#131313","--hm0":"#202020","--hm1":"#454545","--hm2":"#777777","--hm3":"#bbbbbb","--hm4":"#f2f2f2"}};
   window.__WB_THEME_STYLES__ = THEME_STYLES;
-  var STYLE_GEOMETRY = {claude:12, alibaba:10, material:14, miuix:20};
+  var STYLE_GEOMETRY = {claude:12, alibaba:10, material:14, miuix:20, mono:12};
   Object.keys(THEME_STYLES).forEach(function(id){
     ['light','dark'].forEach(function(mode){
       var v=THEME_STYLES[id][mode];
@@ -2399,7 +2452,14 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     if(!menu) return;
     Array.prototype.forEach.call(menu.querySelectorAll('[data-theme-style-option]'), function(opt){
       opt.classList.toggle('active', opt.getAttribute('data-theme-style-option') === style);
+      if(typeof opt.hasAttribute === 'function' && opt.hasAttribute('aria-checked')) opt.setAttribute('aria-checked', String(opt.getAttribute('data-theme-style-option') === style));
     });
+    var nextColor = document.getElementById('nextStyleColor');
+    if(nextColor){
+      var isColor = style !== 'mono';
+      nextColor.classList.toggle('active', isColor);
+      nextColor.setAttribute('aria-checked', String(isColor));
+    }
   }
   function updateThemeUI(pref, resolved){
     var icon = document.getElementById('themeToggleIcon');
@@ -2477,6 +2537,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     var menu = document.getElementById('themeDropdown');
     var btn = document.getElementById('themeToggleBtn');
     if(!menu) return;
+    var langMenu = document.getElementById('langDropdown');
+    var langBtn = document.getElementById('langToggleBtn');
+    if(langMenu && langMenu.classList) langMenu.classList.remove('open');
+    if(langBtn && typeof langBtn.setAttribute === 'function') langBtn.setAttribute('aria-expanded', 'false');
     var isOpen = menu.classList.toggle('open');
     if(btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
   };
@@ -2547,6 +2611,28 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   var ATTRS = ['title', 'placeholder', 'aria-label', 'data-label', 'alt'];
   var SKIP = {SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1};
   var DICT = {
+    "水墨布局": "Ink layout",
+    "默认彩色": "Default color",
+    "配色风格": "Color style",
+    "黑白": "Monochrome",
+    "无法保存布局偏好，请允许浏览器使用本地存储。": "Allow browser storage to save your layout preference.",
+    "切换布局会重新加载页面，未保存的修改将丢失。继续吗？": "Changing the layout reloads the page and discards unsaved edits. Continue?",
+    "登录控制台": "Sign in to the console",
+    "登录": "Sign in",
+    "显示密码": "Show password",
+    "隐藏密码": "Hide password",
+    "网关在线": "Gateway online",
+    "等待连接": "Waiting for connection",
+    "网关总览": "Gateway overview",
+    "复制接口地址": "Copy base URL",
+    "已复制接口地址": "Base URL copied",
+    "复制失败，请在接入页查看接口地址": "Copy failed. Find the base URL under API access.",
+    "出口详情": "Route details",
+    "筛选": "Filters",
+    "显示设置": "Display",
+    "更多工具": "More tools",
+    "暂无用量数据": "No usage data yet",
+    "并发上限": "Concurrency limit",
     "Python 运行模式": "Python runtime",
     "智能自动（推荐）": "Automatic (recommended)",
     "节能模式": "Power saver",
@@ -3186,6 +3272,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '出口绑定': 'Exit binding',
     '出站身份：WB = WorkBuddy 独立桌面客户端（默认），VSC = 官方 VSCode 插件，CLI = 官方 CodeBuddy CLI；三者对应不同的出站指纹与配额通道。': 'Outbound identity: WB = WorkBuddy standalone desktop client (default), VSC = official VSCode extension, CLI = official CodeBuddy CLI; the three use different outbound fingerprints and quota channels.',
     '出站身份：默认 WorkBuddy 桌面端 (WB) / 官方 VSCode 插件 (VSC) / 官方 CodeBuddy CLI (CLI)': 'Outbound identity: default WorkBuddy desktop (WB) / official VSCode extension (VSC) / official CodeBuddy CLI (CLI)',
+    '有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。': 'A user reported that the upstream service revoked a session while they were using CLI with a mainland China account. It is unclear whether CLI was the cause.',
+    '不同身分对应不同的出站指纹、端点和配额通道。': 'Each identity has a different outbound fingerprint, endpoint and quota channel.',
     '出站身份：': 'Outbound identity:',
     '分配代理出口给未绑定账号': 'Assign proxy exits to unbound accounts',
     '一键分配代理': 'Assign proxy exits',
@@ -3237,6 +3325,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）': 'Refetch the model catalog of the current view from the upstream API (bypassing cache; limited to one refresh per version every 30s)',
     '刷新凭证': 'Refresh token',
     '凭证失效': 'Token expired',
+    '会话已吊销': 'Session revoked',
+    '上游已吊销此会话，请重新授权。': 'The provider revoked this session. Sign in again to reauthorize.',
+    '凭证续期失败（invalid_grant），请重新授权。': 'Token refresh failed (invalid_grant). Sign in again to reauthorize.',
+    '不可续期': 'Non-renewable',
     '重新登录': 'Sign in again',
     '重新登录该账号': 'Sign in again for this account',
     '登录凭证已失效': 'Login token expired',
@@ -5350,6 +5442,31 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "（不限制）": "(Unlimited)"
   };
   var HANT_PHRASES = {
+    "水墨布局": "水墨版面",
+    "默认彩色": "預設彩色",
+    "配色风格": "配色風格",
+    "黑白": "黑白",
+    "无法保存布局偏好，请允许浏览器使用本地存储。": "無法儲存版面偏好，請允許瀏覽器使用本機儲存空間。",
+    "切换布局会重新加载页面，未保存的修改将丢失。继续吗？": "切換版面會重新載入頁面，未儲存的修改將遺失。繼續嗎？",
+    "登录控制台": "登入控制台",
+    "登录": "登入",
+    "面板密码": "面板密碼",
+    "显示密码": "顯示密碼",
+    "隐藏密码": "隱藏密碼",
+    "控制台": "控制台",
+    "网关在线": "閘道線上",
+    "等待连接": "等待連線",
+    "网关总览": "閘道總覽",
+    "复制接口地址": "複製 API 網址",
+    "已复制接口地址": "已複製 API 網址",
+    "复制失败，请在接入页查看接口地址": "複製失敗，請在接入頁查看 API 網址",
+    "出口详情": "出口詳情",
+    "筛选": "篩選",
+    "显示设置": "顯示設定",
+    "添加账号": "新增帳號",
+    "更多工具": "更多工具",
+    "暂无用量数据": "尚無用量資料",
+    "并发上限": "並行上限",
     "Python 运行模式": "Python 執行模式",
     "智能自动（推荐）": "智慧自動（建議）",
     "节能模式": "節能模式",
@@ -5856,6 +5973,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "11140 · 账号封禁": "11140 · 帳號封禁",
     "6004 · 额度撞线": "6004 · 額度撞線",
     "401 · 凭证失效": "401 · 憑證失效",
+    "会话已吊销": "工作階段已撤銷",
+    "上游已吊销此会话，请重新授权。": "上游已撤銷此工作階段，請重新授權。",
+    "凭证续期失败（invalid_grant），请重新授权。": "憑證續期失敗（invalid_grant），請重新授權。",
+    "不可续期": "不可續期",
     "429 · 限流": "429 · 限流",
     "全选筛选结果": "全選篩選結果",
     "删除已选": "刪除已選",
@@ -6052,6 +6173,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "出口绑定": "出口繫結",
     "出站身份：WB = WorkBuddy 独立桌面客户端（默认），VSC = 官方 VSCode 插件，CLI = 官方 CodeBuddy CLI；三者对应不同的出站指纹与配额通道。": "出站身份：WB = WorkBuddy 獨立桌面客戶端（預設），VSC = 官方 VSCode 外掛，CLI = 官方 CodeBuddy CLI；三者對應不同的出站指紋與配額通道。",
     "出站身份：默认 WorkBuddy 桌面端 (WB) / 官方 VSCode 插件 (VSC) / 官方 CodeBuddy CLI (CLI)": "出站身份：預設 WorkBuddy 桌面端 (WB) / 官方 VSCode 外掛 (VSC) / 官方 CodeBuddy CLI (CLI)",
+    "有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。": "有使用者反映，國內版帳號使用 CLI 時，上游撤銷了登入授權。尚未確認是否與 CLI 有關。",
     "出站身份：": "出站身份：",
     "分配代理出口给未绑定账号": "分配代理出口給未繫結帳號",
     "一键分配代理": "一鍵分配代理",
@@ -7033,16 +7155,22 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     [/^显示 ([\d,]+) \/ ([\d,]+) 个账号$/, function(m, a, b){ return 'Showing ' + a + ' / ' + b + ' accounts'; }],
     [/^1m: ([\d,]+)次$/, function(m, n){ return '1m: ' + n + 'x'; }]
   ];
-  var KEYS = Object.keys(DICT);
-  KEYS.sort(function(a, b){ return b.length - a.length; });
-  var BY_FIRST = {};
-  KEYS.forEach(function(k){
-    var c = k.charAt(0);
-    if(!BY_FIRST[c]) BY_FIRST[c] = [];
-    BY_FIRST[c].push(k);
-  });
+  var BY_FIRST = null;
+  function ensureByFirst(){
+    if(BY_FIRST) return BY_FIRST;
+    var keys = Object.keys(DICT);
+    keys.sort(function(a, b){ return b.length - a.length; });
+    var map = {};
+    for(var i = 0; i < keys.length; i++){
+      var k = keys[i], c = k.charAt(0);
+      if(!map[c]) map[c] = [];
+      map[c].push(k);
+    }
+    BY_FIRST = map;
+    return map;
+  }
   function lookup(text, i){
-    var bucket = BY_FIRST[text.charAt(i)];
+    var bucket = ensureByFirst()[text.charAt(i)];
     if(!bucket) return null;
     for(var j = 0; j < bucket.length; j++){
       var k = bucket[j];
@@ -7089,16 +7217,22 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     if(remHan && remHan.length >= 2 && usedShortHan) return lead + ruled + trail;
     return lead + out + trail;
   }
-  var HANT_KEYS = Object.keys(HANT_PHRASES);
-  HANT_KEYS.sort(function(a, b){ return b.length - a.length; });
-  var HANT_BY_FIRST = {};
-  HANT_KEYS.forEach(function(k){
-    var c = k.charAt(0);
-    if(!HANT_BY_FIRST[c]) HANT_BY_FIRST[c] = [];
-    HANT_BY_FIRST[c].push(k);
-  });
+  var HANT_BY_FIRST = null;
+  function ensureHantByFirst(){
+    if(HANT_BY_FIRST) return HANT_BY_FIRST;
+    var keys = Object.keys(HANT_PHRASES);
+    keys.sort(function(a, b){ return b.length - a.length; });
+    var map = {};
+    for(var i = 0; i < keys.length; i++){
+      var k = keys[i], c = k.charAt(0);
+      if(!map[c]) map[c] = [];
+      map[c].push(k);
+    }
+    HANT_BY_FIRST = map;
+    return map;
+  }
   function lookupHant(text, i){
-    var bucket = HANT_BY_FIRST[text.charAt(i)];
+    var bucket = ensureHantByFirst()[text.charAt(i)];
     if(!bucket) return null;
     for(var j = 0; j < bucket.length; j++){
       var k = bucket[j];
@@ -7259,16 +7393,29 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   function syncButtons(){
     var lbl = document.getElementById('langToggleLabel');
     var btn = document.getElementById('langToggleBtn');
-    if(lbl) lbl.textContent = (lang === 'en') ? '简' : (lang === 'zh-Hant' ? 'EN' : '繁');
-    if(btn) btn.title = (lang === 'en')
-      ? 'Switch language: English → 简体中文'
-      : (lang === 'zh-Hant' ? '切換語言：正體中文（台灣） → English' : '切换语言：简体中文 → 正體中文（台灣）');
+    var hasMenu = !!document.getElementById('langDropdown');
+    if(lbl){
+      lbl.textContent = hasMenu
+        ? ((lang === 'en') ? 'EN' : (lang === 'zh-Hant' ? '繁' : '简'))
+        : ((lang === 'en') ? '简' : (lang === 'zh-Hant' ? 'EN' : '繁'));
+    }
+    if(btn){
+      btn.title = hasMenu
+        ? ((lang === 'en') ? 'Language: English' : (lang === 'zh-Hant' ? '語言：正體中文（台灣）' : '语言：简体中文'))
+        : ((lang === 'en') ? 'Switch language: English → 简体中文' : (lang === 'zh-Hant' ? '切換語言：正體中文（台灣） → English' : '切换语言：简体中文 → 正體中文（台灣）'));
+    }
     var zh = document.getElementById('langOptZh');
     var hant = document.getElementById('langOptHant');
     var en = document.getElementById('langOptEn');
-    if(zh && zh.classList && zh.classList.toggle) zh.classList.toggle('active', lang === 'zh');
-    if(hant && hant.classList && hant.classList.toggle) hant.classList.toggle('active', lang === 'zh-Hant');
-    if(en && en.classList && en.classList.toggle) en.classList.toggle('active', lang === 'en');
+    if(zh && zh.classList && zh.classList.toggle){ zh.classList.toggle('active', lang === 'zh'); if(typeof zh.setAttribute === 'function') zh.setAttribute('aria-checked', String(lang === 'zh')); }
+    if(hant && hant.classList && hant.classList.toggle){ hant.classList.toggle('active', lang === 'zh-Hant'); if(typeof hant.setAttribute === 'function') hant.setAttribute('aria-checked', String(lang === 'zh-Hant')); }
+    if(en && en.classList && en.classList.toggle){ en.classList.toggle('active', lang === 'en'); if(typeof en.setAttribute === 'function') en.setAttribute('aria-checked', String(lang === 'en')); }
+  }
+  function closeLangMenu(){
+    var menu = document.getElementById('langDropdown');
+    var btn = document.getElementById('langToggleBtn');
+    if(menu && menu.classList) menu.classList.remove('open');
+    if(btn && typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', 'false');
   }
   function setLang(next){
     lang = (next === 'en' || next === 'zh-Hant') ? next : 'zh';
@@ -7280,10 +7427,32 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     else { restore(document.documentElement); }
     syncButtons();
   }
+  window.toggleLangMenu = function(evt){
+    if(evt){ evt.preventDefault(); evt.stopPropagation(); }
+    var menu = document.getElementById('langDropdown');
+    var btn = document.getElementById('langToggleBtn');
+    if(!menu || !menu.classList){ window.toggleLang(evt); return; }
+    var themeMenu = document.getElementById('themeDropdown');
+    var themeBtn = document.getElementById('themeToggleBtn');
+    if(themeMenu && themeMenu.classList) themeMenu.classList.remove('open');
+    if(themeBtn && typeof themeBtn.setAttribute === 'function') themeBtn.setAttribute('aria-expanded', 'false');
+    var isOpen = menu.classList.toggle('open');
+    if(btn && typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', String(isOpen));
+  };
   window.selectLang = function(next, evt){
     if(evt){ evt.preventDefault(); evt.stopPropagation(); }
     setLang(next);
+    closeLangMenu();
   };
+  if(typeof document.addEventListener === 'function'){
+    document.addEventListener('click', function(e){
+      var wrap = document.getElementById('langDropdownWrap');
+      if(wrap && typeof wrap.contains === 'function' && !wrap.contains(e.target)) closeLangMenu();
+    });
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'Escape') closeLangMenu();
+    });
+  }
   window.toggleLang = function(evt){
     if(evt){ evt.preventDefault(); evt.stopPropagation(); }
     setLang(lang === 'zh' ? 'zh-Hant' : (lang === 'zh-Hant' ? 'en' : 'zh'));
@@ -7318,7 +7487,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
 /* 旧 / 下壳只是 <main> 的透明包装：侧栏、顶栏、底栏全部藏起来，内容照旧。 */
 #nextSidebar, #nextTopbar, #nextBottomNav, #nextMoreSheet, #nextSidebarBackdrop{display:none}
 #nextShell, #nextMain, #nextContent{display:block}
-html[data-ui="next"]{
+html[data-ui="next"], :where(html[data-ui="next"]) #pageAnalytics{
   --bg:#f4f6f9; --panel:#ffffff; --panel2:#f7f9fc; --panel3:#eef2f7;
   --line:#e3e7ee; --line-hover:#cfd6e2;
   --fg:#101828; --dim:#667085; --dim-light:#98a2b3;
@@ -7341,7 +7510,7 @@ html[data-ui="next"]{
   --page-pad:24px; --serif:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   color-scheme:light;
 }
-html[data-ui="next"][data-theme="dark"]{
+html[data-ui="next"][data-theme="dark"], :where(html[data-ui="next"])[data-theme="dark"] #pageAnalytics{
   --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --panel3:#242a35;
   --line:#2a303b; --line-hover:#3a4250;
   --fg:#f2f4f7; --dim:#98a2b3; --dim-light:#667085;
@@ -7456,7 +7625,10 @@ html[data-ui="next"] .next-icon-btn{
 html[data-ui="next"] .next-icon-btn svg{width:18px;height:18px;flex-shrink:0}
 html[data-ui="next"] .next-menu-btn{display:none}
 html[data-ui="next"] .theme-style-group,
-html[data-ui="next"] .theme-style-group + .theme-sep{display:none!important}
+html[data-ui="next"] .theme-style-group + .theme-sep,
+html[data-ui="next"] #consoleLayoutOption{display:none!important}
+html:not([data-ui="next"]) .next-style-group,
+html:not([data-ui="next"]) .next-style-group + .theme-sep{display:none!important}
 #conversionNotice {
   position:fixed; z-index:550; right:20px; bottom:22px; width:min(364px,calc(100vw - 32px));
   box-sizing:border-box; padding:16px 18px; background:var(--panel); color:var(--fg);
@@ -7949,7 +8121,7 @@ html[data-ui="next"] #nextContent .console-shell > main {padding:24px;max-width:
 
 /* === NEXT-UI REFACTOR V2 BEGIN === */
 /* Unified variable aliases bridging V2 modules with #nextStyles light/dark tokens */
-html[data-ui="next"]{
+html[data-ui="next"], :where(html[data-ui="next"]) #pageAnalytics{
   --card: var(--panel);
   --surface: var(--panel2);
   --border: var(--line);
@@ -7962,7 +8134,7 @@ html[data-ui="next"]{
 /* --- agent_a --- */
 html[data-ui="next"] #nextSidebar #nextNav[data-grouped="1"]{display:flex;flex-direction:column;gap:8px;padding:0;margin:0}
 /* Agent A: scoped shell, overview and model catalog refinements. */
-html[data-ui="next"]{
+html[data-ui="next"], :where(html[data-ui="next"]) #pageAnalytics{
   --nexta-card-radius:12px;
   --nexta-soft-fill:color-mix(in srgb, var(--border) 28%, transparent);
 }
@@ -11258,9 +11430,21 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #accounts.hide-col-12 :is(col,th,td:not([colspan])):nth-child(12){display:none!important}
   #accounts.hide-col-13 :is(col,th,td:not([colspan])):nth-child(13){display:none!important}
 }
-#quickDialog,#columnDialog,#raccoonColumnDialog,#codeartsColumnDialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:0 24px 80px #11182733;border-radius:18px;width:min(560px,94vw);max-height:85dvh;padding:18px;margin:10vh auto auto;box-sizing:border-box}
+#quickDialog,#columnDialog,#raccoonColumnDialog,#codeartsColumnDialog,#wbModalDialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:0 24px 80px #11182733;border-radius:18px;width:min(560px,94vw);max-height:85dvh;padding:18px;margin:10vh auto auto;box-sizing:border-box}
 #columnDialog,#raccoonColumnDialog,#codeartsColumnDialog{width:min(420px,94vw)}
-#quickDialog::backdrop,#columnDialog::backdrop,#raccoonColumnDialog::backdrop,#codeartsColumnDialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
+#wbModalDialog{width:min(430px,92vw);margin:auto;padding:20px 22px}
+#wbModalDialog .wbm-title{margin:0 0 10px;font-size:16px;font-weight:600;color:var(--fg);line-height:1.35}
+#wbModalDialog .wbm-desc{margin:0 0 16px;font-size:13px;line-height:1.6;color:var(--dim);white-space:pre-line;word-break:break-word}
+#wbModalDialog .wbm-input{width:100%;box-sizing:border-box;padding:9px 11px;margin:0 0 16px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--fg);font:inherit;font-size:13px}
+#wbModalDialog .wbm-input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+#wbModalDialog .wbm-checks{display:flex;flex-direction:column;gap:10px;margin:0 0 18px}
+#wbModalDialog .wbm-check{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);cursor:pointer;font-size:13px;color:var(--fg)}
+#wbModalDialog .wbm-check input{margin-top:2px;flex-shrink:0;accent-color:var(--accent)}
+#wbModalDialog .wbm-check small{display:block;margin-top:3px;font-size:12px;color:var(--dim);line-height:1.45}
+#wbModalDialog .wbm-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#wbModalDialog button.wbm-danger{background:var(--bad);color:#fff;border-color:var(--bad)}
+#wbModalDialog button.wbm-danger:hover{filter:brightness(.94)}
+#quickDialog::backdrop,#columnDialog::backdrop,#raccoonColumnDialog::backdrop,#codeartsColumnDialog::backdrop,#wbModalDialog::backdrop{background:rgba(15,23,42,.42);backdrop-filter:blur(3px)}
 #quickQuery{width:100%;padding:13px 14px;border:1px solid var(--line);color:var(--fg);background:var(--panel2);border-radius:10px;font-size:16px}
 #quickQuery:focus{outline:2px solid var(--accent);outline-offset:1px}
 #quickHits{max-height:49vh;overflow-y:auto;margin:12px 0;overscroll-behavior:contain}
@@ -11846,6 +12030,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   }
 }
 </style>
+<style>
+<!--wb-panel:ink.css-->
+</style>
 </head>
 <body>
 <header>
@@ -11907,9 +12094,25 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button type="button" role="menuitemradio" data-realm="raccoon" hidden><span>小浣熊</span><small>Raccoon</small></button>
       </div>
     </div>
-    <button type="button" class="lang-btn" id="langToggleBtn" onclick="toggleLang(event)" data-no-i18n title="切换语言 (简体中文 / 正體中文 / English)" aria-label="切换语言">
-      <span id="langToggleLabel">EN</span>
-    </button>
+    <div class="theme-dropdown-wrap" id="langDropdownWrap">
+      <button type="button" class="lang-btn" id="langToggleBtn" onclick="toggleLangMenu(event)" data-no-i18n title="语言：简体中文" aria-label="切换语言" aria-haspopup="true" aria-expanded="false">
+        <span id="langToggleLabel">简</span>
+      </button>
+      <div class="theme-dropdown" id="langDropdown" role="menu" aria-label="选择语言" data-no-i18n>
+        <button type="button" class="theme-option" id="langOptZh" onclick="selectLang('zh', event)" role="menuitemradio" aria-checked="true">
+          <span class="theme-opt-text">简体中文</span>
+          <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </button>
+        <button type="button" class="theme-option" id="langOptHant" onclick="selectLang('zh-Hant', event)" role="menuitemradio" aria-checked="false">
+          <span class="theme-opt-text">正體中文</span>
+          <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </button>
+        <button type="button" class="theme-option" id="langOptEn" onclick="selectLang('en', event)" role="menuitemradio" aria-checked="false">
+          <span class="theme-opt-text">English</span>
+          <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        </button>
+      </div>
+    </div>
     <div class="meta" id="meta"></div>
     <div class="theme-dropdown-wrap" id="themeDropdownWrap">
       <button type="button" class="theme-btn" id="themeToggleBtn" onclick="toggleThemeMenu(event)" title="颜色主题" aria-label="切换颜色主题" aria-haspopup="true" aria-expanded="false">
@@ -11921,9 +12124,34 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <button type="button" class="theme-option" data-theme-style-option="alibaba" onclick="selectStyle('alibaba', event)" role="menuitem">Alibaba</button>
           <button type="button" class="theme-option" data-theme-style-option="material" onclick="selectStyle('material', event)" role="menuitem">Material</button>
           <button type="button" class="theme-option" data-theme-style-option="miuix" onclick="selectStyle('miuix', event)" role="menuitem">MiuiX</button>
+          <button type="button" class="theme-option" data-theme-style-option="mono" onclick="selectStyle('mono', event)" role="menuitem">黑白</button>
         </div>
         <div class="theme-sep" role="separator"></div>
-        <button type="button" class="theme-option" id="nextLayoutOption" onclick="toggleNextLayout()" role="menuitem">返回传统布局</button>
+        <div class="next-style-group" role="group" aria-label="配色风格">
+          <button type="button" class="theme-option" id="nextStyleColor" onclick="selectStyle('alibaba', event)" role="menuitemradio" aria-checked="true">
+            <span class="theme-opt-text">默认彩色</span>
+            <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+          <button id="inkLayoutOption" type="button" class="theme-option" data-theme-style-option="mono" onclick="selectStyle('mono', event)" role="menuitemradio" aria-checked="false">
+            <span class="theme-opt-text">黑白</span>
+            <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+        </div>
+        <div class="theme-sep" role="separator"></div>
+        <div class="layout-mode-group" role="group" aria-label="布局">
+          <button type="button" class="theme-option" data-layout-option="classic" onclick="selectLayout('classic', event)" role="menuitemradio" aria-checked="false">
+            <span class="theme-opt-text">传统布局</span>
+            <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+          <button type="button" class="theme-option" data-layout-option="next" onclick="selectLayout('next', event)" role="menuitemradio" aria-checked="false">
+            <span class="theme-opt-text">新导航布局</span>
+            <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+          <button type="button" class="theme-option" data-layout-option="ink" onclick="selectLayout('ink', event)" role="menuitemradio" aria-checked="false">
+            <span class="theme-opt-text">水墨布局</span>
+            <svg class="theme-opt-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+        </div>
         <button type="button" class="theme-option" id="consoleLayoutOption" onclick="toggleConsoleLayout(event)" role="menuitemcheckbox" aria-checked="false">控制台布局</button>
         <div class="theme-sep" role="separator"></div>
         <button type="button" class="theme-option" id="themeOptLight" onclick="selectTheme('light', event)" role="menuitem">
@@ -12354,14 +12582,17 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <span class="tw-kicker">网关默认出口</span>
         <span id="activeGatewayKeyCount" class="badge ok mini">0 个 Key 生效</span>
       </div>
-      <div class="tw-card-realm">
+      <div class="tw-card-realm" hidden aria-hidden="true">
         <span id="gatewayDot" class="dot"></span>
         <span id="activeGatewayName" class="tw-active-realm">国际版 (Global)</span>
       </div>
       <div class="tw-mt-auto">
-        <button class="toggle-realm-btn" id="btnToggleRealm" onclick="toggleActiveGatewayRealm()">
-          ⇄ 切换默认出口为【国内版】
-        </button>
+        <div class="gw-realm-btns" id="gatewayRealmButtons" role="group" aria-label="切换网关默认出口">
+          <button type="button" class="gw-realm-btn active" data-gateway-opt="intl" onclick="setActiveGatewayRealm('intl')" aria-pressed="true">国际版</button>
+          <button type="button" class="gw-realm-btn" data-gateway-opt="cn" onclick="setActiveGatewayRealm('cn')" aria-pressed="false">国内版</button>
+          <button type="button" class="gw-realm-btn" data-gateway-opt="codearts" onclick="setActiveGatewayRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
+          <button type="button" class="gw-realm-btn" data-gateway-opt="raccoon" onclick="setActiveGatewayRealm('raccoon')" aria-pressed="false" hidden style="display:none">小浣熊</button>
+        </div>
       </div>
     </div>
 
@@ -12718,6 +12949,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       </div>
       <div class="tb-group tb-quick">
         <button class="sec" id="btnRaccoonBulkCheckin" onclick="raccoonCheckinAll(this)" title="只探测每日积分是否到账，不调用首登奖励；有勾选时只探测勾选账号">全员探测</button>
+        <button class="sec" id="btnRaccoonBulkClaim" onclick="raccoonClaimAll(this)" title="对待领取账号走官方页面领取每日积分；需要桌面会话，单账号约 1–3 分钟">全员领取</button>
         <button class="sec" id="btnRaccoonBulkCredits" onclick="refreshRaccoonCredits(this)" title="有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果已启用账号">刷新积分</button>
         <button class="sec" id="btnRaccoonBulkKeepalive" onclick="raccoonKeepalive(this)" title="有勾选时只保活勾选的账号，没有勾选时保活当前筛选结果已启用账号">保活</button>
         <button class="sec" id="btnRaccoonBulkTest" onclick="raccoonTestAll(this)" title="逐个检查凭证与模型/余额连通性，测试通过自动清冷却">测试</button>
@@ -13389,6 +13621,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <div class="pbody">
         <div class="chartbox">
           <canvas id="seriesCanvas" height="176"></canvas>
+          <span id="inkNoSeries" hidden>暂无用量数据</span>
           <div class="tooltip" id="seriesTip"></div>
         </div>
         <div class="legend" id="seriesLegend" style="margin-top:7px"></div>
@@ -13831,6 +14064,10 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row" title="跟随国内版签到时段；只探测每日积分状态，不调用首登奖励">
           <input id="setRaccoonAutoCheckin" type="checkbox" class="tw-check">
           每天自动探测每日积分
+        </label>
+        <label class="tw-check-row" title="默认关闭；需自行配置 Playwright 和 Chromium。官方页面静默通过时自动领取，出现人机验证时转人工">
+          <input id="setRaccoonBrowserClaim" type="checkbox" class="tw-check">
+          每天自动领取每日积分（浏览器）
         </label>
         <label class="tw-check-row">
           <input id="setRaccoonImagesEnabled" type="checkbox" class="tw-check" checked>
@@ -14388,6 +14625,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <div class="tw-warn-help">
               注意：切换后的身份会被保存，重启后继续沿用，不会自动回到 WB。
             </div>
+            <div class="tw-warn-help">有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。</div>
           </div>
           <div class="tw-form-actions">
             <label class="tw-check-row">
@@ -16394,16 +16632,18 @@ function updateUI(){
 
   const gwOptions = (window.REALM_OPTIONS && window.REALM_OPTIONS.length)
     ? window.REALM_OPTIONS : ["intl", "cn"];
-  let gwIdx = gwOptions.indexOf(gwRealm);
-  if(gwIdx < 0) gwIdx = 0;
-  const nextGw = gwOptions[(gwIdx + 1) % gwOptions.length];
-  const nextGwName = (nextGw === "intl") ? "国际版"
-    : (nextGw === "cn" ? "国内版" : (nextGw === "codearts" ? "CodeArts" : "小浣熊"));
-  const btnToggle = document.getElementById("btnToggleRealm");
-  if(btnToggle) {
-    btnToggle.textContent = "切换默认出口为【" + nextGwName + "】";
-    btnToggle.style.borderColor = isIntlGw ? "var(--accent)" : (isCnGw ? "var(--bad)" : (isCaGw ? "#5b3fa0" : "#0f766e"));
-    btnToggle.style.color = isIntlGw ? "var(--accent)" : (isCnGw ? "var(--bad)" : (isCaGw ? "#5b3fa0" : "#0f766e"));
+  const gwBtnGroup = document.getElementById("gatewayRealmButtons");
+  if(gwBtnGroup && typeof gwBtnGroup.querySelectorAll === "function"){
+    gwBtnGroup.querySelectorAll("[data-gateway-opt]").forEach(function(btn){
+      const opt = btn.getAttribute("data-gateway-opt");
+      const enabled = gwOptions.includes(opt);
+      const active = (opt === gwRealm);
+      btn.hidden = !enabled;
+      btn.style.display = enabled ? "" : "none";
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.disabled = !!gatewayRealmSwitching;
+    });
   }
   const cardGw = document.getElementById("cardGatewayCtrl");
   if(cardGw){
@@ -16653,19 +16893,28 @@ async function setAnalyticsRealm(realm){
 }
 
 let gatewayRealmSwitching = false;
+function syncGatewayRealmButtonsDisabled(disabled){
+  const gwBtnGroup = document.getElementById("gatewayRealmButtons");
+  if(!gwBtnGroup || typeof gwBtnGroup.querySelectorAll !== "function") return;
+  gwBtnGroup.querySelectorAll("[data-gateway-opt]").forEach(function(btn){
+    btn.disabled = !!disabled;
+  });
+}
 async function setActiveGatewayRealm(realm, followView = false){
   const options = window.REALM_OPTIONS || ["intl", "cn"];
   const cur = window.ACTIVE_GATEWAY_REALM || "intl";
   if(gatewayRealmSwitching || realm === cur || !options.includes(realm)) return;
   gatewayRealmSwitching = true;
+  syncGatewayRealmButtonsDisabled(true);
   try {
     const res = await postJSON("/realm", {realm: realm});
     window.ACTIVE_GATEWAY_REALM = res.current || realm;
   }catch(e){
-    alert("切换失败: " + e.message);
+    await (typeof wbAlert === 'function' ? wbAlert("切换失败: " + e.message) : alert("切换失败: " + e.message));
     return;
   }finally{
     gatewayRealmSwitching = false;
+    syncGatewayRealmButtonsDisabled(false);
   }
   const active = window.ACTIVE_GATEWAY_REALM;
   toast("网关默认上游已切换并永久保存为: " + realmLabel(active));
@@ -16834,7 +17083,7 @@ function codeartsScopeUids(){
 async function codeartsBatch(action, btn){
   const uids = codeartsScopeUids();
   if(!uids.length){ toast("没有可操作的账号", "warn"); return; }
-  if(action === 'delete' && !confirm("删除 " + uids.length + " 个 CodeArts 账号？\n\n会删除凭据并移出账号池，不可恢复。")) return;
+  if(action === 'delete' && !(await (typeof wbConfirm === 'function' ? wbConfirm("删除 " + uids.length + " 个 CodeArts 账号？\n\n会删除凭据并移出账号池，不可恢复。") : confirm("删除 " + uids.length + " 个 CodeArts 账号？\n\n会删除凭据并移出账号池，不可恢复。")))) return;
   if(btn) btn.disabled = true;
   let ok = 0, fail = 0;
   for(const uid of uids){
@@ -17073,7 +17322,7 @@ async function codeartsAccountAction(action, uid, extra, btn){
   if(action === "delete"){
     const acct = ((window.CODEARTS_OVERVIEW && window.CODEARTS_OVERVIEW.accounts) || []).find(function(a){ return a && a.uid === uid; });
     const label = (acct && (acct.nickname || acct.user_name)) ? (acct.nickname || acct.user_name) + " (" + uid + ")" : uid;
-    if(!confirm("删除 CodeArts 账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。")) return;
+    if(!(await (typeof wbConfirm === 'function' ? wbConfirm("删除 CodeArts 账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。") : confirm("删除 CodeArts 账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。")))) return;
   }
   const payload = {uid: uid};
   if(action === "tasks") payload.enabled = !!extra;
@@ -17109,10 +17358,10 @@ function codeartsRelogin(uid){
   }, 50);
 }
 
-function codeartsEditNote(uid){
+async function codeartsEditNote(uid){
   const acct = ((window.CODEARTS_OVERVIEW || {}).accounts || [])
     .find(a => a.uid === uid) || {};
-  const note = prompt("备注", acct.note || "");
+  const note = await (typeof wbPrompt === 'function' ? wbPrompt("备注", acct.note || "") : prompt("备注", acct.note || ""));
   if(note === null) return;
   codeartsAccountAction("note", uid, note);
 }
@@ -17206,8 +17455,10 @@ async function startCodeartsOAuth(){
   }
 }
 
+let CODEARTS_OAUTH_INFLIGHT = false;
 async function pollCodeartsOAuth(silent){
-  if(!CODEARTS_OAUTH_SESSION) return;
+  if(!CODEARTS_OAUTH_SESSION || CODEARTS_OAUTH_INFLIGHT) return;
+  CODEARTS_OAUTH_INFLIGHT = true;
   try{
     const r = await postJSON("/codearts/accounts/oauth/poll",
                              {session_id: CODEARTS_OAUTH_SESSION});
@@ -17227,6 +17478,8 @@ async function pollCodeartsOAuth(silent){
     if(CODEARTS_OAUTH_TIMER){ clearInterval(CODEARTS_OAUTH_TIMER); CODEARTS_OAUTH_TIMER = null; }
   }catch(e){
     if(!silent) setCodeartsOauthStatus("查询失败: " + e.message, false);
+  }finally{
+    CODEARTS_OAUTH_INFLIGHT = false;
   }
 }
 
@@ -17589,6 +17842,7 @@ function updateRaccoonSelectionUI(){
   const n = raccoonSelUids().length;
   [
     ["btnRaccoonBulkCheckin", "全员探测", "探测"],
+    ["btnRaccoonBulkClaim", "全员领取", "领取"],
     ["btnRaccoonBulkCredits", "刷新积分", "刷新积分"],
     ["btnRaccoonBulkKeepalive", "保活", "保活"],
     ["btnRaccoonBulkTest", "测试", "测试"],
@@ -17711,7 +17965,7 @@ function focusRaccoonGroup(name){
 async function setRaccoonGroupEnabled(name, enable, btn){
   const group = String(name || "").trim();
   if(!group){ toast("未分组的账号没有服务端分组，先给它们设置分组再批量启停", "warn"); return; }
-  if(!confirm((enable ? "启用" : "停用") + "分组「" + group + "」中的全部小浣熊账号？")) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm((enable ? "启用" : "停用") + "分组「" + group + "」中的全部小浣熊账号？") : confirm((enable ? "启用" : "停用") + "分组「" + group + "」中的全部小浣熊账号？")))) return;
   if(btn) btn.disabled = true;
   try{
     await postJSON("/raccoon/accounts/set-all", {enabled: !!enable, group: group});
@@ -17857,6 +18111,7 @@ function raccoonAccountRowHtml(a){
     '<button class="sec mini" onclick="raccoonRelogin(\'' + uidSafe + '\')">重新登录</button>',
     '<button class="sec mini" onclick="raccoonAccountAction(\'clear-cooldown\',\'' + uidSafe + '\')">清冷却</button>',
     '<button class="sec mini" onclick="raccoonAccountAction(\'checkin\',\'' + uidSafe + '\')">探测</button>',
+    '<button class="sec mini" onclick="raccoonClaim(\'' + uidSafe + '\')">领取</button>',
   ];
   const row2 = [
     '<button class="sec mini" onclick="raccoonAccountAction(\'bind-device\',\'' + uidSafe + '\')">绑设备</button>',
@@ -18185,7 +18440,7 @@ async function raccoonAccountAction(action, uid, extra, btn){
   if(action === "delete"){
     const acct = ((window.RACCOON_OVERVIEW && window.RACCOON_OVERVIEW.accounts) || []).find(function(a){ return a && a.uid === uid; });
     const label = (acct && (acct.nickname || acct.user_name)) ? (acct.nickname || acct.user_name) + " (" + uid + ")" : uid;
-    if(!confirm("删除小浣熊账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。")) return;
+    if(!(await (typeof wbConfirm === 'function' ? wbConfirm("删除小浣熊账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。") : confirm("删除小浣熊账号 " + label + "？\n\n会删除凭据并移出账号池，不可恢复。")))) return;
   }
   const payload = {uid: uid};
   if(action === "tasks") payload.enabled = !!extra;
@@ -18222,18 +18477,18 @@ function raccoonRelogin(uid){
   }, 50);
 }
 
-function raccoonEditNote(uid){
+async function raccoonEditNote(uid){
   const acct = ((window.RACCOON_OVERVIEW || {}).accounts || [])
     .find(a => a.uid === uid) || {};
-  const note = prompt("备注", acct.note || "");
+  const note = await (typeof wbPrompt === 'function' ? wbPrompt("备注", acct.note || "") : prompt("备注", acct.note || ""));
   if(note === null) return;
   raccoonAccountAction("note", uid, note);
 }
 
-function raccoonEditGroup(uid){
+async function raccoonEditGroup(uid){
   const acct = ((window.RACCOON_OVERVIEW || {}).accounts || [])
     .find(a => a.uid === uid) || {};
-  const group = prompt("账号分组（留空取消分组）", acct.group || "");
+  const group = await (typeof wbPrompt === 'function' ? wbPrompt("账号分组（留空取消分组）", acct.group || "") : prompt("账号分组（留空取消分组）", acct.group || ""));
   if(group === null) return;
   raccoonAccountAction("group", uid, group.trim());
 }
@@ -18432,7 +18687,7 @@ async function raccoonClearCooldownAll(btn){
   const scope = raccoonScopeUids();
   if(!scope.uids.length){ toast("当前没有小浣熊账号", "warn"); return; }
   const label = scope.selected ? ("已勾选的 " + scope.uids.length + " 个") : ("当前列表全部 " + scope.uids.length + " 个");
-  if(!confirm("确认清除" + label + "账号的冷却？\n\n注意：若账号处于 200109 账号级风控期，清冷却后立即重试会被上游续封。")) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm("确认清除" + label + "账号的冷却？\n\n注意：若账号处于 200109 账号级风控期，清冷却后立即重试会被上游续封。") : confirm("确认清除" + label + "账号的冷却？\n\n注意：若账号处于 200109 账号级风控期，清冷却后立即重试会被上游续封。")))) return;
   if(btn) btn.disabled = true;
   try{
     const r = await postJSON("/raccoon/accounts/clear-cooldown", {uids: scope.uids});
@@ -18449,7 +18704,7 @@ async function raccoonDeleteSelected(btn){
   const scope = raccoonScopeUids();
   if(!scope.uids.length){ toast("当前没有可删除的小浣熊账号", "warn"); return; }
   const label = scope.selected ? ("已勾选的 " + scope.uids.length + " 个") : ("当前列表全部 " + scope.uids.length + " 个");
-  if(!confirm("确认删除" + label + "小浣熊账号？\n\n此操作不可撤销。")) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm("确认删除" + label + "小浣熊账号？\n\n此操作不可撤销。") : confirm("确认删除" + label + "小浣熊账号？\n\n此操作不可撤销。")))) return;
   if(btn) btn.disabled = true;
   try{
     const r = await postJSON("/raccoon/accounts/delete-batch", {uids: scope.uids});
@@ -18564,6 +18819,58 @@ async function raccoonCheckinAll(btn){
     await loadRaccoonOverview(true);
   }catch(e){
     toast("探测失败: " + e.message, "bad");
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function raccoonClaim(uid){
+  try{
+    const r = await postJSON("/raccoon/accounts/daily-claim", {uid: uid});
+    const job = (r && r.jobs && r.jobs[0]) || {};
+    if(!r || r.ok === false){ toast("领取未启动: " + (job.message || "未知错误"), "bad"); return; }
+    toast(job.message || "已开始领取", job.status === "running" ? "warn" : "ok");
+    pollRaccoonClaim(uid, 0);
+  }catch(e){
+    toast("领取失败: " + e.message, "bad");
+  }
+}
+
+async function pollRaccoonClaim(uid, tries){
+  if(tries > 72) return;
+  try{
+    const r = await postJSON("/raccoon/accounts/daily-claim", {uid: uid, mode: "status"});
+    if(r && r.status === "done"){
+      const res = r.result || {};
+      const pts = res.claim && res.claim.granted_points;
+      const msg = res.ok ? ("领取完成" + (pts ? " +" + pts : ""))
+        : (res.message || "领取未完成: " + (res.stage || "unknown"));
+      toast(msg, res.ok ? "ok" : (res.stage === "human_required" ? "warn" : "bad"));
+      await loadRaccoonOverview(true);
+      return;
+    }
+    if(r && r.status === "failed"){
+      toast("领取失败: " + (r.error || "未知错误"), "bad");
+      await loadRaccoonOverview(true);
+      return;
+    }
+  }catch(e){}
+  setTimeout(function(){ pollRaccoonClaim(uid, tries + 1); }, 5000);
+}
+
+async function raccoonClaimAll(btn){
+  const scope = raccoonScopeUids();
+  if(!scope.uids.length){ toast("当前没有可操作的小浣熊账号", "warn"); return; }
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON("/raccoon/accounts/daily-claim", {uids: scope.uids});
+    const jobs = (r && r.jobs) || [];
+    const started = jobs.filter(function(j){ return j.status === "started"; }).length;
+    const running = jobs.filter(function(j){ return j.status === "running"; }).length;
+    toast("已启动 " + started + " 个账号领取" + (running ? "，" + running + " 个正在领取中" : ""), "ok");
+    jobs.forEach(function(j){ if(j.status === "started") pollRaccoonClaim(j.uid, 0); });
+  }catch(e){
+    toast("领取失败: " + e.message, "bad");
   }finally{
     if(btn) btn.disabled = false;
   }
@@ -18700,8 +19007,10 @@ async function startRaccoonOAuth(){
   }
 }
 
+let RACCOON_OAUTH_INFLIGHT = false;
 async function pollRaccoonOAuth(silent){
-  if(!RACCOON_OAUTH_SESSION) return;
+  if(!RACCOON_OAUTH_SESSION || RACCOON_OAUTH_INFLIGHT) return;
+  RACCOON_OAUTH_INFLIGHT = true;
   try{
     const r = await postJSON("/raccoon/accounts/oauth/poll", {session_id: RACCOON_OAUTH_SESSION});
     if(r.status === "pending"){
@@ -18720,6 +19029,8 @@ async function pollRaccoonOAuth(silent){
     if(RACCOON_OAUTH_TIMER){ clearInterval(RACCOON_OAUTH_TIMER); RACCOON_OAUTH_TIMER = null; }
   }catch(e){
     if(!silent) setRaccoonLoginStatus("查询失败: " + e.message, false);
+  }finally{
+    RACCOON_OAUTH_INFLIGHT = false;
   }
 }
 
@@ -18827,6 +19138,7 @@ function renderRaccoonSettings(cfg){
   const setCheck = (id, val) => { const el = document.getElementById(id); if(el) el.checked = val === true; };
   setCheck("setRaccoonEnabled", cfg.enabled);
   setCheck("setRaccoonAutoCheckin", cfg.credits_auto_claim);
+  setCheck("setRaccoonBrowserClaim", cfg.daily_claim_browser === true);
   setCheck("setRaccoonImagesEnabled", cfg.images_enabled !== false);
   setCheck("setRaccoonIncludeHidden", cfg.include_upstream_hidden !== false);
   setCheck("setRaccoonStripTemp", cfg.strip_temperature !== false);
@@ -18880,6 +19192,7 @@ async function saveRaccoonSettings(btn){
   const payload = {
     enabled: !!(document.getElementById("setRaccoonEnabled") || {}).checked,
     credits_auto_claim: !!(document.getElementById("setRaccoonAutoCheckin") || {}).checked,
+    daily_claim_browser: !!(document.getElementById("setRaccoonBrowserClaim") || {}).checked,
     images_enabled: !!(document.getElementById("setRaccoonImagesEnabled") || {}).checked,
     include_upstream_hidden: !!(document.getElementById("setRaccoonIncludeHidden") || {}).checked,
     strip_temperature: !!(document.getElementById("setRaccoonStripTemp") || {}).checked,
@@ -21573,7 +21886,7 @@ function toggleConsoleWindow(){
 }
 
 async function shutdownGateway(opts){
-  if(!confirm('确定关闭网关服务？进程会退出，需要重新运行启动脚本才能再次使用。')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('确定关闭网关服务？进程会退出，需要重新运行启动脚本才能再次使用。') : confirm('确定关闭网关服务？进程会退出，需要重新运行启动脚本才能再次使用。')))) return;
   const pollMs = (opts && opts.pollMs) || 600;
   const tries = (opts && opts.tries) || 10;
   let sent = false;
@@ -22258,6 +22571,12 @@ function creditGuardBadge(a){
   }
 }
 
+const SESSION_REVOKED_HINT = '上游已吊销此会话，请重新授权。';
+function hasConfirmedRevocation(a){
+  // 旧版 refreshRevoked 也包含未说明原因的 invalid_grant。
+  return !!a && !a.apiKey && a.refreshRevocationConfirmed === true;
+}
+
 function accountRow(a){
   // 移动端卡片视图：档位列与状态列隐藏，版本/档位徽章改在账号名右侧同行显示（见 ≤640px 块），
   // 桌面已在页面顶部切好国际版/国内版，不在每行重复显示区域徽章。
@@ -22272,13 +22591,17 @@ function accountRow(a){
   const nameAttr = esc(String(a.nickname || '').replace(/["'\\<>]/g, ''));
   const usage = USAGE_BY_ACCOUNT[a.uid] || {};
   const todayUsage = (typeof USAGE_TODAY_BY_ACCOUNT === 'object' && USAGE_TODAY_BY_ACCOUNT && USAGE_TODAY_BY_ACCOUNT[a.uid]) || {};
-  const isTokenBad = !!(a.tokenExpired || a.expiresIn === 'expired');
+  const revoked = hasConfirmedRevocation(a);
+  const refreshHint = revoked ? SESSION_REVOKED_HINT
+    : !a.apiKey && a.refreshRevoked ? '凭证续期失败（invalid_grant），请重新授权。' : '';
+  const isTokenBad = revoked || !!(a.tokenExpired || a.expiresIn === 'expired');
   const guardBadge = creditGuardBadge(a);
   const held = Number(a.creditHeld);
   const state = a.accountBanned
               ? '<span class="badge bad" title="上游已封禁该账号（403 / code 11140），已停止派发与自动任务。官方申诉解封后请在面板手动启用；不会自动恢复。">账号封禁</span>'
               : !a.enabled
               ? '<span class="badge off"' + (a.tasksEnabled ? ' title="不接 API 流量，但仍参与签到 / 任务"' : '') + '>已停用</span>'
+              : revoked ? '<span class="badge bad" title="' + SESSION_REVOKED_HINT + '">会话已吊销</span>'
               : isTokenBad ? '<span class="badge bad" title="登录凭证已失效（上游返回 401 或已过期），请重新登录">凭证失效</span>'
               : a.reserveBlocked ? '<span class="badge warn">保留积分</span>'
               : a.dailyLimitBlocked ? '<span class="badge warn" title="今日已用 ' + fmt(a.dailyTokensToday || 0) + ' / ' + fmt(a.dailyTokenLimit || 0) + ' token，暂停接单（本地 0 点恢复）">日限额</span>'
@@ -22308,7 +22631,11 @@ function accountRow(a){
   let err = '';
   // 模型级 429（6004）由 coolRow 画「撞线 / 恢复」；lastError 只是那次的
   // 历史记录，冷却到期后也不能把旧记录再画成账号级错误（#454）。
-  if (a.lastError && a.lastError !== 'HTTP 429 (model throttled)') {
+  // 旧版错误摘要可能把 invalid_grant 直接写成吊销。授权诊断只展示固定文案。
+  if (revoked || (refreshHint && /invalid_grant/i.test((a.lastError || '') + ' ' + errFull))) {
+    err = '<div class="acct-err" data-tip="' + refreshHint + '">'
+        + '<span class="err-label">' + refreshHint + '</span></div>';
+  } else if (a.lastError && a.lastError !== 'HTTP 429 (model throttled)') {
     const httpM = String(a.lastError).match(/HTTP\s+(\d{3})/);
     const codeM = String(errFull).match(/"code"\s*:\s*(\d+)/);
     const label = codeM && codeM[1] === '11140'
@@ -22367,9 +22694,7 @@ function accountRow(a){
   // 所以同一份内容在 .acct-meta 里还留了一个只对窄屏可见的副本（见 acct-exp-meta）。
   let nonRenewableBadge = '';
   if(a.nonRenewable && !a.apiKey){
-    const nrTip = a.refreshRevoked
-      ? 'refresh token 已被吊销 (invalid_grant)，常见原因：多端或官方客户端并发刷新；当前 Access Token 到期或 401 后需重新扫码登录'
-      : '缺少 refresh token，Access Token 到期后无法自动续期，请重新登录';
+    const nrTip = refreshHint || '缺少 refresh token，Access Token 到期后无法自动续期，请重新登录';
     nonRenewableBadge = '<span class="badge mini warn" style="margin-left:4px" title="' + esc(nrTip) + '">不可续期</span>';
   }
   const expBlock = '<div class="acct-exp acct-exp-inline" title="凭证到期：' + esc(expRaw) + (a.domain ? ' · 签发主机：' + esc(a.domain) : '') + '">到期：' + esc(expShort) + nonRenewableBadge + '</div>';
@@ -22606,7 +22931,7 @@ function isAcctActive(a){
 
 // 纯展示筛选：账号池、禁用汇总和批量操作的输入仍使用 accountsInView()。
 function accountIsHealthy(a){
-  return !!isAcctActive(a) && !a.accountBanned && !(a.tokenExpired || a.expiresIn === 'expired')
+  return !!isAcctActive(a) && !a.accountBanned && !hasConfirmedRevocation(a) && !(a.tokenExpired || a.expiresIn === 'expired')
     && !a.inCooldown && !a.breakerFor && !a.degradeFor;
 }
 const ACCOUNT_FILTERS = {query: '', status: '', group: '', errorCode: ''};
@@ -22630,7 +22955,7 @@ function accountMatchesFilters(a){
   if(ACCOUNT_FILTERS.errorCode && accountErrorCode(a) !== ACCOUNT_FILTERS.errorCode) return false;
   if(ACCOUNT_FILTERS.status === 'disabled') return !a.enabled || !!a.accountBanned;
   if(ACCOUNT_FILTERS.status === 'non_renewable'){
-    return !!(a.nonRenewable || a.refreshRevoked || a.tokenExpired || a.expiresIn === 'expired');
+    return !!(a.nonRenewable || a.refreshRevoked || hasConfirmedRevocation(a) || a.tokenExpired || a.expiresIn === 'expired');
   }
   const attention = !accountIsHealthy(a);
   if(ACCOUNT_FILTERS.status === 'healthy') return !attention;
@@ -22734,8 +23059,9 @@ async function deleteAccounts(btn){
   const scopeText = scope.selected
     ? '已勾选的 ' + targets.length + ' 个账号'
     : '当前筛选结果的全部 ' + targets.length + ' 个账号';
-  if(!confirm('确定删除' + scopeText + '？\n\n'
-      + preview + more + '\n\n此操作不可撤销。')) return;
+  const _delMsg = '确定删除' + scopeText + '？\n\n'
+      + preview + more + '\n\n此操作不可撤销。';
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm(_delMsg) : confirm(_delMsg)))) return;
   if(btn) btn.disabled = true;
   const failures = [];
   let deleted = 0;
@@ -23199,7 +23525,7 @@ function focusAccountGroup(name){
 async function setGroupAccountsEnabled(name, enable, btn){
   const group = String(name || '').trim();
   if(!group){ toast('未分组的账号没有服务端分组，先给它们设置分组再批量启停', 'warn'); return; }
-  if(!confirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？') : confirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？')))) return;
   if(btn) btn.disabled = true;
   try{
     await postJSON('/accounts/set-all', {enabled: enable, group: group});
@@ -23260,6 +23586,9 @@ function renderAccounts(){
   if(!box) return;
   const currentView = (window.VIEW_REALM || "intl");
   let list = accountsInView();
+  if (window.__INK_UI__) {
+    document.getElementById('workbuddyAccountsSection').classList.toggle('ink-empty', !list.length);
+  }
   if(POOL_FILTER !== 'all'){
     list = list.filter(a => String(a.poolScope || 'text') === POOL_FILTER);
   }
@@ -23272,8 +23601,12 @@ function renderAccounts(){
   if(groupSelect){
     const groups = Array.from(new Set(list.map(a => String(a.group || '')).filter(Boolean))).sort();
     const current = ACCOUNT_FILTERS.group;
-    groupSelect.innerHTML = '<option value="">全部分组</option>'
+    const optsHtml = '<option value="">全部分组</option>'
       + groups.map(g => '<option value="' + esc(g) + '">' + esc(g) + '</option>').join('');
+    if(!groupSelect.dataset || groupSelect.dataset.wbOpts !== optsHtml){
+      groupSelect.innerHTML = optsHtml;
+      if(groupSelect.dataset) groupSelect.dataset.wbOpts = optsHtml;
+    }
     groupSelect.value = groups.includes(current) ? current : '';
     if(groupSelect.value !== current) ACCOUNT_FILTERS.group = '';
   }
@@ -23424,7 +23757,9 @@ async function loadAccounts(poll, opts){
     USAGE_BY_ACCOUNT = {};
     (byAcct.accounts || []).forEach(a => { USAGE_BY_ACCOUNT[a.account] = a; });
     USAGE_TODAY_BY_ACCOUNT = (byAcct && byAcct.today && typeof byAcct.today === 'object') ? byAcct.today : {};
-    await loadProxySlots();
+    if(!poll || !PROXY_SLOTS_LOADED_AT || (Date.now() - PROXY_SLOTS_LOADED_AT) >= 60000){
+      await loadProxySlots();
+    }
     renderAccounts(!!poll);
     renderConsoleAccountHealth(window.ACCOUNTS || []);
     updateUI();
@@ -23671,7 +24006,7 @@ async function setAccountReserveCredits(uid, rawValue, inputEl){
 }
 async function editAccountNote(uid){
   const cur = (window.ACCOUNTS || []).find(a => a.uid === uid);
-  const next = prompt('账号备注（留空清除；可用来标记「批量」/「自用」）:', (cur && cur.note) || '');
+  const next = await (typeof wbPrompt === 'function' ? wbPrompt('账号备注（留空清除；可用来标记「批量」/「自用」）:', (cur && cur.note) || '') : prompt('账号备注（留空清除；可用来标记「批量」/「自用」）:', (cur && cur.note) || ''));
   if(next === null) return;
   try{
     await postJSON('/accounts/set', {uid: uid, note: next});
@@ -23684,8 +24019,9 @@ async function editAccountNote(uid){
 
 async function editAccountGroup(uid){
   const cur = (window.ACCOUNTS || []).find(a => a.uid === uid);
-  const next = prompt('账号分组（留空取消分组；同组账号可批量启停）:',
-                      (cur && cur.group) || '');
+  const next = await (typeof wbPrompt === 'function' ? wbPrompt('账号分组（留空取消分组；同组账号可批量启停）:',
+                      (cur && cur.group) || '') : prompt('账号分组（留空取消分组；同组账号可批量启停）:',
+                      (cur && cur.group) || ''));
   if(next === null) return;
   try{
     await postJSON('/accounts/set', {uid: uid, group: next});
@@ -23785,6 +24121,10 @@ async function editAccountDisabledModels(uid){
   };
   document.body.appendChild(mask);
 }
+function confirmProductChange(message, isCnCli){
+  if(isCnCli) message += '\n\n有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。';
+  return typeof wbConfirm === 'function' ? wbConfirm(message) : confirm(message);
+}
 async function setAccountProduct(uid, prod, btn){
   const names = {
     'workbuddy': 'WorkBuddy 独立桌面客户端 (WB)',
@@ -23792,7 +24132,8 @@ async function setAccountProduct(uid, prod, btn){
     'cli': '官方 CodeBuddy CLI (CLI)'
   };
   const label = names[prod] || prod;
-  if(!confirm('将该账号的出站身份切换为 ' + label + '？\n\n不同身分对应不同的出站指纹、端点和配额通道。')) return;
+  const isCnCli = prod === 'cli' && (window.ACCOUNTS || []).some(a => a.realm === 'cn' && String(a.uid) === String(uid));
+  if(!(await confirmProductChange('将该账号的出站身份切换为 ' + label + '？\n\n不同身分对应不同的出站指纹、端点和配额通道。', isCnCli))) return;
   if(btn){ btn.disabled = true; }
   try {
     const r = await postJSON('/accounts/product', {uid: uid, product: prod});
@@ -23838,7 +24179,8 @@ async function cycleAllProducts(btn){
   const target = scope.selected
     ? ('勾选的 ' + list.length + ' 个账号')
     : ('当前筛选的 ' + list.length + ' 个账号');
-  if(!confirm('将把' + target + '的出站身份切换为 ' + label + '？')) return;
+  const isCnCli = next === 'cli' && list.some(a => a.realm === 'cn');
+  if(!(await confirmProductChange('将把' + target + '的出站身份切换为 ' + label + '？', isCnCli))) return;
   if(btn) btn.disabled = true;
   try{
     await postJSON('/accounts/product', {product: next, uids: list.map(a => a.uid)});
@@ -24059,7 +24401,7 @@ async function setAllTasks(enable, btn){
 async function setCurrentGroup(enable, btn){
   const group = String(ACCOUNT_FILTERS.group || '').trim();
   if(!group){ toast('请先在账号筛选栏选择分组', 'warn'); return; }
-  if(!confirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？') : confirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？')))) return;
   if(btn) btn.disabled = true;
   try{
     await postJSON('/accounts/set-all', {enabled: enable, group: group});
@@ -24072,7 +24414,7 @@ async function setCurrentGroup(enable, btn){
   }
 }
 async function deleteAccount(uid, name, btn){
-  if(!confirm("确定删除账号 " + name + "？")) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm("确定删除账号 " + name + "？") : confirm("确定删除账号 " + name + "？")))) return;
   if(btn) btn.disabled = true;
   try{
     await postJSON('/accounts/delete', {uid: uid});
@@ -24458,7 +24800,7 @@ async function commitImport(btn){
   const overwrite = !!(ow && ow.checked);
   const group = String((document.getElementById('importGroup') || {}).value || '').trim();
   const rows = importRows.slice();
-  if(overwrite && !confirm('将覆盖同 UID 的现有账号（含其凭证），确定继续？')) return;
+  if(overwrite && !(await (typeof wbConfirm === 'function' ? wbConfirm('将覆盖同 UID 的现有账号（含其凭证），确定继续？') : confirm('将覆盖同 UID 的现有账号（含其凭证），确定继续？')))) return;
 
   if(btn){ btn.disabled = true; btn.textContent = '导入中...'; }
   try{
@@ -24520,11 +24862,18 @@ async function offerCnTasksAfterImport(uids){
     return a && a.nickname ? a.nickname : uid.slice(0, 8);
   });
   const who = labels.length === 1 ? labels[0] : (labels.length + ' 个国内版账号');
-  const oneTime = confirm('本次导入包含 ' + who + '，是否立即执行一次性 / 活动任务？\n\n'
-      + '将执行成长任务、活动任务与小程序任务；只处理本次导入的账号。');
-  const daily = confirm('是否同时执行这些账号的国内版每日任务？\n\n'
-      + '将执行 Buddy 加油站签到、猫猫旅行、连登管家与抽奖、夜猫子任务；'
-      + '只处理本次导入的账号，不会跑国际版签到。');
+  const taskChoice = typeof wbChooseCnTasks === 'function'
+    ? await wbChooseCnTasks(who)
+    : {
+        oneTime: confirm('本次导入包含 ' + who + '，是否立即执行一次性 / 活动任务？\n\n'
+          + '将执行成长任务、活动任务与小程序任务；只处理本次导入的账号。'),
+        daily: confirm('是否同时执行这些账号的国内版每日任务？\n\n'
+          + '将执行 Buddy 加油站签到、猫猫旅行、连登管家与抽奖、夜猫子任务；'
+          + '只处理本次导入的账号，不会跑国际版签到。')
+      };
+  if(!taskChoice) return;
+  const oneTime = !!taskChoice.oneTime;
+  const daily = !!taskChoice.daily;
   if(!oneTime && !daily) return;
   const tabBtn = document.getElementById('btnNavTasks');
   if(tabBtn) switchMainTab('tasks');
@@ -24558,6 +24907,7 @@ async function scanDesktop(btn){
 
 /* --------------------------- credits detail modal --------------------------- */
 let CURRENT_CREDIT_DETAIL_UID = null;
+let creditDetailRequest = 0;
 let CURRENT_CREDITS_DATA = null;
 let CURRENT_PKG_FILTER = 'active';
 let CURRENT_PKG_SEARCH = '';
@@ -24616,6 +24966,9 @@ async function openCreditsDetail(uid, forceRefresh = false){
   const cachedPkgs = (acct && acct.credits && Array.isArray(acct.credits.packages)) ? acct.credits.packages : [];
   const hasExpiryData = cachedPkgs.length > 0 && cachedPkgs.some(p => p.cycle_end_time || p.cycleEndTime || p.CycleEndTime || p.expired_time || p.ExpiredTime);
   if(!forceRefresh && hasExpiryData){
+    ++creditDetailRequest;
+    const btn = document.getElementById("btnRefreshCreditsDetail");
+    if(btn){ btn.disabled = false; btn.textContent = "刷新明细"; }
     CURRENT_CREDITS_DATA = acct.credits;
     renderCreditsDetail(acct.credits, acct);
     return;
@@ -24625,7 +24978,11 @@ async function openCreditsDetail(uid, forceRefresh = false){
 }
 
 async function reloadCreditsDetail(btn){
-  if(!CURRENT_CREDIT_DETAIL_UID) return;
+  const uid = CURRENT_CREDIT_DETAIL_UID;
+  if(!uid) return;
+  const request = ++creditDetailRequest;
+  // A late response must never mark a different account as revoked.
+  const isCurrent = () => request === creditDetailRequest && uid === CURRENT_CREDIT_DETAIL_UID;
   const btnEl = btn || document.getElementById("btnRefreshCreditsDetail");
   if(btnEl){ btnEl.disabled = true; btnEl.textContent = "刷新中..."; }
   const loadingEl = document.getElementById("creditsModalLoading");
@@ -24635,11 +24992,12 @@ async function reloadCreditsDetail(btn){
   if(errorEl) errorEl.style.display = "none";
 
   try {
-    const res = await postJSON("/accounts/credits/detail", { uid: CURRENT_CREDIT_DETAIL_UID, refresh: true });
+    const res = await postJSON("/accounts/credits/detail", { uid, refresh: true });
+    if(!isCurrent()) return;
+    const acct = (window.ACCOUNTS || []).find(a => a.uid === uid);
     if(res && res.ok && res.credits){
       CURRENT_CREDITS_DATA = res.credits;
       // 同步更新全局 window.ACCOUNTS 中的 credits
-      const acct = (window.ACCOUNTS || []).find(a => a.uid === CURRENT_CREDIT_DETAIL_UID);
       if(acct){
         acct.credits = res.credits;
         acct.tokenExpired = false;
@@ -24650,30 +25008,32 @@ async function reloadCreditsDetail(btn){
       renderCreditsDetail(res.credits, acct);
     } else {
       const errMsg = (res && res.error) || "请确认后端代理服务已重启以加载新代码";
-      const isAuthErr = errMsg.includes("401") || errMsg.includes("登录") || errMsg.includes("过期")
+      const justRevoked = hasConfirmedRevocation(res);
+      const isAuthErr = justRevoked || errMsg.includes("401") || errMsg.includes("登录") || errMsg.includes("过期")
         || errMsg.includes("Unauthorized") || errMsg.includes("Authorization")
         || errMsg.toLowerCase().includes("token") || !!(res && res.need_relogin);
+      const revoked = justRevoked || (isAuthErr && hasConfirmedRevocation(acct));
+      const detail = revoked ? SESSION_REVOKED_HINT : errMsg;
       if(contentEl) contentEl.style.display = "none";
       if(errorEl){
         errorEl.style.display = "block";
         const titleEl = document.getElementById("creditsModalErrorTitle");
         const msgEl = document.getElementById("creditsModalErrorMsg");
         const btnRelogin = document.getElementById("btnCreditsRelogin");
-        if(titleEl) titleEl.textContent = isAuthErr ? "登录凭证已失效" : "拉取积分明细失败";
-        if(msgEl) msgEl.textContent = errMsg;
+        if(titleEl) titleEl.textContent = revoked ? "会话已吊销" : isAuthErr ? "登录凭证已失效" : "拉取积分明细失败";
+        if(msgEl) msgEl.textContent = detail;
         if(btnRelogin) btnRelogin.style.display = isAuthErr ? "inline-block" : "none";
       }
-      if(isAuthErr){
-        const acct = (window.ACCOUNTS || []).find(a => a.uid === CURRENT_CREDIT_DETAIL_UID);
-        if(acct){
-          acct.tokenExpired = true;
-          acct.lastError = errMsg;
-          renderAccounts();
-        }
+      if(isAuthErr && acct){
+        if (justRevoked) acct.refreshRevocationConfirmed = true;
+        acct.tokenExpired = true;
+        acct.lastError = detail;
+        renderAccounts();
       }
-      toast(isAuthErr ? "登录已过期，请重新登录" : ("拉取积分明细失败: " + errMsg), "bad");
+      toast(revoked ? SESSION_REVOKED_HINT : isAuthErr ? "登录已过期，请重新登录" : ("拉取积分明细失败: " + errMsg), "bad");
     }
   } catch(e) {
+    if(!isCurrent()) return;
     if(contentEl) contentEl.style.display = "none";
     if(errorEl){
       errorEl.style.display = "block";
@@ -24686,8 +25046,10 @@ async function reloadCreditsDetail(btn){
     }
     toast("网络异常: " + e.message, "bad");
   } finally {
-    if(loadingEl) loadingEl.style.display = "none";
-    if(btnEl){ btnEl.disabled = false; btnEl.textContent = "刷新明细"; }
+    if(isCurrent()){
+      if(loadingEl) loadingEl.style.display = "none";
+      if(btnEl){ btnEl.disabled = false; btnEl.textContent = "刷新明细"; }
+    }
   }
 }
 
@@ -25434,9 +25796,13 @@ function refreshAllCostViews(){
 }
 function recentRequestsVisible(){
   if(document.documentElement.getAttribute('data-console-layout') === 'on'){
-    return currentMainTab === 'gateway' && CONSOLE_VIEW === 'requests';
+    return currentMainTab === 'overview' || (currentMainTab === 'gateway' && CONSOLE_VIEW === 'requests');
   }
-  return currentMainTab === 'gateway';
+  const section = document.getElementById('recentRequestsSection');
+  const host = section && typeof section.closest === 'function' ? section.closest('.main-page') : null;
+  if(host && host.id === 'pageOverview') return currentMainTab === 'overview';
+  if(host && host.id === 'pageGateway') return currentMainTab === 'gateway';
+  return currentMainTab === 'overview' || currentMainTab === 'gateway';
 }
 async function refreshInner(gen, polled){
   let usage, recent, perf;
@@ -25491,20 +25857,25 @@ async function refreshInner(gen, polled){
       '<div class="v-row"><span class="v-label">国内</span><span class="v-num" style="color:var(--accent2)">' + fmt(cnRemain) + '</span></div>' +
     '</div>';
 
-  const succStr = (perf.success_rate_pct != null ? pct(perf.success_rate_pct) : '100.0%');
+  const succStr = (window.__INK_UI__ && Number(t.requests) === 0) ? '—' : (perf.success_rate_pct != null ? pct(perf.success_rate_pct) : '100.0%');
   if(t.usd_cny) costUsdRate = Number(t.usd_cny) || costUsdRate;
 
   // 这几张卡的数字都按当前视图区域取（/usage 等接口带 realm），标题带上区域，
   // 免得把国际版的用量看成全局的。
-  const realmTag = '（' + (typeof realmLabel === 'function' ? realmLabel(window.VIEW_REALM || 'intl') : (window.VIEW_REALM === 'cn' ? '国内版' : '国际版')) + '）';
+  const realmTag = window.__INK_UI__ ? '' : '（' + (typeof realmLabel === 'function' ? realmLabel(window.VIEW_REALM || 'intl') : (window.VIEW_REALM === 'cn' ? '国内版' : '国际版')) + '）';
   const estValueCard = (PRICING_ON && t.cost_cny != null)
     ? card('估算价值' + realmTag, fmtCostBoth(t.cost_cny, 'inherit'), '', '')
     : '';
-  document.getElementById('cards').innerHTML =
+  const cardsHtml =
     card('网关调用量' + realmTag, fmt(t.requests) + ' <span style="font-size:13px;font-weight:500;color:var(--dim);margin-left:4px">次</span>', '', '') +
     card('积分消耗' + realmTag, (t.credit != null ? Number(t.credit).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}) : '0.00') + ' <span style="font-size:13px;font-weight:500;color:var(--dim);margin-left:4px">积分</span>', '', 'warn') +
     estValueCard +
     card('请求成功率' + realmTag, '<span style="color:' + (perf.errors ? 'var(--warn)' : 'var(--accent2)') + '">' + succStr + '</span>', '', '');
+  const cardsEl = document.getElementById('cards');
+  if(cardsEl && (!cardsEl.dataset || cardsEl.dataset.wbHtml !== cardsHtml)){
+    cardsEl.innerHTML = cardsHtml;
+    if(cardsEl.dataset) cardsEl.dataset.wbHtml = cardsHtml;
+  }
 
   const total = recent.total || 0;
   RECENT_PAGE = recent.page || 1;
@@ -25530,19 +25901,22 @@ async function refreshInner(gen, polled){
   const btnBox = document.getElementById('recentPageButtons');
   if(btnBox){
     const pages = generatePageList(RECENT_PAGE, RECENT_TOTAL_PAGES);
-    btnBox.innerHTML = pages.map(p => {
+    const btnsHtml = pages.map(p => {
       if(p === '...'){
         return '<span style="color:var(--dim);padding:0 3px">…</span>';
       }
       const active = (p === RECENT_PAGE);
       return '<button class="range-btn' + (active ? ' active' : '') + '" style="min-width:26px;padding:3px 6px;font-size:11px" onclick="gotoRecentPage(' + p + ')">' + p + '</button>';
     }).join('');
+    if(!btnBox.dataset || btnBox.dataset.wbHtml !== btnsHtml){
+      btnBox.innerHTML = btnsHtml;
+      if(btnBox.dataset) btnBox.dataset.wbHtml = btnsHtml;
+    }
   }
 
   const rows = recent.rows || [];
   // 过滤下拉的选项池与「扫描了多少行」都从这一份响应里更新。
   syncRecentFilterOptions(rows, t.accounts_map, recent);
-  renderConsoleInsights(rows, accts);
   // Terminal state of a request. Rows written before the outcome field only
   // carry error/status, so fall back to that; a client cancellation is shown
   // apart from a real failure because the gateway did nothing wrong.
@@ -25798,7 +26172,9 @@ function renderRecentView(){
   }
   renderRecentTimings(rows);
   const box = document.getElementById('recent');
-  if(!rows.length){
+  if(!rows.length && !q && !serverCount && window.__INK_UI__){
+    box.innerHTML = '<div class="ink-blank">暂无请求记录</div>';
+  } else if(!rows.length){
     box.innerHTML = '<div class="console-filter-empty"><span>当前页没有符合筛选条件的请求</span><button type="button" class="sec mini" onclick="clearRecentFilters()">清除筛选</button></div>';
   } else {
     box.innerHTML = RECENT_RENDER.buildTable(rows);
@@ -26034,7 +26410,7 @@ function panelNeedsLogin(){
   const input = document.getElementById('panelPwdInput');
   if(input){
     input.disabled = false;
-    input.focus();
+    if (!window.__INK_UI__ || !window.matchMedia('(pointer: coarse)').matches) input.focus();
   }
 }
 
@@ -26058,6 +26434,15 @@ function panelSessionLost(){
   // 打一次 /accounts/login/poll，每次 401 又回到这里开闸门，这个标签页就会永远
   // 每 2.5 秒刷一次 401（实测 9 秒内又发 3 次，永不停止）。
   if(loginTimer){ clearInterval(loginTimer); loginTimer = null; }
+  if(typeof CODEARTS_OAUTH_TIMER !== 'undefined' && CODEARTS_OAUTH_TIMER){
+    clearInterval(CODEARTS_OAUTH_TIMER); CODEARTS_OAUTH_TIMER = null;
+  }
+  if(typeof CODEARTS_OAUTH_SESSION !== 'undefined') CODEARTS_OAUTH_SESSION = '';
+  if(typeof RACCOON_OAUTH_TIMER !== 'undefined' && RACCOON_OAUTH_TIMER){
+    clearInterval(RACCOON_OAUTH_TIMER); RACCOON_OAUTH_TIMER = null;
+  }
+  if(typeof RACCOON_OAUTH_SESSION !== 'undefined') RACCOON_OAUTH_SESSION = '';
+  if(typeof PROXY_SLOTS_LOADED_AT !== 'undefined') PROXY_SLOTS_LOADED_AT = 0;
   panelClearToken();
   // 账号筛选是内存态，重新登录不会刷新页面：网关重启前设的搜索词 / 状态 / 分组
   // 会原样留着，于是登录后账号列表被旧条件过滤成空（「当前禁用」区用的是未筛选
@@ -26113,7 +26498,7 @@ async function submitPanelLogin(){
     panelStoreToken(data.token || '', remember);
     if(input) input.value = '';
     panelHideGate();
-    toast('已进入面板', 'ok');
+    if (!window.__INK_UI__) toast('已进入面板', 'ok');
     if(data.using_default_password){
       toast('当前是默认密码 admin，建议到「设置」里修改', 'warn');
     }
@@ -27501,19 +27886,55 @@ async function saveAccountsSeparateTab(btn){
 // ==== 账号页签模式结束 ====
 
 // Layout and color theme are independent; use the console layout by default.
-function toggleNextLayout(){
+function currentLayoutMode(){
+  if(!window.__NEXT_UI__) return 'classic';
+  return document.documentElement.hasAttribute('data-ink') ? 'ink' : 'next';
+}
+function applyLayoutSwitch(mode){
   const url = new URL(window.location.href);
-  if(window.__NEXT_UI__){
-    try { localStorage.setItem('wb-ui-mode', 'classic'); } catch(e){}
-    url.searchParams.set('ui', 'classic');
-  } else {
-    try { localStorage.removeItem('wb-ui-mode'); } catch(e){}
-    url.searchParams.delete('ui');
-  }
+  try {
+    if(mode === 'classic'){
+      localStorage.setItem('wb-ui-mode', 'classic');
+      localStorage.setItem('wb-ink', '0');
+    } else if(mode === 'ink'){
+      localStorage.removeItem('wb-ui-mode');
+      localStorage.setItem('wb-ink', '1');
+    } else {
+      localStorage.removeItem('wb-ui-mode');
+      localStorage.setItem('wb-ink', '0');
+    }
+  } catch(e){}
+  if(mode === 'classic') url.searchParams.set('ui', 'classic');
+  else url.searchParams.delete('ui');
   url.searchParams.delete('tab');
   window.location.assign(url.toString());
 }
+window.selectLayout = async function(mode, evt){
+  if(evt){ evt.preventDefault(); evt.stopPropagation(); }
+  if(mode !== 'classic' && mode !== 'next' && mode !== 'ink') return;
+  var menu = document.getElementById('themeDropdown');
+  var btn = document.getElementById('themeToggleBtn');
+  if(menu) menu.classList.remove('open');
+  if(btn) btn.setAttribute('aria-expanded', 'false');
+  if(mode === currentLayoutMode()) return;
+  var names = {classic:'传统布局', next:'新导航布局', ink:'水墨布局'};
+  var msg = '切换至「' + (names[mode] || mode) + '」会重新加载页面，未保存的修改将丢失。';
+  var ok = await (typeof window.wbConfirm === 'function'
+    ? window.wbConfirm(msg, {title:'切换布局', okText:'确定切换', danger:false})
+    : (typeof window.confirm === 'function' ? window.confirm(msg) : true));
+  if(!ok) return;
+  applyLayoutSwitch(mode);
+};
+function toggleNextLayout(){
+  window.selectLayout(window.__NEXT_UI__ ? 'classic' : 'next');
+}
 function initConsoleLayout(){
+  const curLayout = currentLayoutMode();
+  document.querySelectorAll('[data-layout-option]').forEach(function(opt){
+    const active = opt.getAttribute('data-layout-option') === curLayout;
+    opt.classList.toggle('active', active);
+    opt.setAttribute('aria-checked', String(active));
+  });
   const nextOption = document.getElementById('nextLayoutOption');
   if(nextOption) nextOption.textContent = window.__NEXT_UI__ ? '返回传统布局' : '新导航布局';
   const on = document.documentElement.getAttribute('data-console-layout') === 'on';
@@ -27612,8 +28033,13 @@ function initConsoleShell(){
   let collapsed = false;
   try { collapsed = localStorage.getItem(CONSOLE_COLLAPSE_KEY) === '1'; } catch(e){}
   document.body.classList.toggle('console-collapsed', collapsed && !consoleNavIsMobile());
+  let consoleResizeRaf = 0;
   window.addEventListener('resize', function(){
-    if(!document.body.classList.contains('console-nav-open')) renderConsoleUsageChart(CONSOLE_INSIGHT_ROWS);
+    if(consoleResizeRaf) return;
+    consoleResizeRaf = (window.requestAnimationFrame || function(fn){ return setTimeout(fn, 16); })(function(){
+      consoleResizeRaf = 0;
+      if(!document.body.classList.contains('console-nav-open')) renderConsoleUsageChart(CONSOLE_INSIGHT_ROWS);
+    });
   });
   syncConsoleCollapseButton();
   setConsoleNavOpen(false);
@@ -29723,7 +30149,7 @@ async function loadWebGatewayAccounts(selected){
       cb.checked = allow ? allow.indexOf(a.uid) >= 0 : true;
       cb.style.cssText = 'width:14px;height:14px';
       const realm = a.realm === 'cn' ? '国内' : '国际';
-      const state = a.tokenExpired ? ' · token 过期' : (a.enabled ? '' : ' · 已停用');
+      const state = hasConfirmedRevocation(a) ? ' · 会话已吊销' : a.tokenExpired ? ' · token 过期' : (a.enabled ? '' : ' · 已停用');
       const text = document.createElement('span');
       text.textContent = (a.nickname || a.uid || '?') + ' · ' + realm + state;
       label.appendChild(cb);
@@ -30241,7 +30667,7 @@ async function pruneUsageNow(btn){
     toast('请先填写保留天数或最多保留条数（至少一项大于 0）', 'bad');
     return;
   }
-  if(!confirm('确认按当前策略清理旧请求明细？（旧明细将先折叠进历史汇总账本，总览、费用与趋势图统计保持不变，仅请求列表不再展示被清理的更早单条明细）')){
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('确认按当前策略清理旧请求明细？（旧明细将先折叠进历史汇总账本，总览、费用与趋势图统计保持不变，仅请求列表不再展示被清理的更早单条明细）') : confirm('确认按当前策略清理旧请求明细？（旧明细将先折叠进历史汇总账本，总览、费用与趋势图统计保持不变，仅请求列表不再展示被清理的更早单条明细）')))){
     return;
   }
   if(btn) btn.disabled = true;
@@ -30957,7 +31383,7 @@ async function chooseDataBackup(confirmRestore, convert){
     dialog.close();
     if(dialog.dataset.backupId !== payload.id) return loadDataBackup();
     payload.convert_sqlite = convert;
-  } else if(confirmRestore && !window.confirm('重启时将用备份替换当前数据。恢复后可能需要使用备份中的面板密码。确定安排恢复？')) return;
+  } else if(confirmRestore && !(await (typeof window.wbConfirm === 'function' ? window.wbConfirm('重启时将用备份替换当前数据。恢复后可能需要使用备份中的面板密码。确定安排恢复？') : window.confirm('重启时将用备份替换当前数据。恢复后可能需要使用备份中的面板密码。确定安排恢复？')))) return;
   dataBackupBusy = true;
   showDataBackup();
   try{
@@ -31073,7 +31499,7 @@ async function installUpdateNow(btn){
       document.getElementById('setUpdateWizardHelp').textContent,
       '继续安装稳定版更新吗？'
     ].join('\n\n') : '安装更新会短暂重启网关。账号与用量数据会保留。继续吗？';
-    if(!confirm(prompt)) return;
+    if(!(await (typeof wbConfirm === 'function' ? wbConfirm(prompt) : confirm(prompt)))) return;
     let accepted;
     try {
       accepted = await postJSON('/updates/install', {});
@@ -31240,7 +31666,7 @@ async function loadUpdateBackups(showToast){
 async function rollbackToVersion(btn, version){
   if(btn) btn.disabled = true;
   try {
-    if(!confirm('回退到 ' + version + ' 会重启网关并中断当前请求，账号与用量数据不受影响。继续吗？')) return;
+    if(!(await (typeof wbConfirm === 'function' ? wbConfirm('回退到 ' + version + ' 会重启网关并中断当前请求，账号与用量数据不受影响。继续吗？') : confirm('回退到 ' + version + ' 会重启网关并中断当前请求，账号与用量数据不受影响。继续吗？')))) return;
     const accepted = await postJSON('/updates/rollback', {version: version});
     if(accepted && accepted.ok === false) throw new Error(accepted.msg || '提交回退任务失败');
     toast('已开始回退到 ' + version, 'ok');
@@ -32178,7 +32604,7 @@ async function toggleKeyRow(index){
 async function removeKeyRow(index){
   const row = API_KEY_ROWS[index];
   if(!row) return;
-  if(!confirm('确定删除 API Key [' + (row.name || '未命名') + '] 吗？密钥会被抹掉且无法恢复；看板里它已经产生的历史用量仍会保留这个名字。')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('确定删除 API Key [' + (row.name || '未命名') + '] 吗？密钥会被抹掉且无法恢复；看板里它已经产生的历史用量仍会保留这个名字。') : confirm('确定删除 API Key [' + (row.name || '未命名') + '] 吗？密钥会被抹掉且无法恢复；看板里它已经产生的历史用量仍会保留这个名字。')))) return;
   if(row.id && DELETED_KEY_IDS.indexOf(row.id) === -1) DELETED_KEY_IDS.push(row.id);
   API_KEY_ROWS.splice(index, 1);
   try {
@@ -32393,12 +32819,14 @@ async function setAccountSlot(uid, slotId, el){
   }
 }
 
+let PROXY_SLOTS_LOADED_AT = 0;
 async function loadProxySlots(force){
   // 编辑器有未保存改动时不动它：轮询与「切到设置页」都不该覆盖正在填的内容。
   if(SLOTS_DIRTY && !force) return;
   try{
     const r = await getJSON('/proxy/slots');
     PROXY_SLOTS = r.slots || [];
+    PROXY_SLOTS_LOADED_AT = Date.now();
     renderProxySlots();
   }catch(e){
     // Panel not logged in yet; actions on the settings page surface errors.
@@ -32504,10 +32932,10 @@ function addProxySlotRow(){
   renderProxySlots();
 }
 
-function removeProxySlot(index){
+async function removeProxySlot(index){
   const s = PROXY_SLOTS[index];
   if(!s) return;
-  if((s.bound || 0) > 0 && !confirm('该槽位被 ' + s.bound + ' 个账号绑定，删除后它们将回退直连。继续？')) return;
+  if((s.bound || 0) > 0 && !(await (typeof wbConfirm === 'function' ? wbConfirm('该槽位被 ' + s.bound + ' 个账号绑定，删除后它们将回退直连。继续？') : confirm('该槽位被 ' + s.bound + ' 个账号绑定，删除后它们将回退直连。继续？')))) return;
   SLOTS_DIRTY = true;
   PROXY_SLOTS.splice(index, 1);
   renderProxySlots();
@@ -33122,7 +33550,7 @@ async function toggleExternalApiKey(id, enabled){
 }
 
 async function deleteExternalApiKey(id){
-  if(!confirm('删除后这个 Key 将立即失效，历史调用记录仍会保留。确定删除吗？')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('删除后这个 Key 将立即失效，历史调用记录仍会保留。确定删除吗？') : confirm('删除后这个 Key 将立即失效，历史调用记录仍会保留。确定删除吗？')))) return;
   try { await postJSON('/api/external/keys', {action:'delete', id:id}); await loadExternalApiKeys(); await loadExternalApiRecords(); toast('API Key 已删除', 'ok'); }
   catch(e){ toast('删除失败：' + e.message, 'bad'); }
 }
@@ -33508,7 +33936,7 @@ async function applyAgent(id, btn){
     return;
   }
   if(client.applied && client.applied.external_change){
-    if(!confirm('「' + (client.label || id) + '」的配置文件在应用后被外部修改过，重新应用将覆盖这些改动。确定继续吗？')) return;
+    if(!(await (typeof wbConfirm === 'function' ? wbConfirm('「' + (client.label || id) + '」的配置文件在应用后被外部修改过，重新应用将覆盖这些改动。确定继续吗？') : confirm('「' + (client.label || id) + '」的配置文件在应用后被外部修改过，重新应用将覆盖这些改动。确定继续吗？')))) return;
   }
   if(btn){ btn.disabled = true; }
   try {
@@ -33539,7 +33967,7 @@ async function applyAgent(id, btn){
 async function restoreAgent(id, btn){
   const client = agentFindClient(id);
   const label = (client && (client.label || client.name)) || id;
-  if(!confirm('确定还原「' + label + '」的原始配置吗？将恢复成一键配置之前的备份文件。')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('确定还原「' + label + '」的原始配置吗？将恢复成一键配置之前的备份文件。') : confirm('确定还原「' + label + '」的原始配置吗？将恢复成一键配置之前的备份文件。')))) return;
   if(btn){ btn.disabled = true; }
   try {
     const r = await postJSON('/agents/restore', {client: id, client_id: id});
@@ -33945,7 +34373,7 @@ async function exportLogsFile(){
 }
 
 async function clearServerLogs(){
-  if(!confirm('确定要清空网关日志吗？内存缓冲会被清空；若已启用日志落库，数据库里的历史记录也会一并删除。')) return;
+  if(!(await (typeof wbConfirm === 'function' ? wbConfirm('确定要清空网关日志吗？内存缓冲会被清空；若已启用日志落库，数据库里的历史记录也会一并删除。') : confirm('确定要清空网关日志吗？内存缓冲会被清空；若已启用日志落库，数据库里的历史记录也会一并删除。')))) return;
   try {
     await postJSON('/logs/clear', {});
     logEntries = [];
@@ -35192,16 +35620,16 @@ function setDelta(id, cur, prev){
   el.textContent = txt;
   el.className = 'delta' + (txt.startsWith('▲') ? ' up' : '');
 }
-function drawSpark(id, vals, colorVar){
+function drawSpark(id, vals, colorVar, preWidth, preColor){
   const cv = $(id);
   if (!cv || !vals || vals.length < 2) return;
   const dpr = window.devicePixelRatio || 1;
-  const W = cv.clientWidth || 120, H = 44;
+  const W = preWidth || cv.clientWidth || 120, H = 44;
   cv.width = W * dpr; cv.height = H * dpr;
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  const color = seriesColor(colorVar);
+  const color = preColor || seriesColor(colorVar);
   const max = Math.max(...vals), min = Math.min(...vals);
   const rng = (max - min) || 1;
   const step = W / (vals.length - 1);
@@ -35219,11 +35647,21 @@ function drawSparks(){
   if (!s || !s.series) return;
   const step = s.bucket_seconds || 3600;
   const arr = s.series;
-  drawSpark('sparkTokens', arr.map(b => b.total_tokens || 0), '--chart-bar');
-  drawSpark('sparkReqs',   arr.map(b => b.requests || 0), '--chart-line');
-  drawSpark('sparkSpeed',  arr.map(b => (b.completion_tokens || 0) / step), '--chart-bar');
-  drawSpark('sparkCache',  arr.map(b => b.prompt_tokens ? (b.cached_tokens || 0) / b.prompt_tokens * 100 : 0), '--chart-line');
-  drawSpark('sparkCost',   arr.map(b => b.credit || 0), '--chart-bar');
+  const specs = [
+    ['sparkTokens', arr.map(b => b.total_tokens || 0), '--chart-bar'],
+    ['sparkReqs',   arr.map(b => b.requests || 0), '--chart-line'],
+    ['sparkSpeed',  arr.map(b => (b.completion_tokens || 0) / step), '--chart-bar'],
+    ['sparkCache',  arr.map(b => b.prompt_tokens ? (b.cached_tokens || 0) / b.prompt_tokens * 100 : 0), '--chart-line'],
+    ['sparkCost',   arr.map(b => b.credit || 0), '--chart-bar'],
+  ];
+  // Batch layout + computed-style reads before canvas width/height writes.
+  const barColor = seriesColor('--chart-bar');
+  const lineColor = seriesColor('--chart-line');
+  const widths = specs.map(([id]) => { const cv = $(id); return (cv && cv.clientWidth) || 120; });
+  for (let i = 0; i < specs.length; i++){
+    const [id, vals, cvar] = specs[i];
+    drawSpark(id, vals, cvar, widths[i], cvar === '--chart-bar' ? barColor : lineColor);
+  }
 }
 function nicknameOf(uid){
   const acc = ((state.analytics || {}).accounts || []).find(x => x.uid === uid);
@@ -35521,20 +35959,26 @@ function renderKpis(){
     ['思考', w.reasoning_tokens, 'var(--gold)'],
   ];
   const tot = parts.reduce((s,x)=>s+(x[1]||0),0) || 1;
-  $('kTokensFlow').innerHTML = parts.map(([n,v,c]) =>
+  const visibleParts = window.__INK_UI__ ? parts.filter(([, value]) => value > 0) : parts;
+  $('kTokensFlow').innerHTML = visibleParts.map(([n,v,c]) =>
     `<i style="width:${Math.max(1.5,(v||0)/tot*100)}%;background:${c}" title="${n} ${fmtCompact(v)}"></i>`).join('');
 
   // ② 请求
   const okRate = w.requests ? (w.requests - w.errors) / w.requests * 100 : 100;
+  const emptyRate = window.__INK_UI__ && !w.requests;
   $('kReqs').innerHTML = `${numSpan(w.requests)}<small>次</small>`;
   $('kReqsSub').innerHTML = subItems([
     [`失败 <b>${numSpan(w.errors)}</b>`,
-     `成功率 <span class="${okRate>=99?'ratio-ok':(okRate>=95?'ratio-gold':'ratio-bad')}"><b>${fmtPct(okRate)}</b></span>`],
+     `成功率 <span class="${okRate>=99?'ratio-ok':(okRate>=95?'ratio-gold':'ratio-bad')}"><b>${emptyRate ? "—" : fmtPct(okRate)}</b></span>`],
   ]);
 
   // ⑥′ 环形成功率卡
   const ringEl = $('ringSuccess');
-  if (ringEl && w.requests){
+  if (ringEl && emptyRate) {
+    ringEl.style.setProperty('--p', '0');
+    $('ringPct').textContent = '—';
+    $('kSuccessSub').textContent = '暂无请求记录';
+  } else if (ringEl && w.requests){
     const p = Math.max(0, Math.min(100, okRate));
     ringEl.style.setProperty('--p', p.toFixed(1));
     $('ringPct').textContent = p >= 99.95 ? '100%' : p.toFixed(1) + '%';
@@ -35623,12 +36067,22 @@ function drawSeries(){
   const padL = 62, padR = 18, padT = 16, padB = 30;
   const iw = W - padL - padR, ih = H - padT - padB;
   const vals = series.map(b => metricValue(b, metric, step));
+  if (window.__INK_UI__) {
+    const empty = !series.some((row, i) => row.requests || row.errors || vals[i]);
+    $('inkNoSeries').hidden = !empty;
+    if (empty) {
+      seriesLayout = null;
+      tip.style.opacity = 0;
+      $('seriesLegend').replaceChildren();
+      return;
+    }
+  }
   const maxV = Math.max(1, ...vals);
   const dim = seriesColor('--dim'), dim2 = seriesColor('--dim2'), line = seriesColor('--line');
   const barC = seriesColor('--chart-bar'), lineC = seriesColor('--chart-line');
 
   // y 网格
-  const nGrid = 4;
+  const nGrid = window.__INK_UI__ ? Math.min(4, Math.max(1, Math.floor(maxV))) : 4;
   ctx.font = '10.5px ' + getComputedStyle(document.body).fontFamily;
   ctx.fillStyle = dim2; ctx.textBaseline = 'middle';
   for (let g = 0; g <= nGrid; g++){
@@ -35670,6 +36124,7 @@ function drawSeries(){
   if (metric === 'requests'){ lineVals = series.map(b => b.errors || 0); lineLabel = '失败数'; }
   if (lineVals){
     lineMax = Math.max(1, ...lineVals);
+    if (window.__INK_UI__) ctx.setLineDash([5, 3]);
     ctx.strokeStyle = lineC; ctx.lineWidth = 1.6; ctx.globalAlpha = .9;
     ctx.beginPath();
     for (let i = 0; i < n; i++){
@@ -35678,6 +36133,7 @@ function drawSeries(){
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.stroke(); ctx.globalAlpha = 1;
+    if (window.__INK_UI__) ctx.setLineDash([]);
   }
 
   // x 轴标签：均匀取 6 个
@@ -36324,7 +36780,15 @@ if(dimColumnsBtn && dimColumnsMenu){
   });
 }
 renderDimColumnsMenu();
-window.addEventListener('resize', () => { drawSeries(); drawSparks(); drawCreditTrend(); });
+let wbaResizeRaf = 0;
+window.addEventListener('resize', () => {
+  if(wbaResizeRaf) return;
+  wbaResizeRaf = (window.requestAnimationFrame || function(fn){ return setTimeout(fn, 16); })(() => {
+    wbaResizeRaf = 0;
+    if(typeof currentMainTab !== 'undefined' && currentMainTab !== 'analytics') return;
+    drawSeries(); drawSparks(); drawCreditTrend();
+  });
+});
 
 /* 数字悬停：复用面板全局 [data-tip] 气泡（ensureHoverTip 的委托监听），
    本页的 numSpan/data-tip 元素自动生效。 */
@@ -36590,21 +37054,32 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   }
   /* The fallback must come from the built-in CSS, not from a saved tuner
      value: an older low-contrast custom colour must not become the new floor. */
-  function readBuiltInVals(t){
+  var cachedHostCss = null;
+  function getHostCss(){
+    if (cachedHostCss !== null) return cachedHostCss;
     var style = document.getElementById('tunerStyle');
-    var hostText = Array.prototype.map.call(document.querySelectorAll('style'), function(node){
+    cachedHostCss = Array.prototype.map.call(document.querySelectorAll('style'), function(node){
       return node === style ? '' : (node.textContent || '');
     }).join('');
+    return cachedHostCss;
+  }
+  function readBuiltInVals(t){
     var themeData = window.__WB_THEME_STYLES__ || {};
     var styleId = document.documentElement.getAttribute('data-theme-style') || 'claude';
     var palette = themeData[styleId] && themeData[styleId][t];
     var values = {};
+    var hostText = null;
     for (var i = 0; i < VARS.length; i++) {
       var name = VARS[i][0];
+      if (palette && palette[name]) {
+        values[name] = palette[name];
+        continue;
+      }
+      if (hostText === null) hostText = getHostCss();
       var re = new RegExp((t === 'dark' ? '\\[data-theme="dark"\\]' : ':root') +
         '\\{(?=[^}]*' + name + '\\s*:)[^}]*' + name + '\\s*:\\s*([^;}]+)', 'i');
       var m = hostText.match(re);
-      values[name] = (palette && palette[name]) || (m ? m[1].trim() : '');
+      values[name] = m ? m[1].trim() : '';
     }
     return values;
   }
@@ -36721,6 +37196,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     var btn = document.getElementById('themeToggleBtn');
     if (btn) btn.setAttribute('aria-expanded', 'false');
     var open = box.classList.toggle('open');
+    if (open) renderRows();
     var opt = document.getElementById('themeOptTuner');
     if (opt) opt.classList.toggle('active', open);
   };
@@ -36754,22 +37230,27 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   });
   document.getElementById('tunerExport').addEventListener('click', function(){
     var txt = JSON.stringify(edits, null, 2);
-    function fallback(){ window.prompt('复制以下调色结果：', txt); }
+    function fallback(){
+      if(typeof window.wbPrompt === 'function') window.wbPrompt('复制以下调色结果：', txt, {title:'导出 JSON'});
+      else window.prompt('复制以下调色结果：', txt);
+    }
     if (navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(txt).then(function(){ alert('已复制到剪贴板 ✓'); }, fallback);
+      navigator.clipboard.writeText(txt).then(function(){
+        if(typeof window.wbAlert === 'function') window.wbAlert('已复制到剪贴板 ✓');
+        else alert('已复制到剪贴板 ✓');
+      }, fallback);
     } else { fallback(); }
   });
-  /* 页面切主题时，调色台的值跟着切 */
+  /* 页面切主题时，调色台的值跟着切（仅面板打开时重绘控件，避免隐藏态 DOM 抖动） */
   if (typeof MutationObserver !== 'undefined') {
     new MutationObserver(function(){
-      if (switching) return;
+      if (switching || !box.classList.contains('open')) return;
       renderRows();
     }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
   normalizeAll();
   apply();
-  renderRows();
 })();
 </script>
 <script>
@@ -37045,6 +37526,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   }
 
   function enhance(sel){
+    var preMaxWidth = arguments.length > 1 ? arguments[1] : undefined;
     if (!sel || sel.dataset.csDone === '1') return;
     if (sel.closest('.cs-wrap')) return;
     sel.dataset.csDone = '1';
@@ -37061,7 +37543,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     /* 原生控件上的 max-width（.slot-select 的 140px 等）要跟着搬：增强后
        可见的是触发器而不是 select，不搬的话「全部账号」里一条长昵称就能把
        工具栏撑歪——上限本来就是给控件定的，不该因为增强而消失。 */
-    var mw = window.getComputedStyle(sel).maxWidth;
+    var mw = (preMaxWidth !== undefined) ? preMaxWidth : window.getComputedStyle(sel).maxWidth;
     if (mw && mw !== 'none' && mw !== '0px') wrap.style.maxWidth = mw;
     if (sel.id) wrap.setAttribute('data-for', sel.id);
     sel.parentNode.insertBefore(wrap, sel);
@@ -37161,7 +37643,19 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
 
   function scan(root){
     var list = (root || document).querySelectorAll('select');
-    for (var i = 0; i < list.length; i++) enhance(list[i]);
+    var todo = [];
+    for (var i = 0; i < list.length; i++){
+      var s = list[i];
+      if (!s || s.dataset.csDone === '1' || s.closest('.cs-wrap')) continue;
+      todo.push(s);
+    }
+    if (!todo.length) return;
+    // Batch all getComputedStyle reads before mutating DOM to prevent layout thrashing.
+    var widths = new Array(todo.length);
+    for (var j = 0; j < todo.length; j++){
+      widths[j] = window.getComputedStyle(todo[j]).maxWidth;
+    }
+    for (var k = 0; k < todo.length; k++) enhance(todo[k], widths[k]);
   }
 
   document.addEventListener('click', function(e){
@@ -37643,7 +38137,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
   var liveStripEl = document.getElementById('liveStrip');
   var nextTopbarEl = document.getElementById('nextTopbar');
   if(liveStripEl && nextTopbarEl && actions && liveStripEl.parentNode !== nextTopbarEl){
-    nextTopbarEl.insertBefore(liveStripEl, actions);
+    if (!window.__INK_UI__) nextTopbarEl.insertBefore(liveStripEl, actions);
   }
 
   /* 调度器属于自动化页，不再占着总览的汇总卡。 */
@@ -40033,6 +40527,12 @@ function groupLogAlerts(entries){
     const number = value => Number.isSafeInteger(value) && value >= 0 ? fmt(value) : '—';
     el(prefix+'Rpm').textContent = number(data && data.rpm);
     el(prefix+'Tpm').textContent = number(data && data.tpm);
+    if (prefix === 'live' && window.__INK_UI__) {
+      const chats = el('liveChats');
+      chats.title = data ? '并发上限 ' + number(data.chat_limit) : '';
+      chats.textContent = number(data && data.active_chats);
+      return;
+    }
     el(prefix+'Chats').textContent = data ? number(data.active_chats)+' / '+number(data.chat_limit) : '—';
   }
   // Reuse the dashboard refresh loop. The process counters don't depend on the selected realm.
@@ -40126,6 +40626,159 @@ function groupLogAlerts(entries){
 })();
 
 </script>
+<dialog id="wbModalDialog" aria-labelledby="wbModalTitle">
+  <h3 id="wbModalTitle" class="wbm-title">提示</h3>
+  <p id="wbModalDesc" class="wbm-desc"></p>
+  <input id="wbModalInput" class="wbm-input" type="text" hidden>
+  <div id="wbModalChecks" class="wbm-checks" hidden></div>
+  <div class="wbm-actions">
+    <button type="button" class="sec" id="wbModalCancel">取消</button>
+    <button type="button" id="wbModalOk">确定</button>
+  </div>
+</dialog>
+<script>
+(function(){
+  var queue = Promise.resolve();
+  function getDlg(){
+    var d = document.getElementById('wbModalDialog');
+    try { return (d && typeof d.showModal === 'function') ? d : null; } catch(_) { return null; }
+  }
+  function isDangerMsg(msg){
+    return /删除|关闭网关|清空|回退|还原|覆盖|清除/.test(String(msg || ''));
+  }
+  function enqueue(run){
+    var p = queue.then(run, run);
+    queue = p.then(function(){}, function(){});
+    return p;
+  }
+  function openModal(opts){
+    return enqueue(function(){
+      return new Promise(function(resolve){
+        var dlg = getDlg();
+        if(!dlg){ resolve(opts.fallback()); return; }
+        var titleEl = document.getElementById('wbModalTitle');
+        var descEl = document.getElementById('wbModalDesc');
+        var inputEl = document.getElementById('wbModalInput');
+        var checksEl = document.getElementById('wbModalChecks');
+        var cancelBtn = document.getElementById('wbModalCancel');
+        var okBtn = document.getElementById('wbModalOk');
+        var tr = (window.WB_I18N && window.WB_I18N.current && window.WB_I18N.current() !== 'zh-CN' && window.WB_I18N.translate)
+          ? (window.WB_I18N.current() === 'zh-Hant' ? window.WB_I18N.translateHant : window.WB_I18N.translate)
+          : function(s){ return s; };
+        var danger = opts.danger !== undefined ? !!opts.danger : isDangerMsg(opts.message);
+        titleEl.textContent = tr(opts.title || (opts.kind === 'prompt' ? '输入' : opts.kind === 'alert' ? '提示' : danger ? '确认操作' : '确认'));
+        descEl.textContent = String(opts.message || '');
+        descEl.hidden = !opts.message;
+        inputEl.hidden = opts.kind !== 'prompt';
+        if(opts.kind === 'prompt'){
+          inputEl.value = opts.defaultValue == null ? '' : String(opts.defaultValue);
+        }
+        checksEl.hidden = opts.kind !== 'tasks';
+        checksEl.innerHTML = '';
+        var checkInputs = [];
+        if(opts.kind === 'tasks'){
+          (opts.items || []).forEach(function(it){
+            var lbl = document.createElement('label');
+            lbl.className = 'wbm-check';
+            var cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = it.checked !== false;
+            var wrap = document.createElement('span');
+            var strong = document.createElement('strong');
+            strong.textContent = it.title;
+            var small = document.createElement('small');
+            small.textContent = it.desc;
+            wrap.appendChild(strong);
+            wrap.appendChild(small);
+            lbl.appendChild(cb);
+            lbl.appendChild(wrap);
+            checksEl.appendChild(lbl);
+            checkInputs.push({key: it.key, el: cb});
+          });
+        }
+        cancelBtn.hidden = opts.kind === 'alert';
+        cancelBtn.textContent = tr(opts.cancelText || '取消');
+        okBtn.textContent = tr(opts.okText || (opts.kind === 'alert' ? '知道了' : '确定'));
+        okBtn.classList.toggle('wbm-danger', danger && opts.kind === 'confirm');
+        var done = false;
+        function finish(val){
+          if(done) return;
+          done = true;
+          dlg.removeEventListener('cancel', onCancel);
+          dlg.removeEventListener('click', onBackdrop);
+          cancelBtn.onclick = null;
+          okBtn.onclick = null;
+          inputEl.onkeydown = null;
+          if(dlg.open) dlg.close();
+          resolve(val);
+        }
+        function onCancel(e){ e.preventDefault(); finish(opts.cancelValue); }
+        function onBackdrop(e){ if(e.target === dlg) finish(opts.cancelValue); }
+        function submit(){
+          if(opts.kind === 'prompt') finish(inputEl.value);
+          else if(opts.kind === 'tasks'){
+            var out = {};
+            checkInputs.forEach(function(c){ out[c.key] = !!c.el.checked; });
+            finish(out);
+          } else finish(true);
+        }
+        dlg.addEventListener('cancel', onCancel);
+        dlg.addEventListener('click', onBackdrop);
+        cancelBtn.onclick = function(){ finish(opts.cancelValue); };
+        okBtn.onclick = submit;
+        inputEl.onkeydown = function(e){
+          if(e.key === 'Enter'){ e.preventDefault(); submit(); }
+        };
+        dlg.showModal();
+        if(opts.kind === 'prompt'){ inputEl.focus(); inputEl.select(); }
+        else okBtn.focus();
+      });
+    });
+  }
+  window.wbConfirm = function(message, opts){
+    return openModal(Object.assign({
+      kind: 'confirm', message: message, cancelValue: false,
+      fallback: function(){ return typeof window.confirm === 'function' ? window.confirm(message) : true; }
+    }, opts || {}));
+  };
+  window.wbAlert = function(message, opts){
+    return openModal(Object.assign({
+      kind: 'alert', message: message, cancelValue: undefined,
+      fallback: function(){ if(typeof window.alert === 'function') window.alert(message); return undefined; }
+    }, opts || {}));
+  };
+  window.wbPrompt = function(message, defaultValue, opts){
+    return openModal(Object.assign({
+      kind: 'prompt', message: message, defaultValue: defaultValue, cancelValue: null,
+      fallback: function(){ return typeof window.prompt === 'function' ? window.prompt(message, defaultValue) : null; }
+    }, opts || {}));
+  };
+  window.wbChooseCnTasks = function(who){
+    return openModal({
+      kind: 'tasks',
+      title: '国内版账号导入成功',
+      message: '本次导入包含 ' + who + '，请选择要立即执行的任务（只处理本次导入的账号）：',
+      okText: '立即执行',
+      cancelText: '跳过',
+      danger: false,
+      cancelValue: null,
+      items: [
+        {key: 'oneTime', title: '一次性 / 活动任务', desc: '执行成长任务、活动任务与小程序任务', checked: true},
+        {key: 'daily', title: '国内版每日任务', desc: '执行 Buddy 加油站签到、猫猫旅行、连登管家与抽奖、夜猫子任务（不跑国际版签到）', checked: true}
+      ],
+      fallback: function(){
+        var oneTime = typeof window.confirm === 'function' && window.confirm(
+          '本次导入包含 ' + who + '，是否立即执行一次性 / 活动任务？\n\n将执行成长任务、活动任务与小程序任务；只处理本次导入的账号。'
+        );
+        var daily = typeof window.confirm === 'function' && window.confirm(
+          '是否同时执行这些账号的国内版每日任务？\n\n将执行 Buddy 加油站签到、猫猫旅行、连登管家与抽奖、夜猫子任务；只处理本次导入的账号，不会跑国际版签到。'
+        );
+        return {oneTime: oneTime, daily: daily};
+      }
+    });
+  };
+})();
+</script>
 <dialog id="quickDialog" aria-label="快捷搜索">
   <input type="search" id="quickQuery" autofocus autocomplete="off" role="combobox" aria-expanded="true" aria-controls="quickHits" aria-autocomplete="list" aria-label="快捷搜索" placeholder="搜索页面、账号、模型或设置">
   <div id="quickHits" role="listbox"></div>
@@ -40212,6 +40865,7 @@ function groupLogAlerts(entries){
           <button type="button" class="a2-seg-btn" data-a2-edit-prod="vscode" onclick="a2EditSetProduct('vscode')">VSC 插件</button>
           <button type="button" class="a2-seg-btn" data-a2-edit-prod="cli" onclick="a2EditSetProduct('cli')">CLI</button>
         </div>
+        <div id="a2EditCliWarning" style="color:var(--warn)" hidden>有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。</div>
       </div>
       <div class="a2-edit-field is-full" id="a2EditTasksRow">
         <label class="a2-edit-check">
@@ -40572,30 +41226,39 @@ function quickMatches(items, query){
   }
   // 按当前渲染出的单元格内容测算列的最小宽度（桌面端），防止 table-layout:fixed
   // 下宽屏百分比、拖拽或旧 localStorage 记录把胶囊/控件压爆或裁切。
-  function measureColMinW(table, cols, ths, idx){
+  function measureColMinW(table, cols, ths, idx, preRows, preThW){
     var col = cols[idx];
     var key = col && col.className ? col.className.trim() : '';
     var floor = colMinFloor(col);
     if(!isDesktopTable() || WRAP_COLS[key] || !ths[idx]) return floor;
     var th = ths[idx];
-    if(typeof th.getBoundingClientRect === 'function' && th.getBoundingClientRect().width <= 0) return floor;
+    var thW = (preThW !== undefined) ? preThW
+      : (typeof th.getBoundingClientRect === 'function' ? th.getBoundingClientRect().width : 1);
+    if(thW <= 0) return floor;
     var maxW = floor;
-    var tbody = table.querySelector('tbody');
-    if(!tbody) return Math.min(MAX_AUTO_MIN, maxW);
-    var rows = tbody.querySelectorAll('tr:not(.cool-row):not(.acct-group-row)');
+    var rows = preRows;
+    if(!rows){
+      var tbody = table.querySelector('tbody');
+      if(!tbody) return Math.min(MAX_AUTO_MIN, maxW);
+      rows = tbody.querySelectorAll('tr:not(.cool-row):not(.acct-group-row)');
+    }
     var limit = Math.min(rows.length, 60);
+    var colPad = -1;
     for(var r = 0; r < limit; r++){
       var td = rows[r].cells && rows[r].cells[idx];
       if(!td) continue;
-      var pad = 12;
-      try{
-        if(window.getComputedStyle){
-          var cs = window.getComputedStyle(td);
-          var pl = parseFloat(cs.paddingLeft) || 0;
-          var pr = parseFloat(cs.paddingRight) || 0;
-          if(pl + pr > 0) pad = pl + pr;
-        }
-      }catch(e){}
+      if(colPad < 0){
+        colPad = 12;
+        try{
+          if(window.getComputedStyle){
+            var cs = window.getComputedStyle(td);
+            var pl = parseFloat(cs.paddingLeft) || 0;
+            var pr = parseFloat(cs.paddingRight) || 0;
+            if(pl + pr > 0) colPad = pl + pr;
+          }
+        }catch(e){}
+      }
+      var pad = colPad;
       var kids = td.children;
       for(var c = 0; c < kids.length; c++){
         var el = kids[c];
@@ -40669,9 +41332,33 @@ function quickMatches(items, query){
     table.style.removeProperty('width');
     table.style.removeProperty('min-width');
     var tableHidden = !!(typeof table.getClientRects === 'function' && table.getClientRects().length === 0);
-    for(var i = 0; i < cols.length; i++){
+    var n = cols.length;
+    var rawVals = new Array(n);
+    var hasRects = new Array(n);
+    var curWs = new Array(n);
+    var minWs = new Array(n);
+    var active = new Array(n);
+    var tbody = (!tableHidden && desktop) ? table.querySelector('tbody') : null;
+    var preRows = tbody ? tbody.querySelectorAll('tr:not(.cool-row):not(.acct-group-row)') : null;
+    // Phase 1 (pure Read): gather header widths and column content floors once.
+    for(var i = 0; i < n; i++){
       var k = colKey(cols[i], i);
-      var raw = parseInt(saved[k], 10);
+      rawVals[i] = parseInt(saved[k], 10);
+      hasRects[i] = !!(ths[i] && typeof ths[i].getBoundingClientRect === 'function');
+      if(!desktop || i === 0){
+        active[i] = false;
+        continue;
+      }
+      curWs[i] = hasRects[i] ? Math.round(ths[i].getBoundingClientRect().width || 0) : -1;
+      if(tableHidden || curWs[i] === 0){
+        active[i] = false;
+        continue;
+      }
+      active[i] = true;
+      minWs[i] = measureColMinW(table, cols, ths, i, preRows, hasRects[i] ? curWs[i] : undefined);
+    }
+    // Phase 2 (pure Write): apply initial column widths in one batch.
+    for(var i = 0; i < n; i++){
       delete cols[i].dataset.autoMin;
       if(!desktop){
         cols[i].style.width = '';
@@ -40682,18 +41369,15 @@ function quickMatches(items, query){
         cols[i].style.removeProperty('width');
         continue;
       }
-      var hasRect = ths[i] && typeof ths[i].getBoundingClientRect === 'function';
-      var curW = hasRect ? Math.round(ths[i].getBoundingClientRect().width || 0) : -1;
-      if(tableHidden || curW === 0){
-        // Keep saved widths and col1W intact when the tab is hidden; skip
-        // floor measurement and ghost min-width accumulation.
+      var raw = rawVals[i];
+      if(!active[i]){
         if(tableHidden && isFinite(raw) && raw >= MIN_W && raw <= MAX_W){
           cols[i].style.width = raw + 'px';
           if(i === 1) col1W = raw;
         }
         continue;
       }
-      var minW = measureColMinW(table, cols, ths, i);
+      var minW = minWs[i];
       if(isFinite(raw) && raw >= MIN_W && raw <= MAX_W){
         var eff = Math.max(raw, minW);
         cols[i].style.width = eff + 'px';
@@ -40701,16 +41385,26 @@ function quickMatches(items, query){
       }else{
         cols[i].style.width = '';
       }
-      if(hasRect){
-        curW = Math.round(ths[i].getBoundingClientRect().width || 0);
-        if(curW > 0 && curW < minW){
-          cols[i].style.setProperty('width', minW + 'px', 'important');
-          cols[i].dataset.autoMin = '1';
-          if(i === 1) col1W = minW;
-          adjusted = true;
-        }
-        if(curW > 0) autoMinTotal += Math.max(curW, minW);
+    }
+    // Phase 3 (single Read): verify post-write column widths with at most one layout.
+    var postWs = new Array(n);
+    for(var i = 0; i < n; i++){
+      if(active[i] && hasRects[i]){
+        postWs[i] = Math.round(ths[i].getBoundingClientRect().width || 0);
       }
+    }
+    // Phase 4 (pure Write): apply any minimum-width overrides and sticky offset.
+    for(var i = 0; i < n; i++){
+      if(!active[i] || !hasRects[i]) continue;
+      var cw = postWs[i];
+      var mw = minWs[i];
+      if(cw > 0 && cw < mw){
+        cols[i].style.setProperty('width', mw + 'px', 'important');
+        cols[i].dataset.autoMin = '1';
+        if(i === 1) col1W = mw;
+        adjusted = true;
+      }
+      if(cw > 0) autoMinTotal += Math.max(cw, mw);
     }
     if(desktop && adjusted && autoMinTotal > 0){
       table.style.setProperty('min-width', autoMinTotal + 'px', 'important');
@@ -41044,6 +41738,8 @@ function quickMatches(items, query){
       slotSel.value = curSlot;
     }
     a2EditSetProduct(acct.product || 'workbuddy');
+    var cliWarning = document.getElementById('a2EditCliWarning');
+    if(cliWarning) cliWarning.hidden = acct.realm !== 'cn';
     var tasksRow = document.getElementById('a2EditTasksRow');
     var tasksBox = document.getElementById('a2EditTasksEnabled');
     if(tasksRow) tasksRow.hidden = !!acct.apiKey;
@@ -41126,6 +41822,9 @@ function quickMatches(items, query){
 <!--wb-panel:selftest.js-->
 <!--wb-panel:go-policies.js-->
 <!--wb-panel:kernel.js-->
+</script>
+<script>
+<!--wb-panel:ink.js-->
 </script>
 </body>
 </html>

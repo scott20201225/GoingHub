@@ -182,6 +182,12 @@ wb_realm_fallback.py
 wb_proxy.py
 wb_quota_scan.py
 wb_raccoon.py
+wb_raccoon_claim_agent.py
+wb_raccoon_claim_api.py
+wb_raccoon_claim_browser.py
+wb_raccoon_claim_live.py
+wb_raccoon_claim_service.py
+wb_raccoon_claim_worker.py
 wb_redact.py
 wb_rescue.py
 wb_scheduler.py
@@ -228,6 +234,8 @@ wb_webgateway/providers/local_http.py
 wb_webgateway/providers/workbuddy.py
 
 web/go-policies.js
+web/ink.css
+web/ink.js
 web/kernel.css
 web/kernel.html
 web/kernel.js

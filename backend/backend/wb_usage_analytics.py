@@ -2,9 +2,11 @@
 
 import copy
 from datetime import date, timedelta
+import json
 import math
 import threading
 import time
+import wb_ledger
 import wb_stats_alias
 import wb_time
 import wb_usage_io
@@ -362,6 +364,44 @@ def _advance_model_credit_buckets(state, inputs, log_key, since, until, recent=F
         bucket[key] = old_tokens + tokens, old_credits + credits, count + cnt
         state["max_at"] = max(state["max_at"], at)
 
+    ledger = wb_ledger.store(app.USAGE_LOG)
+    if (ledger is not None and not recent and state["offset"] == 0
+            and since is not None and until is not None):
+        try:
+            with ledger.connect() as cx:
+                meta = wb_ledger._meta(cx)
+                end_offset = meta["offset"]
+                end_key = (end_offset, wb_ledger.APP, meta["generation"])
+                tail_n = app._TAIL_SIGNATURE
+                chunks = []
+                remaining = tail_n
+                if end_offset > 0:
+                    for (raw_tail,) in cx.execute(
+                            "SELECT raw FROM events WHERE id>0 AND id<=? ORDER BY id DESC",
+                            (end_offset,)):
+                        if not isinstance(raw_tail, (bytes, bytearray)):
+                            break
+                        part = bytes(raw_tail)[-remaining:]
+                        chunks.append(part)
+                        remaining -= len(part)
+                        if remaining <= 0:
+                            break
+                tail = b"".join(reversed(chunks))
+                for raw, in cx.execute(
+                        "SELECT raw FROM events INDEXED BY event_time "
+                        "WHERE at BETWEEN ? AND ? ORDER BY id", (since, until)):
+                    try:
+                        row = json.loads(raw)
+                    except Exception:
+                        continue
+                    if isinstance(row, dict):
+                        fold(row)
+        except BaseException:
+            state.clear()
+            raise
+        state.update(offset=end_offset, tail=tail, key=end_key,
+                     since=since, pruned_loaded=True)
+        return buckets
     offset, error = app._scan_usage_from(
         state["offset"], fold,
         skip_raw=lambda raw: app._line_outside_window_bytes(raw, since, until),

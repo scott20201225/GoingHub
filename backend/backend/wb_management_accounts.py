@@ -162,13 +162,15 @@ def account_credits_detail(app, handler, payload):
     if refresh or not account.credits or not account.credits.get("packages"):
         res = account.fetch_credits()
         if not res.get("ok"):
+            revoked = bool(getattr(account, "refresh_revocation_confirmed", False))
             return handler._json_panel(200, {
                 "ok": False,
                 "uid": account.uid,
                 "nickname": account.nickname,
                 "realm": account.realm,
                 "credits": account.credits,
-                "error": res.get("error", "获取积分明细失败")
+                "refreshRevocationConfirmed": revoked,
+                "error": "上游已吊销此会话，请重新授权。" if revoked else res.get("error", "获取积分明细失败")
             })
 
     return handler._json_panel(200, {
@@ -442,6 +444,9 @@ def accounts_refresh(app, payload):
     import wb_workers
 
     def refresh(account):
+        revoked = {"uid": account.uid, "ok": False, "error": "上游已吊销此会话，请重新授权。"}
+        if getattr(account, "refresh_revocation_confirmed", False):
+            return revoked
         if os.environ.get("WB_GO_PARENT") == "1":
             if getattr(account, "is_api_key", False):
                 return {"uid": account.uid, "ok": False, "error": "静态 API Key 无需刷新凭证"}
@@ -454,6 +459,8 @@ def accounts_refresh(app, payload):
                 except (OSError, http.client.HTTPException, ValueError, RecursionError):
                     ok, err = False, "Go 网关刷新请求失败，凭证仍会到期自动刷新"
                 account.sync_managed_credential()
+                if getattr(account, "refresh_revocation_confirmed", False):
+                    return revoked
                 return {"uid": account.uid, "ok": ok, "error": err}
             account.sync_managed_credential()
             return {"uid": account.uid, "ok": False, "error": "Go 自主模式下凭证由 Go 内核自动托管刷新"}
@@ -465,6 +472,7 @@ def accounts_refresh(app, payload):
         upstream_sent = False
         for account in work_targets:
             will_call = (not getattr(account, "is_api_key", False)
+                         and not getattr(account, "refresh_revocation_confirmed", False)
                          and getattr(account, "refresh_token", True) not in ("", None))
             if not uid and will_call and upstream_sent:
                 delay = wb_settings.sample_checkin_delay(app.ACCOUNTS_DIR)

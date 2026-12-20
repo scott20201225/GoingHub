@@ -70,6 +70,9 @@ type deepPolicy struct {
 	FreeModelsByRealm map[string][]string `json:"free_models_by_realm,omitempty"`
 }
 type deepEngine struct {
+	restricted      sync.Map // uid -> realm; empty while the initial ledger write is pending
+	restrictionWake chan struct{}
+
 	renewMu      sync.Mutex
 	renewAfter   map[string]int64
 	resident     bool
@@ -79,6 +82,7 @@ type deepEngine struct {
 	videos                deepVideoStore
 	store                 *ledger.Store
 	pool                  *dispatch.Pool
+	rescue                *contentRescueMemory
 	policy                atomic.Pointer[deepPolicy]
 	blocked               atomic.Bool
 	active                atomic.Int64
@@ -96,7 +100,11 @@ func openDeep(file, epoch string) (*deepEngine, error) {
 	if info, statErr := os.Stat(file); statErr == nil && info.IsDir() {
 		legacyDir = file
 	}
-	d := &deepEngine{store: db, pool: dispatch.New(), legacyLimitEventsPath: filepath.Join(legacyDir, "limit-events.jsonl")}
+	d := &deepEngine{store: db, pool: dispatch.New(), rescue: newContentRescueMemory(rescueDefaultTTL, rescueDefaultMaxEntries), legacyLimitEventsPath: filepath.Join(legacyDir, "limit-events.jsonl")}
+	if err := d.restoreRestrictions(); err != nil {
+		db.Close()
+		return nil, errors.New("cannot restore account restrictions")
+	}
 	if err := d.migrateLegacyLimitEvents(); err != nil {
 		db.Close()
 		return nil, errors.New("cannot migrate legacy gateway quota events")
@@ -118,6 +126,13 @@ func openDeep(file, epoch string) (*deepEngine, error) {
 	d.lastCooldown = states["pool"]
 	d.persistCooldown()
 	return d, nil
+}
+
+func (d *deepEngine) rescueCache() *contentRescueMemory {
+	if d == nil {
+		return nil
+	}
+	return d.rescue
 }
 
 type upstreamCapEvent struct {
@@ -813,6 +828,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			} else if !chat && (a.Realm == "codearts" || a.Realm == "raccoon") {
 				continue
 			}
+			if _, held := d.restricted.Load(a.UID); held {
+				continue
+			}
 			cfg.Accounts = append(cfg.Accounts, a)
 		}
 		if p.local != nil {
@@ -902,6 +920,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	var final []byte
 	var contentType string
 	var errKind string
+	var accountRestricted bool
 	var redact *redactSession
 	if chat && p.Redact.Enabled {
 		redact = newRedactSession(p.Redact)
@@ -1126,9 +1145,56 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			return sw.FlushError()
 		}
+		baseUpstreamBody := plan.Upstream.Body
+		rescueAllowed := chat && !provider && !p.ReplacePrompt
+		rescueKeyVal := ""
+		rescueStage := 0
+		rescueFromCache := false
+		ensureRescueKey := func() string {
+			if rescueKeyVal == "" {
+				rescueModel := plan.Model
+				if rescueModel == "" {
+					rescueModel = model
+				}
+				rescueKeyVal = rescueKeyFromBody(a.Realm, rescueModel, "passthrough", baseUpstreamBody)
+			}
+			return rescueKeyVal
+		}
+		if rescueAllowed && !d.rescueCache().isEmpty() {
+			if cached := d.rescueCache().get(ensureRescueKey(), time.Now()); cached > 0 {
+				if staged, stageErr := applyRescueStageJSON(baseUpstreamBody, cached); stageErr == nil {
+					plan.Upstream.Body = staged
+					rescueStage = cached
+					rescueFromCache = true
+				}
+			}
+		}
 		out := g.attempt(r.Context(), plan, emitFrame)
 		attempted = out.kind != "invalid_plan"
 		usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+		for rescueAllowed && out.kind == "http_error" && (status == 400 || status == 403) && out.channelRejected && !workBuddyRestriction(a.Realm, out) && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {
+			if rescueFromCache {
+				d.rescueCache().invalidate(ensureRescueKey())
+				rescueFromCache = false
+				rescueStage = 0
+				plan.Upstream.Body = baseUpstreamBody
+			} else if rescueStage < rescueMaxStage {
+				rescueStage++
+				staged, stageErr := applyRescueStageJSON(baseUpstreamBody, rescueStage)
+				if stageErr != nil {
+					break
+				}
+				plan.Upstream.Body = staged
+			} else {
+				break
+			}
+			out = g.attempt(r.Context(), plan, emitFrame)
+			attempted = out.kind != "invalid_plan"
+			usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+		}
+		if rescueAllowed && out.kind == "" && rescueStage > 0 && !rescueFromCache {
+			d.rescueCache().remember(ensureRescueKey(), rescueStage, time.Now())
+		}
 		if chat && out.kind == "http_error" && status == 400 && out.errCode == 11133 && !paramInvalidRetried && written.status == 0 && len(usage) == 0 {
 			paramInvalidRetried = true
 			if paramInvalidRetryWait > 0 {
@@ -1148,11 +1214,16 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		if out.kind == "" {
 			break
 		}
-		// Account-level anti-abuse signal (403 / code 11140): stop using this
-		// account for 12h and never fail over immediately on the same device.
+		// End this request on 11140. Only the managed panel can persist
+		// the account flag and let an operator clear it later.
 		if out.kind == "http_error" && status == 403 && out.errCode == 11140 {
-			d.pool.CooldownAccount(a.UID, 12*time.Hour)
-			d.persistCooldown()
+			if g.panel != nil && goOption("DISABLE_ON_11140", false) && workBuddyRestriction(a.Realm, out) {
+				d.restrictAccount(a.UID, a.Realm)
+				accountRestricted = true
+			} else {
+				d.pool.CooldownAccount(a.UID, 12*time.Hour)
+				d.persistCooldown()
+			}
 			errKind = out.kind
 			outcome = "failed"
 			break
@@ -1237,7 +1308,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		failureMessage = "upstream rejected request (HTTP 400)"
 		row["message"] = failureMessage
 	}
-	if blocked && outcome == "failed" {
+	if accountRestricted && outcome == "failed" {
+		failureMessage = "WorkBuddy account restricted (HTTP 403, code 11140). Account disabled. Do not retry."
+		row["message"] = failureMessage
+		row["error_code"] = "11140"
+	} else if blocked && outcome == "failed" {
 		failureMessage = errContentBlocked.Error()
 		row["message"] = failureMessage
 		row["error_code"] = "81011"

@@ -219,6 +219,7 @@ DEFAULTS = {
     "include_upstream_hidden": True,
     "images_enabled": True,
     "credits_auto_claim": True,
+    "daily_claim_browser": False,
     "callback_base": "",
     "client_dirs": [],
     "soft_cooldown_seconds": SOFT_COOLDOWN,
@@ -537,6 +538,7 @@ def _normalize_config(raw, accounts_dir):
         "include_upstream_hidden": raw.get("include_upstream_hidden", True) is not False,
         "images_enabled": raw.get("images_enabled", True) is not False,
         "credits_auto_claim": raw.get("credits_auto_claim", True) is not False,
+        "daily_claim_browser": raw.get("daily_claim_browser", False) is True,
         "callback_base": str(raw.get("callback_base") or "").strip()[:300],
         "client_dirs": _clean_dirs(raw.get("client_dirs")),
         "soft_cooldown_seconds": _positive_float(

@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS logs (
 );
 CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);
 CREATE INDEX IF NOT EXISTS idx_logs_tag   ON logs(tag);
+CREATE INDEX IF NOT EXISTS idx_logs_ts    ON logs(ts);
+CREATE INDEX IF NOT EXISTS idx_logs_tag_lower ON logs(LOWER(tag), id);
 """
 
 _COLUMNS = ("id", "ts", "time", "level", "tag", "msg")
@@ -283,6 +285,8 @@ class LogStore:
         # rows in a sidecar that the cap never shrinks).
         conn.execute("PRAGMA journal_mode=DELETE")
         conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        conn.execute("PRAGMA cache_size=-4000")
         conn.executescript(_SCHEMA)
         conn.commit()
         return conn
@@ -342,30 +346,56 @@ class LogStore:
                     break
                 batch.append(nxt)
             dirty = False
+            pending_appends = []
+
+            def flush_appends():
+                nonlocal dirty
+                if not pending_appends:
+                    return
+                rows_to_write = list(pending_appends)
+                pending_appends.clear()
+                sql_ins = (
+                    "INSERT OR REPLACE INTO logs"
+                    " (id, ts, time, level, tag, msg)"
+                    " VALUES (?, ?, ?, ?, ?, ?)"
+                )
+                try:
+                    conn.executemany(sql_ins, rows_to_write)
+                    written = rows_to_write
+                except Exception:
+                    written = []
+                    for row in rows_to_write:
+                        try:
+                            conn.execute(sql_ins, row)
+                            written.append(row)
+                        except Exception:
+                            pass
+                if written:
+                    max_seen = max(row[0] for row in written)
+                    with self._lock:
+                        if self._cached_max_id is None or max_seen > self._cached_max_id:
+                            self._cached_max_id = max_seen
+                    dirty = True
+
             for kind, payload, fut in batch:
                 try:
                     if kind == "append":
-                        conn.execute(
-                            "INSERT OR REPLACE INTO logs"
-                            " (id, ts, time, level, tag, msg)"
-                            " VALUES (?, ?, ?, ?, ?, ?)", payload)
-                        # Appends queued before the initial MAX(id) read could
-                        # not update the cache while its value was unknown.
-                        with self._lock:
-                            if self._cached_max_id is None or payload[0] > self._cached_max_id:
-                                self._cached_max_id = payload[0]
-                        dirty = True
+                        pending_appends.append(payload)
                     elif kind == "query":
+                        flush_appends()
                         self._finish(fut, self._query(conn, **payload))
                     elif kind == "stats":
+                        flush_appends()
                         self._finish(fut, self._stats(conn))
                     elif kind == "clear":
+                        pending_appends.clear()
                         conn.execute("DELETE FROM logs")
                         dirty = True
                         self._finish(fut, True)
                 except Exception as exc:
                     if fut is not None:
                         self._finish(fut, None, exc)
+            flush_appends()
             if dirty:
                 conn.commit()
                 self._maybe_trim(conn)

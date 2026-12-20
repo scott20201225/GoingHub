@@ -509,6 +509,22 @@ def _grant_status(pkg, now):
     return app.GRANT_STATUS_ACTIVE if pkg.get("in_usage") else app.GRANT_STATUS_AVAILABLE
 
 
+_GRANT_ACTIONS_CACHE = {"key": None, "index": None}
+_GRANT_ACTIONS_LOCK = threading.Lock()
+_ORIG_ACTIVITY_LOAD = wb_activity.load
+
+
+def _grant_actions_stat_key(path):
+    st = wb_ledger.stat(path)
+    return (
+        path,
+        st.st_mtime_ns,
+        st.st_size,
+        st.st_ino,
+        getattr(st, "st_dev", 0),
+    )
+
+
 def _grant_actions():
     """uid -> [{at, ts, task, ok}]（按时间升序），只含签到与每日活跃的真实尝试。
 
@@ -516,6 +532,19 @@ def _grant_actions():
     （别的写入方、手工编辑、被塞进来的凭证）不会跟着载荷出去；任何读取失败都
     退化成「没有关联动作」，绝不让一次查询挂掉。
     """
+    cache_key = None
+    use_cache = wb_activity.load is _ORIG_ACTIVITY_LOAD
+    if use_cache:
+        try:
+            path = wb_activity.history_path()
+            # wb_ledger.stat() handles both ledger.sqlite3 extra table and JSONL file.
+            cache_key = _grant_actions_stat_key(path)
+            with _GRANT_ACTIONS_LOCK:
+                if (_GRANT_ACTIONS_CACHE["key"] == cache_key
+                        and _GRANT_ACTIONS_CACHE["index"] is not None):
+                    return {uid: list(items) for uid, items in _GRANT_ACTIONS_CACHE["index"].items()}
+        except Exception:
+            cache_key = None
     index = {}
     try:
         rows = wb_activity.load()
@@ -533,6 +562,17 @@ def _grant_actions():
             {"at": at, "ts": row["ts"], "task": task, "ok": bool(row["ok"])})
     for items in index.values():
         items.sort(key=lambda item: item["at"])
+    if cache_key is not None and wb_activity.load is _ORIG_ACTIVITY_LOAD:
+        try:
+            after_key = _grant_actions_stat_key(cache_key[0])
+        except Exception:
+            after_key = None
+        if after_key == cache_key:
+            with _GRANT_ACTIONS_LOCK:
+                _GRANT_ACTIONS_CACHE["key"] = cache_key
+                _GRANT_ACTIONS_CACHE["index"] = {
+                    uid: tuple(items) for uid, items in index.items()
+                }
     return index
 
 

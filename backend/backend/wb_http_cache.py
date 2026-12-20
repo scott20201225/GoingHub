@@ -19,7 +19,8 @@ def initialize(runtime):
     app._DASHBOARD_GZIP_LOCK = threading.Lock()
     # 首页压缩体按身份表示的校验符缓存：文件 / 面板语言 / 默认出口不变时，
     # 那份 1.6MB 的 HTML 只在第一次被 gzip 客户端请求时压一次。
-    app._DASHBOARD_GZIP_CACHE = {}
+    app._DASHBOARD_GZIP_CACHE = OrderedDict()
+    app._DASHBOARD_GZIP_MAX = 8
     app._JSON_GZIP_MIN_BYTES = 2048
     app._JSON_ETAG_BYTES_LOCK = threading.Lock()
     app._JSON_ETAG_BYTES_CACHE = OrderedDict()
@@ -79,13 +80,18 @@ def _dashboard_gzip_cached(etag):
     if not etag:
         return None
     with app._DASHBOARD_GZIP_LOCK:
-        return app._DASHBOARD_GZIP_CACHE.get(etag)
+        cached = app._DASHBOARD_GZIP_CACHE.get(etag)
+        if cached is not None and isinstance(app._DASHBOARD_GZIP_CACHE, OrderedDict):
+            app._DASHBOARD_GZIP_CACHE.move_to_end(etag)
+        return cached
 
 
 def _dashboard_gzip(etag, body):
     """把首页压成 gzip 字节；压缩失败返回 None，调用方退回未压缩。"""
     with app._DASHBOARD_GZIP_LOCK:
         cached = app._DASHBOARD_GZIP_CACHE.get(etag)
+        if cached is not None and isinstance(app._DASHBOARD_GZIP_CACHE, OrderedDict):
+            app._DASHBOARD_GZIP_CACHE.move_to_end(etag)
     if cached is not None:
         return cached
     try:
@@ -98,10 +104,16 @@ def _dashboard_gzip(etag, body):
         packed = buffer.getvalue()
     except Exception:
         return None
+    max_entries = getattr(app, "_DASHBOARD_GZIP_MAX", 8)
     with app._DASHBOARD_GZIP_LOCK:
-        if len(app._DASHBOARD_GZIP_CACHE) >= 4:
-            app._DASHBOARD_GZIP_CACHE.clear()
         app._DASHBOARD_GZIP_CACHE[etag] = packed
+        if isinstance(app._DASHBOARD_GZIP_CACHE, OrderedDict):
+            app._DASHBOARD_GZIP_CACHE.move_to_end(etag)
+            while len(app._DASHBOARD_GZIP_CACHE) > max_entries:
+                app._DASHBOARD_GZIP_CACHE.popitem(last=False)
+        elif len(app._DASHBOARD_GZIP_CACHE) > max_entries:
+            app._DASHBOARD_GZIP_CACHE.clear()
+            app._DASHBOARD_GZIP_CACHE[etag] = packed
     return packed
 
 

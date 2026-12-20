@@ -101,3 +101,6 @@ docker-compose.override.yml
 !/data/*/README.txt
 /gateway/wb-portable
 /gateway/wb-portable.exe
+
+# local runtime artifacts
+var/raccoon-claim/

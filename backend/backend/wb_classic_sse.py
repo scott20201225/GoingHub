@@ -165,17 +165,19 @@ class SSEHeartbeat:
             self._last_write_at = time.monotonic()
 
     def _run(self):
-        tick = min(0.1, self._interval / 4.0)
-        while not self._stop.wait(tick):
+        wait_for = self._interval
+        while not self._stop.wait(wait_for):
             with self._lock:
                 if self._closed:
                     return
                 idle = time.monotonic() - self._last_write_at
                 if idle < self._interval:
+                    wait_for = max(0.05, self._interval - idle)
                     continue
                 try:
                     self._write(b": keepalive\n\n")
                     self._last_write_at = time.monotonic()
+                    wait_for = self._interval
                 except Exception:
                     self._closed = True
                     return

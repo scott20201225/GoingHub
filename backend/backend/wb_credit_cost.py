@@ -44,8 +44,9 @@ def _recent(db, journal, realm, model):
             # The primary ledger has an index on model. Bound raw decoding
             # even for a model with nothing but paid non-chat events.
             for raw, in cx.execute(
-                    "SELECT raw FROM events WHERE id>0 AND n=1 AND model=? AND realm=? "
-                    "AND outcome='completed' AND credit>0 ORDER BY id DESC LIMIT 512",
+                    "SELECT raw FROM events "
+                    "WHERE id>0 AND n=1 AND model=? AND +realm=? "
+                    "AND +outcome='completed' AND +credit>0 ORDER BY id DESC LIMIT 512",
                     (model, realm)):
                 yield raw
         return

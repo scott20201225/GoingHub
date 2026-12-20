@@ -51,7 +51,7 @@ class UsageBoard:
                     "core": None, "matrix": None, "revision": None,
                     "preview": None, "preview_revision": None,
                     "matrix_revision": None, "updated_at": None, "checked": 0,
-                    "matrix_at": 0, "pending": False, "running": False,
+                    "matrix_at": 0, "matrix_stamp": None, "pending": False, "running": False,
                     "error": False, "force": False,
                 }
             self.entries.move_to_end(key)
@@ -120,8 +120,13 @@ class UsageBoard:
                     except Exception as exc:
                         self.report_error(exc)
                 day = time.strftime("%Y-%m-%d")
+                # Only "all" has no time-moving window or elapsed-time previous delta.
+                static_range = isinstance(key, tuple) and bool(key) and key[0] == "all"
+                matrix_dirty = (not static_range or stamp != item.get("matrix_stamp")
+                                or day != item.get("day"))
                 matrix = (item["matrix"] is None or item["force"]
-                          or day != item.get("day") or now - item["matrix_at"] >= 30)
+                          or day != item.get("day")
+                          or (matrix_dirty and now - item["matrix_at"] >= 30))
                 if (item["core"] is None or item["force"] or matrix
                         or stamp != item.get("stamp")):
                     def publish(value):
@@ -147,7 +152,7 @@ class UsageBoard:
                             if performance != item["matrix"]:
                                 self.version += 1
                                 item.update(matrix=performance, matrix_revision=str(self.version))
-                            item.update(matrix_at=now, day=day)
+                            item.update(matrix_at=now, matrix_stamp=stamp, day=day)
                         item.update(stamp=stamp, updated_at=time.time())
                 with self.condition:
                     item["error"] = False

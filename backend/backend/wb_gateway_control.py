@@ -9,7 +9,7 @@ import threading
 import time
 
 
-GATEWAY_VERSION = "2.8.1"
+GATEWAY_VERSION = "2.8.3"
 PROTOCOL_MAJOR = 1
 PROTOCOL_MINOR = 0
 _BUCKETS = ("delegate", "native", "rejected")
@@ -289,6 +289,23 @@ class GatewayControl:
             return handler._error(409, "epoch mismatch", "conflict")
         if path == "/_internal/gateway/ready":
             return self._ready(payload, handler)
+        if path == "/_internal/gateway/restrict-account" and self.managed_panel:
+            uid, realm = payload.get("uid"), payload.get("realm")
+            if (not isinstance(uid, str) or not uid or realm not in ("cn", "intl")
+                    or payload.get("status") != 403 or payload.get("code") != 11140):
+                return handler._error(400, "invalid restriction", "invalid_request_error")
+            pool = self.proxy.POOL
+            account = pool.get(uid) if pool is not None else None
+            if account is None or account.uid != uid or account.realm != realm:
+                return handler._error(404, "account unavailable", "invalid_request_error")
+            try:
+                account.note_restricted(detail="WorkBuddy HTTP 403 / 11140")
+                account.save(pool.dir)
+            except Exception as exc:
+                self.proxy.log("account restriction save failed (%s)" % type(exc).__name__, level="ERROR")
+                return handler._error(503, "restriction save failed", "server_error")
+            self.proxy.log("WorkBuddy 403 / 11140: account %s disabled" % uid[:8], tag="accounts")
+            return handler._json(200, {"ok": True})
         if path == "/_internal/gateway/prepare":
             with self._lock:
                 available = self.ready_event.is_set() and not self.draining

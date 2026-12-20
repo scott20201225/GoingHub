@@ -408,8 +408,9 @@ func (r idleReader) Read(b []byte) (int, error) {
 }
 
 type attemptResult struct {
-	safeRetry bool
-	errCode   int64
+	safeRetry       bool
+	channelRejected bool
+	errCode         int64
 	nativeResult
 	status int
 	kind   string
@@ -614,6 +615,9 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			}
 			if len(detail) <= 16384 && (strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") || bytes.HasPrefix(bytes.TrimSpace(detail), []byte("{"))) {
 				code = upstreamFailureCode(detail)
+			}
+			if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusForbidden {
+				out.channelRejected = isChannelRejection(res.StatusCode, detail)
 			}
 			if code == 6004 && res.StatusCode == http.StatusTooManyRequests && g.deep != nil {
 				if reset, ok := upstreamCapReset(detail); ok {

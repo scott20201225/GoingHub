@@ -382,7 +382,7 @@ class SettingsCorrupt(RuntimeError):
     pass
 
 
-_load_cache = {"key": None, "value": {}}
+_load_cache = {"key": None, "value": {}, "derived": {}}
 _load_errors = {}
 
 
@@ -471,8 +471,30 @@ def load(accounts_dir):
             _load_errors.pop(path, None)
         else:
             _record_corrupt_load(path, key, err_msg)
-        _load_cache.update({"key": key, "value": data})
+        _load_cache.update({"key": key, "value": data, "derived": {}})
     return dict(data)
+
+
+_ORIG_LOAD = load
+
+
+def _cached_derived(accounts_dir, name, compute):
+    """Compute and memoize a read-only derived view tied to settings.json stat key."""
+    if load is not _ORIG_LOAD:
+        return compute(load(accounts_dir))
+    path = settings_path(accounts_dir)
+    key = _stat_key(path)
+    with _lock:
+        if _load_cache["key"] == key:
+            derived = _load_cache.get("derived")
+            if derived is not None and name in derived:
+                return derived[name]
+    data = load(accounts_dir)
+    value = compute(data)
+    with _lock:
+        if _load_cache["key"] == key:
+            _load_cache.setdefault("derived", {})[name] = value
+    return value
 
 
 def save(accounts_dir, data):
@@ -498,6 +520,7 @@ def save(accounts_dir, data):
         # 写完主动失效：不依赖文件系统 mtime 的精度（FAT 只有 2s），保证同尺寸
         # 改写的下一个 load() 一定重新读盘。
         _load_cache["key"] = None
+        _load_cache["derived"] = {}
         _load_errors.pop(path, None)
         return path
 
@@ -832,6 +855,56 @@ def _unique_key_id(candidate, used):
             return alt
 
 
+def _api_keys_cached(accounts_dir, include_deleted=False):
+    def _compute(data):
+        stored = data.get("api_keys")
+        if isinstance(stored, list):
+            out = []
+            seen = set()
+            seen_ids = set()
+            for raw in stored:
+                entry = _clean_key_entry(raw)
+                if entry is None:
+                    continue
+                if entry["key"]:
+                    if entry["key"] in seen:
+                        continue
+                    seen.add(entry["key"])
+                entry["id"] = _unique_key_id(entry["id"], seen_ids)
+                seen_ids.add(entry["id"])
+                out.append(entry)
+            return tuple(out)
+        if data.get("api_key_set"):
+            legacy = str(data.get("api_key") or "").strip()
+            if legacy:
+                return ({
+                    "id": "legacy",
+                    "name": "默认（跟随面板切换）",
+                    "key": legacy,
+                    "realm": "",
+                    "models": [],
+                    "enabled": True,
+                    "created_at": "",
+                    "deleted_at": "",
+                },)
+        return ()
+
+    all_keys = _cached_derived(accounts_dir, "api_keys_all", _compute)
+    if include_deleted:
+        return all_keys
+    return tuple(e for e in all_keys if not e.get("deleted_at"))
+
+
+def _copy_key_entry(entry):
+    """Copy a cached key dict including mutable list fields (models/accounts)."""
+    out = dict(entry)
+    if isinstance(out.get("models"), list):
+        out["models"] = list(out["models"])
+    if isinstance(out.get("accounts"), list):
+        out["accounts"] = list(out["accounts"])
+    return out
+
+
 def api_keys(accounts_dir, include_deleted=False):
     """Every configured key, newest shape first.
 
@@ -846,43 +919,7 @@ def api_keys(accounts_dir, include_deleted=False):
     with include_deleted) because the usage log names a key by id, and an id
     with no name is not a table anyone can read.
     """
-    data = load(accounts_dir)
-    stored = data.get("api_keys")
-    if isinstance(stored, list):
-        out = []
-        seen = set()
-        seen_ids = set()
-        for raw in stored:
-            entry = _clean_key_entry(raw)
-            if entry is None:
-                continue
-            # Deduplicate on the secret, and only when there is one: every
-            # deleted entry has an empty key, and those are distinct rows.
-            if entry["key"]:
-                if entry["key"] in seen:
-                    continue
-                seen.add(entry["key"])
-            entry["id"] = _unique_key_id(entry["id"], seen_ids)
-            seen_ids.add(entry["id"])
-            out.append(entry)
-        if not include_deleted:
-            out = [e for e in out if not e.get("deleted_at")]
-        return out
-
-    if data.get("api_key_set"):
-        legacy = str(data.get("api_key") or "").strip()
-        if legacy:
-            return [{
-                "id": "legacy",
-                "name": "默认（跟随面板切换）",
-                "key": legacy,
-                "realm": "",
-                "models": [],
-                "enabled": True,
-                "created_at": "",
-                "deleted_at": "",
-            }]
-    return []
+    return [_copy_key_entry(e) for e in _api_keys_cached(accounts_dir, include_deleted=include_deleted)]
 
 
 def _retired_key_entry(old):
@@ -986,12 +1023,12 @@ def match_api_key(accounts_dir, supplied, extra_keys=()):
     supplied = (supplied or "").strip()
     if not supplied:
         return None
-    for entry in api_keys(accounts_dir):
+    for entry in _api_keys_cached(accounts_dir):
         # A deleted entry is already stored with enabled=False; the explicit
         # check keeps a hand-edited settings file from reviving one.
         if entry["enabled"] and not entry.get("deleted_at") \
                 and hmac.compare_digest(supplied, entry["key"]):
-            out = dict(entry)
+            out = _copy_key_entry(entry)
             out["source"] = "panel"
             return out
     for candidate in extra_keys:
@@ -5012,30 +5049,33 @@ def parse_ip_blacklist(entries):
 
 def ip_blacklist(accounts_dir):
     """Return canonical persisted inbound IP/CIDR blacklist (fail-safe [] on corrupt data)."""
-    raw = load(accounts_dir).get(IP_BLACKLIST_KEY)
-    if not isinstance(raw, list):
-        return []
-    out = []
-    seen = set()
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        text = item.strip()
-        if not text:
-            continue
-        try:
-            if "/" in text:
-                canonical = str(ipaddress.ip_network(text, strict=False))
-            else:
-                canonical = str(ipaddress.ip_address(text))
-        except ValueError:
-            continue
-        if canonical not in seen:
-            seen.add(canonical)
-            out.append(canonical)
-        if len(out) >= MAX_IP_BLACKLIST_ENTRIES:
-            break
-    return out
+    def _compute(data):
+        raw = data.get(IP_BLACKLIST_KEY)
+        if not isinstance(raw, list):
+            return ()
+        out = []
+        seen = set()
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            text = item.strip()
+            if not text:
+                continue
+            try:
+                if "/" in text:
+                    canonical = str(ipaddress.ip_network(text, strict=False))
+                else:
+                    canonical = str(ipaddress.ip_address(text))
+            except ValueError:
+                continue
+            if canonical not in seen:
+                seen.add(canonical)
+                out.append(canonical)
+            if len(out) >= MAX_IP_BLACKLIST_ENTRIES:
+                break
+        return tuple(out)
+
+    return list(_cached_derived(accounts_dir, "ip_blacklist", _compute))
 
 
 def set_ip_blacklist(accounts_dir, entries):

@@ -1,0 +1,1456 @@
+/* Default layout aliases map directly onto the active Light/Dark + style theme. */
+html[data-ui="next"][data-ink] {
+  --ink: var(--fg); --muted: var(--dim); --hair: var(--line); --soft: var(--panel2);
+  --paper: var(--panel); --invert: var(--on-accent); --rim: var(--line-hover);
+  --hover: var(--panel3); --rail: var(--panel); --sub: var(--dim); --fade: var(--dim-light);
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", Arial, sans-serif;
+  --mono: "SFMono-Regular", Consolas, monospace; --inset: clamp(24px, 3vw, 58px);
+}
+/* Monochrome palette. Applied instantaneously when data-ink-mono is toggled on. */
+html[data-ui="next"][data-theme-style="mono"] {
+  --ink: #161616; --muted: #656565; --hair: #e5e5e5; --soft: #f6f6f6; --paper: #fff; --invert: #fff;
+  --rim: #d5d5d5; --hover: #ededed; --rail: #fafafa; --sub: #484848; --fade: #757575;
+  --bg: var(--paper); --panel: var(--paper); --panel2: var(--soft);
+  --panel3: var(--hover); --accent: var(--ink);
+  --accent-hover: var(--sub); --accent-soft: var(--soft);
+  --accent-selected-bg: var(--hover); --on-accent: var(--invert);
+  --dim: var(--muted); --dim-light: var(--fade); --fg: var(--ink);
+  --line: var(--hair); --line-hover: var(--rim); --warn: var(--sub);
+  --bad: var(--ink); --accent2: var(--ink); --think: var(--sub);
+  --think-soft: var(--soft); --accent2-soft: var(--soft);
+  --bad-soft: var(--hover); --warn-soft: var(--soft);
+  --bad-selected-bg: var(--hover); --green: var(--ink);
+  --gold: var(--muted); --red: var(--ink); --blue: var(--ink);
+  --toast-bad-bg: var(--paper); --toast-warn-bg: var(--paper);
+  --header-bg: var(--paper); --overlay-mask: rgba(0, 0, 0, 0.4);
+  --radius-card: 12px; --radius-control: 7px; --radius-pill: 6px;
+  --shadow: none; --shadow-sm: none;
+  --shadow-md: 0 10px 40px #0001, 0 2px 8px #0001; --serif: var(--sans);
+  --chart-bar: var(--ink); --chart-line: var(--muted);
+  --chart-axis: var(--rim); --chart-text: var(--muted);
+  --chart-bar-soft: var(--hover); --summary-row-bg: var(--soft);
+  --terminal-bg: #151515; --terminal-head: #202020;
+  --terminal-border: #383838; --terminal-fg: #eee; --terminal-dim: #aaa;
+  --terminal-error: #fff; --terminal-warn: #ddd; --terminal-ok: #aaa;
+  --hm0: var(--soft); --hm1: #ccc; --hm2: #999; --hm3: #666;
+  --hm4: var(--ink); --danger-bg: var(--soft); --danger-border: var(--rim);
+}
+html[data-ui="next"][data-theme-style="mono"][data-theme="dark"] {
+  --ink: #f2f2f2; --muted: #aaa; --hair: #333; --soft: #202020; --paper: #131313; --invert: #101010;
+  --rim: #464646; --hover: #303030; --rail: #171717; --sub: #d0d0d0; --fade: #aaa;
+  --hm1: #454545; --hm2: #777; --hm3: #bbb;
+}
+html[data-ui="next"][data-ink] :is(body, button, input, select, textarea) {
+  font-family: var(--sans); font-variant-numeric: tabular-nums; accent-color: var(--accent);
+}
+html[data-ui="next"][data-theme-style="mono"] :is(body, button, input, select, textarea) {
+  accent-color: var(--ink);
+}
+html[data-ui="next"][data-ink] body {
+  font-size: 14px; line-height: 1.55; text-rendering: optimizeLegibility; background-color: var(--bg);
+}
+html[data-ui="next"][data-theme-style="mono"] body {
+  background-color: var(--paper);
+}
+html[data-ui="next"][data-ink] :is(code, kbd, pre) { font-family: var(--mono); }
+html[data-ui="next"][data-ink] :where(input, textarea)::placeholder { color: var(--fade); }
+html[data-ui="next"][data-ink] :is(button, input, select, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--accent) !important; outline-offset: 3px;
+}
+html[data-ui="next"][data-theme-style="mono"] :is(button, input, select, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--ink) !important; outline-offset: 3px;
+}
+html[data-ui="next"][data-ink] body :is(button, .btn, select, input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, .cs-trigger) {
+  box-shadow: none; border-radius: 7px; font-size: 13px;
+}
+html[data-ui="next"][data-ink] body :where(button, .btn) {
+  font-weight: 550; transition: background-color 0.13s, border-color 0.13s, color 0.13s;
+}
+html[data-ui="next"][data-ink] body button:not(:disabled):active { transform: none; }
+html[data-ui="next"][data-ink] body button:is(.sec, .mini.sec),
+html[data-ui="next"][data-ink] body .cs-trigger {
+  box-shadow: none; border-color: var(--rim); border-radius: 7px; color: var(--ink);
+  background: var(--paper);
+}
+html[data-ui="next"][data-ink] body button.sec:hover:not(:disabled) {
+  background: var(--soft); border-color: var(--fade);
+}
+html[data-ui="next"][data-ink] body button:disabled { cursor: not-allowed; }
+html[data-ui="next"][data-ink] body :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, select, .cs-trigger):focus {
+  box-shadow: 0 0 0 2px var(--hover) !important; border-color: var(--accent) !important;
+  outline: none !important;
+}
+html[data-ui="next"][data-theme-style="mono"] body :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, select, .cs-trigger):focus {
+  border-color: var(--ink) !important;
+}
+html[data-ui="next"][data-ink] .main-page :is(section, .panel, .card, .table-wrap, .tw-panel) { box-shadow: none; }
+html[data-ui="next"][data-ink] :is(dialog, .modal) {
+  border-radius: 14px; border-color: var(--hair); box-shadow: var(--shadow-md);
+}
+html[data-ui="next"][data-ink] :is(th, td) { border-color: var(--hair); }
+html[data-ui="next"][data-ink] thead th { color: var(--muted); background: var(--soft); font-weight: 550; }
+html[data-ui="next"][data-theme-style="mono"] :is(.badge, .tag, .pill, .cool-pill, [class^="realm-badge-"]) {
+  border-radius: 5px; color: var(--sub); background: var(--soft); border-color: var(--hair);
+  box-shadow: none; font-weight: 500;
+}
+html[data-ui="next"][data-theme-style="mono"] :is(.badge.bad, .badge.warn, .cool-pill) { border: 1px dashed var(--muted); }
+html[data-ui="next"][data-ink] :is(.dot, .next-status-dot) { box-shadow: none; }
+html[data-ui="next"][data-ink] :is(.cs-menu, .theme-dropdown, .next-realm-menu, #headerRealmMenu) {
+  box-shadow: var(--shadow-md) !important; border-radius: 10px !important;
+}
+html[data-ui="next"][data-theme-style="mono"] :is(.toast, .notice, .toast.ok, .toast.bad, .toast.warn) {
+  border-color: var(--hair) !important; color: var(--ink) !important;
+  box-shadow: var(--shadow-md) !important; background: var(--paper) !important;
+}
+html[data-ui="next"][data-theme-style="mono"] :is(.toast.bad, .toast.warn) { border-left: 3px solid var(--ink) !important; }
+html[data-ui="next"][data-theme-style="mono"] :is(.chart-box, #pulse canvas, .chart-container, .heatmap, .trend-chart) {
+  filter: grayscale(100%);
+}
+
+/* The usage page defines a second palette on its own wrapper. */
+html[data-ui="next"][data-theme-style="mono"] #pageAnalytics {
+  --bg: inherit; --panel: inherit; --panel2: inherit; --panel3: inherit; --fg: inherit;
+  --fg2: var(--sub); --dim: inherit; --dim2: var(--muted); --accent: inherit; --accent-2: var(--sub);
+  --accent-soft: inherit; --line: inherit; --line2: var(--rim); --green: inherit;
+  --green-soft: var(--soft); --blue: inherit; --red: inherit; --gold: inherit; --chart-bar: inherit;
+  --chart-bar-soft: inherit; --chart-line: inherit; --hm0: inherit; --hm1: inherit; --hm2: inherit;
+  --hm3: inherit; --hm4: inherit; --sans: inherit; --serif: inherit; --shadow: inherit;
+  --shadow-lg: var(--shadow-md);
+}
+
+/* Sign-in */
+html[data-ui="next"][data-ink] body #panelGate {
+  position: fixed; inset: 0; z-index: 99999; align-items: stretch; overflow: auto;
+  background: var(--paper) !important; color: var(--ink); padding: 0;
+}
+html[data-ui="next"][data-ink] body #panelGate > div {
+  position: relative; flex: 1 1 50%; min-width: 0; border: none !important; border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html[data-ui="next"][data-ink] body:has(#panelGate:not([style*="none"])) { overflow: hidden; }
+html[data-ui="next"][data-ink] #panelGate .ink-art {
+  isolation: isolate; background: #0c0c0c; color: white; overflow: hidden;
+  --inset: clamp(30px, 3.6vw, 74px);
+}
+html[data-ui="next"][data-ink] #inkWave {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1;
+}
+html[data-ui="next"][data-ink] .ink-wordmark {
+  position: absolute; left: var(--inset); display: flex; align-items: center;
+}
+html[data-ui="next"][data-ink] .ink-wordmark {
+  top: var(--inset); gap: 12px; line-height: 1; font: 600 21px/1 Arial, sans-serif;
+  letter-spacing: -.95px;
+}
+html[data-ui="next"][data-ink] .ink-wordmark b { font-weight: 650; }
+html[data-ui="next"][data-ink] .ink-wordmark span { font-weight: 400; color: #c4c4c4; margin-left: -7px; }
+html[data-ui="next"][data-ink] .wbMark { width: 35px; height: 26px; display: block; }
+
+
+html[data-ui="next"][data-ink] .ink-form {
+  display: grid; place-items: center; min-height: min-content; padding: 56px 40px;
+}
+html[data-ui="next"][data-ink] .ink-fields { width: min(100%, 364px); margin: 0 auto 20px; }
+html[data-ui="next"][data-ink] #panelGate .ink-fields h1 {
+  font-size: 30px; font-weight: 650; line-height: 1.35; letter-spacing: -.04em; margin: 0 0 36px;
+}
+html[data-ui="next"][data-ink] .ink-label { font-size: 14px; font-weight: 550; display: block; margin-bottom: 9px; }
+html[data-ui="next"][data-ink] .ink-secret { position: relative; width: 100%; }
+html[data-ui="next"][data-ink] body #panelGate #panelPwdInput {
+  width: 100%; height: 48px; line-height: 1.5; font-size: 15px; border-radius: 8px;
+  border: 1px solid var(--rim) !important; background: var(--paper); color: var(--ink);
+  padding: 0 45px 0 14px; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #panelPwdInput::-ms-reveal { display: none; }
+html[data-ui="next"][data-ink] body #panelGate #panelPwdInput:focus {
+  border-color: var(--ink) !important; box-shadow: 0 0 0 3px var(--soft) !important; outline: 0;
+}
+html[data-ui="next"][data-ink] body #panelGate #inkReveal {
+  display: grid; place-items: center; position: absolute; right: 4px; top: 4px; width: 40px;
+  height: 40px; color: var(--muted); background: transparent; border: none; padding: 0; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #inkReveal[aria-pressed=false] .ink-hide { display: none; }
+html[data-ui="next"][data-ink] body #panelGate #inkReveal:hover { color: var(--ink); }
+html[data-ui="next"][data-ink] .ink-check {
+  display: flex; align-items: center; width: fit-content; gap: 9px; margin: 18px 0 0; font-size: 14px;
+  cursor: pointer;
+}
+html[data-ui="next"][data-ink] #panelRemember { width: 15px; height: 15px; margin: 0; accent-color: var(--ink); }
+html[data-ui="next"][data-ink] body #panelGate #inkEnter {
+  background: var(--ink); color: var(--invert); width: 100%; font-size: 15px; height: 47px; border: 0;
+  border-radius: 8px; font-weight: 550; display: flex; align-items: center; justify-content: center;
+  gap: 11px; box-shadow: none; transition: opacity 0.15s;
+}
+html[data-ui="next"][data-ink] body #panelGate #inkEnter:hover { opacity: 0.84; }
+html[data-ui="next"][data-ink] #panelLoginMsg:not(:empty),
+html[data-ui="next"][data-ink] #panelDefaultHint,
+html[data-ui="next"][data-ink] #panelCryptoWarning {
+  font-size: 13px; margin: 14px 0; line-height: 1.6; color: var(--ink); background: var(--soft);
+  border-left: 2px solid var(--ink); padding: 8px 12px;
+}
+html[data-ui="next"][data-ink] #panelGate #panelLoginMsg {
+  min-height: 35px; margin: 0; display: flex; align-items: center; font-size: 13px; color: var(--ink);
+  padding: 0; background: none; border: 0;
+}
+html[data-ui="next"][data-ink] #panelGate #panelLoginMsg:not(:empty)::before {
+  content: "!"; display: inline-grid; place-content: center; width: 15px; height: 15px;
+  border-radius: 50%; background: var(--ink); color: var(--invert); font-size: 11px; font-weight: bold;
+  margin-right: 7px;
+}
+
+/* Desktop frame */
+html[data-ui="next"][data-ink] #nextSidebar {
+  background: var(--rail) !important; border-right: 1px solid var(--hair); padding: 0 14px 12px;
+  box-shadow: none; gap: 0;
+}
+html[data-ui="next"][data-ink] #nextSidebar .next-brand {
+  height: 70px; flex: none; padding: 0 10px; gap: 9px; align-items: center;
+}
+html[data-ui="next"][data-ink] #nextSidebar .next-brand-mark {
+  width: 29px; height: 25px; color: var(--ink); background: none;
+  box-shadow: none; border: 0; line-height: 1;
+}
+html[data-ui="next"][data-ink] #nextSidebar .wbMark { width: 100%; height: 100%; }
+html[data-ui="next"][data-ink]:not(.small-rail) #nextSidebar .next-brand-text {
+  display: flex; align-items: baseline; gap: 4px; flex-flow: row nowrap;
+}
+html[data-ui="next"][data-ink] #nextSidebar .next-brand-text :is(b, span) {
+  font: 700 17px/1 var(--sans); letter-spacing: -.72px; color: var(--ink); text-transform: none;
+}
+html[data-ui="next"][data-ink] #nextSidebar .next-brand-text span { font-weight: 500; color: var(--muted); }
+html[data-ui="next"][data-ink] #nextSidebar #quickOpen {
+  background: var(--paper); padding: 0 10px; box-shadow: none; height: 36px;
+  border: 1px solid var(--hair); border-radius: 7px; margin: 0 0 15px; gap: 8px; flex: none;
+}
+html[data-ui="next"][data-ink] #nextSidebar #quickOpen:hover { border-color: var(--rim); }
+html[data-ui="next"][data-ink] #quickOpen kbd {
+  background: none; border: 0; padding: 0; font: 11px var(--sans); color: var(--muted);
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextNav {
+  margin: 0; padding: 0; gap: 4px; scrollbar-width: thin; overflow-y: auto; scrollbar-gutter: auto;
+  scrollbar-color: var(--rim) transparent; overscroll-behavior: contain;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-group { border: 0; padding: 0 0 8px; gap: 3px; }
+html[data-ui="next"][data-ink] #nextSidebar .next-nav-group-label {
+  color: var(--fade); padding: 8px 11px 4px; font-size: 11px; font-weight: 500; letter-spacing: 0.04em;
+  line-height: 1.5;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav { gap: 2px; }
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-item {
+  min-height: 37px; height: 37px; gap: 11px; padding: 0 11px; font-size: 14px; font-weight: 500;
+  color: var(--sub); background: none; box-shadow: none; border: 0; border-radius: 7px;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-item svg {
+  opacity: 1; width: 17px; height: 17px; color: inherit; stroke-width: 1.65;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-item:hover { background: var(--hover); }
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-item.active {
+  color: var(--invert) !important; background: var(--ink) !important; font-weight: 580;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-item.active * { color: inherit; }
+html[data-ui="next"][data-ink] #nextSidebar .next-sidebar-foot { margin-top: 6px; padding: 9px 0 0; }
+html[data-ui="next"][data-ink] #nextSidebar :is(.next-side-status, .next-side-link) {
+  height: 31px; padding: 0 11px; color: var(--muted); font-size: 12px; gap: 10px; align-items: center;
+  border-radius: 6px;
+}
+html[data-ui="next"][data-ink] #nextSidebar .next-side-link:hover { background: var(--hover); color: var(--ink); }
+html[data-ui="next"][data-ink] #nextSidebar .next-side-status { padding-top: 0; color: var(--sub); margin: 4px 0 0; }
+html[data-ui="next"][data-ink] .next-side-status .next-status-dot {
+  margin: 0 3px; width: 7px; height: 7px; border: 1px solid var(--muted); background: none;
+}
+html[data-ui="next"][data-ink] .next-side-status.ready .next-status-dot {
+  background: var(--ink); border-color: var(--ink);
+}
+
+/* Top bar */
+html[data-ui="next"][data-ink] #nextTopbar {
+  height: 60px; min-height: 60px; background: var(--paper);
+  border-bottom: 1px solid var(--hair); padding: 0 var(--inset); box-shadow: none; backdrop-filter: none;
+  flex-basis: 60px;
+}
+html[data-ui="next"][data-ink] #nextTopbar .next-topbar-left { gap: 12px; }
+html[data-ui="next"][data-ink] #nextTopbar #nextPageDesc { display: none; }
+html[data-ui="next"][data-ink] #nextTopbar #nextPageTitle {
+  font-size: 14px; line-height: 1.5; font-weight: 550; letter-spacing: 0;
+}
+html[data-ui="next"][data-ink] #nextTopbar #nextPageTitle[data-ink-console]::before {
+  content: attr(data-ink-console) "　/　"; font-weight: 400; color: var(--muted);
+}
+html[data-ui="next"][data-ink] #nextTopbar :is(#railToggle, #nextMenuBtn, #themeToggleBtn, #langToggleBtn) {
+  border: 0; border-radius: 6px; background: none; color: var(--muted); box-shadow: none;
+}
+html[data-ui="next"][data-ink] #nextTopbar :is(#railToggle, #nextMenuBtn) { margin-left: -7px; }
+html[data-ui="next"][data-ink] #nextTopbar :is(#railToggle, #nextMenuBtn, #themeToggleBtn, #langToggleBtn):hover {
+  background: var(--soft); color: var(--ink);
+}
+html[data-ui="next"][data-ink] #nextTopbar :is(.header-right, #nextTopbarActions) { gap: 7px; }
+html[data-ui="next"][data-ink] body :is(#nextRealmToggle, #headerRealmToggle) {
+  min-height: 32px; border: 0 !important; padding: 0 9px !important; background: transparent !important;
+  color: var(--ink) !important; font-size: 12px !important; border-radius: 6px !important;
+  gap: 7px !important; box-shadow: none !important;
+}
+html[data-ui="next"][data-ink] body :is(#nextRealmToggle, #headerRealmToggle):hover {
+  background: var(--hover) !important;
+}
+html[data-ui="next"][data-ink] #nextRealmToggle .next-status-dot { display: none; }
+html[data-ui="next"][data-ink] #nextTopbar #nextRealmToggle[data-ink-view]::before {
+  content: attr(data-ink-view); color: var(--muted); font-weight: 400;
+}
+html[data-ui="next"][data-ink] #nextTopbar #headerRealmPill {
+  margin-right: 4px; padding-right: 10px; border-right: 1px solid var(--hair);
+}
+html[data-ui="next"][data-ink] #nextContent .console-shell > main,
+html[data-ui="next"][data-ink] #nextContent > main {
+  max-width: 1560px; width: 100%; margin: 0 auto; padding: 30px var(--inset) 18px;
+}
+html[data-ui="next"][data-ink] #nextContent footer { padding: 24px 0; color: var(--fade); }
+
+/* Overview header and key metrics */
+html[data-ui="next"][data-ink] body .ink-head {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 0 0 26px;
+}
+html[data-ui="next"][data-ink] body .ink-head h1,
+html[data-ui="next"][data-ink] #accountsHeader .tw-page-title {
+  font: 650 25px/1.45 var(--sans); letter-spacing: -.6px; margin: 0; padding: 0; color: var(--ink);
+  border: none;
+}
+html[data-ui="next"][data-ink] .ink-head #nextRealmToggle {
+  border: 1px solid var(--hair) !important; min-height: 30px; height: 30px; color: var(--sub) !important;
+}
+html[data-ui="next"][data-ink] .ink-actions {
+  display: flex; align-items: center; justify-content: flex-end; gap: 9px; margin-left: auto;
+}
+html[data-ui="next"][data-ink] body #nextContent button.ink-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--paper);
+  border-radius: 7px; color: var(--ink); font: 500 13px/1.35 var(--sans); padding: 0 13px;
+  min-height: 35px; border: 1px solid var(--rim); box-shadow: 0 1px 2px #00000006; white-space: nowrap;
+}
+html[data-ui="next"][data-ink] #nextContent button.ink-btn:is(:hover, [aria-expanded=true], .ink-filtered) {
+  background: var(--soft); border-color: var(--fade);
+}
+html[data-ui="next"][data-ink] #nextContent button.ink-btn.ink-black {
+  background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+}
+html[data-ui="next"][data-ink] #nextContent button.ink-btn.ink-black:hover {
+  background: var(--accent-hover); border-color: var(--accent-hover);
+}
+html[data-ui="next"][data-theme-style="mono"] #nextContent button.ink-btn.ink-black {
+  background: var(--ink); color: var(--invert); border-color: var(--ink);
+}
+html[data-ui="next"][data-theme-style="mono"] #nextContent button.ink-btn.ink-black:hover {
+  background: var(--sub); border-color: var(--sub);
+}
+html[data-ui="next"][data-ink] #nextContent button.ink-btn svg { flex: none; }
+html[data-ui="next"][data-ink] #pageOverview .ink-head ~ .realm-cards-grid:not(.ink-show),
+html[data-ui="next"][data-ink] #recentRequestsSection:has(.ink-actions) :is(.recent-filterbar, .ink-options):not(.ink-show) {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] #pageOverview .realm-cards-grid { gap: 12px; margin: 0 0 26px; }
+html[data-ui="next"][data-ink] #pageOverview .realm-card {
+  box-shadow: none; border-radius: 10px; padding: 15px; min-height: 0;
+}
+html[data-ui="next"][data-ink] #pageOverview .realm-card .tw-active-realm { font-size: 16px; }
+html[data-ui="next"][data-ink] #pageOverview .gw-summary {
+  padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0; margin: 0;
+  overflow: visible;
+}
+html[data-ui="next"][data-ink] #pageOverview #cards {
+  display: grid; align-items: stretch;
+  grid-template-columns: repeat(auto-fit, minmax(min(21%, 220px), 1fr)); padding: 0; margin: 0 0 29px;
+  gap: 0; border: 0;
+}
+html[data-ui="next"][data-ink] #pageOverview #cards .card {
+  background: none; border-radius: 0; box-shadow: none; border: 0; padding: 1px clamp(14px, 2.2vw, 42px);
+  min-width: 0; margin: 0; text-align: left;
+}
+html[data-ui="next"][data-ink] #pageOverview #cards .card + .card { border-left: 1px solid var(--hair); }
+html[data-ui="next"][data-ink] #pageOverview #cards .card:first-child { padding-left: 0; }
+html[data-ui="next"][data-ink] #pageOverview #cards .card:last-child { padding-right: 0; }
+html[data-ui="next"][data-ink] #pageOverview #cards .k {
+  font: 500 13px/1.45 var(--sans); color: var(--muted); letter-spacing: 0; margin: 0 0 9px;
+}
+html[data-ui="next"][data-ink] #pageOverview #cards .v {
+  font: 600 clamp(23px, 2.05vw, 32px)/1.25 var(--sans); font-variant-numeric: tabular-nums;
+  color: var(--ink); letter-spacing: -.7px; margin: 0; overflow-wrap: anywhere;
+}
+html[data-ui="next"][data-ink] #pageOverview #cards .v > span:not(:first-child) {
+  font: 400 13px/1.4 var(--sans) !important; letter-spacing: 0; color: var(--muted) !important;
+}
+
+/* Trends and status */
+html[data-ui="next"][data-ink] #pageOverview #pulse:not(.console-view-hidden) {
+  display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr); gap: 18px;
+  margin: 0 0 20px;
+}
+html[data-ui="next"][data-ink] #pageOverview :is(#pulse section, #recentRequestsSection) {
+  border-radius: 12px; border: 1px solid var(--hair); background: var(--paper); padding: 20px 22px;
+  margin: 0; box-shadow: 0 1px 2px #00000004;
+}
+html[data-ui="next"][data-ink] #pageOverview #pulse :is(.pulse-head, .live-title),
+html[data-ui="next"][data-ink] #recentRequestsSection > .tw-section-head {
+  display: flex; align-items: center; justify-content: space-between; min-height: 0; height: auto;
+  padding: 0; margin: 0; border: 0; background: none;
+}
+html[data-ui="next"][data-ink] #pageOverview #pulse h2,
+html[data-ui="next"][data-ink] #recentRequestsSection .tw-section-title,
+html[data-ui="next"][data-ink] #pageAccounts section > h2 {
+  display: flex; gap: 8px; align-items: center; font: 620 16px/1.5 var(--sans); letter-spacing: -.25px;
+  color: var(--ink); margin: 0; padding: 0; border: 0;
+}
+html[data-ui="next"][data-ink] #pulse .pulse-series { display: flex; flex-direction: column; gap: 0; }
+html[data-ui="next"][data-ink] #pulse #pulseRange,
+html[data-ui="next"][data-ink] #recentRequestsSection .tw-segment {
+  display: flex; gap: 1px; background: var(--soft); padding: 3px; border: 0; border-radius: 7px;
+}
+html[data-ui="next"][data-ink] #pulse #pulseRange button,
+html[data-ui="next"][data-ink] #recentRequestsSection .range-btn {
+  font-size: 12px; font-weight: 500; min-height: 26px; height: 26px; border: 0; background: transparent;
+  padding: 2px 11px; box-shadow: none; border-radius: 5px; color: var(--muted);
+}
+html[data-ui="next"][data-ink] #pulse #pulseRange button:is(.active, [aria-pressed=true]),
+html[data-ui="next"][data-ink] #recentRequestsSection .range-btn.active {
+  color: var(--ink) !important; background: var(--paper) !important;
+  box-shadow: 0 1px 4px #0001, 0 0 0 1px #0001; font-weight: 600;
+}
+html[data-ui="next"][data-ink] #pulse #pulseRange button:hover,
+html[data-ui="next"][data-ink] #recentRequestsSection .range-btn:hover {
+  color: var(--ink);
+}
+html[data-ui="next"][data-ink] #pulseMetrics {
+  display: flex; gap: clamp(18px, 3vw, 48px); margin: 13px 0 11px; border-bottom: 1px solid var(--hair);
+}
+html[data-ui="next"][data-ink] #pulseMetrics button {
+  display: flex; align-items: center; gap: 9px; padding: 9px 0 11px; font-size: 13px; font-weight: 450;
+  color: var(--muted); border: 0; box-shadow: none; background: none; border-radius: 0;
+  position: relative;
+}
+html[data-ui="next"][data-ink] #pulseMetrics button[aria-pressed=true],
+html[data-ui="next"][data-ink] #pulseMetrics button:hover {
+  color: var(--ink);
+}
+html[data-ui="next"][data-ink] #pulseMetrics button[aria-pressed=true]::after {
+  content: ''; background: var(--ink); height: 2px; position: absolute; bottom: -1px; left: 0; right: 0;
+}
+html[data-ui="next"][data-ink] #pulseMetrics button b { color: inherit; font: 600 13px/1.3 var(--sans); margin: 0; }
+html[data-ui="next"][data-ink] #pulse #pulsePlot {
+  flex: 1 0 130px; margin: 0; gap: 6px;
+  background: linear-gradient(to top, var(--hair) 1px, transparent 1px) left bottom/100% 25% repeat-y;
+  position: relative; font-size: 13px;
+  --pic: url("data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 5v22h26M8 20l6-7 6 3 7-9'/%3E%3C/svg%3E");
+}
+html[data-ui="next"][data-ink] #pulse #pulsePlot > span:not(.pulse-bar) {
+  background: var(--paper); padding: 4px 16px; color: var(--muted); display: flex;
+  flex-direction: column; gap: 8px; align-items: center;
+}
+html[data-ui="next"][data-ink] #pulse #pulsePlot > span:not(.pulse-bar)::before,
+html[data-ui="next"][data-ink] .ink-blank::before,
+html[data-ui="next"][data-ink] #workbuddyAccountsSection.ink-empty #accounts > div::before {
+  content: ''; width: 30px; height: 30px; background: var(--fade); display: block;
+  mask: var(--pic) center/contain no-repeat;
+}
+html[data-ui="next"][data-ink] #pulsePlot .pulse-bar { border-radius: 4px 4px 0 0; justify-content: center; }
+html[data-ui="next"][data-ink] #pulsePlot .pulse-bar i {
+  max-width: 56px; border-radius: 3px 3px 0 0; background: var(--ink); opacity: 0.86;
+}
+html[data-ui="next"][data-ink] #pulsePlot .pulse-bar:is(:focus, :hover) i { opacity: 1; }
+html[data-ui="next"][data-ink] #pulse #pulseAxis { margin-top: 9px; color: var(--muted); font-size: 11px; }
+html[data-ui="next"][data-ink] #pulse .pulse-caption { font-size: 11px; margin: 9px 0 0; color: var(--fade); }
+html[data-ui="next"][data-ink] #pulse .ink-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 8px; min-width: 0;
+  width: 100%; height: auto; max-width: none; flex: 1 0 auto; min-height: 138px; align-content: center;
+}
+html[data-ui="next"][data-ink] #pulse #liveStrip .live-title { grid-column: 1/-1; }
+html[data-ui="next"][data-ink] #liveStrip .live-title h2::before,
+html[data-ui="next"][data-ink] #liveStrip .live-title small::before {
+  display: none;
+}
+html[data-ui="next"][data-ink] #pulse #liveStrip .live-title small {
+  display: inline; color: var(--muted); font-size: 12px;
+}
+html[data-ui="next"][data-ink] #pulse #liveStrip .live-stat {
+  flex-direction: column; align-items: flex-start; gap: 5px; border: 0; padding: 0; min-width: 0;
+}
+html[data-ui="next"][data-ink] #pulse #liveStrip .live-stat span {
+  font-size: 12px; line-height: 1.5; white-space: nowrap;
+}
+html[data-ui="next"][data-ink] #pulse #liveStrip .live-stat b {
+  font: 600 21px/1.2 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.5px;
+  overflow-wrap: anywhere; white-space: normal; max-width: 100%;
+}
+html[data-ui="next"][data-ink] #pageOverview #pulseHealth:not([hidden]) {
+  display: block; flex: auto; padding-bottom: 14px;
+}
+html[data-ui="next"][data-ink] #pulseHealth .pulse-head button {
+  display: flex; align-items: center; gap: 5px; border: 0; padding: 0; background: transparent;
+  color: var(--muted); font-size: 12px; font-weight: 450; min-height: 26px;
+}
+html[data-ui="next"][data-ink] #pulseHealth .pulse-head button:hover { color: var(--ink); }
+html[data-ui="next"][data-ink] #pulseHealth .pulse-track { height: 5px; background: var(--hover); margin: 16px 0 11px; }
+html[data-ui="next"][data-ink] #pulseHealth .pulse-count {
+  padding: 7px 0; line-height: 1.45; border: 0; color: var(--sub);
+}
+html[data-ui="next"][data-ink] #pulseHealth .pulse-count b { color: var(--ink); font-weight: 550; }
+html[data-ui="next"][data-ink] #pulseHealth .pulse-count span::before {
+  width: 7px; height: 7px; background: var(--ink); margin: 0 10px 1px 1px;
+}
+html[data-ui="next"][data-ink] #pulseHealth .pulse-count:nth-last-child(2) span::before {
+  transform: rotate(45deg); border-radius: 1px; background: var(--fade);
+}
+html[data-ui="next"][data-ink] #pulseHealth .pulse-count:last-child span::before {
+  background: none; box-shadow: inset 0 0 0 1.3px var(--fade);
+}
+
+/* Request history */
+html[data-ui="next"][data-ink] #pageOverview #recentRequestsSection { margin-bottom: 16px; padding: 0 !important; }
+html[data-ui="next"][data-ink] #recentRequestsSection > .tw-section-head { padding: 16px 21px; gap: 10px; }
+html[data-ui="next"][data-ink] #recentRequestsSection .ink-actions .ink-btn {
+  font-size: 12px; padding: 0 11px; min-height: 32px;
+}
+html[data-ui="next"][data-ink] #recentRequestsSection #recentCount,
+html[data-ui="next"][data-ink] #recentRequestsSection #recentRealmTag {
+  display: none;
+}
+html[data-ui="next"][data-ink] #recentRequestsSection :is(.ink-options, .recent-filterbar) {
+  margin: 0; padding: 12px 20px; gap: 8px; background: var(--rail); border: 0;
+  border-top: 1px solid var(--hair); border-radius: 0; flex-wrap: wrap;
+}
+html[data-ui="next"][data-ink] #recentRequestsSection .ink-options { display: flex; }
+html[data-ui="next"][data-ink] #recentRequestsSection #recent {
+  margin: 0; border: 0; border-top: 1px solid var(--hair); border-radius: 0 0 12px 12px;
+}
+html[data-ui="next"][data-ink] #recentRequestsSection #recentPagination {
+  padding: 12px 20px; margin: 0; border-top: 1px solid var(--hair);
+}
+html[data-ui="next"][data-ink] #recentRequestsSection:has(.ink-blank) #recentPagination { display: none !important; }
+html[data-ui="next"][data-ink] #recentRequestsSection .ink-blank {
+  --pic: url("data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M4 17 9 6h14l5 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 17h7l2 4h6l2-4h7'/%3E%3C/svg%3E");
+  display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 31px;
+  color: var(--muted); font-size: 13px;
+}
+html[data-ui="next"][data-ink] #recentRequestsSection .ink-filtered::after {
+  content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink);
+}
+html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip .live-title {
+  position: static; grid-row: 1/2; height: auto;
+}
+html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip .live-stat { grid-row: 2/3; position: static; }
+html[data-ui="next"][data-ink] #pageOverview .gw-summary #cards .card .v {
+  font-size: clamp(23px, 2.05vw, 32px) !important; font-weight: 600 !important; line-height: 1.23;
+}
+
+html[data-ui="next"][data-ink] #nextSidebar #nextSidebarSettingsSub button.active,
+html[data-ui="next"][data-ink] #nextSidebar #nextSidebarSettingsSub button.active * {
+  background: var(--hover) !important; color: var(--ink) !important;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextSidebarSettingsSub .next-nav-sub-item {
+  font-size: 12px; padding: 6px 8px;
+}
+html[data-ui="next"][data-ink] #nextContent .ink-head #nextRealmPill { order: 0; }
+
+/* Accounts */
+html[data-ui="next"][data-ink] #pageAccounts #accountsHeader {
+  display: flex !important; align-items: center; flex-direction: row; gap: 24px; margin: 0 0 24px;
+}
+html[data-ui="next"][data-ink] #pageAccounts #accountsHeader > div:first-child { display: block !important; }
+html[data-ui="next"][data-ink] #pageAccounts #accountsHeader .tw-page-desc { display: none; }
+html[data-ui="next"][data-ink] #pageAccounts #nextAccountsRealmSwitch {
+  padding: 0; gap: 17px; border: 0; background: none; box-shadow: none; border-radius: 0;
+  flex-wrap: wrap;
+}
+html[data-ui="next"][data-ink] #pageAccounts #nextAccountsRealmSwitch button {
+  height: 34px; padding: 0 5px; min-width: 0; color: var(--muted); font-size: 14px; background: none;
+  border-radius: 0; border: 0; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #pageAccounts #nextAccountsRealmSwitch button[aria-pressed=true] {
+  background: none !important; color: var(--ink) !important;
+  box-shadow: inset 0 -2px var(--ink) !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection {
+  border: 0; border-radius: 0; padding: 0; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection > h2 {
+  padding: 0; min-height: 30px; margin: 0 0 12px;
+}
+html[data-ui="next"][data-ink] #pageAccounts #accountsToggle { font-weight: 550; color: var(--sub); font-size: 14px; }
+html[data-ui="next"][data-ink] #pageAccounts .acct-filterbar {
+  margin: 0 0 14px; background: none; box-shadow: none; padding: 0; border: 0; gap: 8px;
+}
+html[data-ui="next"][data-ink] #pageAccounts .acct-filterbar :is(.cs-trigger, button, input) { min-height: 34px; }
+html[data-ui="next"][data-ink] #pageAccounts :is(.cs-trigger, button.sec) { font-size: 13px; font-weight: 500; }
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar {
+  display: flex; padding: 0 0 18px; gap: 8px; margin: 0; border: 0; background: transparent;
+  align-items: center; flex-wrap: wrap;
+}
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar .tb-group {
+  border: 0; padding: 0; gap: 8px; background: none; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar:has(.ink-btn):not(.ink-tools) .tb-group:not(.tb-quick, .tb-pool) {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar .tb-group:not(.tb-quick, .tb-pool) { order: 6; }
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar .tb-quick { margin-left: auto; flex-wrap: wrap; }
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar.ink-tools::after {
+  content: ''; order: 5; flex: 0 0 100%; height: 0;
+}
+html[data-ui="next"][data-ink] #pageAccounts #accountToolbar button {
+  white-space: nowrap; min-height: 35px; padding: 0 12px;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts > div {
+  border-radius: 12px; padding: clamp(46px, 9vh, 100px) 24px !important; border: 1px solid var(--hair);
+  font-weight: 500;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts > div::before {
+  --pic: url("data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Ccircle cx='13' cy='10' r='5'/%3E%3Cpath d='M3 27v-2a7 7 0 0 1 7-7h6a7 7 0 0 1 7 7v2M22 5a5 5 0 0 1 0 10m3 4q4 1 4 8'/%3E%3C/svg%3E");
+  margin: 0 auto 13px;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts > div button {
+  font-size: 13px !important; padding: 9px 15px !important; background: var(--ink); color: var(--invert);
+  border: 0; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyDisabledSection {
+  border: 0; border-radius: 0; padding: 20px 0; margin-top: 28px; border-top: 1px solid var(--hair);
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyDisabledSection h2 { font-size: 15px; }
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyDisabledSection .legend { font-size: 12px; color: var(--muted); }
+html[data-ui="next"][data-ink] #pageAccounts #disabledList { font-size: 13px; color: var(--muted); }
+html[data-ui="next"][data-ink][data-theme=dark] body button:is(.primary, :not([class])):not([disabled]) {
+  background-color: var(--ink); color: var(--invert);
+}
+html[data-ui="next"][data-ink] #recentCompact[aria-pressed=true] { color: var(--invert) !important; }
+
+/* Secondary pages keep their own titles, even when a subsection is selected. */
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent:has(.next-settings-head) > .tw-page-head,
+html[data-ui="next"][data-ink] #pageSettings .next-settings-head :is(.next-settings-eyebrow, #nextSettingsDesc),
+html[data-ui="next"][data-ink] #pageSettings .next-settings-head::before,
+html[data-ui="next"][data-ink] #pageApi :is(.api-page-head p, .tw-api-kicker),
+html[data-ui="next"][data-ink] #pageTasks .tw-page-head .tw-page-desc,
+html[data-ui="next"][data-ink] #pageGateway .next-gateway-head > div:first-child p,
+html[data-ui="next"][data-ink] #pageAnalytics .pagehead #pageSub {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .next-settings-head,
+html[data-ui="next"][data-ink] #pageApi .api-page-head:not([hidden]),
+html[data-ui="next"][data-ink] #pageTasks .tw-page-head:not([hidden]),
+html[data-ui="next"][data-ink] #pageGateway .next-gateway-head > div:first-child:not([hidden]),
+html[data-ui="next"][data-ink] #pageAnalytics .pagehead .pagetitle {
+  display: block !important; padding: 0 !important; margin: 0 !important; background: none !important;
+  border: 0 !important; box-shadow: none !important;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent #nextSettingsTitle,
+html[data-ui="next"][data-ink] #pageApi .api-page-head h2,
+html[data-ui="next"][data-ink] #pageTasks .tw-page-head .tw-page-title,
+html[data-ui="next"][data-ink] #pageGateway .next-gateway-head h2,
+html[data-ui="next"][data-ink] #pageAnalytics .pagehead h1.pagetitle {
+  margin: 0; font-size: 24px !important; font-weight: 650 !important;
+  font-family: var(--sans); order: -1; line-height: 1.4 !important;
+  letter-spacing: -.025em !important; color: var(--ink);
+}
+
+/* Undecorated horizontal tabs. The original buttons retain their event handlers. */
+html[data-ui="next"][data-ink] #pageApi .page-sidebar .page-nav,
+html[data-ui="next"][data-ink] :is(#pageTasks, #pageAnalytics) .next-subtabs,
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups {
+  margin: 14px 0 0; padding: 0; gap: 22px !important; border: 0 !important;
+  border-bottom: 1px solid var(--hair) !important; border-radius: 0;
+  background: transparent; box-shadow: none; overflow-x: auto;
+  flex-wrap: nowrap; scrollbar-width: thin;
+}
+html[data-ui="next"][data-ink] #pageApi .page-sidebar .page-nav button.page-nav-item,
+html[data-ui="next"][data-ink] :is(#pageTasks, #pageAnalytics) .next-subtabs button,
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups button.next-settings-group {
+  flex: none !important; width: auto !important; min-width: 0 !important; white-space: nowrap;
+  border: 0 !important; box-shadow: none !important; border-radius: 0 !important;
+  height: auto !important; padding: 10px 1px !important; background: transparent !important;
+  color: var(--muted) !important; font-size: 13px !important; font-weight: 500 !important;
+}
+html[data-ui="next"][data-ink] #pageApi .page-sidebar .page-nav button.page-nav-item.active,
+html[data-ui="next"][data-ink] :is(#pageTasks, #pageAnalytics) .next-subtabs button:is(.active, [aria-selected=true]),
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups button.next-settings-group.active {
+  color: var(--ink) !important; font-weight: 600 !important;
+  box-shadow: inset 0 -2px 0 var(--ink) !important;
+}
+html[data-ui="next"][data-ink] :is(#pageTasks, #pageAnalytics, #pageApi, #pageSettings) :is(.next-subtabs, .page-nav, #nextSettingsGroups) button:hover {
+  color: var(--ink) !important;
+}
+
+/* Strip the extra layer of cards around individual rows and section headers. */
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent > section[data-settings-group],
+html[data-ui="next"][data-ink] #pageApi .api-pane > section.tw-api-section,
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection,
+html[data-ui="next"][data-ink] #pageTasks :is(#sectionDailyTasks, #sectionGrowthTasks, #workbuddyActivitySection) {
+  margin: 0 !important; padding: 22px 0 !important; border: 0 !important; border-radius: 0 !important;
+  background: none !important; box-shadow: none;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent > section[data-settings-group],
+html[data-ui="next"][data-ink] #pageApi .api-pane + .api-pane > section.tw-api-section,
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection {
+  border-top: 1px solid var(--hair) !important;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section[data-settings-group] h2,
+html[data-ui="next"][data-ink] #pageTasks :is(.next-section-head h2, .tw-section-title),
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection .next-models-heading,
+html[data-ui="next"][data-ink] #pageApi .api-pane .tw-api-title,
+html[data-ui="next"][data-ink] #pageAnalytics :is(.panel .phead h2, .fold > summary) {
+  color: var(--ink); font-size: 15px !important; line-height: 1.5 !important;
+  font-weight: 620 !important; letter-spacing: 0;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent :is(.next-setting-compact-desc, .tw-help, section h2 em),
+html[data-ui="next"][data-ink] #pageApi .api-pane .tw-api-copy,
+html[data-ui="next"][data-ink] #pageGateway #modelPickHint,
+html[data-ui="next"][data-ink] #pageTasks :is(.tw-help, .tw-help-tight, .next-section-head p, #schedStatusText),
+html[data-ui="next"][data-ink] #pageAnalytics :is(.phead .hint, .pagehead #usageBoardStatus) {
+  color: var(--muted) !important; font-size: 12px !important; font-weight: 400;
+  line-height: 1.7 !important; overflow-wrap: anywhere;
+}
+
+/* Settings */
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .next-settings-head {
+  margin-bottom: 18px !important;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent { gap: 0; min-width: 0; }
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups .next-settings-group-dot { display: none !important; }
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups .next-settings-group {
+  grid-template-columns: 1fr auto;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups .next-settings-group-count {
+  color: var(--muted); background: none; font-variant-numeric: tabular-nums;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .next-setting-compact-main {
+  align-items: center; gap: 20px; justify-content: space-between;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent :is(.next-setting-compact-copy, .next-setting-compact-controls) {
+  min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .next-setting-compact-copy > div {
+  line-height: 1.7; font-size: 12px; color: var(--muted);
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-field-label {
+  color: var(--ink); font-size: 12px; font-weight: 500;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row { row-gap: 12px; }
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row:has(#setPwdCurrent) {
+  margin-top: 16px; max-width: 850px;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section:not([hidden], [data-next-hidden="1"]):has(#setIpBlacklist) {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section:has(#setIpBlacklist) .tw-section-head {
+  display: contents !important;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section:has(#setIpBlacklist) .tw-form-actions {
+  order: 1;
+}
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row:has(#setIpBlacklist) {
+  width: 100%; margin: 0 !important;
+}
+
+/* API access and reference */
+
+/* initPageNav mounts the live jump links before the original page heading. */
+html[data-ui="next"][data-ink] #pageApi.page-nav-on.active {
+  display: flex !important; flex-direction: column; align-items: stretch !important; gap: 0 !important;
+}
+html[data-ui="next"][data-ink] #pageApi.page-nav-on > .page-nav-body { display: contents !important; }
+html[data-ui="next"][data-ink] #pageApi.page-nav-on > .page-sidebar {
+  padding: 0 !important; margin: 0 !important; border: none !important; width: 100%;
+  max-width: 100%; min-width: 0; background: none; box-shadow: none;
+  border-radius: 0;
+}
+html[data-ui="next"][data-ink] #pageApi .api-page-head { order: -1; }
+html[data-ui="next"][data-ink] #pageApi .page-sidebar .page-nav { width: 100%; }
+html[data-ui="next"][data-ink] #pageApi .api-pane { min-width: 0; width: 100%; margin: 0; }
+html[data-ui="next"][data-ink] #pageApi .api-pane .tw-api-title em {
+  font-style: normal; font-weight: 450; font-size: 12px; color: var(--muted);
+}
+html[data-ui="next"][data-ink] #pageApi .api-pane .tw-api-heading {
+  gap: 12px; margin-bottom: 16px !important;
+}
+html[data-ui="next"][data-ink] #pageApi :is(.key-card, #apiKeyExamples, .api-doc-detail, .api-doc-list) {
+  background: var(--paper) !important; border: 1px solid var(--hair) !important;
+  border-radius: 10px; box-shadow: none; min-width: 0;
+}
+html[data-ui="next"][data-ink] #pageApi .api-doc-layout { gap: 16px; min-width: 0; }
+html[data-ui="next"][data-ink] #pageApi .api-doc-layout .api-doc-detail {
+  padding: clamp(12px, 1.5vw, 20px); min-width: 0; overflow-wrap: anywhere;
+}
+html[data-ui="next"][data-ink] #pageApi .api-doc-list .api-doc-item {
+  text-align: left; color: var(--muted); border: 0;
+  background: transparent; box-shadow: none; white-space: normal;
+}
+html[data-ui="next"][data-ink] #pageApi .api-doc-list .api-doc-item:is(.active, :hover),
+html[data-ui="next"][data-ink] #pageApi :is(.api-doc-contract, .api-scope-chip, .api-doc-method) {
+  color: var(--ink) !important; border-color: var(--hair) !important; background: var(--soft) !important;
+}
+html[data-ui="next"][data-ink] #pageApi .api-status-dot {
+  background: var(--ink) !important; box-shadow: none !important;
+  border: 1px solid var(--ink) !important;
+}
+html[data-ui="next"][data-ink] #pageApi .api-status-dot.off {
+  background: none !important; border-color: var(--muted) !important;
+}
+html[data-ui="next"][data-ink] #pageApi :is(.api-doc-pre, .tw-api-pre) {
+  background: var(--soft) !important; color: var(--ink); max-width: 100%;
+  font-size: 12px; line-height: 1.7; border-color: var(--hair) !important;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto;
+}
+html[data-ui="next"][data-ink] #pageApi :is(.api-doc-contract, .api-doc-path, .key-card code) {
+  overflow-wrap: anywhere;
+}
+
+/* Compact segmented controls for the realm, date and metric filters. */
+html[data-ui="next"][data-ink] #pageAnalytics .pagehead .seg,
+html[data-ui="next"][data-ink] #pageAnalytics .phead #metricSeg,
+html[data-ui="next"][data-ink] #pageGateway #nextGatewayRealmSwitch {
+  padding: 3px !important; gap: 2px; border: 0 !important; background: var(--soft);
+  border-radius: 8px; box-shadow: none; max-width: 100%; overflow-x: auto;
+  scrollbar-width: thin;
+}
+html[data-ui="next"][data-ink] #pageAnalytics :is(.seg, #metricSeg) button,
+html[data-ui="next"][data-ink] #pageGateway #nextGatewayRealmSwitch button,
+html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter button {
+  padding: 5px 11px !important; min-height: 29px !important; border-radius: 6px !important;
+  background: transparent !important; color: var(--muted) !important; border: 0 !important;
+  font-size: 12px !important; font-weight: 500 !important; box-shadow: none !important;
+  white-space: nowrap; flex-shrink: 0;
+}
+html[data-ui="next"][data-ink] #pageAnalytics :is(.seg, #metricSeg) button.on,
+html[data-ui="next"][data-ink] #pageGateway #nextGatewayRealmSwitch button[aria-pressed=true],
+html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter button[aria-selected=true] {
+  color: var(--invert) !important; background: var(--ink) !important;
+}
+
+/* Usage */
+html[data-ui="next"][data-ink] #pageAnalytics .wrap .pagehead,
+html[data-ui="next"][data-ink] #pageGateway .next-page-intro.next-gateway-head {
+  background: none !important; border: 0 !important; box-shadow: none;
+  margin: 0 0 18px !important; padding: 0 !important; gap: 12px !important; align-items: center;
+  flex-wrap: wrap;
+}
+html[data-ui="next"][data-ink] #pageAnalytics .pagehead .pagetitle {
+  flex: 1 1 100%; margin-bottom: 4px;
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kpis {
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 1px !important;
+  margin: 20px 0 !important; background: var(--hair) !important; padding: 0;
+  border: 1px solid var(--hair) !important; border-radius: 10px !important; overflow: hidden;
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi {
+  background: var(--paper); padding: 16px !important; min-width: 0; border: 0 !important;
+  border-radius: 0 !important; box-shadow: none; transform: none;
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi :is(.k, .s) {
+  font-weight: 450; color: var(--muted); font-size: 12px !important;
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi .k .ic { display: none !important; }
+html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi .kdelta:has(> .delta:empty) { display: none; }
+html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi .s { margin-top: 6px !important; }
+html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi .v {
+  font-size: clamp(21px, 1.65vw, 26px) !important; font-weight: 620 !important; letter-spacing: -.035em;
+  line-height: 1.35 !important; font-variant-numeric: tabular-nums;
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kpis :is(.v, .v span, .kdelta, .delta, .tokflow, #kCost) {
+  color: var(--ink);
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kpis :is(.s span, #kCostSub) { color: var(--muted); }
+html[data-ui="next"][data-ink] #pageAnalytics :is(canvas, .ring, .hm-cell, .legend, .tokflow, .delta, .spark) {
+  filter: grayscale(1);
+}
+html[data-ui="next"][data-ink] #pageAnalytics .maingrid .panel:has(> .phead) { padding: 0; }
+html[data-ui="next"][data-ink] #pageAnalytics .panel .phead {
+  padding: 16px 18px 12px !important; min-height: 0; gap: 10px; flex-wrap: wrap;
+}
+html[data-ui="next"][data-ink] #pageAnalytics .panel .pbody { padding: 12px 18px 18px !important; }
+html[data-ui="next"][data-ink] #pageAnalytics .folds .fold > summary { padding: 16px 18px !important; }
+
+/* Model list */
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection > .tw-section-head {
+  gap: 16px; align-items: flex-start;
+}
+html[data-ui="next"][data-ink] #pageGateway .next-page-intro.next-gateway-head {
+  justify-content: space-between;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection .tw-inline-actions button {
+  font-size: 12px; min-height: 32px;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection .next-models-heading {
+  flex: 1; min-width: 0; flex-wrap: wrap; gap: 6px 10px;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection .next-models-heading :is(em, #modelsSourceLine) {
+  font-weight: 450; color: var(--muted); border: 0;
+  padding: 0 !important; background: none; font-size: 12px;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > #modelsSourceLine {
+  flex-basis: 100%; max-width: 100%; white-space: normal; height: auto;
+  padding: 0 !important; flex-wrap: wrap !important; gap: 2px 10px;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > #modelsSourceLine > :is(b, span) {
+  max-width: 100% !important; white-space: normal !important; overflow-wrap: anywhere;
+  line-height: 1.65 !important; color: var(--muted) !important;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection .model-catalog-toolbar {
+  margin: 18px 0 8px; padding: 0; background: none;
+  box-shadow: none; border: 0; gap: 8px;
+}
+html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection :is(.model-catalog-toolbar button, #modelCatalogFilter) {
+  font-size: 12px !important; min-height: 32px;
+}
+html[data-ui="next"][data-ink] #pageGateway #modelsTable .badge {
+  font-size: 11px !important; background: var(--soft) !important; color: var(--ink) !important;
+  border-color: var(--hair) !important;
+}
+
+/* Scheduled and manual tasks */
+
+/* The page navigator wraps the legacy heading after inserting the scheduler. */
+html[data-ui="next"][data-ink] #pageTasks .page-nav-body:has(> .tw-page-head) {
+  display: flex !important; flex-direction: column;
+}
+html[data-ui="next"][data-ink] #pageTasks .page-nav-body > .tw-page-head { order: -1; }
+html[data-ui="next"][data-ink] #pageTasks .tw-page-head > div[hidden]:has(> h2.tw-page-title) {
+  display: block !important;
+}
+html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter.next-subtabs {
+  border: 0 !important; padding: 3px !important; border-radius: 8px !important; width: fit-content;
+  background: var(--soft) !important;
+}
+html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter .next-filter-label { padding-inline: 8px !important; }
+html[data-ui="next"][data-ink] #pageTasks .next-scheduler-section {
+  border: 0 !important; border-radius: 12px !important; box-shadow: none;
+  margin: 18px 0 !important; padding: 18px 20px !important; background: var(--soft) !important;
+}
+html[data-ui="next"][data-ink] #pageTasks .next-scheduler-section #schedulerBar {
+  border: 0 !important; border-top: 1px solid var(--hair) !important; background: none;
+  border-radius: 0; gap: 12px !important; padding: 14px 0 0 !important;
+  margin: 14px 0 0; flex-wrap: wrap;
+}
+html[data-ui="next"][data-ink] #pageTasks :is(.next-sched-toggle, .next-filter-label, .tw-check-row, .tw-subtitle) {
+  font-size: 12px !important; color: var(--ink) !important; line-height: 1.6 !important;
+}
+html[data-ui="next"][data-ink] #pageTasks #nextTaskRealmFilter { margin: 18px 0 0 !important; gap: 6px !important; }
+html[data-ui="next"][data-ink] #pageTasks .next-intl-metrics > .card {
+  background: var(--soft) !important; border: 0 !important; box-shadow: none !important;
+}
+html[data-ui="next"][data-ink] #pageTasks .tw-section-head button,
+html[data-ui="next"][data-ink] #pageTasks .task-action-group button {
+  box-shadow: none !important;
+}
+html[data-ui="next"][data-ink] #pageTasks #schedulerBar .tw-inline-actions:has(#schedDot) {
+  display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-items: baseline !important;
+}
+html[data-ui="next"][data-ink] #pageTasks #schedulerBar #schedTimes { grid-column: 2; line-height: 1.6; }
+html[data-ui="next"][data-ink] #pageTasks #nextSchedSwitch[aria-checked=true] .next-switch-knob {
+  background: var(--invert) !important;
+}
+html[data-ui="next"][data-ink] #pageApi .api-section-head button.tw-api-button:not(.sec),
+html[data-ui="next"][data-ink] #pageTasks button.primary,
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent :is(.tw-form-row, .tw-form-actions) > button:not([class], .sec),
+html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent button.tw-button-offset:not(.sec) {
+  background: var(--ink); border-color: var(--ink);
+  color: var(--invert) !important; box-shadow: none !important;
+}
+
+/* Navigation and collapsible controls */
+html[data-ui="next"][data-ink] #nextSidebar a.next-side-link svg { fill: currentColor; }
+html[data-ui="next"][data-ink] #nextSidebar #nextSidebarSettingsSub .next-nav-sub-item .next-settings-group-dot {
+  background: var(--rim) !important; width: 5px; height: 5px;
+}
+html[data-ui="next"][data-ink] #nextSidebar #nextSidebarSettingsSub .next-nav-sub-item.active .next-settings-group-dot {
+  background: var(--ink) !important;
+}
+html[data-ui="next"][data-ink]:has(:is(#pageAccounts, #pageAnalytics, #pageGateway).active) #nextTopbar #nextRealmPill {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] #nextContent .ink-head > h1 { order: -1; flex: 0 0 auto; }
+html[data-ui="next"][data-ink] #nextContent .ink-head > .ink-actions {
+  order: 2 !important; margin-left: auto !important;
+}
+html[data-ui="next"][data-ink] #nextContent .ink-head #nextRealmPill #nextRealmMenu {
+  left: 0 !important; right: auto !important;
+}
+html[data-ui="next"][data-ink] body :is(#nextRealmMenu, #headerRealmMenu) button[aria-checked=true] {
+  color: var(--ink) !important; background: var(--hover) !important;
+}
+html[data-ui="next"][data-ink] #nextMoreSheet:not(.open) {
+  visibility: hidden !important; pointer-events: none;
+}
+
+/* Logical grouping for account search and related actions */
+html[data-ui="next"][data-ink] #workbuddyAccountsSection .ink-find {
+  display: flex; gap: 8px; align-items: center; margin: 8px 0 14px;
+}
+html[data-ui="next"][data-ink] #workbuddyAccountsSection .ink-find #accountSearchFilter {
+  height: 36px; max-width: 360px; flex: 1; min-width: 0; background: var(--rail);
+  border: 1px solid var(--rim); border-radius: 7px; padding: 0 12px;
+}
+html[data-ui="next"][data-ink] #workbuddyAccountsSection .ink-find ~ .acct-filterbar:not(.ink-show),
+html[data-ui="next"][data-ink] #workbuddyAccountsSection.ink-empty :is(.ink-find, .acct-filterbar, .tb-quick, #accountToolbar > button.ink-black),
+html[data-ui="next"][data-ink] #pageAccounts:has(#workbuddyAccountsSection.ink-empty) #workbuddyDisabledSection:not(:has(table)) {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty > h2 {
+  margin: 0 !important; padding: 0; min-height: 0 !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty > h2 #accountsToggle {
+  font-size: 13px; font-weight: 500;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accountToolbar {
+  padding: 12px 0 16px !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts > div > div:first-child {
+  font-size: 17px !important; font-weight: 600; letter-spacing: -.3px;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts > div > div:nth-child(2) {
+  max-width: 420px; margin: 0 auto 22px !important; line-height: 1.8;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts button {
+  font-size: 14px !important; font-weight: 500; height: 39px; padding-inline: 20px !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts button::before {
+  content: '＋'; margin-right: 7px;
+}
+html[data-ui="next"][data-ink] #pageAccounts .ink-acct-filter.ink-filtered::after {
+  content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink);
+}
+html[data-ui="next"][data-ink] #pageAnalytics #seriesLegend span:nth-child(2) i {
+  border: 0; border-top: 2px solid var(--muted); width: 16px !important; height: 0 !important;
+  display: inline-block; background: none !important; border-radius: 0 !important;
+}
+html[data-ui="next"][data-ink] #pageAnalytics #kTokensFlow i:nth-child(2) { opacity: 0.68; }
+html[data-ui="next"][data-ink] #pageAnalytics #kTokensFlow i:nth-child(3) { opacity: 0.45; }
+html[data-ui="next"][data-ink] #pageAnalytics #kTokensFlow i:nth-child(4) { opacity: 0.29; }
+html[data-ui="next"][data-ink] #pageAnalytics #kTokensFlow:empty { visibility: hidden; }
+html[data-ui="next"][data-ink] #pageAnalytics #seriesCanvas { --chart-line: var(--muted); }
+
+/* Media and log viewer */
+html[data-ui="next"][data-ink] #pageMedia .media-page-intro,
+html[data-ui="next"][data-ink] #pageLogs .log-view-controls > div:first-child {
+  display: block !important; margin: 0 0 18px;
+}
+html[data-ui="next"][data-ink] #pageMedia .media-page-intro .tw-page-desc,
+html[data-ui="next"][data-ink] #pageLogs #logPageHint {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] :is(#pageMedia, #pageLogs) .tw-page-title {
+  display: block !important; color: var(--ink); font: 640 24px/1.42 var(--sans) !important;
+  letter-spacing: -.6px; margin: 0;
+}
+html[data-ui="next"][data-ink] #pageLogs .log-view-controls,
+html[data-ui="next"][data-ink] #pageLogs .log-filter-controls {
+  border: 0; padding: 0 !important; margin: 0 0 16px !important; background: none;
+}
+html[data-ui="next"][data-ink] #pageLogs .log-filter-controls .range-btn {
+  font-size: 12px !important; flex: none; white-space: nowrap; min-height: 28px;
+  border-radius: 5px !important;
+}
+html[data-ui="next"][data-ink] #pageLogs #logTerminalBody,
+html[data-ui="next"][data-ink] #pageLogs .next-terminal-head {
+  filter: grayscale(1);
+}
+html[data-ui="next"][data-ink] #pageLogs div:has(> #logTerminalBody) {
+  background: var(--terminal-bg); box-shadow: none !important;
+}
+html[data-ui="next"][data-ink] #pageLogs .next-terminal-head button {
+  background: #242424 !important; border: 1px solid #555 !important; color: #eee !important;
+  border-radius: 5px; min-height: 26px !important; padding: 0 9px !important;
+}
+html[data-ui="next"][data-ink] #pageLogs .next-terminal-head button:hover { background: #454545 !important; }
+html[data-ui="next"][data-ink] #pageLogs .next-terminal-head > div:first-child > span:empty {
+  display: none !important;
+}
+html[data-ui="next"][data-ink] #pageLogs #logTerminalBody .log-lvl:is(.err, .error) {
+  font-weight: 700; text-decoration: underline;
+}
+html[data-ui="next"][data-ink] #pageLogs #logTerminalBody .log-line { border-bottom: 1px solid #212121 !important; }
+html[data-ui="next"][data-ink] #pageLogs #logTerminalBody .log-msg { color: #e2e2e2; }
+html[data-ui="next"][data-ink] #pageLogs .log-view-controls { display: block !important; }
+html[data-ui="next"][data-ink] #pageLogs .log-filter-controls #logTagBar {
+  flex-wrap: wrap !important; max-width: 100%; row-gap: 3px;
+}
+html[data-ui="next"][data-ink] #pageLogs .log-filter-controls .range-btn:not(.active) {
+  background: none !important; color: var(--muted) !important;
+}
+html[data-ui="next"][data-ink] #pageLogs .log-filter-controls .range-btn.active {
+  color: var(--invert) !important; background: var(--ink) !important;
+}
+html[data-ui="next"][data-ink] #pageLogs .next-terminal-head {
+  padding: 11px 16px !important; border-color: #333 !important;
+}
+html[data-ui="next"][data-ink] #pageLogs .next-terminal-head span:last-child {
+  margin-left: 0 !important; font-size: 12px !important;
+}
+html[data-ui="next"][data-ink] #pageLogs :is(.log-view-actions button, #logSearchInput) {
+  min-height: 31px; font-size: 12px !important;
+}
+html[data-ui="next"][data-ink] #nextSidebar:has(#nextSidebarSettingsSub:not([hidden])) #nextNav .next-nav-item {
+  min-height: 31px; height: 31px;
+}
+html[data-ui="next"][data-ink] #nextSidebar:has(#nextSidebarSettingsSub:not([hidden])) #nextNav .next-nav-group {
+  padding-bottom: 2px;
+}
+html[data-ui="next"][data-ink] #nextSidebar:has(#nextSidebarSettingsSub:not([hidden])) .next-nav-group-label {
+  padding-block: 5px 2px;
+}
+
+/* Notifications never intercept a click on controls behind them. */
+html[data-ui="next"][data-ink] #toastBox { pointer-events: none !important; }
+html[data-ui="next"][data-ink] #toastBox > div {
+  background: var(--ink) !important; border: none !important; color: var(--invert) !important;
+  pointer-events: none !important; box-shadow: 0 3px 14px #0001 !important; max-width: 100% !important;
+}
+
+
+html[data-ui="next"][data-ink] #pageLogs .log-filter-controls .range-btn:not(.active):hover {
+  background: var(--hover) !important; color: var(--ink) !important;
+}
+html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection #acctCount {
+  font: 400 13px/1.4 var(--sans); color: var(--muted);
+}
+html[data-ui="next"][data-ink] #nextContent .ink-head .ink-btn[aria-expanded=true] {
+  background: var(--soft); border-color: var(--muted);
+}
+html[data-ui="next"][data-ink] #pageAnalytics .pagehead :is(#analyticsRealmSeg, #rangeSeg) button {
+  min-width: 0;
+}
+html[data-ui="next"][data-ink] #nextContent .ink-scroll {
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--edge-l), #000 calc(100% - var(--edge-r)), transparent 100%);
+}
+html[data-ui="next"][data-ink] #pageLogs .log-view-controls .log-view-actions { row-gap: 6px !important; }
+html[data-ui="next"][data-ink] #nextContent .ink-head #nextRealmToggle :is(span, svg) { flex-shrink: 0; }
+html[data-ui="next"][data-ink] #nextSidebar .next-side-link:focus-visible { outline-offset: -2px; }
+html[data-ui="next"][data-ink] #nextContent #nextRealmPill { z-index: 5; }
+html[data-ui="next"][data-ink] #nextContent #nextRealmPill:has([aria-expanded=true]) { z-index: 50; }
+html[data-ui="next"][data-ink] #pageOverview #pulse .pulse-track i:nth-child(2) {
+  background: repeating-linear-gradient(135deg, var(--muted) 0 2px, var(--paper) 2px 3px) !important;
+}
+html[data-ui="next"][data-ink] #pageOverview #pulse .pulse-track i:nth-child(3) { background: var(--rim) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui="next"][data-ink] *,
+  html[data-ui="next"][data-ink] *::before,
+  html[data-ui="next"][data-ink] *::after {
+    transition-duration: 0s !important; animation-duration: 0.01ms !important;
+  }
+}
+
+@media (min-width: 861px) {
+  html[data-ui="next"][data-ink]:not(.small-rail) #nextSidebar { width: 216px; flex: 0 0 216px; }
+  html[data-ui="next"][data-ink].small-rail #nextSidebar { padding-inline: 10px; }
+  html[data-ui="next"][data-ink].small-rail #nextSidebar .ink-status { display: none; }
+}
+
+@media (min-width: 641px) {
+  html[data-ui="next"][data-ink] #pageGateway #modelsTable :is(thead th, tbody td) {
+    font-size: 12px !important; padding: 10px 8px !important; line-height: 1.55 !important;
+  }
+  html[data-ui="next"][data-ink] #pageGateway #modelsTable thead th { white-space: normal !important; }
+}
+
+@media (min-width: 861px) and (max-height: 810px) {
+  html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-group { padding-bottom: 3px; }
+  html[data-ui="next"][data-ink] #nextSidebar #nextNav .next-nav-item { height: 33px; min-height: 33px; }
+  html[data-ui="next"][data-ink] #nextSidebar .next-brand { height: 57px; }
+  html[data-ui="next"][data-ink] #nextSidebar #quickOpen { margin-bottom: 6px; }
+  html[data-ui="next"][data-ink] #nextSidebar .next-sidebar-foot { padding-top: 6px; }
+  html[data-ui="next"][data-ink] #nextSidebar .next-sidebar-foot :is(.next-side-status, .next-side-link) {
+    height: 28px;
+  }
+}
+
+@media (max-width: 1300px) {
+  html[data-ui="next"][data-ink] #pageAnalytics #kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+}
+
+@media (max-width: 1080px) {
+  html[data-ui="next"][data-ink] #pageOverview #pulse:not(.console-view-hidden) {
+    grid-template-columns: minmax(0, 1.6fr) minmax(246px, 1fr); gap: 14px;
+  }
+  html[data-ui="next"][data-ink] #pageOverview #pulse section { padding: 16px; }
+  html[data-ui="next"][data-ink] #pulseMetrics { gap: 16px; }
+  html[data-ui="next"][data-ink] #pageAccounts #accountToolbar .tb-quick { margin-left: 0; }
+}
+
+@media (max-width: 980px) {
+  html[data-ui="next"][data-ink] #pageOverview #pulse:not(.console-view-hidden) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-ui="next"][data-ink] #pulse .ink-stack {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+  }
+  html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip { align-content: space-between; }
+  html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip .live-stat { gap: 10px; padding-bottom: 14px; }
+}
+
+@media (max-width: 860px) {
+  html[data-ui="next"][data-ink] { --inset: 18px; }
+  html[data-ui="next"][data-ink] #nextTopbar #nextPageTitle[data-ink-console]::before { display: none; }
+  html[data-ui="next"][data-ink] #nextContent .console-shell > main,
+  html[data-ui="next"][data-ink] #nextContent > main {
+    padding: 22px var(--inset) 18px !important;
+  }
+  html[data-ui="next"][data-ink] #nextTopbar .next-topbar-left { gap: 5px; }
+  html[data-ui="next"][data-ink] #nextTopbar #nextPageTitle {
+    white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 14px;
+  }
+  html[data-ui="next"][data-ink] #nextTopbar :is(.header-right, #nextTopbarActions) { gap: 3px; }
+  html[data-ui="next"][data-ink] #nextTopbar #headerRealmPill { padding-right: 4px; }
+  html[data-ui="next"][data-ink] #pageOverview #cards .card { padding-inline: 15px; }
+  html[data-ui="next"][data-ink] #nextBottomNav {
+    border-top: 1px solid var(--hair); background: var(--paper); box-shadow: none;
+  }
+  html[data-ui="next"][data-ink] #nextBottomNav button.active {
+    color: var(--ink); font-weight: 600; background: var(--soft);
+  }
+  html[data-ui="next"][data-ink] #pageAccounts #accountsHeader { gap: 16px; align-items: center; }
+  html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection #modelCatalogFilter {
+    flex-basis: auto; height: 36px; max-height: 36px;
+  }
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups { margin: 0 0 18px; }
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .next-setting-compact-main {
+    flex-direction: column; align-items: flex-start; gap: 12px;
+  }
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .next-setting-compact-controls {
+    width: 100%; justify-content: flex-start; flex-wrap: wrap;
+  }
+  html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection > .tw-section-head,
+  html[data-ui="next"][data-ink] #pageApi .api-pane .tw-api-heading {
+    flex-wrap: wrap;
+  }
+  html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection .next-models-heading {
+    flex-basis: 100%;
+  }
+  html[data-ui="next"][data-ink] #pageApi .api-doc-layout { grid-template-columns: minmax(0, 1fr); }
+  html[data-ui="next"][data-ink] #toastBox {
+    bottom: calc(75px + env(safe-area-inset-bottom, 0px)) !important; right: 16px !important;
+    max-width: calc(100vw - 32px);
+  }
+  html[data-ui="next"][data-ink] #pageAccounts .acct-filterbar > * {
+    width: auto !important; flex: 1 1 95px; min-width: 0 !important;
+  }
+  html[data-ui="next"][data-ink] #pageAccounts .acct-filterbar .cs-trigger {
+    width: 100%; min-width: 0 !important; padding-inline: 9px;
+  }
+  html[data-ui="next"][data-ink] #pageLogs .log-filter-controls > div {
+    overflow-x: auto; flex-wrap: wrap !important; min-width: 0; max-width: 100%;
+  }
+  html[data-ui="next"][data-ink] #pageLogs .log-filter-controls .range-btn { padding: 0 8px !important; }
+}
+
+@media (max-width: 760px) {
+  html[data-ui="next"][data-ink] body #panelGate { flex-direction: column; }
+  html[data-ui="next"][data-ink] body #panelGate .ink-art { flex: 0 0 clamp(118px, 22svh, 192px); --inset: 25px; }
+  html[data-ui="next"][data-ink] .ink-wordmark { font-size: 18px; }
+
+  html[data-ui="next"][data-ink] body #panelGate .ink-form {
+    padding: clamp(30px, 4.7svh, 45px) max(26px, 6vw) 26px; display: block; flex: auto;
+  }
+  html[data-ui="next"][data-ink] #panelGate .ink-fields h1 { font-size: 25px; margin-bottom: 27px; }
+  html[data-ui="next"][data-ink] body #panelGate #panelPwdInput { font-size: 16px; }
+  html[data-ui="next"][data-ink] #panelGate .ink-form { padding-bottom: env(safe-area-inset-bottom, 16px); }
+}
+
+@media (max-width: 640px) {
+  html[data-ui="next"][data-ink] #nextTopbar {
+    height: 54px; min-height: 54px; flex-basis: 54px; padding-inline: var(--inset);
+  }
+  html[data-ui="next"][data-ink] #nextTopbar #nextRealmToggle[data-ink-view]::before {
+    display: inline; font-size: 10px;
+  }
+  html[data-ui="next"][data-ink] #nextTopbar #nextRealmToggle { background: var(--soft) !important; }
+  html[data-ui="next"][data-ink] #nextTopbar :is(#nextRealmToggle, #headerRealmToggle) {
+    padding: 0 5px !important; gap: 4px !important;
+  }
+  html[data-ui="next"][data-ink] #nextTopbar .next-page-heading { min-width: 0; }
+  html[data-ui="next"][data-ink] #nextContent .ink-head {
+    gap: 10px; margin: 0 0 21px; display: flex !important; align-items: center;
+  }
+  html[data-ui="next"][data-ink] #nextContent .ink-head h1,
+  html[data-ui="next"][data-ink] #pageAccounts #accountsHeader .tw-page-title {
+    font-size: 22px; white-space: nowrap;
+  }
+  html[data-ui="next"][data-ink] #nextContent .ink-head .ink-btn {
+    width: 37px; min-height: 37px; padding: 0; color: var(--ink);
+  }
+  html[data-ui="next"][data-ink] #nextContent .ink-head .ink-btn span { display: none; }
+  html[data-ui="next"][data-ink] #nextContent .ink-head .ink-btn svg { width: 17px; height: 17px; }
+  html[data-ui="next"][data-ink] #pageOverview #cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 19px 0; margin-bottom: 23px;
+  }
+  html[data-ui="next"][data-ink] #pageOverview #cards .card:nth-child(odd) { border: 0; padding: 0 8px 0 0; }
+  html[data-ui="next"][data-ink] #pageOverview #cards .card:nth-child(even) { padding: 0 0 0 19px; }
+  html[data-ui="next"][data-ink] #pageOverview #cards .card .k { font-size: 12px; margin-bottom: 6px; }
+  html[data-ui="next"][data-ink] #pageOverview .gw-summary #cards .card .v { font-size: 21px !important; }
+  html[data-ui="next"][data-ink] #pageOverview #cards .card .v span:not(:first-child) { font-size: 11px !important; }
+  html[data-ui="next"][data-ink] #pulse .ink-stack { display: flex; gap: 14px; }
+  html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip { min-height: 0; }
+  html[data-ui="next"][data-ink] #pageOverview #pulse #liveStrip .live-stat { gap: 6px; padding: 0; }
+  html[data-ui="next"][data-ink] #pageOverview #pulse .pulse-head { gap: 4px; }
+  html[data-ui="next"][data-ink] #pageOverview #pulse h2,
+  html[data-ui="next"][data-ink] #recentRequestsSection .tw-section-title {
+    font-size: 15px; line-height: 1.5; white-space: nowrap;
+  }
+  html[data-ui="next"][data-ink] #pulse #pulseRange button { height: 28px; padding: 0 9px; white-space: nowrap; }
+  html[data-ui="next"][data-ink] #pulse #pulseMetrics { gap: 16px; margin: 10px 0 6px; }
+  html[data-ui="next"][data-ink] #pulse #pulseMetrics button { font-size: 12px; display: block; padding: 6px 0 8px; }
+  html[data-ui="next"][data-ink] #pulse #pulseMetrics button b {
+    font-size: 12px; display: inline-block; margin-left: 5px;
+  }
+  html[data-ui="next"][data-ink] #pulse #pulsePlot { flex-basis: 124px; gap: 2px; }
+  html[data-ui="next"][data-ink] #pulse #pulsePlot > span:not(.pulse-bar)::before { width: 22px; height: 22px; }
+  html[data-ui="next"][data-ink] #recentRequestsSection > .tw-section-head { padding: 15px; }
+  html[data-ui="next"][data-ink] #recentRequestsSection .ink-actions .ink-btn { padding: 0 8px; gap: 5px; }
+  html[data-ui="next"][data-ink] #recentRequestsSection :is(.ink-options, .recent-filterbar) { padding: 12px; }
+  html[data-ui="next"][data-ink] #pageAccounts #accountsHeader { flex-wrap: wrap; gap: 10px 20px; margin-bottom: 18px; }
+  html[data-ui="next"][data-ink] #pageAccounts #nextAccountsRealmSwitch { gap: 9px; }
+  html[data-ui="next"][data-ink] #pageAccounts #nextAccountsRealmSwitch button { font-size: 13px; padding: 0 4px; }
+  html[data-ui="next"][data-ink] #pageAccounts #accountToolbar { gap: 6px; }
+  html[data-ui="next"][data-ink] #pageAccounts #accountToolbar button {
+    padding: 0 9px; font-size: 12px; min-height: 36px;
+  }
+  html[data-ui="next"][data-ink] #pageAccounts #accountToolbar .tb-quick {
+    justify-content: flex-start; gap: 6px; width: 100%; flex-wrap: wrap;
+  }
+  html[data-ui="next"][data-ink] #pageAccounts #accountToolbar .tb-quick button { padding: 0 7px; }
+  html[data-ui="next"][data-ink] #pageAccounts .acct-filterbar {
+    display: flex !important; flex-flow: row wrap; gap: 6px;
+  }
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row:has(#setPwdCurrent) .tw-button-offset {
+    margin-top: 0;
+  }
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead #usageBoardStatus {
+    flex: 1 1 auto; width: auto !important; align-self: center; text-align: right;
+  }
+  html[data-ui="next"][data-ink] #pageAnalytics #kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  html[data-ui="next"][data-ink] #pageAnalytics #kpis .kpi { padding: 12px !important; }
+  html[data-ui="next"][data-ink] #pageAnalytics .panel :is(.phead, .pbody),
+  html[data-ui="next"][data-ink] #pageTasks .next-scheduler-section {
+    padding-inline: 12px !important;
+  }
+  html[data-ui="next"][data-ink] #pageApi .page-sidebar .page-nav,
+  html[data-ui="next"][data-ink] :is(#pageTasks, #pageAnalytics) .next-subtabs,
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsGroups {
+    gap: 16px !important;
+  }
+  html[data-ui="next"][data-ink] #pageGateway #gatewayModelsSection #modelPickActions,
+  html[data-ui="next"][data-ink] #pageTasks :is(#nextTaskRealmFilter, .task-action-group) {
+    max-width: 100%; flex-wrap: wrap !important; row-gap: 8px !important;
+  }
+  html[data-ui="next"][data-ink] #pageTasks #schedulerBar #schedTimes { min-width: 0; max-width: 100%; }
+  html[data-ui="next"][data-ink] #nextContent .ink-head #nextRealmPill { margin: 0; }
+  html[data-ui="next"][data-ink] #nextContent .ink-head > .ink-actions { gap: 6px; }
+  html[data-ui="next"][data-ink] #nextContent .ink-head #nextRealmMenu { max-width: 155px; }
+  html[data-ui="next"][data-ink] #nextContent .ink-head .ink-btn.ink-black { color: var(--on-accent); }
+  html[data-ui="next"][data-theme-style="mono"] #nextContent .ink-head .ink-btn.ink-black { color: var(--invert); }
+  html[data-ui="next"][data-ink] #pageAccounts #workbuddyAccountsSection.ink-empty #accounts > div > div:nth-child(2) {
+    max-width: 235px;
+  }
+  html[data-ui="next"][data-ink] #pageOverview #pulseMetrics { justify-content: space-between; gap: 7px; }
+  html[data-ui="next"][data-ink] #pageOverview #pulseMetrics button { white-space: nowrap; }
+  html[data-ui="next"][data-ink] #pageOverview #recentRequestsSection .ink-actions { margin-left: auto; }
+  html[data-ui="next"][data-ink] #pageLogs .next-terminal-head { display: flex; gap: 8px; flex-wrap: wrap; }
+  html[data-ui="next"][data-ink] #pageLogs .next-terminal-actions {
+    flex-direction: row; align-items: center; flex-wrap: wrap;
+  }
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead .seg:is(#rangeSeg, #analyticsRealmSeg) {
+    width: 100% !important; gap: 2px; display: flex !important; flex-wrap: wrap;
+    overflow: visible;
+  }
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead .seg:is(#rangeSeg, #analyticsRealmSeg) button {
+    font-size: 12px !important; padding: 0 4px !important; flex: 1 0 auto; min-height: 32px;
+    white-space: nowrap; letter-spacing: 0;
+  }
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead #analyticsRealmSeg span.pagesub { display: none !important; }
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead .seg#rangeSeg {
+    display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead .seg#rangeSeg button:last-child { grid-column: span 2; }
+  html[data-ui="next"][data-ink]:has(#pageLogs.active) #nextTopbar #nextRealmPill { display: none !important; }
+  html[data-ui="next"][data-ink]:has(#pageLogs.active) #nextTopbar .next-page-heading { display: block !important; }
+}
+
+@media (min-width: 376px) and (max-width: 640px) {
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent [data-settings-group="api"] .tw-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 14px 12px !important;
+    align-items: end;
+  }
+  html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent [data-settings-group="api"] .tw-settings-grid > * {
+    min-width: 0; overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 420px) {
+  html[data-ui="next"][data-ink] { --inset: 15px; }
+  html[data-ui="next"][data-ink] #nextTopbar :is(#nextMenuBtn, #themeToggleBtn) {
+    width: 28px; min-width: 28px; flex-basis: 28px;
+  }
+  html[data-ui="next"][data-ink] #nextTopbar .next-topbar-left { gap: 1px; }
+  html[data-ui="next"][data-ink] #nextTopbar #headerRealmPill { padding-right: 0; margin-right: 0; border: 0; }
+  html[data-ui="next"][data-ink] #nextTopbar :is(#nextRealmToggle, #headerRealmToggle) {
+    font-size: 11px !important; padding: 0 4px !important;
+  }
+  html[data-ui="next"][data-ink] #nextTopbar #nextPageTitle { font-size: 13px; }
+}
+
+@media (max-width: 380px) {
+  html[data-ui="next"][data-ink][data-lang="en"] #nextContent .ink-head h1 { flex-basis: 100%; }
+  html[data-ui="next"][data-ink][data-lang="en"] #pageOverview #pulseMetrics button { white-space: normal; }
+  html[data-ui="next"][data-ink][data-lang="en"] #pageOverview #pulseMetrics { align-items: stretch; }
+}
+
+@media (max-width: 365px) {
+  html[data-ui="next"][data-ink] #nextTopbar #nextRealmToggle[data-ink-view]::before { display: none; }
+}
+
+@media (max-width: 360px) {
+  html[data-ui="next"][data-ink] #pageAnalytics .pagehead .seg#analyticsRealmSeg button {
+    padding: 0 3px !important; font-size: 11px !important;
+  }
+}
+
+@media (max-width: 355px) {
+  html[data-ui="next"][data-ink] #pulse #pulseMetrics { gap: 10px; }
+  html[data-ui="next"][data-ink] #recentRequestsSection .ink-actions .ink-btn { padding: 0 7px; }
+  html[data-ui="next"][data-ink]:has(:is(#pageOverview, #pageAnalytics, #pageAccounts, #pageGateway).active) #nextTopbar .next-page-heading {
+    display: block !important;
+  }
+}
+
+@media (max-height: 490px) and (orientation: landscape) {
+  html[data-ui="next"][data-ink] body #panelGate { flex-direction: row; }
+  html[data-ui="next"][data-ink] body #panelGate .ink-art { flex-basis: 38%; --inset: 16px; }
+  html[data-ui="next"][data-ink] body #panelGate .ink-form { padding: 24px; }
+  html[data-ui="next"][data-ink] #panelGate .ink-fields h1 { font-size: 22px; margin-bottom: 16px; }
+  html[data-ui="next"][data-ink] .ink-wordmark { font-size: 15px; gap: 9px; }
+  html[data-ui="next"][data-ink] .ink-wordmark span { display: none; }
+  html[data-ui="next"][data-ink] .ink-check { margin: 11px 0 15px; }
+  html[data-ui="next"][data-ink] .ink-fields { margin-bottom: 0; }
+}
+
+@media (max-height: 510px) {
+  html[data-ui="next"][data-ink] .ink-check { margin-bottom: 0; }
+  html[data-ui="next"][data-ink] #panelGate #panelLoginMsg { min-height: 26px; }
+}
+
+html[data-ui="next"][data-ink] #pageAnalytics #inkNoSeries:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+html[data-ui="next"][data-ink] #themeDropdown { min-width: min(200px, 90vw); }
+html[data-ui="next"][data-ink] #inkLayoutOption .theme-opt-check { margin-left: auto; }
+
+@media (max-width: 440px) {
+  html[data-ui="next"][data-ink][data-lang="en"] #pageOverview #pulse .pulse-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  html[data-ui="next"][data-ink][data-lang="en"] #pulse #pulseRange button {
+    min-height: 31px;
+    padding-inline: 8px;
+  }
+}

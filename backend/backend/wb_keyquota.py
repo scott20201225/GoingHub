@@ -84,7 +84,11 @@ def _sqlite_totals(path, ledger):
         if not rebuild:
             query += " AND id>?"
             params = (_STATE["offset"],)
-        for key, credit in cx.execute(query + " GROUP BY key", params):
+            # Force primary-key range seek on id>? instead of scanning all of event_key.
+            group_by = " GROUP BY +key"
+        else:
+            group_by = " GROUP BY key"
+        for key, credit in cx.execute(query + group_by, params):
             if key:
                 totals[key] = totals.get(key, 0.0) + credit
     _STATE.update(log=path, identity=identity, offset=end, totals=totals)

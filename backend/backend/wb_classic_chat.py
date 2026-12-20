@@ -480,9 +480,11 @@ class ChatRoutes:
                             if (isinstance(maybe_choices, list) and not maybe_choices
                                     and not maybe.get("error")):
                                 continue
-                        cleaned = app.clean_chunk(
-                            json.dumps(maybe, ensure_ascii=False)
-                            if isinstance(maybe, dict) else data)
+                        cleaned = (
+                            app.clean_chunk_dict(maybe)
+                            if isinstance(maybe, dict)
+                            else app.clean_chunk(data)
+                        )
                         if not cleaned:
                             continue
                         write_chunk(cleaned)

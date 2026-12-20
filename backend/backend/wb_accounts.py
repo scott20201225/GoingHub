@@ -1035,6 +1035,42 @@ def _active_conversation_limit(status, detail):
             or "maximum number of active conversations" in text.lower())
 
 
+def _refresh_revocation_diagnostic(error):
+    """Only an explicit refresh rejection proves revocation (#199).
+
+    Keep the diagnostic safe to persist and display. A request ID, invalid_grant
+    or 12153 alone does not tell us why the grant failed.
+    """
+    text = str(error or "").strip()
+    http = re.match(r"HTTP (\d{3})\b", text, re.I)
+    if (http and http[1] not in ("400", "401")) or "<html" in text.lower():
+        return ""
+    if "{" in text:
+        try:
+            body = json.loads(text[text.index("{"):])
+        except (ValueError, RecursionError):
+            return ""
+        messages = []
+        for fields in (body, body.get("error"), body.get("data")):
+            if not isinstance(fields, dict):
+                continue
+            if str(fields.get("code")) == "12153":
+                messages.append("12153")
+            if fields.get("externalRevocation") is True:
+                messages.append("externalRevocation")
+            messages.extend(fields[k] for k in ("msg", "message", "error", "error_description", "reason")
+                            if isinstance(fields.get(k), str))
+        text = "\n".join(messages)
+    revoked = re.search(r"\brefresh[ _]token[ _]revoked\b", text, re.I)
+    external = re.search(r"""\bexternalRevocation\b(?!["']?\s*[:=]\s*["']?(?:false|0)\b)""", text, re.I)
+    if not (revoked or external):
+        return ""
+    markers = [http[0] + ":" if http else "", "12153" if re.search(r"\b12153\b", text) else "",
+               "invalid_grant" if "invalid_grant" in text.lower() else "",
+               "refresh token revoked" if revoked else "", "externalRevocation" if external else ""]
+    return " ".join(filter(None, markers))
+
+
 def is_refresh_revoked_error(err_msg):
     """True when an OAuth refresh error indicates a revoked/invalidated refresh token."""
     low = str(err_msg or "").lower()
@@ -1295,22 +1331,7 @@ class Account(object):
         # it has always had; never persisted, never exported.
         self.last_error_detail = ""
         self.cooldown_until = 0.0
-        # 运行时标记：上游返回 401 或 token 为空时置为 True，提示需重新登录
-        self.token_expired = bool(not self.access_token)
-        # Confirmed refresh token revocation (`invalid_grant` / `revoked`): persisted
-        # locally so restarts remember not to hammer the refresh endpoint until re-login.
-        self.refresh_revoked = bool(data.get("refreshRevoked", False)) and (not self.is_api_key)
-        # Runtime-only flag: confirmed upstream HTTP 401 on this access token so
-        # keepalive will not misjudge an unexpired-looking JWT `exp` as still valid.
-        self.auth_failed_401 = False
-        # Persisted diagnostic details from the latest 401/revoked token refresh
-        # failure so re-login guidance survives restarts; cleared on refresh/recovery.
-        self.last_auth_error = str(data.get("lastAuthError") or "")[:500]
-        try:
-            self.last_auth_error_at = max(
-                0.0, float(data.get("lastAuthErrorAt") or 0))
-        except (TypeError, ValueError):
-            self.last_auth_error_at = 0.0
+        self._load_refresh_state(data)
         # 上游账号级封禁（403 / code 11140）：不是有期限的冷却，而是持久化的
         # 禁用状态。重启、刷新 token、换身份、一键测试都不能自动放回池子；
         # 只有操作者在面板手动启用才解除。旧版本的 restrictedUntil 在加载时
@@ -1671,6 +1692,7 @@ class Account(object):
             "needRelogin": is_token_expired,
             "hasRefreshToken": bool(self.refresh_token),
             "refreshRevoked": bool(self.refresh_revoked),
+            "refreshRevocationConfirmed": self.refresh_revocation_confirmed,
             "nonRenewable": is_non_renewable,
             "authFailed401": bool(self.auth_failed_401),
             "lastAuthError": self.last_auth_error or None,
@@ -1781,6 +1803,25 @@ class Account(object):
                 "limit": data.get("limitNum"),
                 "cycle_end": data.get("cycleEndTime")}
 
+    @property
+    def refresh_revocation_confirmed(self):
+        # Older files also set refreshRevoked for an ambiguous invalid_grant.
+        return self.refresh_revoked and bool(_refresh_revocation_diagnostic(self.last_auth_error))
+
+    def _load_refresh_state(self, data):
+        self.refresh_revoked = bool(data.get("refreshRevoked")) and not self.is_api_key
+        error = str(data.get("lastAuthError") or "")
+        diagnostic = _refresh_revocation_diagnostic(error) if self.refresh_revoked else ""
+        self.last_auth_error = diagnostic or error[:500]
+        # A future local exp does not override an explicit upstream revocation.
+        self.token_expired = not self.access_token or bool(diagnostic)
+        self.auth_failed_401 = diagnostic.startswith("HTTP 401")
+        try:
+            self.last_auth_error_at = max(
+                0.0, float(data.get("lastAuthErrorAt") or 0))
+        except (TypeError, ValueError):
+            self.last_auth_error_at = 0.0
+
     def sync_managed_credential(self):
         """Read a completed Go rotation before starting a background operation."""
         if os.environ.get("WB_GO_PARENT") != "1" or self.is_api_key:
@@ -1792,7 +1833,7 @@ class Account(object):
             # over a network call; save() locks and checks again before writing.
             with self._save_lock:
                 self._sync_managed_credential(self.path)
-                return bool(self.access_token and
+                return bool(self.access_token and not self.refresh_revocation_confirmed and
                             (not self.expires_at or self.expires_at > time.time()))
         except (OSError, ValueError, TypeError, AttributeError):
             return False
@@ -1810,10 +1851,10 @@ class Account(object):
             self.access_token = data["accessToken"]
             self.refresh_token = data.get("refreshToken", "")
             self.expires_at = normalize_epoch(data.get("expiresAt")) or jwt_exp(self.access_token)
-            self.refresh_revoked = bool(data.get("refreshRevoked"))
-            self.last_auth_error = data.get("lastAuthError") or ""
-            self.last_auth_error_at = data.get("lastAuthErrorAt") or 0
-            self.token_expired = self.auth_failed_401 = False
+            self._load_refresh_state(data)
+        elif data.get("refreshRevoked"):
+            # A failed Go refresh changes the diagnosis but not the token pair.
+            self._load_refresh_state(data)
 
     def save(self, directory, *, replace_credentials=False):
         os.makedirs(directory, exist_ok=True)
@@ -2075,10 +2116,12 @@ class Account(object):
         return out
 
     def soonest_today_expiring_ts(self, now=None):
-        """Soonest Unix expiry timestamp before local midnight, or None."""
+        """Soonest Unix expiry timestamp before China midnight (UTC+8), or None."""
         now_ts = time.time() if now is None else float(now)
-        lt = time.localtime(now_ts)
-        end_of_today = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 23, 59, 59, 0, 0, lt.tm_isdst))
+        now_cn = datetime.datetime.fromtimestamp(now_ts, tz=_CN_TZ)
+        end_of_today = datetime.datetime(
+            now_cn.year, now_cn.month, now_cn.day, 23, 59, 59, tzinfo=_CN_TZ
+        ).timestamp()
         best = None
         for epoch, remain in self._expiry_epochs_cached():
             if remain <= 0 or epoch <= now_ts or epoch > end_of_today:
@@ -2754,6 +2797,8 @@ class Account(object):
             # False 而不是把 token_expired 置 True：这类账号按定义就是长期
             # 有效，标成「过期」会把一个健康的号踢出池子并要求重新登录。
             return False
+        if self.refresh_revocation_confirmed:
+            return False
         if not self.refresh_token:
             self.token_expired = True
             self._set_last_error("no refresh token; sign in again")
@@ -2780,17 +2825,19 @@ class Account(object):
             payload = http_json(url, data=b"{}", method="POST", headers=headers, timeout=30,
                                 proxy=self.proxy)
         except Exception as exc:
-            err_msg = _format_http_error(exc, limit=300)
-            if is_refresh_revoked_error(err_msg):
+            error = _format_http_error(exc, limit=65536)
+            diagnostic = _refresh_revocation_diagnostic(error)
+            err_msg = diagnostic or error[:300]
+            if diagnostic or is_refresh_revoked_error(err_msg):
                 self.refresh_revoked = True
                 self.token_expired = True
                 self.auth_failed_401 = True
                 self.last_auth_error = err_msg[:500]
                 self.last_auth_error_at = time.time()
-                self._set_last_error(
-                    "refresh token 已被吊销 (invalid_grant)，常见原因：多端/官方客户端并发刷新；请重新扫码登录",
-                    detail=err_msg,
-                )
+                reason = "上游已吊销会话" if diagnostic else "登录凭据不可续期"
+                if "invalid_grant" in err_msg.lower():
+                    reason += " (invalid_grant)"
+                self._set_last_error(reason + "，请重新登录", detail=err_msg)
                 if self.path and os.path.exists(os.path.dirname(self.path)):
                     try:
                         self.save(os.path.dirname(self.path))
@@ -2837,7 +2884,7 @@ class Account(object):
 
         Independent of `enabled`: `enabled` only controls API dispatch.
         """
-        return bool(self.tasks_enabled) and not self.account_banned
+        return bool(self.tasks_enabled) and not self.account_banned and not self.refresh_revocation_confirmed
 
     def can_checkin(self):
         if self.realm not in ("cn", "intl") or not get_realm_config(self.realm).get("has_checkin"):
@@ -4270,7 +4317,10 @@ class Account(object):
         then race to publish whichever answer came back second.
         """
         with self._credits_lock:
-            if os.environ.get("WB_GO_PARENT") == "1" and not self.sync_managed_credential():
+            synced = self.sync_managed_credential()
+            if self.refresh_revocation_confirmed:
+                return {"ok": False, "error": "上游已吊销会话，请重新登录"}
+            if not synced:
                 return {"ok": False, "error": "waiting for Go credential refresh"}
             res = self._fetch_credits_raw()
             if isinstance(res, dict) and res.get("ok"):
@@ -4517,10 +4567,12 @@ class Account(object):
                 self.last_error = ""
                 self.last_error_detail = ""
             self.cooldown_until = 0.0
-            self.token_expired = False
-            self.auth_failed_401 = False
-            self.last_auth_error = ""
-            self.last_auth_error_at = 0.0
+            # An in-flight reply cannot undo a later refresh rejection.
+            if not self.refresh_revocation_confirmed:
+                self.token_expired = False
+                self.auth_failed_401 = False
+                self.last_auth_error = ""
+                self.last_auth_error_at = 0.0
 
     def throttle_wait(self, model=None):
         """Seconds until this account can serve `model` again (0 = right now)."""
@@ -5215,6 +5267,9 @@ class AccountPool(object):
         with self._lock:
             accs = self.accounts if (not realm or realm == "all") else [a for a in self.accounts if a.realm == realm]
             snapshot = list(accs)
+        if os.environ.get("WB_GO_PARENT") == "1":
+            for account in snapshot:
+                account.sync_managed_credential()
         policies = {r: wb_settings.credit_guard(self.dir, r) for r in {a.realm for a in snapshot}}
         return [a.public(policies[a.realm]) for a in snapshot]
 
