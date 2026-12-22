@@ -69,6 +69,29 @@ def resolve_native_routes(args, accounts_dir):
     return routes
 
 
+def _console_child_flags():
+    """CREATE_NO_WINDOW when this process has no console to share with a child.
+
+    pythonw（看门狗 WbProxy-Autostart / 静默启动）没有控制台：控制台子进程
+    wb-gateway 会被 Windows 新建一个**可见**控制台窗口（2026-12-22 实测：看门狗
+    拉起后任务栏挂着一个最小化的 ConsoleWindowClass）。管道接走 stdio 挡不住
+    这个窗口（实测 piped 也弹），必须显式 CREATE_NO_WINDOW。父进程有控制台时
+    返回 0，子进程照旧共享该控制台——可见启动器（start-*-visible）的日志行为
+    不变。与 wb_upgrade._creation_flags 同一问题的同一修法。
+    """
+    if os.name != "nt":
+        return 0
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.GetConsoleWindow.restype = ctypes.c_void_p
+        if k32.GetConsoleWindow():
+            return 0
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    except Exception:
+        return 0
+
+
 def locate_gateway_binary(root_dir=None):
     """Find wb-gateway executable or return '' when absent."""
     env_bin = (os.environ.get("WB_GATEWAY_BIN") or "").strip()
@@ -161,6 +184,21 @@ class HybridSupervisor(object):
             try:
                 self.control.drain_go(self._drain_timeout)
             except Exception:
+                pass
+
+    def _pump_go_stderr(self, stream):
+        """把 Go 子进程的 stderr 逐行转给 proxy.log（静默模式下没有控制台可看）。"""
+        try:
+            for raw in iter(stream.readline, b""):
+                line = raw.decode("utf-8", "replace").rstrip()
+                if line:
+                    self.proxy.log("[go] %s" % line)
+        except Exception:
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
                 pass
 
     def _stop_child(self):
@@ -337,12 +375,35 @@ class HybridSupervisor(object):
         else:
             cleanup.callback(self._stop_child)
             try:
-                self.proc = subprocess.Popen(
-                    [self.binary_path],
-                    stdin=subprocess.PIPE,
-                    stdout=sys.stdout,
-                    stderr=sys.stderr,
-                )
+                flags = _console_child_flags()
+                if flags:
+                    # pythonw 下 sys.stdout/sys.stderr 是 None：传 None 等于
+                    # 「继承」，Windows 会给控制台子进程新建一个可见窗口（就是
+                    # 看门狗拉起后任务栏那个）。改成 CREATE_NO_WINDOW + 显式
+                    # 句柄：stderr 转管进 proxy.log，Go 侧错误在面板运行日志
+                    # 里仍然可见；stdout 无人消费，丢弃。
+                    self.proc = subprocess.Popen(
+                        [self.binary_path],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE,
+                        creationflags=flags,
+                    )
+                    threading.Thread(
+                        target=self._pump_go_stderr,
+                        args=(self.proc.stderr,),
+                        name="go-stderr",
+                        daemon=True,
+                    ).start()
+                else:
+                    # 控制台父进程（可见启动器）：保持原样，Go 日志与 Python
+                    # 日志共享同一个控制台窗口。
+                    self.proc = subprocess.Popen(
+                        [self.binary_path],
+                        stdin=subprocess.PIPE,
+                        stdout=sys.stdout,
+                        stderr=sys.stderr,
+                    )
                 self.proc.stdin.write((json.dumps(bootstrap) + "\n").encode("utf-8"))
                 self.proc.stdin.flush()
             except Exception:

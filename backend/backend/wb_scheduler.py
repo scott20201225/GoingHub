@@ -268,14 +268,16 @@ class Scheduler:
                 continue
             self._reload_schedule()
             self._calc_next_fire()
-            if (self.enabled and not self._managed
+            # CodeArts/小浣熊临时凭证不由 Go 网关的 WorkBuddy 续期循环接管，
+            # 托管模式（WB_GO_PARENT=1）下仍须由 Python 调度器独立保活。
+            if (self.enabled
                     and time.time() - self._last_codearts_keepalive >= 1800):
                 self._last_codearts_keepalive = time.time()
                 try:
                     self._run_codearts_keepalive(True)
                 except Exception as exc:
                     self.log(f"CodeArts 定时保活异常: {exc}")
-            if (self.enabled and not self._managed
+            if (self.enabled
                     and time.time() - self._last_raccoon_keepalive >= 3600):
                 self._last_raccoon_keepalive = time.time()
                 try:

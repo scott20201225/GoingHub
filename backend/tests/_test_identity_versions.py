@@ -48,9 +48,9 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertEqual(defaults["desktop_cli"], "2.181.0")
         self.assertEqual(defaults["desktop_cli_cn"], "2.185.0")
         self.assertEqual(wb_identity.vscode_ua(),
-                         "VSCode/1.119.0 CodeBuddy/4.12.39997873")
-        self.assertEqual(wb_identity.cli_version(), "2.168.2")
-        self.assertEqual(wb_identity.sdk_version(), "6.25.0")
+                         "VSCode/1.151.1 CodeBuddy/4.12.44272834")
+        self.assertEqual(wb_identity.cli_version(), "2.191.3")
+        self.assertEqual(wb_identity.sdk_version(), "7.2.0")
         self.assertEqual(wb_identity.node_version(), "v22.21.1")
 
     def test_desktop_client_headers_sent_on_both_realms(self):

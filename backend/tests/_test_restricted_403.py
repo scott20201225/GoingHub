@@ -22,7 +22,7 @@ account has been restricted due to unusual activity","zh":"账号存在异常行
   5. 一切 >=500 的未知状态码（实测 550）也按瞬时故障轮转；
   6. 池里只有这一个账号时，仍把限制原因交给客户端。
   7. 换号重试时 CLI 身份的 X-Conversation-Request-ID 整轮复用、message id 每
-     请求新生成，桌面端身份保持原样（官方 CLI 2.168.2 对齐的回归钉）。
+     请求新生成，桌面端身份保持原样（官方 CLI 2.191.3 对齐的回归钉）。
 
 Run with the current interpreter (python tests/run_all.py restricted).
 """
@@ -403,7 +403,7 @@ class ChannelGuardAttributionTests(unittest.TestCase):
 
 
 class IdentityOnRetryTests(unittest.TestCase):
-    """换号重试时的出站身份语义（官方 CLI 2.168.2 对齐）。"""
+    """换号重试时的出站身份语义（官方 CLI 2.191.3 对齐）。"""
 
     def setUp(self):
         # 默认已改为「11140 不换号」；这组用例只验证换号后的身份形态，
@@ -435,14 +435,15 @@ class IdentityOnRetryTests(unittest.TestCase):
         self.assertNotEqual(first["x-request-id"], second["x-request-id"])
         self.assertNotEqual(first["x-conversation-id"],
                             second["x-conversation-id"])
-        # 官方 CLI 2.168.2 的身份头（含 OpenAI Node SDK 6.25.0 的指纹头）。
+        # 官方 CLI 2.191.3 的身份头（含 X-Agent-Core 与 OpenAI Node SDK 7.2.0 的指纹头）。
         self.assertEqual(first["user-agent"],
-                         "CLI/2.168.2 CodeBuddy/2.168.2")
-        self.assertEqual(first["x-ide-version"], "2.168.2")
+                         "CLI/2.191.3 CodeBuddy/2.191.3")
+        self.assertEqual(first["x-ide-version"], "2.191.3")
         self.assertEqual(first["x-agent-runtime"], "other")
+        self.assertEqual(first["x-agent-core"], "agent-cli")
         self.assertEqual(first["x-private-data"], "true")
         self.assertEqual(first["x-stainless-lang"], "js")
-        self.assertEqual(first["x-stainless-package-version"], "6.25.0")
+        self.assertEqual(first["x-stainless-package-version"], "7.2.0")
         self.assertEqual(first["x-stainless-runtime-version"], "v22.21.1")
         self.assertTrue(first["x-b3-parentspanid"])
         # 官方 CLI 的 chat 没有浏览器头，Accept 就是 application/json。

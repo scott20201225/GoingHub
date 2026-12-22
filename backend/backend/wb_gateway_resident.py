@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from wb_gateway_supervisor import locate_gateway_binary
+from wb_gateway_supervisor import _console_child_flags, locate_gateway_binary
 
 ROOT = Path(__file__).resolve().parent
 
@@ -124,7 +124,9 @@ def cycle(args, binary, stopping):
         listener.listen(128)
         go = worker = None
         try:
-            go = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            go = subprocess.Popen([binary], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE,
+                                  creationflags=_console_child_flags())
             boot = dict(protocol_major=1, protocol_minor=0, epoch=secrets.token_hex(16),
                         ipc_token=secrets.token_urlsafe(32), version=control.GATEWAY_VERSION,
                         ledger_path=str(args.usage_dir / "ledger.sqlite3"), resident=True,

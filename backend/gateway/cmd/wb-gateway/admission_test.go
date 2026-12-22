@@ -172,6 +172,8 @@ func TestT018StalledSSE(t *testing.T) {
 			name = "native"
 		}
 		t.Run(name, func(t *testing.T) {
+			prevTimeout := sseWriteTimeout.Swap(int64(time.Second))
+			t.Cleanup(func() { sseWriteTimeout.Store(prevTimeout) })
 			aborted := make(chan struct{})
 			send := func(w http.ResponseWriter, r *http.Request) {
 				io.Copy(io.Discard, r.Body)

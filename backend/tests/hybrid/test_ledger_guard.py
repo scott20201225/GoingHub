@@ -80,6 +80,22 @@ class LedgerGuardTests(unittest.TestCase):
         with ledger.Reader(self.db) as reopened:
             self.assertEqual(reopened.read(), raw)
 
+    def test_reader_skips_gap_between_event_offsets(self):
+        first = b'{"at":1,"total_tokens":7}\n'
+        second = b'{"at":2,"total_tokens":8}\n'
+        self.db.append(first)
+        self.db.append(second)
+        # Legacy JSONL conversion can skip a malformed line, leaving a byte gap
+        # between event ids (metadata.skipped_bytes). The reader must skip it
+        # instead of under-reading and raising "missing ledger event" at EOF.
+        with self.db.connect(True) as cx:
+            state = ledger._meta(cx)
+            cx.execute("UPDATE events SET id=id+10 WHERE id=?", (state["offset"],))
+            state["offset"] += 10
+            ledger._save(cx, state)
+        with ledger.Reader(self.db) as reader:
+            self.assertEqual(reader.read(), first + second)
+
     def test_contention_batches_and_isolates_failure(self):
         import json
         import time

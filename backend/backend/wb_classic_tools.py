@@ -170,8 +170,12 @@ def _has_re2_unsupported_pattern(pattern):
                     return False
                 i = end + 2
                 continue
-            if not in_class and (nxt in "123456789" or (nxt == "k" and i + 2 < n and pattern[i + 2] == "<")):
+            if not in_class and nxt in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "G", "Z", "R", "h", "K"):
                 return True
+            if not in_class and nxt == "k" and i + 2 < n and pattern[i + 2] == "<":
+                return True
+            if in_class:
+                class_start = False
             i += 2
             continue
         if in_class:
@@ -189,7 +193,9 @@ def _has_re2_unsupported_pattern(pattern):
             continue
         if ch == "(" and i + 2 < n and pattern[i + 1] == "?":
             nxt = pattern[i + 2]
-            if nxt in ("=", "!", ">", "("):
+            if nxt in ("=", "!", ">", "(", "#", "x"):
+                return True
+            if nxt == "P" and i + 3 < n and pattern[i + 3] == "=":
                 return True
             if nxt == "<" and i + 3 < n and pattern[i + 3] in ("=", "!"):
                 return True

@@ -521,6 +521,17 @@ class GapReportTests(PricingTestCase):
         self.assertIsNone(wb_pricing.ensure_policy("glm-5.3-flash-20260101"))
         self.assertEqual(wb_pricing.runtime_overrides(), {})
 
+    def test_gap_report_lists_up_to_eight_candidates(self):
+        or_models = {
+            "org/unmatched-model-xyz-%d" % i: rate(0.000001, 0.000002)
+            for i in range(12)
+        }
+        items, _summary = wb_pricing.gap_items(
+            or_models, None, ["unmatched-model-xyz"], variants=False)
+        row = next(item for item in items
+                   if item["model"] == "unmatched-model-xyz")
+        self.assertEqual(len(row["candidates"]), 8)
+
     def test_a_hand_entered_mapping_prices_a_model(self):
         wb_pricing.remember_live_index(OR)
         self.assertIsNone(wb_pricing.ensure_policy("kimi-k2.8-preview"))

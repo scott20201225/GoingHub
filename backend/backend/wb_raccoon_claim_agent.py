@@ -57,8 +57,17 @@ def _claim_via_subprocess(directory, uid, headless, profiles=None):
     env = os.environ.copy()
     env.update(_display_env())
     try:
+        # pythonw 父进程下控制台子进程会弹可见窗口（管道接走 stdio 也挡不住）；
+        # 有控制台时返回 0，行为不变。
+        import ctypes
+        flags = 0
+        if os.name == "nt":
+            k32 = ctypes.windll.kernel32
+            k32.GetConsoleWindow.restype = ctypes.c_void_p
+            if not k32.GetConsoleWindow():
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         proc = subprocess.run(args, timeout=1200, capture_output=True, text=True,
-                              env=env)
+                              env=env, creationflags=flags)
         report_text = ""
         if os.path.isfile(path):
             with open(path, encoding="utf8") as fh:

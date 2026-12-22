@@ -48,7 +48,8 @@ def snapshot(p):
                 or p.restriction_hold_remaining(a.realm) > 0):
             continue
         if (not a.is_api_key and a.refresh_token and a.expires_at
-                and not getattr(a, "refresh_revoked", False) and not a.account_banned):
+                and not getattr(a, "refresh_revocation_confirmed", getattr(a, "refresh_revoked", False))
+                and not a.account_banned):
             renew[a.uid] = int(a.expires_at)
         if a.realm not in catalogs:
             live = (p._models_cache.get(a.realm) or {}).get("data") or []
@@ -246,7 +247,8 @@ class Publisher(UsageObserver):
                 return
             with account._refresh_lock:
                 if (self.stop.is_set() or self.p.POOL.get(uid) is not account or not account.enabled
-                        or account.is_api_key or account.account_banned or account.refresh_revoked
+                        or account.is_api_key or account.account_banned
+                        or getattr(account, "refresh_revocation_confirmed", account.refresh_revoked)
                         or not account.refresh_token or int(account.expires_at or 0) != expected):
                     return
                 account._refresh_locked()

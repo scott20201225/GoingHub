@@ -1095,6 +1095,16 @@ def _package_expire_epoch(package):
     if not text:
         return None
     try:
+        raw = str(text).strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        parsed = datetime.datetime.fromisoformat(raw)
+        if parsed.tzinfo is not None:
+            return parsed.timestamp()
+        return parsed.replace(tzinfo=_CN_TZ).timestamp()
+    except Exception:
+        pass
+    try:
         clean = str(text).replace("T", " ")[:19]
         parsed = datetime.datetime.strptime(clean, "%Y-%m-%d %H:%M:%S")
         return parsed.replace(tzinfo=_CN_TZ).timestamp()
@@ -2566,7 +2576,7 @@ class Account(object):
         X-Session-ID（那两个只用于反馈上报），所以这里也不再发——之前发的
         是每个账号恒定的派生值，反而是一处「网关特征」。
 
-        CLI 身份另按官方 CodeBuddy CLI 2.168.2 对齐：它的 chat 请求由 OpenAI
+        CLI 身份另按官方 CodeBuddy CLI 2.191.3 对齐：它的 chat 请求由 OpenAI
         Node SDK 发出，没有 Origin / Referer / X-CodeBuddy-Request /
         Accept-Language 这些浏览器头，Accept 就是 application/json；CLI 包里
         也没有设备 token 逻辑，所以 CLI 身份不发 X-Device-Token。

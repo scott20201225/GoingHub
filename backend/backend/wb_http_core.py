@@ -88,6 +88,7 @@ class HttpTransport:
         except ValueError:
             return False
         self.client_address = (peer, 0)
+        self._hybrid_verified = True
         for name in list(self.headers):
             if name.lower().startswith("x-wb-internal-") or name.lower() in (
                     "x-wb-client-ip", "x-real-ip", "x-forwarded-for", "forwarded"):
@@ -101,6 +102,7 @@ class HttpTransport:
         # it inherited the realm binding of whatever API key used the connection
         # before it - sending that request to the wrong upstream exit.
         self.key_entry = None
+        self._hybrid_verified = False
         # 校验符同理：留着上一轮的 tag，下一次 _json() 就会把别的请求的 ETag
         # 发出去（keep-alive 上同一个 Handler 实例服务一整条连接）。
         self._json_etag = None

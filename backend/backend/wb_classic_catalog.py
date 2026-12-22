@@ -166,6 +166,13 @@ def merge_catalog(primary, realm=None, extras=False, source=None):
         if mid == "hy4-preview-f" and "hy4-preview" in primary_ids and "hy4-preview-f" not in primary_ids:
             continue
         if mid and app.is_chat_model(mid) and mid not in merged:
+            # 上游目录活着时（primary_ids 非空），静态表只用来补元数据
+            # （reasoning/credits/context），不再把静态快照里独有、上游已下架
+            # 的旧 id 混进对外清单；只有 primary_ids 为空（纯兜底 / 无账号 /
+            # 全离线）或窄端点兜底（source="endpoint"）时才保留静态兜底。
+            if (primary_ids and source != "endpoint"
+                    and mid not in primary_ids):
+                continue
             merged[mid] = dict(item)
     for mid, meta in primary or []:
         if not app.is_chat_model(mid):
@@ -209,11 +216,12 @@ def merge_catalog(primary, realm=None, extras=False, source=None):
         # not enough: it also carries legacy entries the picker may not show.
         for mid, _meta in primary or []:
             if mid in merged and mid not in seen:
-                # 无倍率也照列：上游模型表里没写 credits 的模型（hunyuan-chat、
-                # deepseek-v3-0324 等）同样可被客户端 pin，隐藏它们只会让清单
-                # 比上游目录少一截。倍率未知时面板显示「-」，不阻止调用。
+                item = merged[mid]
+                # 无倍率模型隐藏：未配置有效 credits（内置表无、远程 meta 也无）不进入对外目录
+                if not item.get("credits"):
+                    continue
                 seen.add(mid)
-                out.append((mid, merged[mid]))
+                out.append((mid, item))
     return out
 
 
@@ -684,11 +692,9 @@ def parse_remote_catalog(payload):
     The picker's list rides in agents[].models as bare ids - under "data" in
     the endpoint's answer, at the top level in the desktop cache file. The
     per-model metadata (credits, limits, copy) lives in a separate models
-    array; every id in that table is part of the exit's catalogue too, so the
-    ids are the union of both (picker order first). An unusable credential
-    answers HTTP 200 with an *empty* list, so an empty catalogue is reported as
-    None and the caller falls back instead of publishing "this exit has no
-    models".
+    array. An unusable credential answers HTTP 200 with an *empty* list, so an
+    empty catalogue is reported as None and the caller falls back instead of
+    publishing "this exit has no models".
     """
     if not isinstance(payload, dict):
         return None
@@ -721,17 +727,6 @@ def parse_remote_catalog(payload):
                 walk(value)
 
     walk(payload)
-    # agents[].models is only the subset the desktop picker menu offers; the
-    # same document carries the exit's whole model table (credits, limits,
-    # copy). A client that pins a model by id can use every chat entry in that
-    # table, so append the ones the picker omits - in table order, after the
-    # picker's own order. Curation (curate_remote_catalog) still drops the
-    # non-chat, media and virtual-alias entries, so this only widens the list
-    # to real models.
-    for mid in meta:
-        if mid not in seen:
-            seen.add(mid)
-            ids.append(mid)
     return ids, meta
 
 

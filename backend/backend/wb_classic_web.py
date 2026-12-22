@@ -262,7 +262,7 @@ class WebRoutes:
         if getattr(getattr(self, "server", None), "managed_panel", False) is True:
             # Only the three explicit tool endpoints can use a Go-verified API key.
             if (path not in ("/v1/tools/search", "/v1/tools/fetch", "/v1/tools/search_fetch")
-                    or not app._is_verified_internal_request(self.headers)):
+                    or not getattr(self, "_hybrid_verified", False)):
                 return self._error(404, "not found")
             self.key_entry = app.identify_key(self._supplied_key())
             if not self.key_entry:

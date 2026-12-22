@@ -52,7 +52,8 @@ class AliasTests(unittest.TestCase):
 
     def test_catalog_keeps_both_logical_ids(self):
         entries = P.merge_catalog(
-            [(LEGACY, {}), (RENAMED, {})], realm="intl", extras=True)
+            [(LEGACY, {"credits": "x0.11"}), (RENAMED, {"credits": "x0.11"})],
+            realm="intl", extras=True)
         ids = [mid for mid, _meta in entries]
         self.assertIn(LEGACY, ids)
         self.assertIn(RENAMED, ids)

@@ -1,3 +1,31 @@
+## v2.8.5
+
+- **账号表新增「入库时间」列（默认隐藏）**：位于「今日用量」与「操作」之间（第 14 列，`acct-col-added`），使用新偏好键 `wb.accounts.hiddenColumns.v3`（兼容迁移旧 `v2` 并追加隐藏该列）；点击「显示列」可开启，展示 `MM-DD HH:MM`，悬停查看完整秒级时间，按 `addedAt` 原始 Unix 秒级时间戳排序，补齐英/繁词条。
+- **修复 Go 托管模式下华为云 CodeArts / 小浣熊缺少定时 token 保活（关闭 #208）**：`wb_scheduler.py` 允许 30 分钟 CodeArts 保活与 60 分钟小浣熊保活在 `WB_GO_PARENT=1` 托管模式下继续运行（Go 仅接管 WorkBuddy OAuth 续期，不覆盖第三方临时凭证）。
+- **修复 Go 内核 CodeArts `/v1/models` 缺失模型元数据（关闭 #206）**：`wb_codearts.py` 的 `fetch_models()` 在调用 `wb_provider_catalog.save_models()` 时补齐 `metadata`（含 `maxInputTokens` / `maxOutputTokens` / `supportsImages` / `descriptionZh` / `credits`，缺失时回落 `_wb_catalog_limits`），与小浣熊及 Go `readProviderCatalogMetadata()` 对齐。
+- **合入社区 PR #207 / #209 / #210 / #211 / #212 / #213 / #214（感谢 @CHEN-JINJIN 与 @chy007-fun）**：
+  - `#207`（@CHEN-JINJIN）修复模型目录单/批量连通性测试缺面板 Token 报 `401`；
+  - `#209`（@chy007-fun）在线 `/v3/config` 目录不再混入 `models[]` 已下架或无有效 `credits` 的模型；
+  - `#210`（@chy007-fun）「网关模型清单」勾选约束 `/v1/models`、`/codex/models` 发现（有效 `X-Panel-Token` 旁路过滤）；
+  - `#211`（@chy007-fun）`PriceRefresher` 启动补抓过期价格、首次失败 15 分钟内重试、未定价候选上限放宽至 8；
+  - `#212`（@chy007-fun）Windows `pythonw` 无控制台父进程拉起的子进程增加 `CREATE_NO_WINDOW`，Go stderr 转发至 `proxy.log`；
+  - `#213`（@chy007-fun）SQLite 账本 `Reader.readinto()` 容忍历史 JSONL 迁移留下的字节空洞，避免 `missing ledger event` 导致反复全表重扫；
+  - `#214`（@chy007-fun）总览国际版/国内版积分卡片恢复「7天内到期 XX 积分」副行（无临期自动隐藏）。
+
+## v2.8.4
+
+- **修复 Go 内核 SSE 单次写超时过短（关闭 #203）**：`streamWriter.deadline()` 中 SSE 单次写期限由 `1s` 调整为默认 `30s`（`atomic.Int64`，与普通响应和 `ipcConn.Write` 一致），避免长推理流在短时客户端背压下被误判为 `client_aborted / 499 / usage_missing=true`；`TestT018StalledSSE` 保留 1s 超时快速释放槽位校验，新增 `TestStreamWriterSSESurvivesBackpressureOverOneSecond` 验证阻塞写超 1.3s 仍完整送达。
+- **修复 Go 托管面板模式下 `POST /mcp` 鉴权与 `/v1/tools/*` 转发失败（关闭 #205）**：
+  - Go 侧从 `panelPath` 排除 `/mcp`，在 `serveAux` 新增 `POST /mcp`（`GET` 返回 `405 Allow: POST`），并新增 `deep_mcp.go` 原生实现 JSON-RPC 2.0 协议层；生图/改图/生视频（含 `wait=true` 轮询与默认模型回退、`args["realm"]` 校验透传、`WB_POOL_SCOPE=text` 拦截）走 Go 原生调度与账本结算，`list_generation_models` / `get_credit_balance` / `strip_watermark` 复用 Go 辅助函数（读取 `watermark.min_blank_px` / `max_pixels`），仅 `get_model_remaining` 转发至私有 Python worker。
+  - Python 侧在 `_accept_hybrid_request()` 校验并剥离 `x-wb-internal-*` 头前记录 `self._hybrid_verified = True`（`handle_one_request()` 重置），修复 `/v1/tools/{search,fetch,search_fetch}` 恒返 `404`；托管面板路径始终强制 `allowed_tools=("get_model_remaining",)` 并同步过滤 `tools/list`，`_mcp_get_model_remaining` 增加 Key `models` 白名单过滤。
+  - `generate_video` `wait=true` 遇 `401/403/404/410` 立即返回错误、客户端取消返回 `HTTP 499`；`/v1/tools/*` 转发保留 `X-Realm`；`auxMedia` 默认区回退改为确定性顺序。
+- **更新双内核 CLI / VSCode / SDK 身份版本**：CLI 升至 `2.191.3` 并补发 `X-Agent-Core: agent-cli`（`_OFFICIAL_HEADER_SPELLING` 同步补录），VSCode 升至 `1.151.1` / `4.12.44272834`，Node OpenAI SDK 指纹升至 `7.2.0`。
+- **修复 Python 与前端近期审查发现的边界 bug**：
+  - `wb_classic_tools.py` 修复 `_has_re2_unsupported_pattern` 在字符类内转义未清除 `class_start` 的漏判，并补齐 `(?P=)` / `(?#)` / `(?x)` / `\G` / `\Z` / `\R` / `\h` / `\K` 检测；
+  - `wb_gateway_policy.py` 与 `wb_classic_limits.py` 统一优先判断 `refresh_revocation_confirmed`；
+  - `wb_accounts.py` `_package_expire_epoch` 优先解析 RFC3339/ISO-8601 显式时区偏移，无偏移时再按北京时间（UTC+8）解析；
+  - `frontend/dashboard.html` 修复 `wbModalDialog` 的 i18n 语言判定（`'zh'` / `'zh-Hant'` / `'en'`）、弹窗 padding 内点击误关闭，并新增 `#wbModalTextarea` 保留多行 JSON 换行。
+
 ## v2.8.3
 
 - **修复总览页 `/?tab=overview` 请求列表 5 秒不自动刷新**：`recentRequestsVisible()` 改为按 `#recentRequestsSection` 实际所在页面容器（`#pageOverview` / `#pageGateway`）判定，同时兼容旧控制台布局，恢复第 1 页每 5 秒增量轮询，同时避免在无请求列表的 `/?tab=gateway` 模型目录页空跑轮询。

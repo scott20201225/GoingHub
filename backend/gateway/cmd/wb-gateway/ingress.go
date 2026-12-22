@@ -11,6 +11,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -68,12 +69,20 @@ type streamWriter struct{ http.ResponseWriter }
 
 func (w streamWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// Limit one blocked SSE write, never the interval between healthy events.
+// Limit one blocked write, never the interval between healthy events.
 // Clear the deadline after progress so an idle stream can resume normally.
+// Use the same 30s per-write budget for SSE as normal responses so transient
+// client backpressure on long reasoning streams is not misclassified as 499.
+var sseWriteTimeout atomic.Int64
+
+func init() {
+	sseWriteTimeout.Store(int64(30 * time.Second))
+}
+
 func (w streamWriter) deadline() func() {
 	timeout := 30 * time.Second
 	if media, _, _ := strings.Cut(w.Header().Get("Content-Type"), ";"); strings.EqualFold(strings.TrimSpace(media), "text/event-stream") {
-		timeout = time.Second
+		timeout = time.Duration(sseWriteTimeout.Load())
 	}
 	rc := http.NewResponseController(w.ResponseWriter)
 	rc.SetWriteDeadline(time.Now().Add(timeout))

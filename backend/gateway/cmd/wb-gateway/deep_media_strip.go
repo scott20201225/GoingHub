@@ -21,8 +21,10 @@ var stripSlot = make(chan struct{}, 1)
 func serveAuxPost(w http.ResponseWriter, r *http.Request, p *deepPolicy) {
 	var cfg struct {
 		Watermark struct {
-			Enabled bool
-			White   float64 `json:"white_lum"`
+			Enabled    bool
+			White      float64 `json:"white_lum"`
+			MinBlankPx int     `json:"min_blank_px"`
+			MaxPixels  int     `json:"max_pixels"`
 		}
 		Web struct{ Endpoints map[string]bool } `json:"web_gateway"`
 	}
@@ -99,7 +101,11 @@ func serveAuxPost(w http.ResponseWriter, r *http.Request, p *deepPolicy) {
 		fail(400, "expected PNG")
 		return
 	}
-	if header.Height <= 0 || header.Width > 20000000/header.Height {
+	maxPixels := 20000000
+	if cfg.Watermark.MaxPixels >= 1000 && cfg.Watermark.MaxPixels <= 100000000 {
+		maxPixels = cfg.Watermark.MaxPixels
+	}
+	if header.Height <= 0 || header.Width > maxPixels/header.Height {
 		fail(413, "too many pixels")
 		return
 	}
@@ -119,7 +125,11 @@ func serveAuxPost(w http.ResponseWriter, r *http.Request, p *deepPolicy) {
 	boundary, lum := auxBottom(img)
 	blank := height - boundary
 	if input.Min <= 0 {
-		input.Min = 90
+		if cfg.Watermark.MinBlankPx > 0 && cfg.Watermark.MinBlankPx <= 4096 {
+			input.Min = cfg.Watermark.MinBlankPx
+		} else {
+			input.Min = 90
+		}
 	}
 	input.Min = min(input.Min, 4096)
 	out := map[string]any{"object": "image.strip", "width": width, "height": height, "boundary": boundary, "blank_px": blank, "blank_ratio": math.Round(float64(blank)*10000/float64(height)) / 10000, "blank_lum": math.Round(lum*10) / 10, "min_blank": input.Min, "white_lum": white, "out_width": width, "out_height": height, "bytes_in": len(data)}

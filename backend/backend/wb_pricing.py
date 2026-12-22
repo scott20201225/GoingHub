@@ -2241,7 +2241,7 @@ def gap_items(or_models, by_norm=None, extra_ids=None, variants=None, priced=())
         counts[reason] += 1
         item = {"model": mid, "reason": reason}
         if reason != "alias":
-            item["candidates"] = suggest_matches(mid, or_models)
+            item["candidates"] = suggest_matches(mid, or_models, limit=8)
         items.append(item)
     summary = {
         "total": counts["or_missing"] + counts["variant_unmatched"],
@@ -2895,14 +2895,35 @@ class PriceRefresher(threading.Thread):
             self._gap_cache = {"at": time.time(), "items": items, "summary": summary}
         return items, summary
 
+    def startup_delay(self, seconds, came_from_off=False):
+        """First-iteration plan: (fetch_now, delay_seconds).
+
+        A restart with an existing timeline used to wait a full interval before
+        the first fetch, even when the newest timeline row was already older
+        than that interval. That kept quoting stale prices for another full
+        interval after a long pause. Fetch immediately when there is no
+        timeline or the newest row is already due; otherwise wait only the
+        remaining time.
+        """
+        seconds = max(0.0, _as_float(seconds))
+        if came_from_off:
+            # 关闭期间没有取价，重新打开必须立刻补一轮。
+            return True, 0.0
+        at, _assignment = current_assignment()
+        if at is None:
+            return True, 0.0
+        age = max(0.0, time.time() - at)
+        if age >= seconds:
+            return True, 0.0
+        return False, max(0.0, seconds - age)
+
     def run(self):
         wb_usage_io.set_thread_name("wb-price-ref")
-        # 两种情况要立刻抓一次价：首次启动还没有任何价格历史（面板才立刻有
-        # 东西可看），以及总开关刚从关闭切回打开。后者是补算的关键——关闭
-        # 期间没有取价，打开后这一份会落到关闭期间那些请求上：先有价、后被
-        # 调用过的模型按 policy_ref_at 的补算分支取到它（面板标 `*`），关闭
-        # 期间才第一次出现的模型则靠这次取价进入策略表。已经取过价的正常
-        # 重启不重复抓。
+        # 首次启动以及从「关闭」切回「打开」时要先判断一次：
+        #   - 没有历史价 → 立刻抓；
+        #   - 最新历史价已经超过刷新间隔 → 立刻补抓；
+        #   - 还没到期 → 只等剩余时间，不再傻等一个完整周期。
+        # 从关闭切回打开始终立刻抓：关闭期间没有取价，必须补一轮。
         first = True
         came_from_off = False
         while not self._stop_event.is_set():
@@ -2922,20 +2943,28 @@ class PriceRefresher(threading.Thread):
                 came_from_off = True
                 continue
             if first or came_from_off:
-                should_fetch = came_from_off or not load_timeline()
+                should_fetch, delay = self.startup_delay(
+                    seconds, came_from_off=came_from_off)
                 first = False
                 came_from_off = False
                 if should_fetch:
+                    ok = False
                     try:
-                        self.run_once()
+                        ok, _msg = self.run_once()
                     except Exception as exc:
                         self.log("首次抓取异常：%s" % exc)
-            self.next_run = time.time() + seconds
-            if self._stop_event.is_set():
-                return
-            if self._wake.wait(seconds):
-                self._wake.clear()
-                continue
+                    # 抓成功按完整间隔排下一次；失败时别在大间隔部署上
+                    # 再等 60 小时，先 15 分钟内重试一次。
+                    delay = seconds if ok else min(seconds, 15 * 60.0)
+                self.next_run = time.time() + delay
+                if self._wake.wait(delay):
+                    self._wake.clear()
+                    continue
+            else:
+                self.next_run = time.time() + seconds
+                if self._wake.wait(seconds):
+                    self._wake.clear()
+                    continue
             if self._stop_event.is_set():
                 break
             try:

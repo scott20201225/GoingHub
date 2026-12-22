@@ -15,7 +15,7 @@ def initialize(runtime):
 
 
 class McpRoutes:
-    def _handle_mcp(self):
+    def _handle_mcp(self, allowed_tools=None):
         """`POST /mcp`：JSON-RPC 2.0 单发请求。协议细节全在 wb_mcp 里。"""
         try:
             payload = self._read_payload(
@@ -32,8 +32,17 @@ class McpRoutes:
             # MCP 客户端按协议解析错误，给它 OpenAI 形状等于没回。
             self._json(200, wb_mcp.parse_error())
             return
+        def list_tools():
+            tools = self._mcp_tools()
+            if allowed_tools is not None:
+                tools = [t for t in tools if t.get("name") in allowed_tools]
+            return tools
+        def call_tool(name, arguments):
+            if allowed_tools is not None and name not in allowed_tools:
+                raise wb_mcp.ToolError("managed_panel 模式仅允许转发只读工具：%s" % name)
+            return self._mcp_call_tool(name, arguments)
         status, body = wb_mcp.dispatch(
-            payload, self._mcp_tools, self._mcp_call_tool,
+            payload, list_tools, call_tool,
             instructions=app.MCP_INSTRUCTIONS,
             version=self.server_version.split("/", 1)[-1])
         if body is None:
@@ -297,6 +306,8 @@ class McpRoutes:
             if realm != "all" and row_realm != realm:
                 continue
             row_model = str(row.get("model") or "")
+            if self.key_entry and not wb_settings.key_allows_model(self.key_entry, row_model):
+                continue
             if needle and needle not in row_model.lower():
                 continue
             copied = {k: row.get(k) for k in row_keys if k in row}

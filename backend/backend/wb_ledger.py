@@ -504,7 +504,21 @@ class Reader(io.RawIOBase):
                 if not item:
                     raise OSError("missing ledger event")
                 end, raw = item
-                self.block = memoryview(raw)[-(end-self.pos):]
+                # id 是事件的结束字节偏移。正常情况下事件起点 end-len(raw)
+                # 正好等于上一次读到的 pos；但历史 JSONL 转换跳过坏行时会留下
+                # 字节空洞（metadata 里的 skipped_bytes，本库在 98148817→
+                # 98149467 之间空了 10 字节）。旧算法按 end-pos 从 raw 末尾截，
+                # 遇到空洞就少读一截，pos 永远追不上 end，读到最后抛
+                # "missing ledger event"，导致面板 usage 折叠反复失败、每轮
+                # 都从头重扫整本账本。这里按事件真实起点切片，空洞直接跳过。
+                start = end - len(raw)
+                skip = self.pos - start
+                if skip < 0:
+                    skip = 0
+                # 空洞（start > pos）或事件内部偏移都先把位置对齐到事件真实
+                # 起点，再按 raw 消费；否则 pos 会永远差着空洞那几个字节。
+                self.pos = start + skip
+                self.block = memoryview(raw)[skip:]
                 if not self.block:
                     raise OSError("invalid ledger offset")
             count = min(len(self.block), len(buffer)-n)

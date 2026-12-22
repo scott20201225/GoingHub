@@ -9,7 +9,7 @@ import threading
 import time
 
 
-GATEWAY_VERSION = "2.8.3"
+GATEWAY_VERSION = "2.8.5"
 PROTOCOL_MAJOR = 1
 PROTOCOL_MINOR = 0
 _BUCKETS = ("delegate", "native", "rejected")

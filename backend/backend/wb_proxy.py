@@ -441,7 +441,7 @@ from wb_classic_web import (
     WebRoutes, initialize as _init_classic_web,
 )
 from wb_http_models import (
-    ModelRoutes, initialize as _init_http_models,
+    ModelRoutes, filter_models_by_selection, initialize as _init_http_models,
 )
 from wb_classic_mcp import (
     McpRoutes, initialize as _init_classic_mcp,
@@ -471,7 +471,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.3"
+    server_version = "wb-proxy/2.8.5"
 
 
 def agents_module():
@@ -536,7 +536,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.3",
+        "version": "2.8.5",
     }
 
 

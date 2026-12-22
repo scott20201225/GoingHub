@@ -366,7 +366,7 @@ def schedule_500_token_refresh(account, delay=60.0):
     if account is None or not getattr(account, "uid", ""):
         return False
     if (getattr(account, "is_api_key", False)
-            or getattr(account, "refresh_revoked", False)
+            or getattr(account, "refresh_revocation_confirmed", getattr(account, "refresh_revoked", False))
             or not getattr(account, "refresh_token", "")
             or not callable(getattr(account, "refresh", None))):
         return False
@@ -379,7 +379,7 @@ def schedule_500_token_refresh(account, delay=60.0):
     def _do_refresh():
         try:
             ok = bool(account.refresh())
-            if ((ok or getattr(account, "refresh_revoked", False))
+            if ((ok or getattr(account, "refresh_revocation_confirmed", getattr(account, "refresh_revoked", False)))
                     and callable(getattr(account, "save", None))
                     and app.ACCOUNTS_DIR and os.path.isdir(app.ACCOUNTS_DIR)):
                 account.save(app.ACCOUNTS_DIR)

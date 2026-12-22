@@ -11,7 +11,7 @@ Sections [5]-[7] also pin the outbound identity against the 5.9.4 capture: the
 conversation header family every identity must carry (upstream answers 400 /
 code 11-128, `conversation id missing`, without it), the desktop version / UA /
 agent headers, and the id shapes (dashed UUID vs 32hex). Section [6b] pins the
-CLI identity against the official @tencent-ai/codebuddy-code 2.168.2 package:
+CLI identity against the official @tencent-ai/codebuddy-code 2.191.3 package:
 version / UA, the agent header family, the four-segment b3 trace family, and
 the official id relations (stable session id, per-turn request id, per-request
 message id).
@@ -108,7 +108,7 @@ print("[5] the outbound identity carries the conversation header family")
 # （`conversation id missing`，displayTips「这次调用没通过渠道校验」）。三套
 # 身份都得带这套头：VSCode / CLI 一直带，桌面端（所有账号默认的那套）原来
 # 一个都没有。形态按各自官方客户端的实测/源码：桌面端会话 id 是带连字符的
-# UUID、请求/消息 id 是 32 位 hex；VSCode 扩展（4.12.39997873）的
+# UUID、请求/消息 id 是 32 位 hex；VSCode 扩展（4.12.44272834）的
 # conversationId / requestId 都是 uuidv4 去连字符的 32 位 hex。
 CONV_HEADERS = ("X-Conversation-ID", "X-Conversation-Request-ID",
                 "X-Conversation-Message-ID")
@@ -132,7 +132,7 @@ for want in ("workbuddy", "vscode", "cli"):
           all(h.get(k) for k in want_conv),
           [k for k in want_conv if not h.get(k)])
     if want == "vscode":
-        # 官方 VSCode 扩展 4.12.39997873 的 model-provider：X-Request-ID 与
+        # 官方 VSCode 扩展 4.12.44272834 的 model-provider：X-Request-ID 与
         # X-Conversation-Request-ID 是同一个本轮 requestId，Message-ID 是另一个
         # 独立的随机值。
         check("%s: request id equals conversation request id" % want,
@@ -140,7 +140,7 @@ for want in ("workbuddy", "vscode", "cli"):
         check("%s: message id is independent" % want,
               h.get("X-Conversation-Message-ID") != h.get("X-Request-ID"))
     else:
-        # 桌面端按 5.9.4 抓包、CLI 按 2.168.2 契约：Request-ID = Message-ID。
+        # 桌面端按 5.9.4 抓包、CLI 按 2.191.3 契约：Request-ID = Message-ID。
         check("%s: message id equals request id" % want,
               h.get("X-Conversation-Message-ID") == h.get("X-Request-ID"))
     conv = str(h.get("X-Conversation-ID"))
@@ -257,8 +257,8 @@ check("the CN desktop keeps its own version and UA",
       == "5.13.1")
 
 print()
-print("[6b] the CLI identity matches the official CodeBuddy CLI 2.168.2")
-# 取值来源：官方 npm 包 @tencent-ai/codebuddy-code 2.168.2 解包（product.json 的
+print("[6b] the CLI identity matches the official CodeBuddy CLI 2.191.3")
+# 取值来源：官方 npm 包 @tencent-ai/codebuddy-code 2.191.3 解包（product.json 的
 # 产品常量 + dist 里的 header 常量 / buildUserAgent / 请求头组装 / 请求体处理器）。
 _pin_env = {"WB_IDENTITY_OS": "Windows", "WB_IDENTITY_ARCH": "x64",
             "WB_IDENTITY_NODE_VERSION": "v22.21.1"}
@@ -266,30 +266,32 @@ _saved_env = {k: os.environ.get(k) for k in _pin_env}
 os.environ.update(_pin_env)
 cli = wb_identity.build_identity_headers("cli", "intl", "u1", "tok")
 check("the CLI UA is buildUserAgent's two segments (adapter drops the SDK UA)",
-      cli.get("User-Agent") == "CLI/2.168.2 CodeBuddy/2.168.2",
+      cli.get("User-Agent") == "CLI/2.191.3 CodeBuddy/2.191.3",
       cli.get("User-Agent"))
 check("the CLI X-IDE-* triple",
       (cli.get("X-IDE-Type"), cli.get("X-IDE-Name"), cli.get("X-IDE-Version"))
-      == ("CLI", "CLI", "2.168.2"),
+      == ("CLI", "CLI", "2.191.3"),
       (cli.get("X-IDE-Type"), cli.get("X-IDE-Name"), cli.get("X-IDE-Version")))
 check("the CLI X-Product is SaaS", cli.get("X-Product") == "SaaS",
       cli.get("X-Product"))
 check("the CLI agent headers",
       (cli.get("X-Agent-Intent"), cli.get("X-Agent-Purpose"),
-       cli.get("X-Agent-Type"), cli.get("X-Agent-Runtime"))
-      == ("craft", "conversation", "main", "other"),
+       cli.get("X-Agent-Type"), cli.get("X-Agent-Runtime"),
+       cli.get("X-Agent-Core"))
+      == ("craft", "conversation", "main", "other", "agent-cli"),
       (cli.get("X-Agent-Intent"), cli.get("X-Agent-Purpose"),
-       cli.get("X-Agent-Type"), cli.get("X-Agent-Runtime")))
+       cli.get("X-Agent-Type"), cli.get("X-Agent-Runtime"),
+       cli.get("X-Agent-Core")))
 check("the CLI sends X-Private-Data=false on a personal account",
       cli.get("X-Private-Data") == "false", cli.get("X-Private-Data"))
 check("the CLI sends X-Private-Data=true on an enterprise account",
       wb_identity.build_identity_headers(
           "cli", "intl", "u1", "tok", enterprise_id="ent-1")["X-Private-Data"]
       == "true")
-# OpenAI Node SDK 6.25.0 的 x-stainless-* 指纹头（wire 上是小写）。
+# OpenAI Node SDK 7.2.0 的 x-stainless-* 指纹头（wire 上是小写）。
 stainless = {
     "x-stainless-lang": "js",
-    "x-stainless-package-version": "6.25.0",
+    "x-stainless-package-version": "7.2.0",
     "x-stainless-os": "Windows",
     "x-stainless-arch": "x64",
     "x-stainless-runtime": "node",
@@ -336,7 +338,7 @@ check("the CLI sends none of the headers the official CLI does not send",
                   "X-Device-Token", "X-Parent-Conversation-ID")) & set(cli)))
 check("the CN CLI carries the same official version",
       wb_identity.build_identity_headers("cli", "cn", "u1", "tok")["X-IDE-Version"]
-      == "2.168.2")
+      == "2.191.3")
 check("the official chat body encoding is gzip",
       wb_identity.REQUEST_CONTENT_ENCODING == "gzip"
       and wb_identity.gzip_body(b'{"a":1}')[:2] == b"\x1f\x8b")
@@ -351,10 +353,11 @@ cli_acc = A.Account(credential("cli"))
 cli_chat = cli_acc.headers(purpose="chat", session_key="sess-9")
 check("the CLI chat headers carry the official agent / trace family",
       (cli_chat.get("X-Agent-Runtime"), cli_chat.get("X-Agent-Purpose"),
-       cli_chat.get("X-IDE-Version")) == ("other", "conversation", "2.168.2")
+       cli_chat.get("X-Agent-Core"), cli_chat.get("X-IDE-Version"))
+      == ("other", "conversation", "agent-cli", "2.191.3")
       and bool(cli_chat.get("X-B3-ParentSpanId")),
-      (cli_chat.get("X-Agent-Runtime"), cli_chat.get("X-IDE-Version"),
-       cli_chat.get("X-B3-ParentSpanId")))
+      (cli_chat.get("X-Agent-Runtime"), cli_chat.get("X-Agent-Core"),
+       cli_chat.get("X-IDE-Version"), cli_chat.get("X-B3-ParentSpanId")))
 check("the CLI chat headers drop the four browser-only headers",
       not any(k in cli_chat for k in ("Origin", "Referer",
                                       "X-CodeBuddy-Request", "Accept-Language"))

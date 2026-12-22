@@ -141,6 +141,51 @@ def initialize(runtime):
     app = runtime
 
 
+def filter_models_by_selection(models, selection):
+    """Restrict a model listing to the panel's 「网关模型清单」 selection.
+
+    `selection` is the list stored by ``/agents/model-selection``:
+
+      * ``None`` - never saved (legacy install): every model stays visible;
+      * ``[]``   - explicitly nothing ticked: advertise no model at all;
+      * list     - only ids in the list survive. Ids that are no longer in the
+                   current catalog simply contribute nothing, so the response
+                   is the intersection of the saved selection and the catalog.
+
+    The panel itself bypasses this filter (see ``_collect_v1_models_payload``)
+    so its checkbox table keeps showing the complete catalog and an unticked
+    model can be ticked again.
+    """
+    if selection is None:
+        return models
+    if not isinstance(models, list):
+        return models
+    chosen = set()
+    for mid in selection:
+        value = str(mid or "").strip()
+        if value:
+            chosen.add(value)
+    if not chosen:
+        return []
+    return [m for m in models
+            if isinstance(m, dict) and str(m.get("id") or "") in chosen]
+
+
+def _is_panel_request(handler):
+    """True when the handler carries a valid panel token (catalogue bypass)."""
+    try:
+        return bool(handler._panel_ok())
+    except Exception:
+        return False
+
+
+def _apply_model_selection(data, handler):
+    if _is_panel_request(handler):
+        return data
+    return filter_models_by_selection(
+        data, wb_settings.agent_model_selection(app.ACCOUNTS_DIR))
+
+
 def _all_models_payload(key_entry=None):
     """未定址到单号时的合并目录，按已启用出口汇总并去重。"""
     merged = []
@@ -217,7 +262,12 @@ def _collect_v1_models_payload(handler):
         merge = (override == "1" if override is not None else
                  wb_settings.go_options(app.ACCOUNTS_DIR)["go_auto_route"])
     if merge and pinned is None:
-        return 200, _all_models_payload(handler.key_entry), None
+        payload = _all_models_payload(handler.key_entry)
+        if not _is_panel_request(handler):
+            payload = dict(payload)
+            payload["data"] = _apply_model_selection(
+                payload.get("data"), handler)
+        return 200, payload, None
     req_realm = app.CURRENT_REALM if requested in (None, "all") else requested
     if req_realm == "codearts":
         cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
@@ -275,6 +325,11 @@ def _collect_v1_models_payload(handler):
             data.extend(wb_webgateway.web_model_entries())
     except Exception:
         pass
+    # 「网关模型清单」的勾选同时作为客户端发现的白名单：API 客户端的
+    # /v1/models 与 /codex/models 只宣告勾选且当前目录里存在的模型。面板
+    # 自己带着有效的 X-Panel-Token 仍看完整目录，否则未勾选的模型会被过滤
+    # 掉，用户就无法在表里把它勾回来。
+    data = _apply_model_selection(data, handler)
     try:
         aliases = wb_settings.effective_model_aliases(app.ACCOUNTS_DIR)
     except Exception:

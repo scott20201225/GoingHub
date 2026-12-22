@@ -63,7 +63,7 @@ func panelPath(name string) bool {
 	if reserved(name) || deepRoute(clean) != "" {
 		return false
 	}
-	for _, prefix := range []string{"/v1", "/v1beta", "/models", "/codex", "/messages", "/responses", "/completions", "/chat", "/images", "/audio", "/videos", "/embeddings", "/u"} {
+	for _, prefix := range []string{"/v1", "/v1beta", "/models", "/codex", "/messages", "/responses", "/completions", "/chat", "/images", "/audio", "/videos", "/embeddings", "/mcp", "/u"} {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
 			return false
 		}

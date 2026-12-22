@@ -115,10 +115,9 @@ class RemoteCatalogTests(unittest.TestCase):
             P.model_entry("glm-5.3", entries["glm-5.3"])["credits"],
             "x0.55")
 
-        # 2. The endpoint stops listing it: the bundled value survives, and that
-        #    is exactly what the panel then shows. hy4-preview is the sample:
-        #    the international catalogue still bundles it.
-        ids = [m for m in INTL_IDS if m != "hy4-preview"]
+        # 2. The endpoint still lists it but omits credits: the bundled value
+        #    fills the gap. hy4-preview is the sample.
+        ids = list(INTL_IDS)
         meta = dict(INTL_META)
         meta.pop("hy4-preview", None)
         P.fetch_remote_product_config = (
@@ -239,12 +238,12 @@ class RemoteCatalogTests(unittest.TestCase):
         # 顺序由 INTL_UI_ORDER 决定；不在 UI 顺序表里的 live 模型（如本测试里的 hy3）
         # 排在已知 UI 顺序模型之后。
         self.assertEqual(ids, [
-            "deepseek-v4.1-flash", "deepseek-v4.1-flash-sg", "hy4-preview",
+            "deepseek-v4.1-flash-sg", "hy4-preview",
             "gpt-6-astra",
-            "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol",
+            "gpt-6-sol", "gpt-5.6-sol",
             "gpt-5.6-terra", "gpt-5.6-luna", "grok-4.7", "gemini-3.8-flash",
             "glm-5.3", "glm-5.3-flash", "kimi-k3.1-pro",
-            "kimi-k3.1-pro-highspeed", "kimi-k3", "minimax-m3.1-flash", "hy3"])
+            "kimi-k3", "minimax-m3.1-flash", "hy3"])
 
     def test_cn_keeps_the_pinned_free_variant(self):
         # 实时 meta 为准：上游已下线 hy4-preview-f 且 hy4-preview 为收费 (0.29x) 时，如实对外宣告 hy4-preview
@@ -381,9 +380,39 @@ class RemoteCatalogTests(unittest.TestCase):
         self.assertEqual(ids[0], "hy4-preview")
         self.assertNotIn("auto", ids)
         self.assertIn("new-model-9", ids)   # live-only name with credits ships, no release
-        # 无倍率不再等于「不对外」：上游模型表里没写 credits 的对话模型照常列出，
-        # 面板把倍率显示成「-」，客户端仍可 pin（hunyuan-chat 等就是这种）。
-        self.assertIn("uncredited-model", ids)
+        # 无倍率模型不进入对外清单：上游模型表里没写 credits 的条目可能是已下线/
+        # 不可用模型，面板与 /v1/models 都不再宣告。
+        self.assertNotIn("uncredited-model", ids)
+
+    def test_parse_does_not_union_the_models_table(self):
+        """The models[] table carries retired ids; only agents[].models is the picker list."""
+        payload = {
+            "code": 0,
+            "data": {
+                "agents": [{"name": "cli", "models": ["hy3"]}],
+                "products": [{"models": [
+                    {"id": "hy3", "credits": "x0.00"},
+                    {"id": "retired-model", "credits": "x1.00"},
+                ]}],
+            },
+        }
+        ids, meta = P.parse_remote_catalog(payload)
+        self.assertEqual(ids, ["hy3"])
+        self.assertIn("retired-model", meta)
+
+    def test_merge_drops_static_entries_when_primary_is_live(self):
+        entries = dict(P.merge_catalog(
+            [("hy3", {"credits": "x0.00"})], realm="cn", extras=True,
+            source="remote"))
+        self.assertIn("hy3", entries)
+        self.assertNotIn("deepseek-v3-0324", entries)
+
+    def test_merge_hides_models_without_credits(self):
+        entries = dict(P.merge_catalog(
+            [("hy3", {"credits": "x0.00"}), ("uncredited-model", {})],
+            realm="cn", extras=True, source="remote"))
+        self.assertIn("hy3", entries)
+        self.assertNotIn("uncredited-model", entries)
 
 
 if __name__ == "__main__":

@@ -189,5 +189,45 @@ class PriceRefresherTests(unittest.TestCase):
         self.assertGreaterEqual(self._wait_for_calls(self.calls, 1, 8.0), 1)
 
 
+class StartupDelayTests(unittest.TestCase):
+    """A restart with a stale timeline fetches at once instead of waiting a full interval."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="wb-startup-delay-")
+        self._previous = wb_pricing.data_dir()
+        wb_pricing.set_data_dir(self.dir)
+
+    def tearDown(self):
+        wb_pricing.set_data_dir(self._previous)
+
+    def _seed(self, age_seconds):
+        path = os.path.join(self.dir, "pricing-timeline.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": time.time() - age_seconds,
+                                 "policies": {"m": "p"}}) + "\n")
+
+    def test_no_timeline_fetches_now(self):
+        refresher = wb_pricing.PriceRefresher(interval_minutes=30)
+        self.assertEqual(refresher.startup_delay(1800.0), (True, 0.0))
+
+    def test_stale_timeline_fetches_now(self):
+        self._seed(3600)
+        refresher = wb_pricing.PriceRefresher(interval_minutes=30)
+        self.assertEqual(refresher.startup_delay(1800.0), (True, 0.0))
+
+    def test_fresh_timeline_waits_only_the_remaining_time(self):
+        self._seed(600)
+        refresher = wb_pricing.PriceRefresher(interval_minutes=30)
+        fetch_now, delay = refresher.startup_delay(1800.0)
+        self.assertFalse(fetch_now)
+        self.assertTrue(1190.0 <= delay <= 1210.0, delay)
+
+    def test_coming_back_from_off_fetches_now(self):
+        self._seed(0)
+        refresher = wb_pricing.PriceRefresher(interval_minutes=30)
+        self.assertEqual(
+            refresher.startup_delay(1800.0, came_from_off=True), (True, 0.0))
+
+
 if __name__ == "__main__":
     unittest.main()

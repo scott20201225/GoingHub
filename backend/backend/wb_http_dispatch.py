@@ -494,6 +494,15 @@ class GatewayDispatch:
             # MCP 端点自己读 body：它的错误必须是 JSON-RPC 的 -32700 / -32600，
             # 而不是网关惯用的 `{"error": ...}` 信封——客户端按协议解析，给它
             # OpenAI 形状等于没回。所以在这里就分流，不进下面那套 payload 逻辑。
+            # In Go managed_panel mode, Go owns API-key auth and media execution
+            # and forwards only read-only get_model_remaining over the verified
+            # private channel.
+            if (getattr(getattr(self, "server", None), "managed_panel", False) is True
+                    and getattr(self, "_hybrid_verified", False) is True):
+                self.key_entry = app.identify_key(self._supplied_key())
+                if not self.key_entry:
+                    return self._error(401, "invalid API key", "invalid_request_error")
+                return self._handle_mcp(allowed_tools=("get_model_remaining",))
             if not self._authorized():
                 return
             return self._handle_mcp()

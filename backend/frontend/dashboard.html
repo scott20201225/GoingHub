@@ -454,6 +454,7 @@ table.account-cards td[data-label="账号"] .cool-pill{display:block;width:100%;
   table.account-cards col.acct-col-credits{width:94px}
   table.account-cards col.acct-col-usage{width:88px}
   table.account-cards col.acct-col-today{width:82px}
+  table.account-cards col.acct-col-added{width:108px}
   table.account-cards col.acct-col-actions{width:252px}
   table.account-cards td[data-label="账号"] .acct-name-row{justify-content:center}
   table.account-cards td[data-label="账号"] .acct-err{justify-content:center}
@@ -541,6 +542,7 @@ table.account-cards td[data-label="账号"] .cool-pill{display:block;width:100%;
   table.account-cards col.acct-col-credits{width:12%}
   table.account-cards col.acct-col-usage{width:14%}
   table.account-cards col.acct-col-today{width:12%}
+  table.account-cards col.acct-col-added{width:10%}
 }
 .empty{color:var(--dim);text-align:center;padding:28px 0;font-size:13px}
 /* 价格悬停气泡：自绘，才能对齐单价并截图验收；pointer-events:none 让它不会
@@ -720,6 +722,13 @@ table.account-cards tr.acct-group-row td::before{content:none}
 .acct-exp{font-size:10px;color:var(--dim);margin-top:2px;
   font-variant-numeric:tabular-nums;cursor:help}
 .credit-summary{white-space:nowrap}
+/* 「7 天内到期」副行：卡在「可用积分」下面一行，提醒临期额度会被作废。
+   数字用 warn 色（临期语义），标签与单位走 dim，不与主行的大字抢视线。 */
+.credit-exp7{display:flex;align-items:baseline;gap:4px;font-size:11px;line-height:1.2;color:var(--dim)}
+.credit-exp7-label{font-weight:500}
+.credit-exp7-num{font-size:13px;font-weight:700;color:var(--warn);font-variant-numeric:tabular-nums}
+.credit-exp7-unit{font-size:11px;font-weight:500;color:var(--dim)}
+.credit-exp7[data-empty="1"]{display:none}
 .credit-kind{font-size:11px;font-weight:500;color:var(--dim)}
 .credit-stack{display:flex;flex-direction:column;align-items:flex-start;gap:3px;white-space:nowrap;min-width:0}
 .credit-main{display:inline-flex;align-items:baseline;gap:6px;line-height:1.15}
@@ -3492,6 +3501,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '拖拽调整列宽，双击恢复默认': 'Drag to resize column, double-click to reset',
     '已重置列宽': 'Column widths reset',
     '同步昵称': 'Sync nickname',
+    '入库时间': 'Added',
     '保存配置': 'Save config',
     '测试连通性': 'Test connectivity',
     '切换': 'Navigate',
@@ -5326,6 +5336,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "收起功能导航": "Collapse navigation",
     "立即刷新当前数据": "Refresh data now",
     "可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径": "Available credits: sum of enabled accounts not paused by reserve or daily limits (matches N/M accounts)",
+    "7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。": "Credits expiring within 7 days: summed from the package-level snapshot of the latest credit refresh, same basis as the Expiring badge on account cards; counts only enabled accounts not paused by guardrails, same basis as Available.",
     "总积分：全部账号（含停用）之和": "Total credits: sum of all accounts including disabled ones",
     "健康账号数 / 账号总数": "Healthy accounts / total accounts",
     "当前页请求的 Token 用量图": "Token usage chart for requests on this page",
@@ -5778,6 +5789,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "活动": "活動",
     "出口": "出口",
     "权重": "權重",
+    "入库时间": "入庫時間",
     "保留积分": "保留積分",
     "用量": "用量",
     "总用量": "總用量",
@@ -11429,6 +11441,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #accounts.hide-col-10 :is(col,th,td:not([colspan])):nth-child(10){display:none!important}
   #accounts.hide-col-12 :is(col,th,td:not([colspan])):nth-child(12){display:none!important}
   #accounts.hide-col-13 :is(col,th,td:not([colspan])):nth-child(13){display:none!important}
+  #accounts.hide-col-14 :is(col,th,td:not([colspan])):nth-child(14){display:none!important}
 }
 #quickDialog,#columnDialog,#raccoonColumnDialog,#codeartsColumnDialog,#wbModalDialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:0 24px 80px #11182733;border-radius:18px;width:min(560px,94vw);max-height:85dvh;padding:18px;margin:10vh auto auto;box-sizing:border-box}
 #columnDialog,#raccoonColumnDialog,#codeartsColumnDialog{width:min(420px,94vw)}
@@ -12514,9 +12527,14 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <span id="tabIntlViewBadge" class="badge s mini">当前视图</span>
       </div>
       <div class="tw-card-metrics">
-        <div class="credit-summary">
-          <span id="tabIntlAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-          <span class="tw-help-tight">/ <span id="tabIntlCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">0</span> 总积分 · <span id="tabIntlAccts" class="tw-strong">0/0 账号</span></span>
+        <div class="credit-stack">
+          <div class="credit-summary">
+            <span id="tabIntlAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="tw-help-tight">/ <span id="tabIntlCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">0</span> 总积分 · <span id="tabIntlAccts" class="tw-strong">0/0 账号</span></span>
+          </div>
+          <div id="tabIntlExpiring7" class="credit-exp7" data-empty="1" title="7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。">
+            <span class="credit-exp7-label">7天内到期</span><b class="credit-exp7-num">—</b><span class="credit-exp7-unit">积分</span>
+          </div>
         </div>
         <span id="tabIntlKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
@@ -12531,9 +12549,14 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <span id="tabCnViewBadge" class="badge warn mini tw-hidden">当前视图</span>
       </div>
       <div class="tw-card-metrics">
-        <div class="credit-summary">
-          <span id="tabCnAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-          <span class="tw-help-tight">/ <span id="tabCnCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">0</span> 总积分 · <span id="tabCnAccts" class="tw-strong">0/0 账号</span></span>
+        <div class="credit-stack">
+          <div class="credit-summary">
+            <span id="tabCnAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="tw-help-tight">/ <span id="tabCnCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">0</span> 总积分 · <span id="tabCnAccts" class="tw-strong">0/0 账号</span></span>
+          </div>
+          <div id="tabCnExpiring7" class="credit-exp7" data-empty="1" title="7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。">
+            <span class="credit-exp7-label">7天内到期</span><b class="credit-exp7-num">—</b><span class="credit-exp7-unit">积分</span>
+          </div>
         </div>
         <span id="tabCnKeyBadge" class="badge warn mini">0 个 Key</span>
       </div>
@@ -16706,6 +16729,24 @@ function updateUI(){
   const intlActive = intlAccts.filter(isAcctActive).length;
   const cnActive = cnAccts.filter(isAcctActive).length;
 
+  // 「7 天内到期」副行：把每个账号积分包里**会真正作废**的那部分加总，挂在
+  // 「可用积分」下面一行。账号范围与「可用积分」同口径（isAcctActive），
+  // 否则副行会大于主行。
+  const elIntlExp7 = document.getElementById("tabIntlExpiring7");
+  if(elIntlExp7){
+    const v = creditExpiringWithinDays(intlAccts.filter(isAcctActive), 7);
+    const num = elIntlExp7.querySelector(".credit-exp7-num");
+    if(num) num.textContent = (v == null) ? "—" : fmtCredits(v);
+    elIntlExp7.dataset.empty = (v == null) ? "1" : "0";
+  }
+  const elCnExp7 = document.getElementById("tabCnExpiring7");
+  if(elCnExp7){
+    const v = creditExpiringWithinDays(cnAccts.filter(isAcctActive), 7);
+    const num = elCnExp7.querySelector(".credit-exp7-num");
+    if(num) num.textContent = (v == null) ? "—" : fmtCredits(v);
+    elCnExp7.dataset.empty = (v == null) ? "1" : "0";
+  }
+
   // 区域卡片：大字 = 可用积分（只算 isAcctActive——启用且未触发保留/限额
   // 护栏的账号，与旁边的 N/M 账号计数同一口径）；小字 = 总积分（全部账号
   // 含停用）。数字各挂各的节点，样式（大字/小字）由 HTML 决定。
@@ -16962,6 +17003,44 @@ async function loadCodeartsOverview(force){
 function fmtCredits(value){
   if(value == null || value === "" || isNaN(Number(value))) return "—";
   return Number(value).toLocaleString(undefined, {maximumFractionDigits: 2});
+}
+
+// 一个账号的积分包里，**会真正作废**且落在 days 天窗口内的剩余额度合计。
+// 口径与账号卡上的「临期」徽标一致（见 renderCreditsDetail 的推导）：
+//   - 只认还有剩余（remain > 0）、没过期、不是 no_expiry、不是 enterprise 的包；
+//   - 到期时间用 expire_time（抵扣截止时间），缺失时退回 cycle_end_time；
+//   - days_left 后端已算好就直接用，没有就从时间戳现场推算（与后端
+//     wb_accounts.py 的 days_left 推导同式：round(diff_sec / 86400, 1)）。
+// 返回 null = 这批账号没有任何可判定的积分包（不是 0，0 意为「确实没有临期额度」）。
+function creditExpiringWithinDays(accountList, days){
+  const win = (days == null) ? 7 : days;
+  const nowMs = Date.now();
+  let total = 0.0, seen = false;
+  (accountList || []).forEach(a => {
+    const cred = a && a.credits;
+    if(!cred || cred.remain == null) return;
+    const pkgs = Array.isArray(cred.packages) ? cred.packages : [];
+    pkgs.forEach(p => {
+      if(!p) return;
+      if(p.no_expiry) return;
+      if(p.package_code === 'enterprise') return;
+      if(p.is_expired) return;
+      const rem = Number(p.remain ?? p.CycleCapacityRemain) || 0;
+      if(rem <= 0) return;
+      let d = (p.days_left !== undefined && p.days_left !== null) ? Number(p.days_left) : null;
+      if(d === null){
+        const endStr = p.expire_time || p.ExpiredTime || p.cycle_end_time || p.CycleEndTime || '';
+        if(!endStr || endStr === '-') return;
+        const ts = new Date(String(endStr).replace(/-/g,'/').replace('T',' ')).getTime();
+        if(isNaN(ts)) return;
+        d = Math.round((ts - nowMs) / 86400000 * 10) / 10;
+      }
+      if(d < 0 || d > win) return;
+      total += rem;
+      seen = true;
+    });
+  });
+  return seen ? total : null;
 }
 
 function renderCodeartsCards(r){
@@ -19909,7 +19988,7 @@ async function _runOneModelProbe(id, realm, signal){
   try {
     const resp = await fetch('/catalog/test-models', {
       method: 'POST',
-      headers: Object.assign({'Content-Type': 'application/json'}, (typeof panelAuthHeaders === 'function' ? panelAuthHeaders() : {})),
+      headers: authHeaders({'Content-Type': 'application/json'}),
       body: JSON.stringify({realm, models: [{id, realm}]}),
       signal
     });
@@ -21288,7 +21367,7 @@ const SORT_COL_KINDS = {
   analyticsKeyTable: ['text', 'text', 'num', 'num', 'num', 'num', 'num', null],
   perfMatrix:       ['text', 'text', 'text', 'num', 'num', 'num', 'num', 'num',
                      'num', 'num', 'num', 'num', 'num'],
-  accounts:         [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
+  accounts:         [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', 'num', null],
   raccoonAccountsTable: [null, 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
   codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'text', null],
   // 名称 / 代理地址是 <input>（textContent 恒为空串，按它排等于没排）、启用是复选框、
@@ -22126,7 +22205,7 @@ function fmtLeft(seconds){
 const TIP_COOL_HIT = '上游判定该模型额度用满（code 6004）；仅此模型受限，同账号其他模型照常接单';
 const TIP_COOL_PLAIN = '上游临时限流（429），到点自动恢复；仅此模型受限，同账号其他模型照常接单';
 const TIP_LIMIT = '该模型今日 token 用量达到「按模型每日 Token 限额」；仅此模型受限，同账号其他模型照常接单';
-const COOL_ROW_COLS = 14;   // 与 accounts 表头的列数一致（含最左侧勾选列）
+const COOL_ROW_COLS = 15;   // 与 accounts 表头的列数一致（含最左侧勾选列）
 function coolRow(a){
   const list = a && Array.isArray(a.modelCooldowns) ? a.modelCooldowns : [];
   const pills = list.map(c => {
@@ -22829,6 +22908,17 @@ function accountRow(a){
           + '</div>')
         : '<span class="acct-usage-empty">—</span>')
     + '</td>'
+    + (() => {
+        const ts = Number(a && a.addedAt || 0);
+        if(!ts || !isFinite(ts) || ts <= 0){
+          return '<td style="text-align:center;white-space:nowrap" data-label="入库时间"><span class="acct-usage-empty">—</span></td>';
+        }
+        const d = new Date(ts * 1000);
+        const pad = n => String(n).padStart(2, '0');
+        const shortTxt = pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        const fullTxt = d.getFullYear() + '-' + shortTxt + ':' + pad(d.getSeconds());
+        return '<td style="text-align:center;white-space:nowrap" data-label="入库时间" data-sort="' + ts + '" data-tip="' + esc(fullTxt) + '">' + esc(shortTxt) + '</td>';
+      })()
     + '<td class="acct-actions" style="text-align:center;white-space:nowrap;vertical-align:middle">'
     + '<div class="acct-actions-col">'
     +   '<div class="acct-actions-row">'
@@ -23547,7 +23637,7 @@ function accountGroupHeaderRow(name, rows){
       + '<button class="sec mini" onclick="setGroupAccountsEnabled(&quot;' + key + '&quot;, false, this)">本组停用</button>'
       + '<button class="sec mini" onclick="focusAccountGroup(&quot;' + key + '&quot;)">只看此组</button>'
     : '<span class="acct-group-count">未归组的账号没有服务端分组，先给它们设一个分组</span>';
-  return '<tr class="acct-group-row" data-group="' + key + '"><td colspan="14">'
+  return '<tr class="acct-group-row" data-group="' + key + '"><td colspan="15">'
     + '<div class="acct-group-head">'
     +   '<button type="button" class="acct-group-toggle" aria-expanded="' + (collapsed ? 'false' : 'true') + '"'
     +     ' onclick="toggleAccountGroupCollapse(&quot;' + key + '&quot;)">'
@@ -23663,7 +23753,7 @@ function renderAccounts(){
     +   '<col class="acct-col-check"><col class="acct-col-version"><col class="acct-col-name">'
     +   '<col class="acct-col-tags"><col class="acct-col-status"><col class="acct-col-task"><col class="acct-col-activity">'
     +   '<col class="acct-col-egress"><col class="acct-col-weight"><col class="acct-col-reserve"><col class="acct-col-credits">'
-    +   '<col class="acct-col-usage"><col class="acct-col-today"><col class="acct-col-actions">'
+    +   '<col class="acct-col-usage"><col class="acct-col-today"><col class="acct-col-added"><col class="acct-col-actions">'
     + '</colgroup><thead><tr>'
     + '<th class="acct-check" style="text-align:center">'
     +   '<input type="checkbox" id="acctSelAll" onchange="toggleAcctSelAll(this)" title="全选 / 全不选当前筛选结果（含未显示的分页）">'
@@ -23680,6 +23770,7 @@ function renderAccounts(){
     + '<th style="text-align:center">积分</th>'
     + '<th style="text-align:center" title="历史累计 Token · 请求数 · 缓存">总用量</th>'
     + '<th style="text-align:center" title="今日（本地 0 点起）Token · 请求数 · 缓存">今日用量</th>'
+    + '<th style="text-align:center" title="账号入库时间（悬停查看完整秒级时间，点击表头排序）">入库时间</th>'
     + '<th style="text-align:center">操作</th>'
     + '</tr></thead><tbody>' + body + '</tbody></table></div>';
   const pager = (!ACCT_GROUP_MODE && ACCT_TOTAL_PAGES > 1) ? acctPagerHtml(list.length) : '';
@@ -40630,6 +40721,7 @@ function groupLogAlerts(entries){
   <h3 id="wbModalTitle" class="wbm-title">提示</h3>
   <p id="wbModalDesc" class="wbm-desc"></p>
   <input id="wbModalInput" class="wbm-input" type="text" hidden>
+  <textarea id="wbModalTextarea" class="wbm-input" rows="6" style="resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;" hidden></textarea>
   <div id="wbModalChecks" class="wbm-checks" hidden></div>
   <div class="wbm-actions">
     <button type="button" class="sec" id="wbModalCancel">取消</button>
@@ -40659,19 +40751,27 @@ function groupLogAlerts(entries){
         var titleEl = document.getElementById('wbModalTitle');
         var descEl = document.getElementById('wbModalDesc');
         var inputEl = document.getElementById('wbModalInput');
+        var textareaEl = document.getElementById('wbModalTextarea');
         var checksEl = document.getElementById('wbModalChecks');
         var cancelBtn = document.getElementById('wbModalCancel');
         var okBtn = document.getElementById('wbModalOk');
-        var tr = (window.WB_I18N && window.WB_I18N.current && window.WB_I18N.current() !== 'zh-CN' && window.WB_I18N.translate)
-          ? (window.WB_I18N.current() === 'zh-Hant' ? window.WB_I18N.translateHant : window.WB_I18N.translate)
-          : function(s){ return s; };
+        var curLang = (window.WB_I18N && window.WB_I18N.current) ? window.WB_I18N.current() : 'zh';
+        var tr = (curLang === 'zh-Hant' && window.WB_I18N.translateHant)
+          ? window.WB_I18N.translateHant
+          : (curLang === 'en' && window.WB_I18N.translate)
+            ? window.WB_I18N.translate
+            : function(s){ return s; };
         var danger = opts.danger !== undefined ? !!opts.danger : isDangerMsg(opts.message);
+        var defaultVal = opts.defaultValue == null ? '' : String(opts.defaultValue);
+        var useTextarea = opts.kind === 'prompt' && (opts.multiline || defaultVal.indexOf('\n') !== -1);
+        var fieldEl = useTextarea ? textareaEl : inputEl;
         titleEl.textContent = tr(opts.title || (opts.kind === 'prompt' ? '输入' : opts.kind === 'alert' ? '提示' : danger ? '确认操作' : '确认'));
         descEl.textContent = String(opts.message || '');
         descEl.hidden = !opts.message;
-        inputEl.hidden = opts.kind !== 'prompt';
-        if(opts.kind === 'prompt'){
-          inputEl.value = opts.defaultValue == null ? '' : String(opts.defaultValue);
+        inputEl.hidden = opts.kind !== 'prompt' || useTextarea;
+        if(textareaEl) textareaEl.hidden = !useTextarea;
+        if(opts.kind === 'prompt' && fieldEl){
+          fieldEl.value = defaultVal;
         }
         checksEl.hidden = opts.kind !== 'tasks';
         checksEl.innerHTML = '';
@@ -40713,9 +40813,14 @@ function groupLogAlerts(entries){
           resolve(val);
         }
         function onCancel(e){ e.preventDefault(); finish(opts.cancelValue); }
-        function onBackdrop(e){ if(e.target === dlg) finish(opts.cancelValue); }
+        function onBackdrop(e){
+          if(e.target !== dlg) return;
+          var r = dlg.getBoundingClientRect();
+          if(e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+          finish(opts.cancelValue);
+        }
         function submit(){
-          if(opts.kind === 'prompt') finish(inputEl.value);
+          if(opts.kind === 'prompt') finish(fieldEl ? fieldEl.value : '');
           else if(opts.kind === 'tasks'){
             var out = {};
             checkInputs.forEach(function(c){ out[c.key] = !!c.el.checked; });
@@ -40730,7 +40835,7 @@ function groupLogAlerts(entries){
           if(e.key === 'Enter'){ e.preventDefault(); submit(); }
         };
         dlg.showModal();
-        if(opts.kind === 'prompt'){ inputEl.focus(); inputEl.select(); }
+        if(opts.kind === 'prompt' && fieldEl){ fieldEl.focus(); fieldEl.select(); }
         else okBtn.focus();
       });
     });
@@ -40797,6 +40902,7 @@ function groupLogAlerts(entries){
     <label><input type="checkbox" value="10" checked><span>保留积分</span></label>
     <label><input type="checkbox" value="12" checked><span>总用量</span></label>
     <label><input type="checkbox" value="13" checked><span>今日用量</span></label>
+    <label><input type="checkbox" value="14"><span>入库时间</span></label>
   </div>
   <div class="pulse-head"><button type="button" id="essentialCols">常用列</button><button type="button" class="sec" id="allCols">全部列</button><button type="button" class="sec" id="resetAcctColWidths">重置列宽</button></div>
 </dialog>
@@ -40919,7 +41025,7 @@ function quickMatches(items, query){
   };
 
   const switches = Array.from(id('columnChoices').querySelectorAll('input'));
-  const widths = {2:62,4:126,6:52,7:144,8:68,9:50,10:60,12:96,13:82};
+  const widths = {2:62,4:126,6:52,7:144,8:68,9:50,10:60,12:96,13:82,14:108};
   function columns(hidden){
     let width = 32 + 100 + 68 + 92 + (root.getAttribute('data-ui') === 'next' ? 136 : 252);
     for(const option of switches){
@@ -40934,13 +41040,17 @@ function quickMatches(items, query){
   }
   function choose(hidden){
     columns(hidden);
-    save('wb.accounts.hiddenColumns.v2',hidden);
+    save('wb.accounts.hiddenColumns.v3',hidden);
   }
-  const pref = root.getAttribute('data-ui') === 'next' ? read('wb.accounts.hiddenColumns.v2') : [];
-  columns(Array.isArray(pref) ? pref : []);
+  const savedV3 = read('wb.accounts.hiddenColumns.v3');
+  const savedV2 = root.getAttribute('data-ui') === 'next' ? read('wb.accounts.hiddenColumns.v2') : null;
+  const pref = Array.isArray(savedV3)
+    ? savedV3
+    : (Array.isArray(savedV2) ? Array.from(new Set(savedV2.concat(['14']))) : ['14']);
+  columns(pref);
   id('chooseCols').onclick = () => cols.showModal();
   id('columnChoices').onchange = () => choose(switches.filter(c => !c.checked).map(c => c.value));
-  id('essentialCols').onclick = () => choose(['2','4','6','7','9','10']);
+  id('essentialCols').onclick = () => choose(['2','4','6','7','9','10','14']);
   id('allCols').onclick = () => choose([]);
 
   let source = [], matches = [], cursor = 0;
@@ -41201,7 +41311,8 @@ function quickMatches(items, query){
     'acct-col-reserve': 64,
     'acct-col-credits': 92,
     'acct-col-usage': 88,
-    'acct-col-today': 82
+    'acct-col-today': 82,
+    'acct-col-added': 96
   };
   // 允许长文本自然折行的列，不按内容无限撑宽（仅使用静态保底）。
   var WRAP_COLS = {

@@ -96,7 +96,22 @@ class M30(unittest.TestCase):
                     for path in ("/v1/tools/search", "/v1/tools/fetch", "/v1/tools/search_fetch"):
                         with self.subTest(tool=path):
                             self.assertEqual(request(gw, path, {}, {})[0], 401)
-                            self.assertIn(request(gw, path, {}, AUTH)[0], (400, 404, 422))
+                            code, reply = request(gw, path, {}, AUTH)
+                            self.assertIn(code, (400, 404, 422), reply)
+                            if code == 404:
+                                self.assertNotEqual((reply.get("error") or {}).get("message"), "not found", reply)
+                    with self.subTest(case="mcp_managed_panel"):
+                        self.assertEqual(request(gw, "/mcp", {}, {})[0], 401)
+                        code, reply = request(gw, "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}, AUTH)
+                        self.assertEqual(code, 200, reply)
+                        self.assertEqual(reply["result"]["protocolVersion"], "2025-03-26")
+                        code, reply = request(gw, "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "get_credit_balance", "arguments": {}}}, AUTH)
+                        self.assertEqual(code, 200, reply)
+                        self.assertFalse(reply["result"]["isError"], reply)
+                        code, reply = request(gw, "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_model_remaining", "arguments": {}}}, AUTH)
+                        self.assertEqual(code, 200, reply)
+                        self.assertFalse(reply["result"]["isError"], reply)
+                        self.assertIn("models", reply["result"]["structuredContent"])
                 for stream in (True, False):
                     with self.subTest(case="mid_abort", stream=stream):
                         self.abort(engine, stream)

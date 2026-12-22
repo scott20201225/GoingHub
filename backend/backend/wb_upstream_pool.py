@@ -1646,6 +1646,7 @@ _OFFICIAL_HEADER_SPELLING = {
     "referer": "Referer",
     "traceparent": "traceparent",
     "user-agent": "User-Agent",
+    "x-agent-core": "X-Agent-Core",
     "x-agent-intent": "X-Agent-Intent",
     "x-agent-purpose": "X-Agent-Purpose",
     "x-agent-runtime": "X-Agent-Runtime",

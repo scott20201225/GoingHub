@@ -1708,13 +1708,34 @@ def fetch_models(acct, timeout=20.0, auto_claim=True):
                           for m in merged}
     acct.models_fetched_at = time.time()
     try:
-        routing = [
-            str(m["id"]) for m in merged
-            if not acct.is_benefit(str(m["id"]))
-            and str(m["id"]) not in SEED_BENEFIT_MODELS
-        ]
+        routing = []
+        metadata = {}
+        for m in merged:
+            mid = str(m["id"])
+            if acct.is_benefit(mid) or mid in SEED_BENEFIT_MODELS:
+                continue
+            routing.append(mid)
+            ctx = int(m.get("context_window") or 0)
+            out_tokens = int(m.get("max_tokens") or 0)
+            if not ctx or not out_tokens:
+                wb_ctx, wb_out = _wb_catalog_limits(mid)
+                ctx = ctx or wb_ctx
+                out_tokens = out_tokens or wb_out
+            meta = {"name": m.get("name") or mid, "supportsToolCall": True}
+            if ctx > 0:
+                meta["maxInputTokens"] = ctx
+            if out_tokens > 0:
+                meta["maxOutputTokens"] = out_tokens
+            if m.get("supports_images") is True:
+                meta["supportsImages"] = True
+            if m.get("desc"):
+                meta["descriptionZh"] = str(m["desc"])
+            if m.get("credits"):
+                meta["credits"] = m["credits"]
+            metadata[mid.lower()] = meta
         wb_provider_catalog.save_models(
-            acct.pool.folder, acct.uid, routing, now=acct.models_fetched_at)
+            acct.pool.folder, acct.uid, routing, now=acct.models_fetched_at,
+            metadata=metadata)
     except (OSError, TypeError, ValueError):
         pass
     return merged

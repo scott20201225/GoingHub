@@ -127,18 +127,19 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		}
 	case "cli":
 		profile = "cli"
-		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "CLI", "CLI", "2.168.2"
-		h["User-Agent"] = "CLI/2.168.2 CodeBuddy/2.168.2"
+		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "CLI", "CLI", "2.191.3"
+		h["User-Agent"] = "CLI/2.191.3 CodeBuddy/2.191.3"
 		h["X-Agent-Runtime"] = "other"
+		h["X-Agent-Core"] = "agent-cli"
 		h["X-Private-Data"] = "false"
 		if info.EnterpriseID != "" {
 			h["X-Private-Data"] = "true"
 		}
 	case "vscode":
 		profile = "vscode"
-		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "VSCode", "VSCode", "1.119.0"
-		h["X-Product-Version"], h["X-Env-ID"] = "4.12.39997873", "production"
-		h["User-Agent"] = "VSCode/1.119.0 CodeBuddy/4.12.39997873"
+		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "VSCode", "VSCode", "1.151.1"
+		h["X-Product-Version"], h["X-Env-ID"] = "4.12.44272834", "production"
+		h["User-Agent"] = "VSCode/1.151.1 CodeBuddy/4.12.44272834"
 		h["X-Request-ID"], h["X-Request-Trace-Id"], h["X-Model-ID"] = turn, newChatID("", 16), "snapshot"
 		if realm == "intl" {
 			h["X-Private-Data"] = "true"
@@ -152,7 +153,7 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 	}
 	if profile == "cli" || profile == "desktop_compat" {
 		h["x-stainless-lang"] = "js"
-		h["x-stainless-package-version"] = "6.25.0"
+		h["x-stainless-package-version"] = "7.2.0"
 		h["x-stainless-runtime"] = "node"
 		h["x-stainless-retry-count"] = "0"
 		if profile == "cli" {
