@@ -193,6 +193,34 @@ try:
     }, token=token)
     check("oauth callback done", status == 200 and body.get("status") == "done",
           (status, body))
+    status, body = call("POST", "/codearts/accounts/oauth/callback", {
+        "session_id": session_id,
+        "callback_url": "http://127.0.0.1:%d/oauth/callback?code=abc" % HUB_PORT,
+    }, token=token)
+    check("oauth callback repeat is idempotent",
+          status == 200 and body.get("status") == "done", (status, body))
+
+    status, body = call("POST", "/codearts/accounts/oauth/callback", {
+        "session_id": "missing-session",
+        "callback_url": "http://127.0.0.1:%d/oauth/callback?code=abc" % HUB_PORT,
+    }, token=token)
+    message = ((body or {}).get("error") or {}).get("message") or ""
+    check("oauth unknown session -> real 404",
+          status == 404 and "会话不存在" in message and "版本过旧" not in message,
+          (status, body))
+
+    # A page reload or a second tab can leave a fresh frontend session while
+    # the callback code belongs to the older pending session. The relay must
+    # try all pending sessions, just like the browser GET fallback.
+    status, body = call("POST", "/codearts/accounts/oauth/start", {}, token=token)
+    fallback_session = body.get("session_id")
+    status, body = call("POST", "/codearts/accounts/oauth/callback", {
+        "session_id": "stale-session",
+        "callback_url": "http://127.0.0.1:%d/oauth/callback?code=fallback" % HUB_PORT,
+    }, token=token)
+    check("oauth stale session falls back to pending",
+          status == 200 and body.get("status") == "done", (status, body))
+    check("oauth fallback used pending session", bool(fallback_session), fallback_session)
 
     print("== browser callback ==")
     started = call("POST", "/codearts/accounts/oauth/start", {}, token=token)[1]

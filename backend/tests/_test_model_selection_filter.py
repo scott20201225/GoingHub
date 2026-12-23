@@ -2,10 +2,10 @@
 """离线验证：「网关模型清单」勾选作为 /v1/models 与 /codex/models 的发现白名单。
 
 覆盖：
-  1. filter_models_by_selection 三态（None 全量 / [] 空 / 非空取交集）
+  1. filter_models_by_selection（None / [] / 纯空白 = 不限制全量；非空取交集）
   2. 单出口 /v1/models：API 客户端只拿到勾选项，面板（有效 X-Panel-Token）仍看全量
   3. realm=all 合并目录同样过滤，面板旁路
-  4. 未保存过选择保持全量（升级兼容）；明确全不选返回空
+  4. 未保存过选择或空列表 [] 均视为不限制，保持全量
 """
 import os
 import sys
@@ -42,8 +42,13 @@ MODELS = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
 check("None = 从未保存，保持全量",
       [m["id"] for m in wb_http_models.filter_models_by_selection(MODELS, None)],
       ["a", "b", "c"])
-check("[] = 明确全不选，返回空",
-      wb_http_models.filter_models_by_selection(MODELS, []), [])
+check("[] = 未勾选任何模型，视为不限制返回全量",
+      [m["id"] for m in wb_http_models.filter_models_by_selection(MODELS, [])],
+      ["a", "b", "c"])
+check("仅空白项 = 视为不限制返回全量",
+      [m["id"] for m in wb_http_models.filter_models_by_selection(
+          MODELS, ["", "  ", None])],
+      ["a", "b", "c"])
 check("非空 = 只保留勾选项",
       [m["id"] for m in wb_http_models.filter_models_by_selection(
           MODELS, ["a", "c"])],
@@ -124,7 +129,8 @@ with mock.patch.object(wb_proxy, "fetch_models", lambda realm=None: list(ENTRIES
                            lambda d: []):
         api3 = FakeHandler(panel=False)
         wb_proxy.Handler._get_v1_models(api3)
-        check("明确全不选 = 空清单", api3.payload["data"], [])
+        check("空列表 [] = 不限制返回全量",
+              [m["id"] for m in api3.payload["data"]], ["a", "b", "c"])
 
     # ------------------------------------------------------------ 合并目录
     merged_payload = {"object": "list", "realm": "all",

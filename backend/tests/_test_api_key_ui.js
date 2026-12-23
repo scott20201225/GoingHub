@@ -40,9 +40,16 @@ check(/closeApiKeyModal\(\);[\s\S]{0,400}await loadAccounts\(\);/.test(html),
       '成功后应关闭弹窗并重拉账号列表');
 check(/if\(input\) input\.value = ''/.test(html), '关闭弹窗时应抹掉输入框里的 Key');
 
-// 2b. 配置示例：可折叠、含四种协议端点，Base URL 来自当前 origin
+// 2b. 配置示例：可折叠（默认展开）、复制按钮置于折叠块外，含四种协议端点，Base URL 来自当前 origin
 check(html.includes('id="apiKeyExamples"') && /<details[^>]+id="apiKeyExamples"/.test(html),
       'API Key 区应有可折叠的配置示例');
+check(/<details[^>]+id="apiKeyExamples"[^>]*\bopen\b/.test(html),
+      '配置示例应默认展开');
+const examplesAt = html.indexOf('<details id="apiKeyExamples"');
+const copyBaseAt = html.indexOf("copyApiKeyExample('base', this)");
+const copyCurlAt = html.indexOf("copyApiKeyExample('curl', this)");
+check(copyBaseAt >= 0 && copyBaseAt < examplesAt && copyCurlAt >= 0 && copyCurlAt < examplesAt,
+      '复制 Base URL 和复制 cURL 按钮应位于配置示例折叠块之外');
 for(const endpoint of ['GET /v1/models', 'POST /v1/chat/completions',
                        'POST /v1/responses', 'POST /v1/messages']){
   check(html.includes(endpoint), '配置示例缺少端点：' + endpoint);

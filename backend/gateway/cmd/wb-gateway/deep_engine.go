@@ -89,6 +89,7 @@ type deepEngine struct {
 	settled               atomic.Int64
 	standalone            bool
 	legacyLimitEventsPath string
+	codeArtsCredit        *codeArtsCreditTracker
 }
 
 func openDeep(file, epoch string) (*deepEngine, error) {
@@ -100,7 +101,7 @@ func openDeep(file, epoch string) (*deepEngine, error) {
 	if info, statErr := os.Stat(file); statErr == nil && info.IsDir() {
 		legacyDir = file
 	}
-	d := &deepEngine{store: db, pool: dispatch.New(), rescue: newContentRescueMemory(rescueDefaultTTL, rescueDefaultMaxEntries), legacyLimitEventsPath: filepath.Join(legacyDir, "limit-events.jsonl")}
+	d := &deepEngine{store: db, pool: dispatch.New(), rescue: newContentRescueMemory(rescueDefaultTTL, rescueDefaultMaxEntries), legacyLimitEventsPath: filepath.Join(legacyDir, "limit-events.jsonl"), codeArtsCredit: newCodeArtsCreditTracker()}
 	if err := d.restoreRestrictions(); err != nil {
 		db.Close()
 		return nil, errors.New("cannot restore account restrictions")
@@ -742,6 +743,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	}
 	var cfg dispatch.Config
 	var input dispatch.Input
+	var reqSession, reqBaseKey string
 	candidateIndex := 0
 	var candidates []string
 	initialModel := model
@@ -855,13 +857,13 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		if model == "" {
 			model = routeName
 		}
-		session := requestSession(r, body)
+		session, carrySession := reqSession, reqBaseKey
 		// Raccoon enforces tight per-account short-window call limits (~50 calls);
 		// skipping session stickiness spreads long agent loops evenly across all accounts.
 		if realm == "raccoon" {
 			session = ""
 		}
-		input = dispatch.Input{Exclude: input.Exclude, Secret: secret, Model: model, Requested: requested, Realm: realm, Session: session}
+		input = dispatch.Input{Exclude: input.Exclude, Secret: secret, Model: model, Requested: requested, Realm: realm, Session: session, CarryFrom: carrySession}
 		d.projectCreditCosts(p, &cfg, &input, routeName, chat, videoRead, body)
 		return cfg, input, nil
 	}
@@ -891,6 +893,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	attempted := false
 	upstreamBadRequest := false
 	paramInvalidRetried := false
+	trialActivatedUIDs := map[string]bool{}
 	var localMediaMessage string
 	started := false
 	terminal := false
@@ -926,7 +929,12 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		redact = newRedactSession(p.Redact)
 		body = redact.redactBody(routeName, body)
 	}
+	// One derivation per request: session is the (possibly extended) affinity
+	// key, baseKey is the prefix-only key that stays constant from turn one and
+	// feeds both the turn-two binding carry and the outbound conversation id.
+	reqSession, reqBaseKey = requestSessionWithCarry(r, body)
 	var first time.Duration
+	var providerDone time.Time
 	var providerErr *providerHTTPError
 	streaming, _ := body["stream"].(bool)
 	for {
@@ -994,7 +1002,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			plan.Upstream.HeaderMS = p.Upstream.headerMS()
 			plan.Upstream.IdleMS = p.Upstream.idleMS(model, plan.Effort)
 			plan.Upstream.BodyMS = p.Upstream.bodyMS(model, plan.Effort)
-			if err = prepareDeepWire(&plan, a.Headers, p.Profiles[a.UID], wireModel); err != nil {
+			convID := conversationIDFor(a.UID, reqBaseKey)
+			if err = prepareDeepWire(&plan, a.Headers, p.Profiles[a.UID], wireModel, convID); err != nil {
 				status = 500
 				reject(status, "request encoding failed")
 				return
@@ -1085,7 +1094,20 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				if redact.hasEntries() {
 					pr = r.WithContext(context.WithValue(r.Context(), redactCtxKey{}, redact))
 				}
-				usage, status, err = g.deepProvider(&written, pr, a, routeName, body, model)
+				var timing *providerTiming
+				if strings.EqualFold(a.Realm, "codearts") && routeName != "embeddings" {
+					timing = &providerTiming{start: start}
+				}
+				usage, status, err = g.deepProvider(&written, pr, a, routeName, body, model, timing)
+				if timing != nil {
+					// A non-streaming retry may have seen content before failing.
+					// Use the latest CodeArts attempt's timing, not a failed attempt's.
+					first = timing.first
+					providerDone = timing.done
+				} else {
+					first = 0
+					providerDone = time.Time{}
+				}
 				blocked = errors.Is(err, errContentBlocked)
 				var httpErr *providerHTTPError
 				if errors.As(err, &httpErr) {
@@ -1102,6 +1124,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					attempted = false
 				}
 			} else {
+				providerDone = time.Time{}
 				usage, status, err = g.deepMedia(&written, r, a, model)
 				var failure *mediaFailure
 				if errors.As(err, &failure) && failure.local {
@@ -1211,6 +1234,14 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
 			}
 		}
+		if chat && workBuddyTrialNotActivated(a.Realm, out) && !trialActivatedUIDs[a.UID] && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {
+			trialActivatedUIDs[a.UID] = true
+			if g.activateIntlTrial(r.Context(), a.UID, a.Realm) && r.Context().Err() == nil {
+				out = g.attempt(r.Context(), plan, emitFrame)
+				attempted = out.kind != "invalid_plan"
+				usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+			}
+		}
 		if out.kind == "" {
 			break
 		}
@@ -1252,7 +1283,12 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 		break
 	}
-	if r.Context().Err() != nil {
+	if clientAbortOverrides(outcome, usage, r.Context().Err() != nil) {
+		// The client may close right after receiving the last byte while the
+		// provider still runs a post-request credit sample on a background
+		// context. A request that already completed with token usage must stay
+		// completed, otherwise the dashboard drops its speed and credit as an
+		// aborted row.
 		outcome = "client_aborted"
 		status = 499
 	}
@@ -1288,7 +1324,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	} else if kind == "embeddings" {
 		kind = "embedding"
 	}
-	row := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0, effort)
+	row := deepRow(rid, lease, model, requested, kind, outcome, status, usage, start, first, streaming, len(input.Exclude) > 0, effort, providerDone)
 	if chat {
 		if unified := routeUnifiedName(p, requested, lease.Account.Realm, model); unified != "" {
 			row["unified_name"] = unified
@@ -1390,6 +1426,10 @@ func removeSystem(body map[string]any) {
 	}
 }
 
+func clientAbortOverrides(outcome string, usage map[string]any, ctxErr bool) bool {
+	return ctxErr && (outcome != "completed" || !hasTokenUsage(usage))
+}
+
 func hasTokenUsage(usage map[string]any) bool {
 	if len(usage) == 0 {
 		return false
@@ -1402,9 +1442,17 @@ func hasTokenUsage(usage map[string]any) bool {
 	return false
 }
 
-func deepRow(id string, l *dispatch.Lease, model, requested, kind, outcome string, status int, usage map[string]any, start time.Time, first time.Duration, stream, retry bool, effort string) map[string]any {
+func deepRow(id string, l *dispatch.Lease, model, requested, kind, outcome string, status int, usage map[string]any, start time.Time, first time.Duration, stream, retry bool, effort string, done ...time.Time) map[string]any {
 	now := time.Now()
-	row := map[string]any{"at": float64(now.UnixMilli()) / 1000, "iso": now.Format("2006-01-02T15:04:05"), "request_id": id, "gateway_event_id": id + ":0", "key": l.Key.ID, "account": l.Account.UID, "realm": l.Account.Realm, "model": model, "kind": kind, "stream": stream, "outcome": outcome, "status": status, "auto_retry": retry, "elapsed_ms": now.Sub(start).Milliseconds(), "engine": "go"}
+	measured := now
+	if len(done) > 0 && !done[0].IsZero() {
+		measured = done[0]
+	}
+	elapsed := measured.Sub(start)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	row := map[string]any{"at": float64(now.UnixMilli()) / 1000, "iso": now.Format("2006-01-02T15:04:05"), "request_id": id, "gateway_event_id": id + ":0", "key": l.Key.ID, "account": l.Account.UID, "realm": l.Account.Realm, "model": model, "kind": kind, "stream": stream, "outcome": outcome, "status": status, "auto_retry": retry, "elapsed_ms": elapsed.Milliseconds(), "engine": "go"}
 	if outcome != "completed" {
 		row["error"] = true
 	}
@@ -1416,7 +1464,7 @@ func deepRow(id string, l *dispatch.Lease, model, requested, kind, outcome strin
 	}
 	if first > 0 {
 		row["ttft_ms"] = first.Milliseconds()
-		row["gen_ms"] = now.Sub(start).Milliseconds() - first.Milliseconds()
+		row["gen_ms"] = elapsed.Milliseconds() - first.Milliseconds()
 	}
 	if !hasTokenUsage(usage) {
 		row["usage_missing"] = true
@@ -1426,6 +1474,9 @@ func deepRow(id string, l *dispatch.Lease, model, requested, kind, outcome strin
 		if n, ok := usage[key]; ok && n != nil {
 			row[key] = n
 		}
+	}
+	if source := strings.TrimSpace(chatString(usage["credit_source"])); source != "" {
+		row["credit_source"] = source
 	}
 	for _, key := range []string{"prompt_tokens_details", "completion_tokens_details"} {
 		if v := chatMap(usage[key])["reasoning_tokens"]; v != nil {

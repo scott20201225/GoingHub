@@ -56,20 +56,20 @@ const fmtAt = e => { const d = new Date(e * 1000);
 const theadSrc = script.match(/<\/colgroup><thead><tr>'([\s\S]*?)<\/tr><\/thead>/);
 check('抓到账号表的表头源码', !!theadSrc, 'renderAccounts 的表头条目变了？');
 const thCount = theadSrc ? (theadSrc[1].match(/<th /g) || []).length : -1;
-check('COOL_ROW_COLS 与表头列数一致（15）', api.COOL_ROW_COLS === 15, api.COOL_ROW_COLS);
-check('账号表确有 15 个 th', thCount === 15, thCount);
+check('COOL_ROW_COLS 与表头列数一致（17）', api.COOL_ROW_COLS === 17, api.COOL_ROW_COLS);
+check('账号表确有 17 个 th', thCount === 17, thCount);
 
 const coolHtml = api.coolRow({modelCooldowns: [
   {model: MODEL, expiresAt: until, cappedAt: capped},
 ]});
-check('冷却胶囊渲染成独立的一整行', /^<tr class="cool-row"><td colspan="15">/.test(coolHtml), coolHtml);
+check('冷却胶囊渲染成独立的一整行', /^<tr class="cool-row"><td colspan="17">/.test(coolHtml), coolHtml);
 check('这一行只装胶囊、不再带 data-label 装饰', !/data-label/.test(coolHtml), coolHtml);
 
 const limitHtml = api.limitRow({
   modelDailyTokenLimit: 200000000,
   modelDailyTokens: {[MODEL]: 201000000},
 });
-check('达限胶囊也渲染成独立的一整行', /^<tr class="cool-row"><td colspan="15">/.test(limitHtml), limitHtml);
+check('达限胶囊也渲染成独立的一整行', /^<tr class="cool-row"><td colspan="17">/.test(limitHtml), limitHtml);
 
 /* ---- 2. 可见文本本身完整（不再靠 title 兜底） ------------------------- */
 
@@ -159,10 +159,11 @@ const rowHtml = api.accountRow(Object.assign({}, acctBase, {
 const accountCell = rowHtml.match(/<td style="text-align:center" data-label="账号">([\s\S]*?)<\/td>\s*<td style="text-align:center" data-label="标签">/);
 check('账号列里已无胶囊', accountCell && !/cool-pill/.test(accountCell[1]),
   accountCell && accountCell[1].slice(-120));
-check('账号行仍以 </tr> 收尾，新行紧跟其后',
-  /<\/td><\/tr><tr class="cool-row"><td colspan="15">/.test(rowHtml), rowHtml.slice(-260));
-check('整段渲染只多出两行（冷却 + 达限），账号行本身仍是一行',
-  (rowHtml.match(/<tr/g) || []).length === 3, (rowHtml.match(/<tr/g) || []).length);
+check('账号行撞线详情收进「状态」列悬停提示，不再另起 cool-row',
+  /data-label="状态"><span class="badge warn" style="cursor:help" data-tip="[^"]*撞线[^"]*">撞线<\/span>/.test(rowHtml)
+  && !/class="cool-row"/.test(rowHtml), rowHtml.slice(-260));
+check('整段渲染只是一行（账号行本身）',
+  (rowHtml.match(/<tr/g) || []).length === 1, (rowHtml.match(/<tr/g) || []).length);
 
 // 「禁用的模型」行同理：可见文本没有 ellipsis，名单再长也会换行显示完整，
 // 所以悬停里只留操作提示，不重复名单（重复即噪音）。
@@ -189,8 +190,10 @@ check('无冷却无达限时不新增行',
 // 两处都要处理，只做一处仍会漏出线来：
 //   ① cool-row 自己不能画 border-top；
 //   ② 账号行要让出 th,td 默认的 border-bottom（否则那条实线还在）。
-check('有续行时账号行带 has-alert 标记',
-  /^<tr class="has-alert">/.test(rowHtml), rowHtml.slice(0, 40));
+check('撞线详情不再另起 cool-row，账号行不带 has-alert',
+  /^<tr>/.test(rowHtml), rowHtml.slice(0, 40));
+check('恢复时间列直接展示恢复时刻',
+  /data-label="恢复时间" data-sort="\d+">/.test(rowHtml), rowHtml.slice(-260));
 check('无续行时账号行不带多余 class',
   /^<tr>/.test(api.accountRow(Object.assign({}, acctBase))),
   api.accountRow(Object.assign({}, acctBase)).slice(0, 40));

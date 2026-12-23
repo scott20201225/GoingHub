@@ -306,6 +306,33 @@ class GatewayControl:
                 return handler._error(503, "restriction save failed", "server_error")
             self.proxy.log("WorkBuddy 403 / 11140: account %s disabled" % uid[:8], tag="accounts")
             return handler._json(200, {"ok": True})
+        if path == "/_internal/gateway/activate-trial" and self.managed_panel:
+            uid, realm = payload.get("uid"), payload.get("realm")
+            if (not isinstance(uid, str) or not uid or realm != "intl"
+                    or payload.get("status") != 429 or payload.get("code") != 14017):
+                return handler._error(400, "invalid trial activation", "invalid_request_error")
+            pool = self.proxy.POOL
+            account = pool.get(uid) if pool is not None else None
+            if account is None or account.uid != uid or account.realm != "intl":
+                return handler._error(404, "account unavailable", "invalid_request_error")
+            import wb_accounts
+            res = wb_accounts.activate_intl_trial(account)
+            if res.get("activated"):
+                self.proxy.log(
+                    "WorkBuddy 429 / 14017: account %s trial activated (country=%s trial_claimed=%s)"
+                    % (uid[:8], res.get("country") or "-", bool(res.get("trial_claimed"))),
+                    tag="accounts")
+            else:
+                self.proxy.log(
+                    "WorkBuddy 429 / 14017: account %s trial activation skipped/failed (%s)"
+                    % (uid[:8], res.get("reason") or "unknown"),
+                    level="WARN", tag="accounts")
+            return handler._json(200, {
+                "ok": True,
+                "activated": bool(res.get("activated")),
+                "trial_claimed": bool(res.get("trial_claimed")),
+                "reason": str(res.get("reason") or ""),
+            })
         if path == "/_internal/gateway/prepare":
             with self._lock:
                 available = self.ready_event.is_set() and not self.draining

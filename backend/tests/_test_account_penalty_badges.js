@@ -45,14 +45,14 @@ function check(label, ok, detail) {
 
 const breaker = row({breakerFor: 1740});
 check('熔断账号要有熔断徽章', breaker.includes('熔断'), breaker);
-check('熔断账号不能显示可用', !breaker.includes('可用'), breaker);
+check('熔断账号状态列不能显示正常', !/data-label="状态"[^>]*>[\s\S]*?>正常</.test(breaker), breaker);
 check('剩余时间要折算（1740s → 29m）', breaker.includes('熔断 29m'), breaker);
 check('熔断优先于冷却（两者并存时报熔断）',
   row({breakerFor: 1800, inCooldown: true, cooldownFor: 120}).includes('熔断'), breaker);
 
 const degrade = row({degradeFor: 600});
 check('降权账号要有降权徽章', degrade.includes('降权 10m'), degrade);
-check('降权账号不能显示可用', !degrade.includes('可用'), degrade);
+check('降权账号状态列不能显示正常', !/data-label="状态"[^>]*>[\s\S]*?>正常</.test(degrade), degrade);
 
 const cooled = row({inCooldown: true, cooldownFor: 1200, softStreak: 3});
 check('冷却徽章保留原有文案', cooled.includes('冷却 1200s'), cooled);
@@ -80,10 +80,33 @@ check('小时级剩余时间格式（2h05m 风格）', /降权 1h\d{2}m/.test(ro
 /* ---- 2. 回归：原有几档不受影响 --------------------------------------- */
 
 check('正常账号仍显示可用', row({}).includes('可用'), row({}));
-check('停用优先', row({enabled: false, breakerFor: 600}).includes('已停用'));
+check('停用时调用列显示停用', /data-label="调用" data-sort="0"><span class="badge off"[^>]*>停用<\/span>/.test(row({enabled: false, breakerFor: 600})));
 check('保留积分优先', row({reserveBlocked: true}).includes('保留积分'));
 check('日限额优先', row({dailyLimitBlocked: true}).includes('日限额'));
+check('日限额带恢复时间（次日 00:00）',
+  /data-label="恢复时间" data-sort="\d+"/.test(row({dailyLimitBlocked: true, dailyTokensToday: 100, dailyTokenLimit: 100})));
 check('积分限额优先', row({creditLimitReached: true}).includes('积分限额'));
+check('积分限额带恢复时间（次日 00:00）',
+  /data-label="恢复时间" data-sort="\d+"/.test(row({creditLimitReached: true, dailyCreditsToday: 50, dailyCreditLimit: 50})));
+const bannedWithErr = row({enabled: false, tasksEnabled: false, accountBanned: true,
+  lastError: 'HTTP 403', lastErrorDetail: '{"code":11140}', inCooldown: true, cooldownFor: 7200});
+check('封禁账号恢复时间固定为 —',
+  /data-label="恢复时间"><span class="acct-usage-empty">—<\/span>/.test(bannedWithErr), bannedWithErr);
+check('封禁账号不重复画账号列红字报错条',
+  !bannedWithErr.includes('class="acct-err"'), bannedWithErr);
+check('封禁账号悬停提示包含最近错误',
+  /data-label="状态"><span class="badge bad"[^>]*data-tip="[^"]*11140[^"]*"/.test(bannedWithErr), bannedWithErr);
+const capEarlier = NOW + 1800;
+const capLater = NOW + 7200;
+const multiCap = row({modelCooldowns: [
+  {model: 'glm-5.3', expiresAt: capLater, cappedAt: NOW - 600},
+  {model: 'deepseek-v4.1-flash', expiresAt: capEarlier, cappedAt: NOW - 300},
+]});
+check('多模型撞线显示撞线 2', multiCap.includes('>撞线 2<'), multiCap);
+check('多模型撞线悬停包含两个模型',
+  multiCap.includes('deepseek-v4.1-flash') && multiCap.includes('glm-5.3'), multiCap);
+check('多模型恢复时间取最早 expiresAt',
+  multiCap.includes('data-label="恢复时间" data-sort="' + capEarlier + '"'), multiCap);
 check('模型级冷却照旧出标签',
   row({modelCooldowns: [{model: 'gpt-6-sol', expiresAt: NOW + 900}]}).includes('gpt-6-sol'));
 

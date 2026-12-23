@@ -3416,22 +3416,44 @@ def _safe_oauth_redirect(url):
 
 def oauth_callback(config, session_id, callback_url):
     session = _find_session(session_id=session_id)
-    if session is None:
-        raise CodeArtsNotFound("会话不存在或已过期，请重新发起授权")
+    if session is not None and session.status == "done":
+        # The panel polls in the background and the user may also click relay.
+        # A second relay of the same one-time code must not be exchanged again;
+        # report the already-saved session instead of a misleading failure.
+        return session.public()
     parsed = urllib.parse.urlsplit(str(callback_url or "").strip())
     if (parsed.scheme != "http" or parsed.username or parsed.password
             or parsed.path != REDIRECT_PATH or not _loopback_host(parsed.hostname)):
         raise CodeArtsBadRequest("只接受华为返回的 127.0.0.1 OAuth 回调地址")
-    if parsed.port and session.port and parsed.port != session.port:
+    if parsed.port and session is not None and session.port and parsed.port != session.port:
         raise CodeArtsBadRequest("回调端口与当前授权会话不匹配")
     query = urllib.parse.parse_qs(parsed.query)
     code = (query.get("code") or [""])[0]
     secret = (query.get("secret") or [""])[0]
     redirect = (query.get("redirect") or [""])[0]
     if code:
-        _exchange_session(config, session, code)
-        return session.public()
+        # A page reload or a second tab can leave the frontend holding a new
+        # session while the callback code belongs to an older pending one.
+        # Try the named session first, then other pending sessions with their
+        # own PKCE verifier and DPoP key, mirroring the browser GET fallback.
+        candidates = []
+        if session is not None:
+            candidates.append(session)
+        candidates.extend(s for s in _pending_sessions()
+                          if session is None or s.id != session.id)
+        last_error = None
+        for candidate in candidates:
+            try:
+                _exchange_session(config, candidate, code)
+                return candidate.public()
+            except CodeArtsError as exc:
+                last_error = exc
+        if last_error is not None:
+            raise last_error
+        raise CodeArtsNotFound("会话不存在或已过期，请重新发起授权")
     if secret and redirect:
+        if session is None:
+            raise CodeArtsNotFound("会话不存在或已过期，请重新发起授权")
         if not _safe_oauth_redirect(redirect):
             raise CodeArtsBadRequest("授权跳转地址不属于 CodeArts 门户")
         session.secret = secret

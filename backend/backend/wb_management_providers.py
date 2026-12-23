@@ -72,13 +72,11 @@ def get_codearts_accounts(app, handler):
 
 
 def codearts_admin_error(handler, exc):
+    # CodeArtsNotFound is also raised by OAuth session lookup and by a 404 from
+    # the Huawei token endpoint. It is not evidence that the local delete API
+    # is missing; preserve the real reason instead of the old misleading 409.
     if isinstance(exc, wb_codearts.CodeArtsNotFound):
-        message = str(exc)
-        if "account not found" in message.lower():
-            return handler._error(404, message, "invalid_request_error")
-        return handler._error(
-            409, "codearts2api 版本过旧，没有删除账号接口；请升级 apps/codearts 后重建容器。",
-            "invalid_request_error")
+        return handler._error(404, str(exc), "invalid_request_error")
     if isinstance(exc, wb_codearts.CodeArtsBadRequest):
         return handler._error(400, str(exc), "invalid_request_error")
     return handler._error(502, str(exc), "invalid_request_error")

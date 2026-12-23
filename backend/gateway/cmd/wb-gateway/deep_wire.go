@@ -9,16 +9,23 @@ import (
 
 // Keep the internal ledger id separate from provider message and turn ids.
 // The account snapshot is immutable, including when a retry changes accounts.
-func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model string) error {
+func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model string, convID ...string) error {
+	newConv := ""
+	if len(convID) != 0 {
+		newConv = convID[0]
+	}
 	u := &plan.Upstream
 	msg, turn := newChatID("", 16), newChatID("", 16)
 	if profile == "vscode" {
 		msg = turn
 	}
-	var oldTurn string
+	var oldTurn, oldConv string
 	for k, v := range base {
-		if strings.EqualFold(k, "X-Conversation-Request-ID") {
+		switch strings.ToLower(k) {
+		case "x-conversation-request-id":
 			oldTurn = v
+		case "x-conversation-id":
+			oldConv = v
 		}
 	}
 	h := make(map[string]string, len(base)+2)
@@ -30,9 +37,16 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 			v = turn
 		case "x-model-id":
 			v = model
+		case "x-conversation-id":
+			if newConv != "" {
+				v = newConv
+			}
 		case "baggage":
 			if oldTurn != "" {
 				v = strings.ReplaceAll(v, oldTurn, turn)
+			}
+			if oldConv != "" && newConv != "" {
+				v = strings.ReplaceAll(v, oldConv, newConv)
 			}
 		case "content-encoding", "content-length", "content-type", "accept":
 			continue

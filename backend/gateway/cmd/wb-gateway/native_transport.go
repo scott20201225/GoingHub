@@ -440,18 +440,37 @@ func upstreamFailureCode(detail []byte) int64 {
 	var envelope struct {
 		Code  json.RawMessage `json:"code"`
 		Error json.RawMessage `json:"error"`
+		Data  json.RawMessage `json:"data"`
 	}
 	if json.Unmarshal(detail, &envelope) != nil {
 		return 0
 	}
 	var nested struct {
 		Code json.RawMessage `json:"code"`
+		Data json.RawMessage `json:"data"`
 	}
 	_ = json.Unmarshal(envelope.Error, &nested)
-	for _, raw := range []json.RawMessage{envelope.Code, nested.Code} {
+	var nestedData struct {
+		Code json.RawMessage `json:"code"`
+	}
+	_ = json.Unmarshal(nested.Data, &nestedData)
+	var topData struct {
+		Code json.RawMessage `json:"code"`
+	}
+	_ = json.Unmarshal(envelope.Data, &topData)
+	for _, raw := range []json.RawMessage{envelope.Code, nested.Code, nestedData.Code, topData.Code} {
+		if len(raw) == 0 {
+			continue
+		}
 		var n json.Number
 		if json.Unmarshal(raw, &n) == nil {
 			if v, err := n.Int64(); err == nil && v != 0 {
+				return v
+			}
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			if v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil && v != 0 {
 				return v
 			}
 		}

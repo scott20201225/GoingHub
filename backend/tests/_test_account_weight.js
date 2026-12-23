@@ -23,7 +23,7 @@ const script = dashboardScript();
 
 assert.ok(/<th style="text-align:center">权重<\/th>/.test(html),
   '账号表应有「权重」表头，列宽由 colgroup 的宽屏比例统一分配');
-assert.ok(/@media \(min-width:1280px\)[\s\S]*?col\.acct-col-weight\{width:8%\}/.test(html),
+assert.ok(/@media \(min-width:1280px\)[\s\S]*?col\.acct-col-weight\{width:6%\}/.test(html),
   '权重列应参与「状态 → 缓存」的宽屏比例分配');
 /* 回归：64px 的列减去 td 内边距只剩 40px，通用触发器的 padding/gap/箭头
    吃掉 37px，权重数字被挤成 1px（界面上只剩一个箭头）。这里钉住该列的
@@ -95,7 +95,7 @@ assert.ok(rowHtml(99).includes('<option value="99" selected>'),
 assert.ok(rowHtml(3).includes('setAccountWeight(&quot;uid-weight-1&quot;'),
   '下拉 onchange 应带上本账号 uid');
 
-/* ---- 2b. 表格排序：有备注置顶 → 权重高在前 → 启用在前 -------------- */
+/* ---- 2b. 表格排序：有备注置顶 → 权重高在前 → 保持原序（停用不沉底） ---- */
 
 window.VIEW_REALM = 'intl';
 window.ACCOUNTS = [
@@ -110,10 +110,10 @@ api.renderAccounts();
   const box = document.getElementById('accounts');
   const out = String(box && box.innerHTML);
   const pos = name => out.indexOf(name);
-  assert.ok(pos('n-noted') < pos('n-heavy'), '备注是加分项：启用组内有备注的排前面（w1 备注在 w5 之前）');
+  assert.ok(pos('n-noted') < pos('n-dis'), '备注是加分项：有备注的账号排最前');
+  assert.ok(pos('n-dis') < pos('n-heavy'), '停用不沉底：权重 9 的停用号仍在权重 5 的启用号之前');
   assert.ok(pos('n-heavy') < pos('n-plainA'), '同无备注时权重 5 在权重 1 之前');
-  assert.ok(pos('n-plainA') < pos('n-dis'), '停用的永远沉底（哪怕权重 9、有备注）');
-  assert.ok(pos('n-dis') < pos('n-disEq'), '停用组内同规则：权重 9 在权重 1 之前');
+  assert.ok(pos('n-plainA') < pos('n-disEq'), '同权重保持服务端原序（停用不沉底）');
 }
 
 /* ---- 3. setAccountWeight 发出正确的请求体 -------------------------- */

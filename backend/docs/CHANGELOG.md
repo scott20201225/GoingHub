@@ -1,3 +1,18 @@
+## v2.8.6
+
+- **修复「网关模型清单」空数组 `selected_models: []` 阻塞 `/v1/models` 返回**：未勾选任何模型时视为不限制、默认全放行，仅在勾选了部分模型时启用白名单过滤。
+- **新增国际版 `HTTP 429 / 14017` 按需自动激活（Python + Go 双内核）**：仅在国际版触发 `429 / 14017`（试用未激活）时自动走注册地区完善与海外试用激活链路并领取一次性试用包（默认 `SG`，可通过 `WB_INTL_ACTIVATE_REGION` 覆盖，同账号 10 分钟冷却、单请求最多重试 1 次）。
+- **修复 Go 网关拒绝 WorkBuddy Code 5.0.0 新版消息级字段（关闭 #220）**：`protocolChatMessageHints` 放行并剥离 `rootRequestId`、`acpCanonicalPromptContent`、`rawUsage`、`agentMessageCount`、`lastStepInputTokens`、`lastStepOutputTokens`、`lastStepCachedInputTokens`、`startsNewUserRequest` 8 个本地追踪字段，避免透传上游。
+- **账号表与面板交互大幅优化**：
+  - 状态列拆分为独立「**调用**」（可用/停用，支持点击表头排序）、「**状态**」（封禁/撞线/限流/冷却/保留积分等运行限制，悬停即显详尽信息）与「**恢复时间**」（展示最早恢复时刻并可排序），调整列顺序为 `调用 → 状态 → 恢复时间 → 任务 → 活动`（17 列，同步升级隐藏列偏好键 `wb.accounts.hiddenColumns.v4` 与 `SORT_COL_KINDS.accounts`）；
+  - 停用改为**原地停用**（不再默认沉底）；
+  - 修复多选复选框、全选与行操作按钮导致的滚动回退/弹顶/抖动，新增每页显示条数选择（`20 / 50 / 100 / 200 / 显示全部`）；
+  - 账号「批量操作」栏与接入页「配置示例」均改为默认展开，并将「复制 Base URL」「复制 cURL」按钮常驻置于配置示例折叠块上方。
+- **合入社区 PR #218 / #219 / #221（感谢 @daviesjoin-afk 与 @juersss）**：
+  - `#218`（@daviesjoin-afk）修正 CodeArts OAuth 中转错误映射、重复回调幂等与多标签会话回退；
+  - `#219`（@daviesjoin-afk）Go 内核 CodeArts 用量明细支持平均速度与消耗积分差值结算；
+  - `#221`（@juersss）修复 Go 策略每 30 秒重建导致 `X-Conversation-ID` 随机变更、prompt 缓存概率性失效，并对齐 Python 会话亲和键继承。
+
 ## v2.8.5
 
 - **账号表新增「入库时间」列（默认隐藏）**：位于「今日用量」与「操作」之间（第 14 列，`acct-col-added`），使用新偏好键 `wb.accounts.hiddenColumns.v3`（兼容迁移旧 `v2` 并追加隐藏该列）；点击「显示列」可开启，展示 `MM-DD HH:MM`，悬停查看完整秒级时间，按 `addedAt` 原始 Unix 秒级时间戳排序，补齐英/繁词条。

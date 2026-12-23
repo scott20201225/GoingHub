@@ -31,6 +31,9 @@ type Input struct {
 	Requested string   `json:"-"`
 	Session   string   `json:"session"`
 	Exclude   []string `json:"exclude"`
+	// CarryFrom is the previous-scheme session key whose warm-account ranking
+	// a freshly extended Session inherits (see requestSessionWithCarry).
+	CarryFrom string `json:"carry_from,omitempty"`
 }
 
 type Config struct {
@@ -420,6 +423,41 @@ func checkQuota(k Key, quota func(string) (int64, float64, error)) (int, error) 
 	return 0, nil
 }
 
+// carry copies the still-warm account ranking of from to to, unless to already
+// has its own history. It lets an extended session key inherit the turn-one
+// binding instead of switching to a cold account on turn two.
+func (p *Pool) carry(from, to sessionID, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if from == to {
+		return
+	}
+	if _, exists := p.sessions[to]; exists {
+		return
+	}
+	e := p.sessions[from]
+	if e == nil {
+		return
+	}
+	old := e.Value.(*history)
+	var entries []binding
+	for _, b := range old.entries {
+		if b.until.After(now) {
+			entries = append(entries, b)
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	if p.recent.Len() >= 5000 {
+		if oldest := p.recent.Back(); oldest != nil {
+			delete(p.sessions, oldest.Value.(*history).id)
+			p.recent.Remove(oldest)
+		}
+	}
+	p.sessions[to] = p.recent.PushFront(&history{id: to, entries: entries})
+}
+
 func (p *Pool) bind(id sessionID, uid string, now time.Time) {
 	e := p.sessions[id]
 	if e == nil {
@@ -681,6 +719,9 @@ reload:
 		}
 		accounts := candidates(cfg, k, in)
 		id := sessionID{key: k.ID, realm: in.Realm, digest: sha256.Sum256([]byte(in.Session))}
+		if in.CarryFrom != "" && in.CarryFrom != in.Session {
+			p.carry(sessionID{key: id.key, realm: id.realm, digest: sha256.Sum256([]byte(in.CarryFrom))}, id, p.now())
+		}
 		if deadline.IsZero() {
 			deadline = time.Now().Add(time.Duration(cfg.WaitMS) * time.Millisecond)
 		}

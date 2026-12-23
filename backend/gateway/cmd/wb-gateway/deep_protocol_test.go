@@ -159,12 +159,22 @@ func TestDeepProtocolChatClientHints(t *testing.T) {
 		`{"messages":[{"role":"user","content":"read a.txt","agent":"cli"},` +
 			`{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"Read","arguments":"{}"}}],"messageId":"m1","traceId":"t1","model":"m","requestModelId":"m","requestModelName":"M","stepSeq":1},` +
 			`{"role":"tool","tool_call_id":"c1","content":"ok","agent":"cli","messageId":"m1","stepSeq":1}]}`,
+		`{"messages":[{"role":"user","content":"hi","rootRequestId":"rr1","acpCanonicalPromptContent":"hi","rawUsage":{"input":10,"output":2},"agentMessageCount":3,"lastStepInputTokens":10,"lastStepOutputTokens":2,"lastStepCachedInputTokens":4,"startsNewUserRequest":true}]}`,
+		`{"messages":[{"role":"user","content":"hi","acpCanonicalPromptContent":[{"type":"text","text":"hi"}],"startsNewUserRequest":false}]}`,
+		`{"messages":[{"role":"user","content":"hi","acpCanonicalPromptContent":{"type":"text","text":"hi"}}]}`,
 	} {
 		plan, err := deepProtocol("chat", protocolTestBody(t, raw), model, "")
 		if err != nil {
 			t.Fatalf("%s: %v", raw, err)
 		}
-		for _, k := range []string{"verbosity", "reasoning_summary", "extra_vars", "harnessMetadata", "agent", "conversationRequestId", "messageId", "traceId", "requestModelId", "requestModelName", "stepSeq", "extra_fields"} {
+		for _, k := range []string{
+			"verbosity", "reasoning_summary", "extra_vars", "harnessMetadata",
+			"agent", "conversationRequestId", "messageId", "traceId",
+			"requestModelId", "requestModelName", "stepSeq", "extra_fields",
+			"rootRequestId", "acpCanonicalPromptContent", "rawUsage",
+			"agentMessageCount", "lastStepInputTokens", "lastStepOutputTokens",
+			"lastStepCachedInputTokens", "startsNewUserRequest",
+		} {
 			if bytes.Contains(plan.Upstream.Body, []byte(`"`+k+`"`)) {
 				t.Fatalf("%s forwarded: %s", k, plan.Upstream.Body)
 			}
@@ -178,6 +188,10 @@ func TestDeepProtocolChatClientHints(t *testing.T) {
 		`{"messages":[{"role":"user","content":"hi","agent":1}]}`,
 		`{"messages":[{"role":"user","content":"hi","extra_fields":"x"}]}`,
 		`{"messages":[{"role":"user","content":"hi","stepSeq":"1"}]}`,
+		`{"messages":[{"role":"user","content":"hi","startsNewUserRequest":"true"}]}`,
+		`{"messages":[{"role":"user","content":"hi","lastStepInputTokens":"1"}]}`,
+		`{"messages":[{"role":"user","content":"hi","rawUsage":"x"}]}`,
+		`{"messages":[{"role":"user","content":"hi","acpCanonicalPromptContent":123}]}`,
 		`{"messages":[{"role":"user","content":"hi","unknown":"x"}]}`,
 	} {
 		if _, err := deepProtocol("chat", protocolTestBody(t, raw), model, ""); err != errProtocolField {

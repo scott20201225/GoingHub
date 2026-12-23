@@ -277,6 +277,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     transient_hits = 0
     degraded_retried = False
     param_invalid_retried = False
+    trial_activated_uids = set()
     # 一次请求里因为 11140 换过的号数：默认 0，即第一个号被限制就停手。
     restricted_rotations = 0
     # 本机断网的次数：这一轮里只要出现过，最终报错就按「网络不可用」报，不按
@@ -581,6 +582,30 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                         detail = app.read_http_error(exc, 600).decode("utf-8", "replace")
                     except Exception:
                         detail = ""
+                    if (account.realm == "intl"
+                            and account.uid not in trial_activated_uids
+                            and app.rate_limit_is_trial_not_activated(detail)):
+                        trial_activated_uids.add(account.uid)
+                        act = wb_accounts.activate_intl_trial(account)
+                        if act.get("activated"):
+                            app.log("account %s trial activated on 429/14017 "
+                                "(country=%s trial_claimed=%s), retrying"
+                                % (account.uid[:8], act.get("country") or "-",
+                                   bool(act.get("trial_claimed"))))
+                            tried.discard(account.uid)
+                            if pinned is None and pool_account(account.uid) is not None:
+                                refresh_uid = account.uid
+                            attempt -= 1
+                            continue
+                        app.log("account %s 429/14017 trial activation failed (%s)"
+                            % (account.uid[:8], act.get("reason") or "unknown"))
+                        account.note_soft_rate("HTTP 429 (trial not activated, 14017)")
+                        if session_key and app.POOL:
+                            app.POOL.affinity.demote(session_key, account.uid)
+                        last_error = exc
+                        last_429 = exc
+                        last_429_detail = detail
+                        continue
                     reset_at = app.parse_rate_limit_reset(detail)
                     if app.rate_limit_is_credit_exhausted(detail):
                         until = account.note_balance_cooled(

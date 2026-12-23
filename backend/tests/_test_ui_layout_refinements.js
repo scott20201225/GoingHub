@@ -12,9 +12,11 @@ assert.ok(/\.acct-actions-row\{flex-wrap:nowrap;max-width:none\}/.test(html), '�
 // 不再写死一个大 min-width 让右侧被裁掉。
 assert.ok(/table\.account-cards\{table-layout:fixed;width:100%;min-width:1180px\}/.test(html),
   '桌面账号表应跟随容器宽度，min-width 只作横向滚动的兜底');
-assert.ok(/@media \(min-width:1280px\)[\s\S]*?col\.acct-col-tags\{width:22%\}/.test(html)
-  && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-status\{width:7%\}/.test(html)
-  && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-usage\{width:14%\}/.test(html),
+assert.ok(/@media \(min-width:1280px\)[\s\S]*?col\.acct-col-tags\{width:19%\}/.test(html)
+  && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-status\{width:5\.5%\}/.test(html)
+  && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-runtime\{width:7%\}/.test(html)
+  && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-recover\{width:9%\}/.test(html)
+  && /@media \(min-width:1280px\)[\s\S]*?col\.acct-col-usage\{width:10%\}/.test(html),
   '标签到用量各列应共享同一套宽屏比例');
 // 勾选列始终渲染，所以「勾选 / 版本 / 账号」三列常驻吸附，偏移固定为 0 / 32 / 94。
 assert.ok(/table\.account-cards th:nth-child\(1\),\s*table\.account-cards tbody tr:not\(\.cool-row\) td:nth-child\(1\)\{[^}]*position:sticky;left:0/.test(html),

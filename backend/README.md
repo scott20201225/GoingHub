@@ -202,12 +202,15 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 392 个套件：297 个 Python + 95 个 JS（`node` 须在 `PATH` 上）。
+- 393 个套件：298 个 Python + 95 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 
 ### Unreleased
+
+- Go 内核下，CodeArts 账号的用量明细现在显示「平均速度」和「消耗积分」：平均速度按首个响应帧计时，消耗积分按账号累计 `package_credit_used` 的请求前后差值结算。仅对新增请求生效，历史行不回填。
+- With the Go engine, CodeArts usage rows now show average speed and consumed credits: speed is measured from the first response frame, and credits settle from the per-account cumulative `package_credit_used` delta around each request. Applies to new requests only; historical rows are unchanged.
 
 - 使用 Go 托管面板时，可设置 `WB_GO_DISABLE_ON_11140=1`。WorkBuddy 返回 HTTP 403 且错误码为 11140 时，网关会立即停止本次请求，停用该账号的模型调用和自动任务。重启后仍然生效，确认限制解除后可在面板手动启用。默认关闭，沿用 12 小时冷却。其他 403 不会触发停用。
 - With the Go-managed panel, set `WB_GO_DISABLE_ON_11140=1` to stop the current request and disable both dispatch and scheduled tasks when WorkBuddy returns HTTP 403 with code 11140. The account stays disabled across restarts until you re-enable it in the panel. The default remains a 12-hour cooldown. Other 403 responses do not disable accounts.

@@ -321,6 +321,9 @@ check(!/nextbAccountBulkBar|nextb-row-more|next-disabled-empty/.test(html),
   '账号页应保留原工具栏、行内操作及完整的当前禁用区');
 check(/id="btnAcctMore"[^>]*aria-controls="acctAdvancedTools"/.test(html),
   '收起后的账号操作应仍有可访问的展开入口');
+check(/id="btnAcctMore"[^>]*aria-expanded="true"/.test(html)
+      && /<div class="tb-advanced" id="acctAdvancedTools">/.test(html),
+  '批量操作栏应默认展开（不带 is-collapsed）');
 
 const settingsPage = html.slice(html.indexOf('<div id="pageSettings"'), html.indexOf('<div id="pageApi"'));
 check(settingsPage.includes('id="settingsSearch"'), '设置页缺少跨组搜索入口');

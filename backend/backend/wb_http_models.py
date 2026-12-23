@@ -146,17 +146,18 @@ def filter_models_by_selection(models, selection):
 
     `selection` is the list stored by ``/agents/model-selection``:
 
-      * ``None`` - never saved (legacy install): every model stays visible;
-      * ``[]``   - explicitly nothing ticked: advertise no model at all;
-      * list     - only ids in the list survive. Ids that are no longer in the
-                   current catalog simply contribute nothing, so the response
-                   is the intersection of the saved selection and the catalog.
+      * ``None`` or ``[]`` - unrestricted (never saved or nothing ticked):
+                             every model stays visible;
+      * non-empty list     - only ids in the list survive. Ids that are no
+                             longer in the current catalog simply contribute
+                             nothing, so the response is the intersection of
+                             the saved selection and the catalog.
 
     The panel itself bypasses this filter (see ``_collect_v1_models_payload``)
     so its checkbox table keeps showing the complete catalog and an unticked
     model can be ticked again.
     """
-    if selection is None:
+    if not selection:
         return models
     if not isinstance(models, list):
         return models
@@ -166,7 +167,7 @@ def filter_models_by_selection(models, selection):
         if value:
             chosen.add(value)
     if not chosen:
-        return []
+        return models
     return [m for m in models
             if isinstance(m, dict) and str(m.get("id") or "") in chosen]
 

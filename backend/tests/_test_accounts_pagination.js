@@ -18,14 +18,19 @@
  */
 'use strict';
 const assert = require('assert');
-const {dashboardScript} = require('./_dashboard_source.js');
+const {dashboardHtml, dashboardScript} = require('./_dashboard_source.js');
 const dom = require('./_dom_stub.js');
 
+const html = dashboardHtml();
 const script = dashboardScript();
 
 /* ---- 0. 结构 ------------------------------------------------------------ */
 
-assert.ok(/const ACCT_PAGE_SIZE = 50;/.test(script), '账号表每页 50 个');
+assert.ok(/const ACCT_PAGE_SIZE_DEFAULT = 50;/.test(script), '账号表默认每页 50 个');
+assert.ok(/id="accountPageSize"[^>]*onchange="setAcctPageSize\(this\.value\)"/.test(html),
+  '账号筛选条应有每页条数选择器 #accountPageSize');
+assert.ok(/#accounts,#accounts \.table-wrap\{overflow-anchor:none\}/.test(html),
+  '账号列表与内滚容器应关闭 overflow-anchor 防止重排抖动');
 assert.ok(/setInterval\(\(\) => \{ if\(!document\.hidden && accountsTabActive\(\)\) loadAccounts\(true\); \}, 15000\)/.test(script),
   '15 秒账号轮询要同时看 document.hidden 与 accountsTabActive，并以轮询身份调用');
 assert.ok(!/getJSON\('\/accounts\?realm=all', [^)]*POLL_READ/.test(script),
@@ -66,6 +71,11 @@ try {
       loadAccounts: loadAccounts,
       gotoAcctPage: gotoAcctPage,
       changeAcctPage: changeAcctPage,
+      setAcctPageSize: setAcctPageSize,
+      pageSize: () => ACCT_PAGE_SIZE,
+      toggleAccountSelection: toggleAccountSelection,
+      toggleAcctSelAll: toggleAcctSelAll,
+      ACCOUNT_SELECTED: ACCOUNT_SELECTED,
       accountsTabActive: accountsTabActive,
       filters: ACCOUNT_FILTERS,
       page: () => ACCT_PAGE,
@@ -119,14 +129,21 @@ const tick = () => new Promise(r => setImmediate(r));
   assert.strictEqual(shown.size, 20, '最后一页 20 个');
   assert.ok(shown.has('uid-p-100') && shown.has('uid-p-119'));
 
-  // 停用的号沉底：排序作用在全量上，而不是只排当前页。
+  // 停用不沉底（原地停用）：停用第 1 个号后它仍留在第 1 页。
   window.ACCOUNTS = makeAccounts(120, true);
   window.ACCOUNTS[0].enabled = false;
-  api.renderAccounts();   // 还停在第 3 页（gotoAcctPage 同页是空操作）
-  assert.strictEqual(api.page(), 3);
-  assert.ok(uidsShown().has('uid-p-000'), '停用的号应排到最后一页（全量排序后再切片）');
   api.gotoAcctPage(1);
-  assert.ok(!uidsShown().has('uid-p-000'));
+  api.renderAccounts();
+  assert.strictEqual(api.page(), 1);
+  assert.ok(uidsShown().has('uid-p-000'), '停用后的号应原地留在第 1 页，不再沉底到最后一页');
+  // 全量默认排序仍在切片前生效：把第 3 页的号权重调高到 9，它应排到第 1 页。
+  window.ACCOUNTS = makeAccounts(120, true);
+  window.ACCOUNTS[119].weight = 9;
+  api.gotoAcctPage(3);
+  api.renderAccounts();
+  assert.ok(!uidsShown().has('uid-p-119'), '高权重号不应留在第 3 页');
+  api.gotoAcctPage(1);
+  assert.ok(uidsShown().has('uid-p-119'), '全量排序后再切片，高权重号应排到第 1 页');
 
   // 页码跨轮询保持；数量变少时夹回最后一页。
   window.ACCOUNTS = makeAccounts(120, true);
@@ -296,6 +313,76 @@ const tick = () => new Promise(r => setImmediate(r));
   assert.ok(/第 1 \/ 25 頁 · 共 1,234 個帳號/.test(hant), hant);
   assert.ok(/上一頁/.test(hant) && /下一頁/.test(hant), hant);
   assert.ok(!/[页个账号]/.test(hant), '繁体翻页条不得漏出简体: ' + hant);
+
+  /* ---- 9. 可选每页显示数量（20 / 50 / 100 / 200 / 全部） ---------------- */
+  window.ACCOUNTS = makeAccounts(120, true);
+  api.setAcctPageSize(20);
+  assert.strictEqual(api.pageSize(), 20);
+  assert.strictEqual(api.pages(), 6, '120 个账号每页 20 条应分 6 页');
+  assert.strictEqual(api.page(), 1);
+  assert.strictEqual(uidsShown().size, 20);
+  assert.strictEqual(localStorage.getItem('wb-acct-page-size'), '20');
+
+  api.gotoAcctPage(4);
+  api.setAcctPageSize(100);
+  assert.strictEqual(api.pageSize(), 100);
+  assert.strictEqual(api.pages(), 2, '120 个账号每页 100 条应分 2 页');
+  assert.strictEqual(api.page(), 1, '切换每页条数应回到第 1 页');
+  assert.strictEqual(uidsShown().size, 100);
+
+  api.setAcctPageSize(0);
+  assert.strictEqual(api.pageSize(), 0, '0 表示显示全部');
+  assert.strictEqual(api.pages(), 1);
+  assert.strictEqual(uidsShown().size, 120, '显示全部应一次渲染全部 120 个账号');
+  assert.ok(!/id="acctPagination"/.test(box().innerHTML), '显示全部时不显示翻页条');
+
+  // 恢复默认每页 50 条
+  api.setAcctPageSize(50);
+  assert.strictEqual(api.pageSize(), 50);
+
+  // 三语校验每页条数下拉选项
+  for(const label of ['每页显示数量', '每页 20 条', '每页 50 条', '每页 100 条', '每页 200 条', '显示全部']){
+    const trEn = api.WB_I18N.translate(label);
+    assert.ok(!/[\u4e00-\u9fff]/.test(trEn), '英文缺少「' + label + '」翻译: ' + trEn);
+    const trHant = api.WB_I18N.translateHant(label);
+    assert.ok(!/[页条显]/.test(trHant), '繁体缺少「' + label + '」翻译: ' + trHant);
+  }
+
+  /* ---- 10. 勾选与重绘不触发滚动回跳 ------------------------------------- */
+  window.ACCOUNTS = makeAccounts(60, true);
+  api.renderAccounts();
+  box().innerHTML = 'SENTINEL_KEEP_SCROLL';
+  api.toggleAccountSelection({checked: true, dataset: {uid: 'uid-p-001'}});
+  api.renderAccounts(true);
+  assert.strictEqual(box().innerHTML, 'SENTINEL_KEEP_SCROLL',
+    '单行勾选后 15 秒轮询不应重建表格导致回滚');
+  api.toggleAcctSelAll({checked: true});
+  assert.strictEqual(box().innerHTML, 'SENTINEL_KEEP_SCROLL',
+    '表头全选应原地同步勾选框，不重建表格导致回滚');
+  api.toggleAcctSelAll({checked: false});
+  assert.strictEqual(box().innerHTML, 'SENTINEL_KEEP_SCROLL',
+    '表头取消全选也不应重建表格');
+
+  // 显式重绘（例如点击单行启用/停用按钮后）应保留 .table-wrap 滚动条与 window 滚动位置
+  api.renderAccounts();
+  let fakeWrap = {scrollTop: 340, scrollLeft: 120};
+  let lastWinScroll = null;
+  const origQuerySelector = box().querySelector;
+  const origScrollTo = window.scrollTo;
+  box().querySelector = sel => sel === '.table-wrap' ? fakeWrap : (origQuerySelector ? origQuerySelector.call(box(), sel) : null);
+  window.scrollX = 15;
+  window.scrollY = 480;
+  window.scrollTo = (x, y) => { lastWinScroll = [x, y]; };
+  api.renderAccounts();
+  assert.strictEqual(fakeWrap.scrollTop, 340, '重绘后应恢复内滚容器 scrollTop');
+  assert.strictEqual(fakeWrap.scrollLeft, 120, '重绘后应恢复内滚容器 scrollLeft');
+  assert.deepStrictEqual(lastWinScroll, [15, 480], '重绘后应恢复 window 滚动位置');
+
+  // 显式翻页时应将内滚容器重置到顶部
+  api.gotoAcctPage(2);
+  assert.strictEqual(fakeWrap.scrollTop, 0, '翻页后应将内滚容器回到顶部');
+  box().querySelector = origQuerySelector;
+  window.scrollTo = origScrollTo;
 
   process.stdout.write('OK\n');
   process.exit(0);

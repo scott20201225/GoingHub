@@ -194,17 +194,25 @@ var (
 			"extra_vars":        protocolIsMap,
 		},
 	}
-	// CodeBuddy CLI tags chat history with local tracing metadata.
+	// CodeBuddy CLI / WorkBuddy Code tags chat history with local tracing metadata.
 	protocolChatMessageHints = map[string]func(any) bool{
-		"agent":                 protocolIsString,
-		"conversationRequestId": protocolIsString,
-		"messageId":             protocolIsString,
-		"traceId":               protocolIsString,
-		"model":                 protocolIsString,
-		"requestModelId":        protocolIsString,
-		"requestModelName":      protocolIsString,
-		"stepSeq":               protocolIsNumber,
-		"extra_fields":          protocolIsMap,
+		"agent":                     protocolIsString,
+		"conversationRequestId":     protocolIsString,
+		"messageId":                 protocolIsString,
+		"traceId":                   protocolIsString,
+		"model":                     protocolIsString,
+		"requestModelId":            protocolIsString,
+		"requestModelName":          protocolIsString,
+		"stepSeq":                   protocolIsNumber,
+		"extra_fields":              protocolIsMap,
+		"rootRequestId":             protocolIsString,
+		"acpCanonicalPromptContent": protocolIsPromptContent,
+		"rawUsage":                  protocolIsMap,
+		"agentMessageCount":         protocolIsNumber,
+		"lastStepInputTokens":       protocolIsNumber,
+		"lastStepOutputTokens":      protocolIsNumber,
+		"lastStepCachedInputTokens": protocolIsNumber,
+		"startsNewUserRequest":      protocolIsBool,
 	}
 )
 
@@ -230,6 +238,16 @@ func protocolEnum(values string) func(any) bool {
 func protocolIsString(v any) bool { _, ok := v.(string); return ok }
 func protocolIsMap(v any) bool    { return chatMap(v) != nil }
 func protocolIsNumber(v any) bool { _, ok := protocolNumber(v); return ok }
+func protocolIsBool(v any) bool   { _, ok := v.(bool); return ok }
+func protocolIsPromptContent(v any) bool {
+	if _, ok := v.(string); ok {
+		return true
+	}
+	if _, ok := v.([]any); ok {
+		return true
+	}
+	return chatMap(v) != nil
+}
 
 func protocolKeys(m protocolObject, fields string) bool {
 	allowed := " " + fields + " "

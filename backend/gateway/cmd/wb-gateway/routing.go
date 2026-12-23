@@ -122,38 +122,99 @@ func routeCandidates(p *deepPolicy, cfg dispatch.Config, secret, requested, expl
 }
 
 func requestSession(r *http.Request, body map[string]any) string {
+	session, _ := requestSessionWithCarry(r, body)
+	return session
+}
+
+// requestSessionWithCarry derives the affinity key. With the stable key on
+// (the default, matching the Python gateway), the hash covers the first
+// assistant reply as well as system + first user, so two conversations with
+// the same opening diverge from turn two. carry is the old prefix-only key:
+// the dispatcher uses it once to hand the turn-one binding to the new key.
+func requestSessionWithCarry(r *http.Request, body map[string]any) (string, string) {
 	for _, h := range []string{"X-Conversation-Id", "Conversation-Id", "X-Session-Id", "Session-Id"} {
 		if s := strings.TrimSpace(r.Header.Get(h)); s != "" {
-			return s
+			return s, s
 		}
 	}
 	meta, _ := body["metadata"].(map[string]any)
 	for _, v := range []any{body["conversation_id"], body["session_id"], meta["conversation_id"], meta["session_id"], body["prompt_cache_key"]} {
 		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
-			return strings.TrimSpace(s)
+			return strings.TrimSpace(s), strings.TrimSpace(s)
 		}
 	}
 	switch routeLower(os.Getenv("WB_AFFINITY_BY_PREFIX")) {
 	case "0", "false", "off", "no":
-		return ""
+		return "", ""
 	}
-	// Hash through the first user turn so subsequent messages preserve affinity.
+	stable := true
+	switch routeLower(os.Getenv("WB_AFFINITY_STABLE_KEY")) {
+	case "0", "false", "off", "no":
+		stable = false
+	}
+	hashHead := func(head []any) string {
+		data, err := json.Marshal([]any{body["system"], body["instructions"], head})
+		if err != nil {
+			return ""
+		}
+		sum := sha256.Sum256(data)
+		return "pfx-" + hex.EncodeToString(sum[:])
+	}
+	// Hash through the first user turn; optionally also the first assistant
+	// reply that follows it (and only that one, so later turns keep the key).
 	for _, field := range []string{"messages", "input", "contents"} {
 		msgs, _ := body[field].([]any)
 		for i, msg := range msgs {
 			obj, _ := msg.(map[string]any)
-			if obj["role"] != "user" {
+			if chatString(obj["role"]) != "user" {
 				continue
 			}
-			data, err := json.Marshal([]any{body["system"], body["instructions"], msgs[:i+1]})
-			if err != nil {
-				return ""
+			baseEnd := i + 1
+			end := baseEnd
+			if stable && end < len(msgs) && chatString(chatMap(msgs[end])["role"]) == "assistant" {
+				end++
 			}
-			sum := sha256.Sum256(data)
-			return "pfx-" + hex.EncodeToString(sum[:])
+			key := hashHead(msgs[:end])
+			if key == "" {
+				return "", ""
+			}
+			baseKey := hashHead(msgs[:baseEnd])
+			if baseKey == "" {
+				return "", ""
+			}
+			return key, baseKey
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// conversationIDFor mirrors Python's conversation_id_for: a UUID-shaped id
+// stable for (account, session) instead of one constant for the whole account.
+func conversationIDFor(uid, session string) string {
+	if session == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(uid + "|" + session))
+	h := []byte(hex.EncodeToString(sum[:])[:32])
+	h[12] = '4'
+	h[16] = 'a'
+	s := string(h)
+	return s[0:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:32]
+}
+
+// accountConversationID is the fallback id for requests without a session
+// key. It is derived from the account uid, not drawn randomly per policy
+// rebuild, so the upstream prompt cache does not drop every ~30 seconds.
+func accountConversationID(uid string, hyphen bool) string {
+	sum := sha256.Sum256([]byte("account|" + uid))
+	h := []byte(hex.EncodeToString(sum[:])[:32])
+	h[12] = '4'
+	h[16] = 'a'
+	s := string(h)
+	if !hyphen {
+		return s
+	}
+	return s[0:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:32]
 }
 
 func catalogAliases(p *deepPolicy, realm string) map[string]string {

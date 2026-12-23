@@ -980,13 +980,17 @@ class ExpiringTodayFirstTests(unittest.TestCase):
     def test_hard_priority_bypasses_sticky_and_reserve_and_falls_back(self):
         directory = tempfile.mkdtemp(prefix="expiry-today-")
         wb_settings.set_expiring_today_first(directory, True)
-        now_cn = datetime.datetime.fromtimestamp(time.time(), tz=self._CN_TZ)
-        secs_left = (23 - now_cn.hour) * 3600 + (59 - now_cn.minute) * 60 + max(10, 50 - now_cn.second)
+        now_ts = time.time()
+        now_cn = datetime.datetime.fromtimestamp(now_ts, tz=self._CN_TZ)
+        end_of_today = datetime.datetime(
+            now_cn.year, now_cn.month, now_cn.day, 23, 59, 59, tzinfo=self._CN_TZ
+        ).timestamp()
+        secs_left = int(end_of_today - now_ts)
         # Ensure we have room for two distinct today-expiring timestamps
         if secs_left < 60:
             self.skipTest("too close to CN midnight")
         sticky = make_account("sticky-acc", credits=credits(30, remain=200))
-        later_today = make_account("later-today", credits=self._today_credits(secs_left - 5, remain=5))
+        later_today = make_account("later-today", credits=self._today_credits(secs_left - 10, remain=5))
         soonest_today = make_account("soonest-today", credits=self._today_credits(max(20, secs_left // 2), remain=5))
         soonest_today.reserve_credits = 1000  # hard drain bypasses soft reserve floor
 

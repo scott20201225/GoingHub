@@ -187,6 +187,14 @@ func TestDiskProvidersCollisionAndScope(t *testing.T) {
 func TestDiskProvidersLoopback(t *testing.T) {
 	dir, cfg := diskProviderFixture(t)
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/snap/snap-manager/v1/statistics/plugin" {
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "SDK-HMAC-SHA256 Access=fixture-access, ") || r.Header.Get("X-Auth-Token") != "fixture-ca" {
+				t.Error("CodeArts stats wire auth")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"metrics":[{"name":"usageTotalPackageCredit","package_credit_used":100}]}`)
+			return
+		}
 		if r.Method != "POST" || !r.URL.IsAbs() || r.URL.Host != "127.0.0.1:1" {
 			t.Error("expected HTTP proxy request")
 			w.WriteHeader(400)

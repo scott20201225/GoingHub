@@ -98,7 +98,7 @@ for (const tokenExpired of [true, false]) {
   check('桌面和移动端状态均显示会话吊销', row.split('>会话已吊销<').length === 3);
   check('显示重新授权提示，标准和简洁布局均提供登录按钮',
     row.includes('>' + revokeHint + '<') && row.includes('>重新登录<') && row.includes('>重登<'));
-  check('吊销不展示原始响应或普通过期提示', !/raw-error|raw-detail|>凭证失效<|>可用</.test(row));
+  check('吊销不展示原始响应或普通过期提示', !/raw-error|raw-detail|>凭证失效<|>正常</.test(row));
 }
 check('已确认吊销账号不列入可用筛选', !api.accountIsHealthy(confirmed));
 check('封禁状态优先于吊销', api.accountRow({...confirmed, accountBanned: true}).includes('>账号封禁<'));

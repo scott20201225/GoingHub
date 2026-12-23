@@ -21,6 +21,12 @@ import (
 
 var errContentBlocked = errors.New("CodeArts content blocked by upstream moderation")
 
+type providerTiming struct {
+	start time.Time
+	first time.Duration
+	done  time.Time
+}
+
 // Only the structured moderation code exempts a rejection from account
 // cooldown. A plain 403 is still an account error.
 func codeArtsBlocked(obj providerObject) bool {
@@ -176,14 +182,50 @@ func parseProviderError(raw []byte) (code, msg string) {
 
 // Send one request to the configured endpoint. Only the caller handles
 // pre-header errors. After the first byte, errors must not start another reply.
-func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account dispatch.Account, route string, body map[string]any, model string) (usage map[string]any, status int, err error) {
+func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account dispatch.Account, route string, body map[string]any, model string, timing ...*providerTiming) (usage map[string]any, status int, err error) {
 	realm := strings.ToLower(account.Realm)
+	var pt *providerTiming
+	if len(timing) > 0 && realm == "codearts" && route != "embeddings" {
+		pt = timing[0]
+	}
 	if route == "embeddings" && model == "embeddings" && body["model"] == nil {
 		model = "bge-m3"
 	}
 	stream, ok := body["stream"].(bool)
 	if (!ok && body["stream"] != nil) || strings.TrimSpace(model) == "" {
 		return nil, 400, errProviderInput
+	}
+	var creditBaseline *codeArtsCreditBaseline
+	if realm == "codearts" && route != "embeddings" && g.deep != nil && g.deep.codeArtsCredit != nil {
+		sampleCtx, cancel := context.WithTimeout(r.Context(), codeArtsCreditSampleTimeout)
+		used, ok := g.codeArtsCreditUsed(sampleCtx, account)
+		cancel()
+		if ok {
+			creditBaseline = g.deep.codeArtsCredit.begin(account.UID, used)
+		}
+	}
+	if creditBaseline != nil {
+		defer func() {
+			// Python skips the post-request sample when there is no usage to
+			// settle, or when the upstream already supplied an explicit credit.
+			if usage == nil || chatNumber(usage["credit"]) > 0 {
+				usage = g.deep.codeArtsCredit.finish(creditBaseline, 0, false, usage)
+				return
+			}
+			sampleCtx, cancel := context.WithTimeout(context.Background(), codeArtsCreditSampleTimeout)
+			defer cancel()
+			after, ok := g.codeArtsCreditUsed(sampleCtx, account)
+			usage = g.deep.codeArtsCredit.finish(creditBaseline, after, ok, usage)
+		}()
+	}
+	if pt != nil {
+		// Registered after credit settlement so it runs first. Successful chat
+		// responses set done earlier, as soon as the upstream body is consumed.
+		defer func() {
+			if pt.done.IsZero() {
+				pt.done = time.Now()
+			}
+		}()
 	}
 	var policy *deepPolicy
 	if g.deep != nil {
@@ -415,7 +457,19 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		redact, _ := r.Context().Value(redactCtxKey{}).(*redactSession)
 		plan := nativePlan{RouteKind: route, Model: model, EchoModel: model, Stream: stream, Plan: responsePlan, Redact: redact}
 		input := newProviderStream(src, realm, res.Header.Get("Content-Type"))
+		if pt != nil {
+			input.onContent = func() {
+				if pt.first == 0 {
+					pt.first = time.Since(pt.start)
+				}
+			}
+		}
 		result, translateErr := translateNative(plan, input, send)
+		if pt != nil {
+			// Do not charge the final downstream JSON write or the credit sample
+			// to model generation time.
+			pt.done = time.Now()
+		}
 		final, usage, err = result.Final, input.usage, translateErr
 		if input.blocked {
 			// If SSE headers are committed, only the error event and ledger

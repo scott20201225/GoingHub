@@ -11,6 +11,36 @@ func workBuddyRestriction(realm string, out attemptResult) bool {
 	return (realm == "cn" || realm == "intl") && out.kind == "http_error" && out.status == 403 && out.errCode == 11140
 }
 
+func workBuddyTrialNotActivated(realm string, out attemptResult) bool {
+	return realm == "intl" && out.kind == "http_error" && out.status == 429 && out.errCode == 14017
+}
+
+func (g *gateway) activateIntlTrial(ctx context.Context, uid, realm string) bool {
+	if g.panel == nil || realm != "intl" || uid == "" {
+		return false
+	}
+	peer := g.panel.peer.Load()
+	if peer == nil {
+		return false
+	}
+	actCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var ack struct {
+		OK        bool `json:"ok"`
+		Activated bool `json:"activated"`
+	}
+	err := peer.post(actCtx, "activate-trial", map[string]any{
+		"epoch": peer.cfg.Epoch, "uid": uid, "realm": realm, "status": 429, "code": 14017,
+	}, &ack)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("WorkBuddy 429/14017 trial activation RPC failed: %v", err)
+		}
+		return false
+	}
+	return ack.OK && ack.Activated
+}
+
 // The account file is authoritative once the panel has saved the ban.
 // Until then the ledger holds a durable, non-expiring dispatch barrier.
 func (d *deepEngine) restoreRestrictions() error {

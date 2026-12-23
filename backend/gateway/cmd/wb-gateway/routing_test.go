@@ -71,12 +71,44 @@ func TestUnifiedRouting(t *testing.T) {
 }
 func TestRoutingSession(t *testing.T) {
 	t.Setenv("WB_AFFINITY_BY_PREFIX", "1")
+	t.Setenv("WB_AFFINITY_STABLE_KEY", "1")
 	r := httptest.NewRequest("POST", "/", nil)
-	body := map[string]any{"messages": []any{map[string]any{"role": "user", "content": "a"}}}
+	body := map[string]any{"messages": []any{
+		map[string]any{"role": "system", "content": "s"},
+		map[string]any{"role": "user", "content": "a"},
+	}}
 	first := requestSession(r, body)
-	body["messages"] = append(body["messages"].([]any), map[string]any{"role": "assistant", "content": "b"})
-	if first == "" || requestSession(r, body) != first {
-		t.Fatal("unstable prefix")
+	if first == "" {
+		t.Fatal("empty prefix key")
+	}
+	body["messages"] = append(body["messages"].([]any),
+		map[string]any{"role": "assistant", "content": "b"},
+		map[string]any{"role": "user", "content": "c"})
+	second, base := requestSessionWithCarry(r, body)
+	if second == "" || second == first || base != first {
+		t.Fatalf("second turn: session=%q first=%q base=%q", second, first, base)
+	}
+	// Later turns stay on the stable key (first assistant reply only).
+	body["messages"] = append(body["messages"].([]any),
+		map[string]any{"role": "assistant", "content": "d"},
+		map[string]any{"role": "user", "content": "e"})
+	if got, _ := requestSessionWithCarry(r, body); got != second {
+		t.Fatalf("third turn drifted: %q != %q", got, second)
+	}
+	// Stable-key switch off restores the prefix-only behaviour.
+	t.Setenv("WB_AFFINITY_STABLE_KEY", "0")
+	if got, _ := requestSessionWithCarry(r, body); got != first {
+		t.Fatalf("stable-off key %q != %q", got, first)
+	}
+	// conversation ids are deterministic per (uid, session) and never empty.
+	if conversationIDFor("u", "s1") == conversationIDFor("u", "s2") {
+		t.Fatal("conversation id collision")
+	}
+	if conversationIDFor("u", "s1") != conversationIDFor("u", "s1") {
+		t.Fatal("conversation id unstable")
+	}
+	if accountConversationID("u", true) != accountConversationID("u", true) {
+		t.Fatal("account conversation id unstable")
 	}
 	body["metadata"] = map[string]any{"session_id": "meta"}
 	if requestSession(r, body) != "meta" {

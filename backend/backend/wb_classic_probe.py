@@ -86,7 +86,7 @@ def probe_local_network(realm):
     return info
 
 
-def probe_account(account, model=None, timeout=30):
+def probe_account(account, model=None, timeout=30, _trial_retried=False):
     """给一个账号发一条最小请求，返回一行结果；成功即清掉它的本地惩罚。
 
     单个「测试」与「一键测试」共用这一份：两边各写一套的话，早晚一边忘了清计数、
@@ -158,6 +158,19 @@ def probe_account(account, model=None, timeout=30):
         # pool while every dispatch bounces (#435's exemption is not meant to
         # cover a gateway that names the credential as bad).
         row["error"] = wb_accounts.http_error_message(exc, detail, 150)
+        if (exc.code == 429 and not _trial_retried
+                and account.realm == "intl"
+                and app.rate_limit_is_trial_not_activated(detail)):
+            act = wb_accounts.activate_intl_trial(account)
+            if act.get("activated"):
+                app.log("account test: %s trial activated on 429/14017 "
+                    "(country=%s trial_claimed=%s), retrying probe"
+                    % (account.uid[:8], act.get("country") or "-",
+                       bool(act.get("trial_claimed"))), tag="accounts")
+                retried = probe_account(account, model=model, timeout=timeout,
+                                        _trial_retried=True)
+                retried["trialActivated"] = True
+                return retried
         if exc.code == 429 and app.rate_limit_is_credit_exhausted(detail):
             account.note_balance_cooled(
                 "HTTP 429 (credits exhausted)", detail=detail)

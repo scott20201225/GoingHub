@@ -6906,3 +6906,199 @@ def normalise_import_row(row, realm=None):
         "lastError": "",
         "cooldownUntil": 0.0,
     }
+
+
+#: 上游 429 / code 14017：国际版新号未完成注册地区与试用激活。
+#: 仅在账号实际撞到 14017 时按需触发，不主动探测正常账号。
+TRIAL_NOT_ACTIVATED_CODE = 14017
+TRIAL_ACTIVATION_COOLDOWN = 600.0
+_INTL_REGISTER_WEB_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+_INTL_REGISTER_WHITELIST = ("SG", "HK", "MO", "MY", "TH", "PH", "ID")
+_INTL_REGISTER_FALLBACK_COUNTRY = {
+    "Code": "65",
+    "EnName": "Singapore",
+    "IOS2": "SG",
+}
+_INTL_ACTIVATE_LOCK = threading.Lock()
+_INTL_ACTIVATE_AT = {}
+
+
+def reset_intl_trial_activation_cooldown(uid=None):
+    """Clear per-account activation cooldown (used in tests or manual retry)."""
+    with _INTL_ACTIVATE_LOCK:
+        if uid is None:
+            _INTL_ACTIVATE_AT.clear()
+        else:
+            _INTL_ACTIVATE_AT.pop(str(uid), None)
+
+
+def _intl_register_json(base, path, token, method="GET", body=None,
+                        extra_headers=None, proxy="", timeout=15.0):
+    headers = {
+        "User-Agent": _INTL_REGISTER_WEB_UA,
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        "Origin": base,
+        "Referer": base + "/",
+        "Authorization": "Bearer " + token,
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    data = (json.dumps(body, ensure_ascii=False).encode("utf-8")
+            if body is not None else None)
+    req = urllib.request.Request(base + path, data=data, headers=headers,
+                                 method=method)
+    try:
+        with urlopen(req, timeout=timeout, proxy=proxy) as resp:
+            raw = resp.read(1 << 20).decode("utf-8", "replace")
+            status = resp.status
+    except urllib.error.HTTPError as exc:
+        try:
+            raw = exc.read(1 << 16).decode("utf-8", "replace")
+        except Exception:
+            raw = ""
+        status = exc.code
+    try:
+        parsed = json.loads(raw) if raw else {}
+    except Exception:
+        parsed = {}
+    return status, parsed if isinstance(parsed, dict) else {}, raw
+
+
+def activate_intl_trial(account, *, timeout=15.0, force=False):
+    """按需激活国际版新号试用（仅在遇到 HTTP 429 / 14017 时调用）。
+
+    链路对齐国际版网页注册完善页：
+      1. GET  /auth/realms/copilot/overseas/user/register?userId=<uid>
+      2. 若缺地区（code=500 / region required）：
+         - POST /billing/area/get-country-code {filterForbidden:1} 取白名单地区（默认 SG，可用 WB_INTL_ACTIVATE_REGION 覆盖）
+         - POST /console/login/account 提交 countryCode/countryFullName/countryName
+         - 重新 GET /auth/realms/copilot/overseas/user/register?userId=<uid>
+      3. 激活成功（code=200）后顺手 POST /billing/ide/trial 领一次性试用包（幂等 14051）。
+    """
+    uid = str(getattr(account, "uid", "") or "").strip()
+    token = str(getattr(account, "access_token", "") or "").strip()
+    realm = str(getattr(account, "realm", "") or "").strip().lower()
+    if realm != "intl":
+        return {"ok": False, "activated": False, "reason": "not_intl"}
+    if not uid or not token:
+        return {"ok": False, "activated": False, "reason": "missing_credentials"}
+
+    now = time.time()
+    with _INTL_ACTIVATE_LOCK:
+        last = _INTL_ACTIVATE_AT.get(uid, 0.0)
+        if not force and (now - last) < TRIAL_ACTIVATION_COOLDOWN:
+            return {"ok": False, "activated": False, "reason": "cooldown"}
+        _INTL_ACTIVATE_AT[uid] = now
+
+    cfg = get_realm_config("intl")
+    base = str(cfg.get("billing_upstream") or cfg.get("origin") or "https://www.workbuddy.ai").rstrip("/")
+    proxy = str(getattr(account, "proxy", "") or "")
+    reg_path = "/auth/realms/copilot/overseas/user/register?userId=" + urllib.parse.quote(uid)
+    uid_hdr = {"X-User-Id": uid}
+
+    try:
+        st, body, _ = _intl_register_json(
+            base, reg_path, token, method="GET", extra_headers=uid_hdr,
+            proxy=proxy, timeout=timeout)
+    except Exception as exc:
+        return {"ok": False, "activated": False,
+                "reason": "register_check_error: %s" % exc}
+
+    code = body.get("code")
+    msg = str(body.get("msg") or "")
+    country_used = ""
+
+    if code != 200:
+        needs_region = (code == 500 or "region required" in msg.lower())
+        if not needs_region:
+            return {"ok": False, "activated": False,
+                    "reason": "register_failed(http=%s,code=%s,msg=%s)" % (st, code, msg[:120])}
+        chosen = dict(_INTL_REGISTER_FALLBACK_COUNTRY)
+        try:
+            st_c, body_c, _ = _intl_register_json(
+                base, "/billing/area/get-country-code", token,
+                method="POST", body={"filterForbidden": 1},
+                proxy=proxy, timeout=timeout)
+            if st_c == 200 and body_c.get("code") == 0:
+                inner = body_c.get("data")
+                if isinstance(inner, str):
+                    inner = json.loads(inner)
+                clist = ((inner.get("data") or {}).get("list")
+                         if isinstance(inner, dict) else None)
+                if isinstance(clist, list):
+                    by_iso = {
+                        str(c.get("IOS2") or "").upper(): c
+                        for c in clist if isinstance(c, dict)
+                    }
+                    preferred = str(os.environ.get("WB_INTL_ACTIVATE_REGION") or "").strip().upper()
+                    order = ([preferred] if preferred else []) + [
+                        iso for iso in _INTL_REGISTER_WHITELIST if iso != preferred
+                    ]
+                    for iso in order:
+                        item = by_iso.get(iso)
+                        if item and item.get("Code") and item.get("EnName"):
+                            chosen = {
+                                "Code": str(item["Code"]),
+                                "EnName": str(item["EnName"]),
+                                "IOS2": iso,
+                            }
+                            break
+        except Exception:
+            pass
+
+        try:
+            st_s, body_s, _ = _intl_register_json(
+                base, "/console/login/account", token, method="POST",
+                body={"attributes": {
+                    "countryCode": [chosen["Code"]],
+                    "countryFullName": [chosen["EnName"]],
+                    "countryName": [chosen["IOS2"]],
+                }},
+                proxy=proxy, timeout=timeout)
+        except Exception as exc:
+            return {"ok": False, "activated": False,
+                    "reason": "submit_region_error: %s" % exc}
+        if st_s != 200 or body_s.get("code") not in (0, None):
+            return {"ok": False, "activated": False,
+                    "reason": "submit_region_failed(http=%s,code=%s)" % (st_s, body_s.get("code"))}
+        country_used = chosen["IOS2"]
+
+        try:
+            st2, body2, _ = _intl_register_json(
+                base, reg_path, token, method="GET", extra_headers=uid_hdr,
+                proxy=proxy, timeout=timeout)
+        except Exception as exc:
+            return {"ok": False, "activated": False,
+                    "reason": "register_retry_error: %s" % exc}
+        if body2.get("code") != 200:
+            return {"ok": False, "activated": False,
+                    "reason": "register_still_failed(http=%s,code=%s,msg=%s)"
+                              % (st2, body2.get("code"), str(body2.get("msg") or "")[:120])}
+
+    # 激活成功：顺手尝试领取一次性免费试用包（幂等码 14051 视为正常，失败不阻断）
+    trial_claimed = False
+    trial_already = False
+    try:
+        st_t, body_t, _ = _intl_register_json(
+            base, "/billing/ide/trial", token, method="POST", body={},
+            extra_headers={"X-User-Id": uid, "X-Domain": "www.workbuddy.ai"},
+            proxy=proxy, timeout=timeout)
+        t_code = body_t.get("code")
+        if st_t == 200 and t_code == 0:
+            trial_claimed = True
+        elif t_code == 14051:
+            trial_already = True
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "activated": True,
+        "country": country_used,
+        "trial_claimed": trial_claimed,
+        "trial_already": trial_already,
+    }

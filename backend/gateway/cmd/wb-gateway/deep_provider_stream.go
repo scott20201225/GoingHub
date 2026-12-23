@@ -79,6 +79,7 @@ type providerStream struct {
 	realm, previous      string
 	pending              []byte
 	usage                providerObject
+	onContent            func()
 	done, finished, seen bool
 	blocked              bool
 	status               int
@@ -153,6 +154,14 @@ func (p *providerStream) Read(dst []byte) (int, error) {
 				p.pending, err = chatFrame(chunk)
 				if err != nil {
 					return 0, err
+				}
+				// The upstream is always streamed, including for non-streaming
+				// clients. Observe the normalized frame before aggregation so both
+				// response modes get the same TTFT semantics as the Python engine.
+				if p.onContent != nil && contentFrame(p.pending) {
+					callback := p.onContent
+					p.onContent = nil
+					callback()
 				}
 			}
 		}

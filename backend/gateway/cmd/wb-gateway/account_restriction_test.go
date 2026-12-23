@@ -104,3 +104,56 @@ func TestRestrictionResyncAfterWorkerOutage(t *testing.T) {
 		t.Fatal("manual enable was ignored")
 	}
 }
+
+func TestTrialNotActivatedCodeAndMatch(t *testing.T) {
+	nested := []byte(`{"error":{"data":{"code":14017,"msg":"The trial version is not yet activated."}}}`)
+	if got := upstreamFailureCode(nested); got != 14017 {
+		t.Fatalf("expected 14017 from error.data.code, got %d", got)
+	}
+	strCode := []byte(`{"error":{"data":{"code":"14017"}}}`)
+	if got := upstreamFailureCode(strCode); got != 14017 {
+		t.Fatalf("expected 14017 from string error.data.code, got %d", got)
+	}
+	if !workBuddyTrialNotActivated("intl", attemptResult{kind: "http_error", status: 429, errCode: 14017}) {
+		t.Fatal("expected intl 429/14017 to match")
+	}
+	if workBuddyTrialNotActivated("cn", attemptResult{kind: "http_error", status: 429, errCode: 14017}) {
+		t.Fatal("cn must not match intl trial activation")
+	}
+	if workBuddyTrialNotActivated("intl", attemptResult{kind: "http_error", status: 429, errCode: 6004}) {
+		t.Fatal("6004 must not match 14017")
+	}
+}
+
+func TestActivateIntlTrialRPC(t *testing.T) {
+	var seen atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m struct {
+			UID, Epoch, Realm string
+			Status, Code      int
+		}
+		if r.URL.Path != "/_internal/gateway/activate-trial" || r.Header.Get(tokenHeader) != "private" ||
+			r.Header.Get(epochHeader) != "test" || json.NewDecoder(r.Body).Decode(&m) != nil ||
+			m.Epoch != "test" || m.Status != 429 || m.Code != 14017 || m.Realm != "intl" || m.UID != "u-14017" {
+			w.WriteHeader(400)
+			return
+		}
+		seen.Add(1)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "activated": true})
+	}))
+	defer s.Close()
+	peer := newGateway(bootstrap{Internal: s.URL, Token: "private", Epoch: "test"})
+	defer peer.transport.CloseIdleConnections()
+	defer peer.upstream.CloseIdleConnections()
+	g := &gateway{panel: &managedPanel{}}
+	g.panel.peer.Store(peer)
+	if !g.activateIntlTrial(context.Background(), "u-14017", "intl") {
+		t.Fatal("expected activateIntlTrial to succeed")
+	}
+	if g.activateIntlTrial(context.Background(), "u-14017", "cn") {
+		t.Fatal("cn should never trigger activateIntlTrial")
+	}
+	if seen.Load() != 1 {
+		t.Fatalf("expected 1 RPC call, got %d", seen.Load())
+	}
+}

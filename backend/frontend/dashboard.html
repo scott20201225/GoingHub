@@ -173,6 +173,7 @@ body.win-capped .main-page section{max-height:var(--win-max-h);overflow-y:auto;p
 /* 账号区保留筛选和操作栏，滚动限制应用到账号表本身。 */
 body.win-capped .main-page #workbuddyAccountsSection{max-height:none;overflow:visible}
 body.win-capped #accounts .table-wrap{max-height:max(180px, calc(var(--win-max-h) - 180px));overflow:auto}
+#accounts,#accounts .table-wrap{overflow-anchor:none}
 @media (min-width:641px){
   body.win-capped #accounts .account-cards{border-collapse:separate;border-spacing:0}
   body.win-capped #accounts .account-cards thead th{position:sticky;top:0;z-index:10;
@@ -445,7 +446,9 @@ table.account-cards td[data-label="账号"] .cool-pill{display:block;width:100%;
   table.account-cards col.acct-col-version{width:62px}
   table.account-cards col.acct-col-name{width:104px}
   table.account-cards col.acct-col-tags{width:132px}
-  table.account-cards col.acct-col-status{width:54px}
+  table.account-cards col.acct-col-status{width:52px}
+  table.account-cards col.acct-col-runtime{width:68px}
+  table.account-cards col.acct-col-recover{width:96px}
   table.account-cards col.acct-col-task{width:52px}
   table.account-cards col.acct-col-activity{width:144px}
   table.account-cards col.acct-col-egress{width:82px}
@@ -531,18 +534,20 @@ table.account-cards td[data-label="账号"] .cool-pill{display:block;width:100%;
   table.account-cards .credit-stack{width:100%;align-items:flex-start}
 }
 @media (min-width:1280px){
-  table.account-cards col.acct-col-name{width:12%}
-  table.account-cards col.acct-col-tags{width:22%}
-  table.account-cards col.acct-col-status{width:7%}
-  table.account-cards col.acct-col-task{width:5%}
-  table.account-cards col.acct-col-activity{width:12%}
-  table.account-cards col.acct-col-egress{width:9%}
-  table.account-cards col.acct-col-weight{width:8%}
-  table.account-cards col.acct-col-reserve{width:6%}
-  table.account-cards col.acct-col-credits{width:12%}
-  table.account-cards col.acct-col-usage{width:14%}
-  table.account-cards col.acct-col-today{width:12%}
-  table.account-cards col.acct-col-added{width:10%}
+  table.account-cards col.acct-col-name{width:11%}
+  table.account-cards col.acct-col-tags{width:19%}
+  table.account-cards col.acct-col-status{width:5.5%}
+  table.account-cards col.acct-col-runtime{width:7%}
+  table.account-cards col.acct-col-recover{width:9%}
+  table.account-cards col.acct-col-task{width:4.5%}
+  table.account-cards col.acct-col-activity{width:10.5%}
+  table.account-cards col.acct-col-egress{width:8%}
+  table.account-cards col.acct-col-weight{width:6%}
+  table.account-cards col.acct-col-reserve{width:5.5%}
+  table.account-cards col.acct-col-credits{width:10%}
+  table.account-cards col.acct-col-usage{width:10%}
+  table.account-cards col.acct-col-today{width:9.5%}
+  table.account-cards col.acct-col-added{width:8.5%}
 }
 .empty{color:var(--dim);text-align:center;padding:28px 0;font-size:13px}
 /* 价格悬停气泡：自绘，才能对齐单价并截图验收；pointer-events:none 让它不会
@@ -1306,50 +1311,57 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
     display:inline-flex;align-items:center;justify-content:center;
     height:22px;padding:1px 8px!important;font-size:10px!important;line-height:18px;box-sizing:border-box;
   }
-  /* 移动端账号卡：任务（第 6 列）与活动（第 7 列）同行并排。 */
-  table.account-cards td:nth-child(6){order:4;grid-column:span 2;justify-content:flex-start;
+  /* 移动端账号卡：状态（第 6 列）与恢复时间（第 7 列）同行并排。 */
+  table.account-cards td:nth-child(6){order:3;grid-column:span 2;justify-content:flex-start;
     align-items:center;flex-wrap:nowrap;gap:4px}
-  table.account-cards td:nth-child(6)::before{font-size:10px}
-  table.account-cards td:nth-child(7){order:4;grid-column:span 4;justify-content:flex-start;
+  table.account-cards td:nth-child(6)::before{content:'状态';font-size:10px}
+  table.account-cards td:nth-child(7){order:3;grid-column:span 4;justify-content:flex-start;
     align-items:center;flex-wrap:wrap;gap:4px 6px}
-  table.account-cards td:nth-child(7)::before{font-size:10px}
+  table.account-cards td:nth-child(7)::before{content:'恢复时间';font-size:10px}
+  /* 移动端账号卡：任务（第 8 列）与活动（第 9 列）同行并排。 */
+  table.account-cards td:nth-child(8){order:4;grid-column:span 2;justify-content:flex-start;
+    align-items:center;flex-wrap:nowrap;gap:4px}
+  table.account-cards td:nth-child(8)::before{font-size:10px}
+  table.account-cards td:nth-child(9){order:4;grid-column:span 4;justify-content:flex-start;
+    align-items:center;flex-wrap:wrap;gap:4px 6px}
+  table.account-cards td:nth-child(9)::before{font-size:10px}
   .acct-task-mobile{display:inline-flex;margin-top:0;margin-left:2px}
-  /* 出口（第 8 列）与权重（第 9 列）并成一行：出口下拉在前、权重在后。 */
-  table.account-cards td:nth-child(8),
-  table.account-cards td:nth-child(9){order:5;flex-direction:row;align-items:center;
+  /* 出口（第 10 列）与权重（第 11 列）并成一行：出口下拉在前、权重在后。 */
+  table.account-cards td:nth-child(10),
+  table.account-cards td:nth-child(11){order:5;flex-direction:row;align-items:center;
     justify-content:flex-start;gap:4px;min-width:0;min-height:36px}
-  table.account-cards td:nth-child(8){grid-column:span 3}
-  table.account-cards td:nth-child(9){grid-column:span 3}
-  table.account-cards td:nth-child(9)::before{content:'权重';white-space:nowrap;flex-shrink:0}
-  table.account-cards td:nth-child(8)::before{white-space:nowrap;flex-shrink:0}
-  table.account-cards td:nth-child(8) .cs-wrap,
-  table.account-cards td:nth-child(9) .cs-wrap{display:block;width:auto;flex:1 1 0;min-width:0}
-  table.account-cards td:nth-child(8) .cs-trigger,
-  table.account-cards td:nth-child(9) .cs-trigger{
+  table.account-cards td:nth-child(10){grid-column:span 3}
+  table.account-cards td:nth-child(11){grid-column:span 3}
+  table.account-cards td:nth-child(11)::before{content:'权重';white-space:nowrap;flex-shrink:0}
+  table.account-cards td:nth-child(10)::before{white-space:nowrap;flex-shrink:0}
+  table.account-cards td:nth-child(10) .cs-wrap,
+  table.account-cards td:nth-child(11) .cs-wrap{display:block;width:auto;flex:1 1 0;min-width:0}
+  table.account-cards td:nth-child(10) .cs-trigger,
+  table.account-cards td:nth-child(11) .cs-trigger{
     min-height:34px;height:34px;padding:0 8px!important;box-sizing:border-box;
   }
-  table.account-cards td:nth-child(8) .slot-select{width:auto;max-width:none;min-height:34px;height:34px;flex:1 1 auto;min-width:0}
-  table.account-cards td:nth-child(9) .mini-select{min-height:34px;height:34px;padding:0 6px;align-self:center}
-  /* 保留积分覆盖（第 10 列）：独立一行，「保留积分」标签在前，数字输入框在后。 */
-  table.account-cards td:nth-child(10){order:6;grid-column:span 6;flex-direction:row;align-items:center;
+  table.account-cards td:nth-child(10) .slot-select{width:auto;max-width:none;min-height:34px;height:34px;flex:1 1 auto;min-width:0}
+  table.account-cards td:nth-child(11) .mini-select{min-height:34px;height:34px;padding:0 6px;align-self:center}
+  /* 保留积分覆盖（第 12 列）：独立一行，「保留积分」标签在前，数字输入框在后。 */
+  table.account-cards td:nth-child(12){order:6;grid-column:span 6;flex-direction:row;align-items:center;
     justify-content:flex-start;gap:6px;min-width:0;min-height:36px}
-  table.account-cards td:nth-child(10)::before{content:'保留积分';white-space:nowrap;flex-shrink:0}
-  table.account-cards td:nth-child(10) .acct-reserve-input{width:110px;min-height:34px;height:34px;text-align:left;padding:0 8px}
-  /* 积分（第 11 列）、总用量（第 12 列）与今日用量（第 13 列）：三格等宽并排。 */
-  table.account-cards td:nth-child(11),
-  table.account-cards td:nth-child(12),
-  table.account-cards td:nth-child(13){order:7;grid-column:span 2;
+  table.account-cards td:nth-child(12)::before{content:'保留积分';white-space:nowrap;flex-shrink:0}
+  table.account-cards td:nth-child(12) .acct-reserve-input{width:110px;min-height:34px;height:34px;text-align:left;padding:0 8px}
+  /* 积分（第 13 列）、总用量（第 14 列）与今日用量（第 15 列）：三格等宽并排。 */
+  table.account-cards td:nth-child(13),
+  table.account-cards td:nth-child(14),
+  table.account-cards td:nth-child(15){order:7;grid-column:span 2;
     flex-direction:column;align-items:center;justify-content:center;gap:2px;
     padding:6px 4px;min-height:48px;
     background:var(--panel2);border-radius:8px;text-align:center}
-  table.account-cards td:nth-child(11) .credit-stack{width:100%;align-items:center}
-  table.account-cards td:nth-child(11) .credit-main,
-  table.account-cards td:nth-child(11) .credit-meta{justify-content:center}
-  table.account-cards td:nth-child(12) .acct-usage-stack,
-  table.account-cards td:nth-child(13) .acct-usage-stack{width:100%;align-items:center}
-  table.account-cards td:nth-child(11)::before{content:none}
-  table.account-cards td:nth-child(12)::before{content:'总用量';font-size:10px;color:var(--dim)}
-  table.account-cards td:nth-child(13)::before{content:'今日用量';font-size:10px;color:var(--dim)}
+  table.account-cards td:nth-child(13) .credit-stack{width:100%;align-items:center}
+  table.account-cards td:nth-child(13) .credit-main,
+  table.account-cards td:nth-child(13) .credit-meta{justify-content:center}
+  table.account-cards td:nth-child(14) .acct-usage-stack,
+  table.account-cards td:nth-child(15) .acct-usage-stack{width:100%;align-items:center}
+  table.account-cards td:nth-child(13)::before{content:none}
+  table.account-cards td:nth-child(14)::before{content:'总用量';font-size:10px;color:var(--dim)}
+  table.account-cards td:nth-child(15)::before{content:'今日用量';font-size:10px;color:var(--dim)}
   table.account-cards td.acct-actions{order:8;grid-column:span 6;justify-content:flex-start}
   table.account-cards td.acct-actions::before{content:none}
   /* 操作区在手机上是「一条自动换行的按钮流」：两行容器的 .acct-actions-row 用
@@ -3133,6 +3145,21 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '「绑定账号」只统计已启用账号；停用账号会自动释放槽位，重新启用后需重新绑定。在网关页账号表的「出口」下拉中调整绑定。名称留空时按出口自动显示「国家 类型」，点「测试」会补全出口信息并据此命名。': 'Bound accounts counts enabled accounts only; disabling an account releases its slot automatically and you must bind it again after re-enabling. Adjust the binding in the Exit dropdown of the account table on the gateway page. With an empty name the slot shows Country Type from the exit; clicking Test fills in the exit info and names the slot accordingly.',
     '一键做任务领积分': 'Run all tasks and claim credits',
     '上一页': 'Previous',
+    '调用': 'Routing',
+    '正常': 'Normal',
+    '撞线': 'Capped',
+    '限流': 'Throttled',
+    '达限': 'Limit hit',
+    '是否允许 API 调用（可用 / 停用）': 'Whether API calls are allowed (available / disabled)',
+    '运行限制状态（撞线 / 封禁 / 冷却 / 限流等，悬停查看详情）': 'Runtime restriction status (capped / banned / cooling / throttled; hover for details)',
+    '撞线或限制的恢复时间（悬停查看详情）': 'Recovery time for cap or restriction (hover for details)',
+    '每页显示数量': 'Rows per page',
+    '每页显示账号数量': 'Accounts per page',
+    '每页 20 条': '20 / page',
+    '每页 50 条': '50 / page',
+    '每页 100 条': '100 / page',
+    '每页 200 条': '200 / page',
+    '显示全部': 'Show all',
     '上下文': 'Context',
     '上下文窗口': 'Context window',
     '上下文缓存命中率': 'Context cache hit rate',
@@ -6498,6 +6525,13 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "每账号每日上限（token）": "每帳號每日上限（token）",
     "每账号每日上限（积分）": "每帳號每日上限（積分）",
     "每账号每模型每日上限（token）": "每帳號每模型每日上限（token）",
+    "每页显示数量": "每頁顯示數量",
+    "每页显示账号数量": "每頁顯示帳號數量",
+    "每页 20 条": "每頁 20 筆",
+    "每页 50 条": "每頁 50 筆",
+    "每页 100 条": "每頁 100 筆",
+    "每页 200 条": "每頁 200 筆",
+    "显示全部": "顯示全部",
     "没有可导入的账号。": "沒有可匯入的帳號。",
     "没有启用的代理槽，请先在「设置 → 代理槽」添加并保存": "沒有啟用的代理槽，請先在「設定 → 代理槽」新增並儲存",
     "注意：切换后的身分会被保存，重启后继续沿用，不会自动回到 WB。": "注意：切換後的身分會被儲存，重啟後繼續沿用，不會自動回到 WB。",
@@ -11407,17 +11441,19 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #accounts table.account-cards col.acct-col-actions{width:252px}
   #accounts table.account-cards col.acct-col-check{width:32px}
   #accounts table.account-cards col.acct-col-version{width:62px}
-  #accounts table.account-cards col.acct-col-status{width:64px}
+  #accounts table.account-cards col.acct-col-status{width:52px}
+  #accounts table.account-cards col.acct-col-runtime{width:68px}
+  #accounts table.account-cards col.acct-col-recover{width:96px}
   #accounts table.account-cards col.acct-col-task{width:52px}
   #accounts table.account-cards col.acct-col-activity{width:144px}
   #accounts table.account-cards col.acct-col-weight{width:50px}
   #accounts table.account-cards col.acct-col-reserve{width:60px}
   #accounts table.account-cards col.acct-col-tags{width:126px}
   #accounts.hide-col-2 table.account-cards :is(th,td):nth-child(3){left:32px}
-  #accounts table.account-cards :is(td,th):nth-child(10){padding-inline:3px!important}
+  #accounts table.account-cards :is(td,th):nth-child(12){padding-inline:3px!important}
   #accounts table.account-cards td:nth-child(2){white-space:normal!important;overflow-wrap:anywhere}
-  #accounts table.account-cards td:nth-child(8) .cs-trigger{min-width:0;padding-inline:4px}
-  #accounts table.account-cards td:nth-child(5) .badge{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+  #accounts table.account-cards td:nth-child(10) .cs-trigger{min-width:0;padding-inline:4px}
+  #accounts table.account-cards :is(td:nth-child(5),td:nth-child(6)) .badge{white-space:normal;max-width:100%;overflow-wrap:anywhere}
   #accounts table.account-cards .acct-usage-sub{white-space:nowrap}
   #accounts table.account-cards .acct-name-row{justify-content:flex-start}
   #accounts table.account-cards th:nth-child(3){text-align:center!important}
@@ -11426,9 +11462,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #accounts table.account-cards .acct-actions-row{align-items:center}
   #accounts table.account-cards th{white-space:normal!important;overflow-wrap:anywhere}
   #accounts table.account-cards :is(.badge,.note-chip){font-size:10.5px!important}
-  #accounts table.account-cards td:nth-child(6) .badge{padding-inline:5px!important}
-  #accounts table.account-cards td:nth-child(7) .badge{padding-inline:5px!important}
-  #accounts table.account-cards td:nth-child(5) .badge{padding-inline:5px!important}
+  #accounts table.account-cards :is(td:nth-child(5),td:nth-child(6),td:nth-child(8),td:nth-child(9)) .badge{padding-inline:5px!important}
   #accounts table.account-cards td:nth-child(3){padding-inline:10px!important}
   #accounts table.account-cards .acct-actions-row{gap:4px}
   #accounts table.account-cards .acct-actions-row button{font-size:11px!important}
@@ -11439,9 +11473,11 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
   #accounts.hide-col-8 :is(col,th,td:not([colspan])):nth-child(8){display:none!important}
   #accounts.hide-col-9 :is(col,th,td:not([colspan])):nth-child(9){display:none!important}
   #accounts.hide-col-10 :is(col,th,td:not([colspan])):nth-child(10){display:none!important}
+  #accounts.hide-col-11 :is(col,th,td:not([colspan])):nth-child(11){display:none!important}
   #accounts.hide-col-12 :is(col,th,td:not([colspan])):nth-child(12){display:none!important}
-  #accounts.hide-col-13 :is(col,th,td:not([colspan])):nth-child(13){display:none!important}
   #accounts.hide-col-14 :is(col,th,td:not([colspan])):nth-child(14){display:none!important}
+  #accounts.hide-col-15 :is(col,th,td:not([colspan])):nth-child(15){display:none!important}
+  #accounts.hide-col-16 :is(col,th,td:not([colspan])):nth-child(16){display:none!important}
 }
 #quickDialog,#columnDialog,#raccoonColumnDialog,#codeartsColumnDialog,#wbModalDialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:0 24px 80px #11182733;border-radius:18px;width:min(560px,94vw);max-height:85dvh;padding:18px;margin:10vh auto auto;box-sizing:border-box}
 #columnDialog,#raccoonColumnDialog,#codeartsColumnDialog{width:min(420px,94vw)}
@@ -12906,11 +12942,11 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button class="sec" onclick="refreshCodeartsCredits(this)">刷新积分</button>
         <button class="sec" onclick="codeartsKeepalive(this)">保活</button>
         <button class="sec" onclick="loadCodeartsOverview(true)">刷新</button>
-        <button class="sec tb-more-toggle" id="btnCodeartsMore" aria-expanded="false"
+        <button class="sec tb-more-toggle" id="btnCodeartsMore" aria-expanded="true"
                 aria-controls="codeartsAdvancedTools" onclick="toggleCodeartsAdvanced(this)"
                 title="展开 / 收起批量操作"><span>批量操作</span><span class="tb-more-chev" aria-hidden="true"></span></button>
       </div>
-      <div class="tb-advanced is-collapsed" id="codeartsAdvancedTools">
+      <div class="tb-advanced" id="codeartsAdvancedTools">
         <div class="tb-group">
           <span class="tb-bulk-trio">
             <button class="sec" onclick="codeartsBatch('enable', this)">启用</button>
@@ -12978,11 +13014,11 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button class="sec" id="btnRaccoonBulkTest" onclick="raccoonTestAll(this)" title="逐个检查凭证与模型/余额连通性，测试通过自动清冷却">测试</button>
         <button class="sec" id="btnRaccoonBulkClearCooldown" onclick="raccoonClearCooldownAll(this)" title="有勾选时只清勾选账号的冷却，没有勾选时清当前筛选结果的全部账号">清冷却</button>
         <button class="sec" onclick="loadRaccoonOverview(true)">刷新</button>
-        <button class="sec tb-more-toggle" id="btnRaccoonMore" aria-expanded="false"
+        <button class="sec tb-more-toggle" id="btnRaccoonMore" aria-expanded="true"
                 aria-controls="raccoonAdvancedTools" onclick="toggleRaccoonAdvanced(this)"
                 title="展开 / 收起批量操作"><span>批量操作</span><span class="tb-more-chev" aria-hidden="true"></span></button>
       </div>
-      <div class="tb-advanced is-collapsed" id="raccoonAdvancedTools">
+      <div class="tb-advanced" id="raccoonAdvancedTools">
         <div class="tb-group tb-raccoon-bulk">
           <button class="sec" onclick="raccoonAutoAssignSlots(this)" title="把尚未绑定出口的已启用账号依次分配到已启用的代理槽；有勾选时只处理勾选的账号">分配代理</button>
           <span class="tb-bulk-trio">
@@ -13042,6 +13078,13 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <option value="401">401 · 凭证失效</option>
         <option value="429">429 · 限流</option>
       </select>
+      <select id="accountPageSize" aria-label="每页显示数量" onchange="setAcctPageSize(this.value)" title="每页显示账号数量">
+        <option value="20">每页 20 条</option>
+        <option value="50" selected>每页 50 条</option>
+        <option value="100">每页 100 条</option>
+        <option value="200">每页 200 条</option>
+        <option value="0">显示全部</option>
+      </select>
       <button id="chooseCols" class="sec mini" type="button" aria-haspopup="dialog">显示列</button>
       <span class="console-filter-count" id="accountFilterCount">全部账号</span>
       <button type="button" class="sec mini" onclick="clearAccountFilters()">清除筛选</button>
@@ -13070,8 +13113,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <button class="sec" onclick="fetchCredits(this)" title="有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果的全部账号">刷新积分</button>
     <button class="sec" onclick="refreshAccounts(this)" title="逐个刷新上游访问凭证（相当于对每个账号点一次「刷新凭证」）；有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果的全部账号">刷新凭证</button>
     <button class="sec" onclick="testAccounts(this)" title="逐个真发一条最小请求，并同时检查本机到上游的网络：能分清「账号坏了」和「本机断网了」，测试通过还会清掉该账号的熔断/降权计数；有勾选时只测勾选的账号，没有勾选时测当前筛选结果的全部账号">测试</button>
-    <!-- 批量操作按需展开，避免工具栏横向溢出。 -->
-    <button class="sec tb-more-toggle" id="btnAcctMore" aria-expanded="false"
+    <!-- 批量操作默认展开，仍可点击收起。 -->
+    <button class="sec tb-more-toggle" id="btnAcctMore" aria-expanded="true"
             aria-controls="acctAdvancedTools" onclick="toggleAcctAdvanced(this)"
             title="展开 / 收起批量操作"><span>批量操作</span><span class="tb-more-chev" aria-hidden="true"></span></button>
     </div>
@@ -13085,7 +13128,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <button class="sec" id="batchToMedia" onclick="batchPoolScope('media', this)" title="把勾选的账号批量移入媒体号池（只跑图片 / 视频）" disabled>移入媒体池</button>
     <button class="sec" id="batchToText" onclick="batchPoolScope('text', this)" title="把勾选的账号批量移回文本号池（恢复文本模型）" disabled>移入文本池</button>
     </div>
-    <div class="tb-advanced is-collapsed" id="acctAdvancedTools">
+    <div class="tb-advanced" id="acctAdvancedTools">
     <div class="tb-group tb-bulk">
     <button class="sec" onclick="autoAssignSlots(this)" title="把尚未绑定出口的已启用账号依次分配到已启用的代理槽；已有绑定的账号不受影响。有勾选时只处理勾选的账号">分配代理</button>
     <button class="sec" id="btnProductAll" onclick="cycleAllProducts(this)" title="把目标账号的出站身份切到下一个：WB → VSC → CLI。有勾选时只切勾选的账号，没有勾选时切当前筛选结果的全部账号">切换所有出站身份：<span id="productAllLabel">WB</span></button>
@@ -15643,16 +15686,16 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <button type="button" class="tw-api-button" onclick="addApiKeyRow()">+ 添加 API Key</button>
         </div>
         <div id="keyList"></div>
-        <details id="apiKeyExamples" class="tw-api-details">
+        <div id="apiKeyExampleActions" class="tw-api-mt-2-flex" style="margin-top:12px;margin-bottom:8px;align-items:center">
+          <button class="sec mini tw-api-button tw-api-button-secondary tw-api-button-small" type="button" onclick="copyApiKeyExample('base', this)">复制 Base URL</button>
+          <button class="sec mini tw-api-button tw-api-button-secondary tw-api-button-small" type="button" onclick="copyApiKeyExample('curl', this)">复制 cURL</button>
+        </div>
+        <details id="apiKeyExamples" class="tw-api-details" open>
           <summary>配置示例（Base URL / cURL / 各协议端点）</summary>
           <div class="tw-api-meta tw-api-mt-2">
             Base URL 固定为当前面板地址加 <code class="tw-api-code">/v1</code>；鉴权统一使用 <code class="tw-api-code">Authorization: Bearer &lt;API_KEY&gt;</code>。
             <div id="apiKeyExampleBase" class="mono tw-api-meta tw-api-my-1-5 tw-api-break-all tw-api-ink"></div>
             <pre id="apiKeyExampleCurl" class="mono tw-api-pre"></pre>
-            <div class="tw-api-mt-2-flex">
-              <button class="sec mini tw-api-button tw-api-button-secondary tw-api-button-small" type="button" onclick="copyApiKeyExample('base', this)">复制 Base URL</button>
-              <button class="sec mini tw-api-button tw-api-button-secondary tw-api-button-small" type="button" onclick="copyApiKeyExample('curl', this)">复制 cURL</button>
-            </div>
             <div class="tw-api-endpoint-list">
               <div><code class="tw-api-code">GET /v1/models</code> · 模型清单</div>
               <div><code class="tw-api-code">POST /v1/chat/completions</code> · OpenAI Chat Completions</div>
@@ -21367,7 +21410,7 @@ const SORT_COL_KINDS = {
   analyticsKeyTable: ['text', 'text', 'num', 'num', 'num', 'num', 'num', null],
   perfMatrix:       ['text', 'text', 'text', 'num', 'num', 'num', 'num', 'num',
                      'num', 'num', 'num', 'num', 'num'],
-  accounts:         [null, 'text', 'text', 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', 'num', null],
+  accounts:         [null, 'text', 'text', 'text', 'num', 'text', 'num', 'text', 'text', null, null, 'num', 'num', 'num', 'num', 'num', null],
   raccoonAccountsTable: [null, 'text', 'text', 'text', 'text', null, null, 'num', 'num', 'num', 'num', null],
   codeartsAccountsTable: [null, 'text', 'text', 'text', null, 'num', 'num', 'text', null],
   // 名称 / 代理地址是 <input>（textContent 恒为空串，按它排等于没排）、启用是复选框、
@@ -22205,7 +22248,7 @@ function fmtLeft(seconds){
 const TIP_COOL_HIT = '上游判定该模型额度用满（code 6004）；仅此模型受限，同账号其他模型照常接单';
 const TIP_COOL_PLAIN = '上游临时限流（429），到点自动恢复；仅此模型受限，同账号其他模型照常接单';
 const TIP_LIMIT = '该模型今日 token 用量达到「按模型每日 Token 限额」；仅此模型受限，同账号其他模型照常接单';
-const COOL_ROW_COLS = 15;   // 与 accounts 表头的列数一致（含最左侧勾选列）
+const COOL_ROW_COLS = 17;   // 与 accounts 表头的列数一致（含最左侧勾选列）
 function coolRow(a){
   const list = a && Array.isArray(a.modelCooldowns) ? a.modelCooldowns : [];
   const pills = list.map(c => {
@@ -22676,24 +22719,122 @@ function accountRow(a){
   const isTokenBad = revoked || !!(a.tokenExpired || a.expiresIn === 'expired');
   const guardBadge = creditGuardBadge(a);
   const held = Number(a.creditHeld);
+  const callState = a.enabled
+    ? '<span class="badge ok">可用</span>'
+    : '<span class="badge off"' + (a.tasksEnabled ? ' data-tip="不接 API 流量，但仍参与签到 / 任务"' : '') + '>停用</span>';
+  // 先读取原始报错详情，供「状态」列徽章悬停提示复用（revoked 除外）。
+  const errFull = a.lastErrorDetail || a.lastError || '';
+  // 收集模型级撞线（6004）、临时限流（429）、按模型达日限额、账号日限额/积分限额与余额保护，
+  // 统一放到「状态」列徽章悬停提示与「恢复时间」列（取最早恢复时间）。
+  const coolList = ((a && Array.isArray(a.modelCooldowns)) ? a.modelCooldowns : [])
+    .slice()
+    .sort((x, y) => Number((x && x.expiresAt) || 0) - Number((y && y.expiresAt) || 0));
+  const capItems = [];
+  const plainCoolItems = [];
+  let recoverEpoch = 0;
+  const recoverTipLines = [];
+  const setEarliestRecover = ep => {
+    const n = Number(ep || 0);
+    if(n > 0 && (!recoverEpoch || n < recoverEpoch)) recoverEpoch = n;
+  };
+  coolList.forEach(c => {
+    const expEpoch = Number(c && c.expiresAt || 0);
+    const at = c && fmtCoolAt(expEpoch);
+    if(!at) return;
+    const hit = c && fmtCoolAt(c.cappedAt);
+    if(hit){
+      const line = String(c.model || '') + ' · 撞线 ' + hit + ' · 恢复 ' + at;
+      capItems.push({model: String(c.model || ''), hit, at, epoch: expEpoch, line});
+      recoverTipLines.push(line);
+    } else {
+      const line = String(c.model || '') + ' · 恢复 ' + at;
+      plainCoolItems.push({model: String(c.model || ''), at, epoch: expEpoch, line});
+      recoverTipLines.push(line);
+    }
+    setEarliestRecover(expEpoch);
+  });
+  const modelLimitVal = Number(a.modelDailyTokenLimit || 0);
+  const modelLimitHits = (modelLimitVal > 0 && a.modelDailyTokens)
+    ? Object.entries(a.modelDailyTokens).filter(([mid, v]) => Number(v) >= modelLimitVal)
+    : [];
+  const nextMidnight = new Date();
+  nextMidnight.setHours(24, 0, 0, 0);
+  const midEpoch = Math.floor(nextMidnight.getTime() / 1000);
+  const midAt = fmtCoolAt(midEpoch);
+  if(a.accountBanned || revoked){
+    // 永久封禁或已吊销会话不会自动恢复：「恢复时间」固定显示 —。
+    recoverEpoch = 0;
+    recoverTipLines.length = 0;
+  } else {
+    if(modelLimitHits.length){
+      modelLimitHits.forEach(([mid, v]) => {
+        recoverTipLines.push(String(mid) + ' · 今日已用 ' + fmt(v) + ' / ' + fmt(modelLimitVal) + ' token · 恢复 ' + midAt);
+      });
+      setEarliestRecover(midEpoch);
+    }
+    if(a.dailyLimitBlocked){
+      recoverTipLines.push('账号日限额 · 今日已用 ' + fmt(a.dailyTokensToday || 0) + ' / ' + fmt(a.dailyTokenLimit || 0) + ' token · 恢复 ' + midAt);
+      setEarliestRecover(midEpoch);
+    }
+    if(a.creditLimitReached){
+      recoverTipLines.push('账号积分限额 · 今日已消费 ' + Number(a.dailyCreditsToday || 0).toFixed(2) + ' / ' + (a.dailyCreditLimit || 0) + ' 积分 · 恢复 ' + midAt);
+      setEarliestRecover(midEpoch);
+    }
+    const balanceUntilEpoch = a.balanceProtected ? Number(a.balanceUntil || 0) : 0;
+    if(balanceUntilEpoch > 0){
+      recoverTipLines.push('额度耗尽（14018）· 恢复 ' + fmtCoolAt(balanceUntilEpoch));
+      setEarliestRecover(balanceUntilEpoch);
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if(!recoverEpoch){
+      if(Number(a.breakerFor || 0) > 0){
+        recoverEpoch = nowSec + Math.round(Number(a.breakerFor));
+        recoverTipLines.push('熔断 · 预计恢复 ' + fmtCoolAt(recoverEpoch));
+      } else if(Number(a.degradeFor || 0) > 0){
+        recoverEpoch = nowSec + Math.round(Number(a.degradeFor));
+        recoverTipLines.push('降权 · 预计恢复 ' + fmtCoolAt(recoverEpoch));
+      } else if(a.inCooldown && Number(a.cooldownFor || 0) > 0){
+        recoverEpoch = nowSec + Math.round(Number(a.cooldownFor));
+        recoverTipLines.push('冷却 · 预计恢复 ' + fmtCoolAt(recoverEpoch));
+      }
+    }
+  }
+  const errSnippet = errFull ? ('\n最近错误：' + String(errFull).slice(0, 240)) : '';
+  const capTip = capItems.map(x => x.line).join('\n');
+  const plainTip = plainCoolItems.map(x => x.line).join('\n');
+  const limitTip = modelLimitHits.map(([mid, v]) =>
+    String(mid) + ' · 今日已用 ' + fmt(v) + ' / 上限 ' + fmt(modelLimitVal) + ' token（本地 0 点恢复）'
+  ).join('\n');
+  const capLabel = capItems.length > 1 ? ('撞线 ' + capItems.length) : '撞线';
+  const plainLabel = plainCoolItems.length > 1 ? ('限流 ' + plainCoolItems.length) : '限流';
+  const limitLabel = modelLimitHits.length > 1 ? ('达限 ' + modelLimitHits.length) : '达限';
   const state = a.accountBanned
-              ? '<span class="badge bad" title="上游已封禁该账号（403 / code 11140），已停止派发与自动任务。官方申诉解封后请在面板手动启用；不会自动恢复。">账号封禁</span>'
-              : !a.enabled
-              ? '<span class="badge off"' + (a.tasksEnabled ? ' title="不接 API 流量，但仍参与签到 / 任务"' : '') + '>已停用</span>'
-              : revoked ? '<span class="badge bad" title="' + SESSION_REVOKED_HINT + '">会话已吊销</span>'
-              : isTokenBad ? '<span class="badge bad" title="登录凭证已失效（上游返回 401 或已过期），请重新登录">凭证失效</span>'
-              : a.reserveBlocked ? '<span class="badge warn">保留积分</span>'
-              : a.dailyLimitBlocked ? '<span class="badge warn" title="今日已用 ' + fmt(a.dailyTokensToday || 0) + ' / ' + fmt(a.dailyTokenLimit || 0) + ' token，暂停接单（本地 0 点恢复）">日限额</span>'
-              : a.creditLimitReached ? '<span class="badge warn" title="今日已消费 ' + Number(a.dailyCreditsToday || 0).toFixed(2) + ' / ' + (a.dailyCreditLimit || 0) + ' 积分，仅免费模型可用（本地 0 点恢复）">积分限额</span>'
-              : a.balanceProtected ? '<span class="badge warn" title="上游返回积分耗尽（429 / code 14018），余额保护到 ' + esc(fmtCoolAt(a.balanceUntil)) + '，请刷新积分后再试">额度耗尽</span>'
-              // 熔断/降权也是"不接单"，但跟上游配额无关：上游连续失败把账号
-              // 关进本地保护窗口。少了这两支，账号会被画成绿色「可用」，而池子
-              // 其实是空的——生产上就是这么误导排查的。
-              : a.breakerFor ? '<span class="badge bad" title="上游连续失败触发熔断，本窗口内不接单；账号与凭证本身没问题，' + fmtLeft(a.breakerFor) + '后自动恢复">熔断 ' + fmtLeft(a.breakerFor) + '</span>'
-              : a.degradeFor ? '<span class="badge warn" title="连续未知失败进入降权窗口，' + fmtLeft(a.degradeFor) + '后恢复">降权 ' + fmtLeft(a.degradeFor) + '</span>'
-              : a.inCooldown ? '<span class="badge warn"' + (Number(a.softStreak || 0) > 1 ? ' title="连续软限流 ' + Number(a.softStreak) + ' 次，冷却时间按 2 倍递增"' : '') + '>冷却 ' + (a.cooldownFor||0) + 's</span>'
-              : a.expiresIn === 'expired' ? '<span class="badge bad">已过期</span>'
-              : guardBadge || '<span class="badge ok">可用</span>';
+              ? '<span class="badge bad" style="cursor:help" data-tip="' + esc('上游已封禁该账号（403 / code 11140），已停止派发与自动任务。官方申诉解封后请在面板手动启用；不会自动恢复。' + errSnippet) + '">账号封禁</span>'
+              : revoked ? '<span class="badge bad" style="cursor:help" data-tip="' + esc(SESSION_REVOKED_HINT) + '">会话已吊销</span>'
+              : isTokenBad ? '<span class="badge bad" style="cursor:help" data-tip="登录凭证已失效（上游返回 401 或已过期），请重新登录">凭证失效</span>'
+              : a.balanceProtected ? '<span class="badge warn" style="cursor:help" data-tip="' + esc('上游返回积分耗尽（429 / code 14018），余额保护到 ' + fmtCoolAt(a.balanceUntil) + '，请刷新积分后再试' + errSnippet) + '">额度耗尽</span>'
+              : a.reserveBlocked ? '<span class="badge warn" style="cursor:help" data-tip="余额低于保留积分阈值，暂停接单（免费模型除外）">保留积分</span>'
+              : a.dailyLimitBlocked ? '<span class="badge warn" style="cursor:help" data-tip="' + esc('今日已用 ' + fmt(a.dailyTokensToday || 0) + ' / ' + fmt(a.dailyTokenLimit || 0) + ' token，暂停接单（本地 0 点恢复）') + '">日限额</span>'
+              : a.creditLimitReached ? '<span class="badge warn" style="cursor:help" data-tip="' + esc('今日已消费 ' + Number(a.dailyCreditsToday || 0).toFixed(2) + ' / ' + (a.dailyCreditLimit || 0) + ' 积分，仅免费模型可用（本地 0 点恢复）') + '">积分限额</span>'
+              : a.breakerFor ? '<span class="badge bad" style="cursor:help" data-tip="' + esc('上游连续失败触发熔断，本窗口内不接单；账号与凭证本身没问题，' + fmtLeft(a.breakerFor) + '后自动恢复') + '">熔断 ' + fmtLeft(a.breakerFor) + '</span>'
+              : a.degradeFor ? '<span class="badge warn" style="cursor:help" data-tip="' + esc('连续未知失败进入降权窗口，' + fmtLeft(a.degradeFor) + '后恢复') + '">降权 ' + fmtLeft(a.degradeFor) + '</span>'
+              : a.inCooldown ? '<span class="badge warn"' + (Number(a.softStreak || 0) > 1 ? ' style="cursor:help" data-tip="连续软限流 ' + Number(a.softStreak) + ' 次，冷却时间按 2 倍递增"' : '') + '>冷却 ' + (a.cooldownFor||0) + 's</span>'
+              : capItems.length
+              ? '<span class="badge warn" style="cursor:help" data-tip="' + esc(capTip) + '">' + capLabel + '</span>'
+              : plainCoolItems.length
+              ? '<span class="badge warn" style="cursor:help" data-tip="' + esc(plainTip) + '">' + plainLabel + '</span>'
+              : modelLimitHits.length
+              ? '<span class="badge warn" style="cursor:help" data-tip="' + esc(limitTip) + '">' + limitLabel + '</span>'
+              : guardBadge || (a.enabled ? '<span class="badge ok">正常</span>' : '<span class="dim">—</span>');
+  const recoverCellHtml = (() => {
+    if(!recoverEpoch) return '<span class="acct-usage-empty">—</span>';
+    const d = new Date(recoverEpoch * 1000);
+    if(!Number.isFinite(d.getTime())) return '<span class="acct-usage-empty">—</span>';
+    const pad = n => String(n).padStart(2, '0');
+    const shortTxt = pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const fullTip = recoverTipLines.length ? recoverTipLines.join('\n') : fmtCoolAt(recoverEpoch);
+    return '<span class="mono" style="font-size:12px;cursor:help" data-tip="' + esc(fullTip) + '">' + esc(shortTxt) + '</span>';
+  })();
   // 模型冷却 / 达日限额的胶囊不放在账号列里：那里只有 180px，长模型名必然被
   // 省略号切掉。它们改成账号行之后紧跟的一整行（coolRow / limitRow）在
   // </tr> 之后输出，宽度够把话说全。
@@ -22706,15 +22847,14 @@ function accountRow(a){
   // 报错只画可扫读的短标签「HTTP 429 · code:6004」；完整响应进悬浮气泡
   // （data-tip），行尾的 ⓘ 提示可悬停查看。原样打印整段响应会把账号列
   // 拉宽、也读不出重点。
-  const errFull = a.lastErrorDetail || a.lastError || '';
   let err = '';
-  // 模型级 429（6004）由 coolRow 画「撞线 / 恢复」；lastError 只是那次的
-  // 历史记录，冷却到期后也不能把旧记录再画成账号级错误（#454）。
+  // 模型级 429（6004）由「状态」列画「撞线」；账号封禁 / 额度耗尽也已由「状态」列
+  // 专属徽章承载并附带最近错误详情，避免账号列下面再重复堆一行红字。
   // 旧版错误摘要可能把 invalid_grant 直接写成吊销。授权诊断只展示固定文案。
   if (revoked || (refreshHint && /invalid_grant/i.test((a.lastError || '') + ' ' + errFull))) {
     err = '<div class="acct-err" data-tip="' + refreshHint + '">'
         + '<span class="err-label">' + refreshHint + '</span></div>';
-  } else if (a.lastError && a.lastError !== 'HTTP 429 (model throttled)') {
+  } else if (a.lastError && a.lastError !== 'HTTP 429 (model throttled)' && !a.accountBanned && !a.balanceProtected) {
     const httpM = String(a.lastError).match(/HTTP\s+(\d{3})/);
     const codeM = String(errFull).match(/"code"\s*:\s*(\d+)/);
     const label = codeM && codeM[1] === '11140'
@@ -22807,7 +22947,9 @@ function accountRow(a){
   // 在那里必然被省略号切掉，整行才放得下完整文本。colspan 跨满表头列数，
   // 所以桌面与窄屏（grid 下 td[colspan] 已跨满 6 栏）都不用再各自的宽度。
   // 有续行时给账号行打 has-alert：两行是同一块内容，中间不该有分割线（见 CSS）。
-  const alertRows = coolRow(a) + limitRow(a);
+  // 撞线/限流/达限详情已收进「状态」列徽章悬停提示与「恢复时间」独立列，
+  // 不再在账号行下方额外挂整行胶囊；coolRow/limitRow 仅保留函数供兼容。
+  const alertRows = '';
   // 任务开关：独立「任务」列，紧凑单字胶囊（开/关）。
   const taskChip = (a.apiKey
     ? '<span class="dim" title="静态 API Key 账号不参与签到和成长任务">—</span>'
@@ -22877,7 +23019,9 @@ function accountRow(a){
           : '')
     +   '</div>'
     + '</td>'
+    + '<td style="text-align:center" data-label="调用" data-sort="' + (a.enabled ? 1 : 0) + '">' + callState + '</td>'
     + '<td style="text-align:center" data-label="状态">' + state + '</td>'
+    + '<td style="text-align:center;white-space:nowrap" data-label="恢复时间"' + (recoverEpoch ? ' data-sort="' + recoverEpoch + '"' : '') + '>' + recoverCellHtml + '</td>'
     + '<td style="text-align:center;white-space:nowrap" data-label="任务">' + taskChip + '</td>'
     + '<td style="text-align:center" data-label="今日活动">' + activityStatusChip(a) + '</td>'
     + '<td style="text-align:center" data-label="出口">' + slotSelectHtml(a) + '</td>'
@@ -23092,12 +23236,22 @@ function filteredAccountsForBulk(){
   return list.filter(accountMatchesFilters);
 }
 
+function syncAccountSelectionDom(){
+  const box = document.getElementById('accounts');
+  if(!box || typeof box.querySelectorAll !== 'function') return;
+  box.querySelectorAll('input.acct-sel[data-uid]').forEach(function(el){
+    const uid = String((el.dataset && el.dataset.uid) || '');
+    el.checked = !!uid && ACCOUNT_SELECTED.has(uid);
+  });
+}
+
 function selectFilteredAccounts(btn){
   const list = filteredAccountsForBulk();
   if(!list.length){ toast('当前筛选结果没有账号', 'warn'); return; }
   ACCOUNT_SELECTED.clear();
   list.forEach(a => ACCOUNT_SELECTED.add(String(a.uid || '')));
-  renderAccounts();
+  syncAccountSelectionDom();
+  updateBatchPoolBar();
   toast('已选中筛选结果中的 ' + list.length + ' 个账号', 'ok');
 }
 
@@ -23281,12 +23435,16 @@ function disabledRows(){
   return rows;
 }
 
+let lastDisabledFp = null;
 function renderDisabled(){
   const box = document.getElementById('disabledList');
   if(!box) return;
   ensureHoverTip();
   const count = document.getElementById('disabledCount');
   const rows = disabledRows();
+  const fp = JSON.stringify(rows);
+  if(fp === lastDisabledFp) return;
+  lastDisabledFp = fp;
   if(count) count.textContent = rows.length ? '(' + rows.length + ')' : '';
   if(!rows.length){
     box.innerHTML = '<div class="legend" style="margin:0"><span>当前没有禁用的账号或模型。</span></div>';
@@ -23494,11 +23652,26 @@ async function loadActivityBoard(showToast, more){
 
 // 账号表客户端分页（上百个号时整表重画是面板卡顿的主因之一）。排序在全部账号上
 // 做完再切页；页码跨轮询保留，账号变少时夹回最后一页，切换视图区域回第一页。
-const ACCT_PAGE_SIZE = 50;
+// 支持下拉切换每页显示数量（20 / 50 / 100 / 200 / 0=全部），默认 50 并持久化。
+const ACCT_PAGE_SIZE_DEFAULT = 50;
+const ACCT_PAGE_SIZE_KEY = 'wb-acct-page-size';
+const ACCT_PAGE_SIZE_OPTIONS = [20, 50, 100, 200, 0];
+function normalizeAcctPageSize(v){
+  if(v === 0 || String(v).trim().toLowerCase() === 'all' || String(v).trim() === '0') return 0;
+  const n = Number(v);
+  return ACCT_PAGE_SIZE_OPTIONS.includes(n) ? n : ACCT_PAGE_SIZE_DEFAULT;
+}
+let ACCT_PAGE_SIZE = (function(){
+  try {
+    const saved = localStorage.getItem(ACCT_PAGE_SIZE_KEY);
+    return saved !== null ? normalizeAcctPageSize(saved) : ACCT_PAGE_SIZE_DEFAULT;
+  } catch(e){ return ACCT_PAGE_SIZE_DEFAULT; }
+})();
 let ACCT_PAGE = 1;
 let ACCT_TOTAL_PAGES = 1;
 let ACCT_PAGE_REALM = null;
 let ACCT_PAGE_FILTER = null;
+let ACCT_SCROLL_RESET = false;
 let POOL_FILTER = 'all';
 // 账号表上次真正画进 DOM 的内容指纹（同最近请求表的 lastRecentFp）：轮询拿回来
 // 的数据没变就整段跳过，不重拼 HTML、不重排。
@@ -23508,13 +23681,13 @@ let lastAccountsFp = null;
 let ACCT_FIXED_KINDS = null;
 function accountsRenderFp(){
   // 行里用到的全部输入：账号本身、按账号用量、代理槽（出口下拉）、今日活动
-  // （今日活动列）、视图区域、页码、表头排序、筛选条件、本地日期（「今日」口径）。
-  // 筛选也进指纹：不靠「改筛选一定无参调用 renderAccounts()」这条约定兜底。
+  // （今日活动列）、视图区域、页码、每页条数、表头排序、筛选条件、本地日期。
+  // 不把 ACCOUNT_SELECTED 放进指纹：勾选状态已在 DOM 原地同步，避免多选后
+  // 15 秒轮询触发整表重建而把列表滚动位置弹回顶部。
   return [
-    window.VIEW_REALM || 'intl', ACCT_PAGE,
+    window.VIEW_REALM || 'intl', ACCT_PAGE, ACCT_PAGE_SIZE,
     ACCT_GROUP_MODE ? 'group' : 'flat', [...ACCT_GROUP_COLLAPSED].sort().join('\u0003'),
     POOL_FILTER,
-    JSON.stringify([...ACCOUNT_SELECTED].sort()),
     JSON.stringify(SORT_STATE.accounts || null),
     JSON.stringify(ACCOUNT_FILTERS),
     new Date().toDateString(),
@@ -23523,15 +23696,27 @@ function accountsRenderFp(){
     JSON.stringify(PROXY_SLOTS || []), JSON.stringify(ACTIVITY_TODAY || null),
   ].join('\u0002');
 }
+function setAcctPageSize(val){
+  const next = normalizeAcctPageSize(val);
+  ACCT_PAGE_SIZE = next;
+  ACCT_PAGE = 1;
+  ACCT_SCROLL_RESET = true;
+  try { localStorage.setItem(ACCT_PAGE_SIZE_KEY, String(next)); } catch(e){}
+  const sel = document.getElementById('accountPageSize');
+  if(sel) sel.value = String(next);
+  renderAccounts();
+}
 function changeAcctPage(delta){
   const next = ACCT_PAGE + delta;
   if(next < 1 || next > ACCT_TOTAL_PAGES) return;
   ACCT_PAGE = next;
+  ACCT_SCROLL_RESET = true;
   renderAccounts();
 }
 function gotoAcctPage(p){
   if(p < 1 || p > ACCT_TOTAL_PAGES || p === ACCT_PAGE) return;
   ACCT_PAGE = p;
+  ACCT_SCROLL_RESET = true;
   renderAccounts();
 }
 function acctPagerHtml(total){
@@ -23705,12 +23890,11 @@ function renderAccounts(){
   list = list.filter(accountMatchesFilters);
   const filterCount = document.getElementById('accountFilterCount');
   if(filterCount) filterCount.textContent = '显示 ' + list.length + ' / ' + unfilteredCount + ' 个账号';
-  // 排序：停用的永远沉底（备注/权重再高也一样）→ 备注是启用组内的加分项
-  // （有备注的账号只在同权重时排前面，不再全局置顶）→ 权重高的在前 →
+  // 默认排序：停用不沉底（点「停用 / 启用」保持行原地不动，需要按可用/停用归组
+  // 可直接点「调用」表头排序）→ 有备注的账号排前面 → 权重高的在前 →
   // 同权重保持服务端顺序稳定，表格不乱跳。
   list = list.map((a, i) => [a, i])
     .sort((x, y) => {
-      if(x[0].enabled !== y[0].enabled) return x[0].enabled ? -1 : 1;
       const nx = x[0].note ? 0 : 1, ny = y[0].note ? 0 : 1;
       if(nx !== ny) return nx - ny;
       const wx = Number(x[0].weight || 1) || 1, wy = Number(y[0].weight || 1) || 1;
@@ -23720,18 +23904,48 @@ function renderAccounts(){
     .map(pair => pair[0]);
   const usable = list.filter(a => a.enabled).length;
   const viewName = currentView === 'cn' ? '国内版' : '国际版';
-  // 分組檢視不分頁：一節一節折疊著看，比「第 3 頁的第 2 組」直覺得多。
-  ACCT_TOTAL_PAGES = ACCT_GROUP_MODE ? 1 : Math.max(1, Math.ceil(list.length / ACCT_PAGE_SIZE));
+  const pageSizeSel = document.getElementById('accountPageSize');
+  if(pageSizeSel) pageSizeSel.value = String(ACCT_PAGE_SIZE);
+  // 分組檢視与「显示全部」（ACCT_PAGE_SIZE === 0）不分页。
+  ACCT_TOTAL_PAGES = ACCT_GROUP_MODE ? 1 : (ACCT_PAGE_SIZE === 0 ? 1 : Math.max(1, Math.ceil(list.length / ACCT_PAGE_SIZE)));
   if(ACCT_PAGE > ACCT_TOTAL_PAGES) ACCT_PAGE = ACCT_TOTAL_PAGES;
   if(ACCT_PAGE < 1) ACCT_PAGE = 1;
   if(!ACCT_GROUP_MODE) syncAccountSort('accounts');
   const fp = accountsRenderFp();
-  if(skipIfSame && fp === lastAccountsFp) return;
+  if(skipIfSame && fp === lastAccountsFp){
+    ACCT_SCROLL_RESET = false;
+    return;
+  }
   lastAccountsFp = fp;
+  const resetScroll = ACCT_SCROLL_RESET;
+  ACCT_SCROLL_RESET = false;
+  // 在替换 #accounts DOM 前记录内外滚动条与容器高度，避免点击行按钮或
+  // 后台刷新重建表格时发生回滚、弹回顶部或画面抖动。
+  const prevWrap = (!resetScroll && typeof box.querySelector === 'function')
+    ? box.querySelector('.table-wrap') : null;
+  const prevWrapTop = prevWrap ? (prevWrap.scrollTop || 0) : 0;
+  const prevWrapLeft = prevWrap ? (prevWrap.scrollLeft || 0) : 0;
+  const prevWinX = (!resetScroll && typeof window.scrollX === 'number') ? window.scrollX : 0;
+  const prevWinY = (!resetScroll && typeof window.scrollY === 'number') ? window.scrollY : 0;
+  const prevDocTop = (!resetScroll && document.documentElement) ? (document.documentElement.scrollTop || 0) : 0;
+  const prevDocLeft = (!resetScroll && document.documentElement) ? (document.documentElement.scrollLeft || 0) : 0;
+  const ancestorScrolls = [];
+  if(!resetScroll && box.parentElement){
+    let p = box.parentElement;
+    while(p && p !== document.body && p !== document.documentElement){
+      if((p.scrollTop || 0) > 0 || (p.scrollLeft || 0) > 0){
+        ancestorScrolls.push([p, p.scrollTop || 0, p.scrollLeft || 0]);
+      }
+      p = p.parentElement;
+    }
+  }
+  const prevHeight = (!resetScroll && box.offsetHeight) ? box.offsetHeight : 0;
+  if(prevHeight > 0 && box.style) box.style.minHeight = prevHeight + 'px';
   document.getElementById('acctCount').textContent =
     list.length ? ('（' + viewName + '共 ' + list.length + ' 个，启用 ' + usable + ' 个）') : '';
   ACCT_FIXED_KINDS = null;
   if(!list.length){
+    if(box.style) box.style.minHeight = '';
     if(unfilteredCount){
       box.innerHTML = '<div class="console-filter-empty"><span>没有符合当前条件的账号</span><button type="button" class="sec mini" onclick="clearAccountFilters()">清除筛选</button></div>';
       return;
@@ -23751,7 +23965,7 @@ function renderAccounts(){
   const tableHtml = body => '<div class="table-wrap"><table class="data-cards account-cards">'
     + '<colgroup>'
     +   '<col class="acct-col-check"><col class="acct-col-version"><col class="acct-col-name">'
-    +   '<col class="acct-col-tags"><col class="acct-col-status"><col class="acct-col-task"><col class="acct-col-activity">'
+    +   '<col class="acct-col-tags"><col class="acct-col-status"><col class="acct-col-runtime"><col class="acct-col-recover"><col class="acct-col-task"><col class="acct-col-activity">'
     +   '<col class="acct-col-egress"><col class="acct-col-weight"><col class="acct-col-reserve"><col class="acct-col-credits">'
     +   '<col class="acct-col-usage"><col class="acct-col-today"><col class="acct-col-added"><col class="acct-col-actions">'
     + '</colgroup><thead><tr>'
@@ -23761,7 +23975,9 @@ function renderAccounts(){
     + '<th style="text-align:center" title="会员档位与凭证到期">档位</th>'
     + '<th style="text-align:center">账号</th>'
     + '<th style="text-align:center" title="号池、分组、备注与禁用模型">标签</th>'
-    + '<th style="text-align:center">状态</th>'
+    + '<th style="text-align:center" title="是否允许 API 调用（可用 / 停用）">调用</th>'
+    + '<th style="text-align:center" title="运行限制状态（撞线 / 封禁 / 冷却 / 限流等，悬停查看详情）">状态</th>'
+    + '<th style="text-align:center" title="撞线或限制的恢复时间（悬停查看详情）">恢复时间</th>'
     + '<th style="text-align:center" title="是否参与签到、成长任务、连登管家、猫猫旅行；点击表头可排序">任务</th>'
     + '<th style="text-align:center" title="今日签到与成长活动状态（点击徽章查看历史）">活动</th>'
     + '<th style="text-align:center">出口</th>'
@@ -23774,7 +23990,8 @@ function renderAccounts(){
     + '<th style="text-align:center">操作</th>'
     + '</tr></thead><tbody>' + body + '</tbody></table></div>';
   const pager = (!ACCT_GROUP_MODE && ACCT_TOTAL_PAGES > 1) ? acctPagerHtml(list.length) : '';
-  const lo = (ACCT_PAGE - 1) * ACCT_PAGE_SIZE;
+  const lo = ACCT_PAGE_SIZE > 0 ? (ACCT_PAGE - 1) * ACCT_PAGE_SIZE : 0;
+  const hi = ACCT_PAGE_SIZE > 0 ? lo + ACCT_PAGE_SIZE : list.length;
   if(ACCT_GROUP_MODE){
     box.innerHTML = tableHtml(accountRowsGrouped(list)) + pager;
   } else if(ACCT_TOTAL_PAGES > 1 && SORT_STATE.accounts){
@@ -23790,9 +24007,9 @@ function renderAccounts(){
     });
     box.innerHTML = tableHtml('') + pager;
     const tbody = box.querySelector('tbody');
-    units.slice(lo, lo + ACCT_PAGE_SIZE).forEach(u => u.forEach(r => tbody.appendChild(r)));
+    units.slice(lo, hi).forEach(u => u.forEach(r => tbody.appendChild(r)));
   } else {
-    box.innerHTML = tableHtml(list.slice(lo, lo + ACCT_PAGE_SIZE).map(accountRow).join('')) + pager;
+    box.innerHTML = tableHtml(list.slice(lo, hi).map(accountRow).join('')) + pager;
   }
   // 表下不再堆两行说明图例（出站身份解释留在每行身份按钮组的悬停提示里，
   // 轮询/粘性说明挂到「账号列表」标题上），表格底部保持干净。
@@ -23802,6 +24019,41 @@ function renderAccounts(){
   updateBatchPoolBar();
   syncAccountGroupButton();
   if(typeof window.initAcctColResize === 'function') window.initAcctColResize('wb');
+  // 恢复滚动位置并释放临时高度锁。翻页/切换每页条数时将内表滚回顶部，其余原地保持。
+  const newWrap = typeof box.querySelector === 'function' ? box.querySelector('.table-wrap') : null;
+  if(resetScroll){
+    if(newWrap){ newWrap.scrollTop = 0; newWrap.scrollLeft = 0; }
+    if(box.style) box.style.minHeight = '';
+  } else {
+    const restoreScroll = () => {
+      if(newWrap){
+        if(prevWrapTop) newWrap.scrollTop = prevWrapTop;
+        if(prevWrapLeft) newWrap.scrollLeft = prevWrapLeft;
+      }
+      ancestorScrolls.forEach(item => {
+        item[0].scrollTop = item[1];
+        item[0].scrollLeft = item[2];
+      });
+      if(prevWinY || prevWinX){
+        try { if(typeof window.scrollTo === 'function') window.scrollTo(prevWinX, prevWinY); } catch(e){}
+      }
+      if(document.documentElement){
+        if(prevDocTop && document.documentElement.scrollTop !== prevDocTop) document.documentElement.scrollTop = prevDocTop;
+        if(prevDocLeft && document.documentElement.scrollLeft !== prevDocLeft) document.documentElement.scrollLeft = prevDocLeft;
+      }
+    };
+    restoreScroll();
+    if(box.style){
+      if(typeof requestAnimationFrame === 'function'){
+        requestAnimationFrame(() => {
+          restoreScroll();
+          if(box.style) box.style.minHeight = '';
+        });
+      } else {
+        box.style.minHeight = '';
+      }
+    }
+  }
 }
 
 // 自动补积分快照：每个账号每次页面加载最多补一次，只补缺积分的那几个号。原来
@@ -24003,11 +24255,12 @@ function toggleAcctSelAll(box){
   scope.forEach(function(uid){
     if(on) ACCOUNT_SELECTED.add(uid); else ACCOUNT_SELECTED.delete(uid);
   });
-  renderAccounts();
+  syncAccountSelectionDom();
+  updateBatchPoolBar();
   toast((on ? '已全选 ' : '已取消全选 ') + scope.length + ' 个筛选结果账号', 'ok');
 }
 
-// 两端共用批量操作开关，刷新后收起。
+// 两端共用批量操作开关，默认展开。
 function toggleAcctAdvanced(btn){
   const box = document.getElementById('acctAdvancedTools');
   if(!box) return;
@@ -40895,14 +41148,16 @@ function groupLogAlerts(entries){
   <div id="columnChoices">
     <label><input type="checkbox" value="2" checked><span>档位</span></label>
     <label><input type="checkbox" value="4" checked><span>标签</span></label>
-    <label><input type="checkbox" value="6" checked><span>任务</span></label>
-    <label><input type="checkbox" value="7" checked><span>活动</span></label>
-    <label><input type="checkbox" value="8" checked><span>出口</span></label>
-    <label><input type="checkbox" value="9" checked><span>权重</span></label>
-    <label><input type="checkbox" value="10" checked><span>保留积分</span></label>
-    <label><input type="checkbox" value="12" checked><span>总用量</span></label>
-    <label><input type="checkbox" value="13" checked><span>今日用量</span></label>
-    <label><input type="checkbox" value="14"><span>入库时间</span></label>
+    <label><input type="checkbox" value="6" checked><span>状态</span></label>
+    <label><input type="checkbox" value="7" checked><span>恢复时间</span></label>
+    <label><input type="checkbox" value="8" checked><span>任务</span></label>
+    <label><input type="checkbox" value="9" checked><span>活动</span></label>
+    <label><input type="checkbox" value="10" checked><span>出口</span></label>
+    <label><input type="checkbox" value="11" checked><span>权重</span></label>
+    <label><input type="checkbox" value="12" checked><span>保留积分</span></label>
+    <label><input type="checkbox" value="14" checked><span>总用量</span></label>
+    <label><input type="checkbox" value="15" checked><span>今日用量</span></label>
+    <label><input type="checkbox" value="16"><span>入库时间</span></label>
   </div>
   <div class="pulse-head"><button type="button" id="essentialCols">常用列</button><button type="button" class="sec" id="allCols">全部列</button><button type="button" class="sec" id="resetAcctColWidths">重置列宽</button></div>
 </dialog>
@@ -41025,9 +41280,9 @@ function quickMatches(items, query){
   };
 
   const switches = Array.from(id('columnChoices').querySelectorAll('input'));
-  const widths = {2:62,4:126,6:52,7:144,8:68,9:50,10:60,12:96,13:82,14:108};
+  const widths = {2:62,4:126,6:68,7:96,8:52,9:144,10:68,11:50,12:60,14:96,15:82,16:108};
   function columns(hidden){
-    let width = 32 + 100 + 68 + 92 + (root.getAttribute('data-ui') === 'next' ? 136 : 252);
+    let width = 32 + 100 + 52 + 92 + (root.getAttribute('data-ui') === 'next' ? 136 : 252);
     for(const option of switches){
       option.checked = !hidden.includes(option.value);
       table.classList.toggle('hide-col-'+option.value,!option.checked);
@@ -41040,17 +41295,26 @@ function quickMatches(items, query){
   }
   function choose(hidden){
     columns(hidden);
-    save('wb.accounts.hiddenColumns.v3',hidden);
+    save('wb.accounts.hiddenColumns.v4',hidden);
   }
-  const savedV3 = read('wb.accounts.hiddenColumns.v3');
-  const savedV2 = root.getAttribute('data-ui') === 'next' ? read('wb.accounts.hiddenColumns.v2') : null;
-  const pref = Array.isArray(savedV3)
-    ? savedV3
-    : (Array.isArray(savedV2) ? Array.from(new Set(savedV2.concat(['14']))) : ['14']);
+  function migrateHiddenCols(list){
+    return Array.from(new Set(list.map(v => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 6 ? String(n + 2) : String(v);
+    }).concat(['16'])));
+  }
+  const savedV4 = read('wb.accounts.hiddenColumns.v4');
+  const savedV3 = !Array.isArray(savedV4) ? read('wb.accounts.hiddenColumns.v3') : null;
+  const savedV2 = (!Array.isArray(savedV4) && !Array.isArray(savedV3) && root.getAttribute('data-ui') === 'next')
+    ? read('wb.accounts.hiddenColumns.v2') : null;
+  const pref = Array.isArray(savedV4)
+    ? savedV4
+    : (Array.isArray(savedV3) ? migrateHiddenCols(savedV3)
+      : (Array.isArray(savedV2) ? migrateHiddenCols(savedV2) : ['16']));
   columns(pref);
   id('chooseCols').onclick = () => cols.showModal();
   id('columnChoices').onchange = () => choose(switches.filter(c => !c.checked).map(c => c.value));
-  id('essentialCols').onclick = () => choose(['2','4','6','7','9','10','14']);
+  id('essentialCols').onclick = () => choose(['2','4','8','9','11','12','16']);
   id('allCols').onclick = () => choose([]);
 
   let source = [], matches = [], cursor = 0;
@@ -41303,7 +41567,9 @@ function quickMatches(items, query){
     'acct-col-version': 62,
     'acct-col-name': 96,
     'acct-col-tags': 128,
-    'acct-col-status': 56,
+    'acct-col-status': 52,
+    'acct-col-runtime': 68,
+    'acct-col-recover': 96,
     'acct-col-task': 52,
     'acct-col-activity': 84,
     'acct-col-egress': 82,

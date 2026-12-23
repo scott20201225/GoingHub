@@ -117,6 +117,7 @@ try {
       setUsage: u => { USAGE_BY_ACCOUNT = u; },
       sortState: () => SORT_STATE,
       fixedKinds: () => ACCT_FIXED_KINDS,
+      colKinds: () => SORT_COL_KINDS.accounts,
     };`)();
 } catch(e) {
   console.log = realLog;
@@ -135,7 +136,7 @@ const stubCreate = document.createElement.bind(document);
 document.getElementById = id => id === 'accounts' ? box : stubGet(id);
 document.createElement = tag => tag === 'div' ? new El('div') : stubCreate(tag);
 
-const USAGE_COL = 11;  // 「总用量」列：data-sort="total_tokens"，纯数字
+const USAGE_COL = 13;  // 「总用量」列：data-sort="total_tokens"，纯数字
 const N = 120;
 // 用量与服务端顺序打乱（i*37 mod 120 是 0..119 的一个排列），默认排序（同权重
 // 保持服务端顺序）与按用量排序完全不同。
@@ -233,7 +234,7 @@ assert.deepStrictEqual(one, one.slice().sort((a, b) => b - a), '单页时照常�
   await api.loadAccounts(true);
   assert.strictEqual(box.querySelector('table'), table, '数据未变化的轮询应保留 DOM');
   // 用户在另一页签改方向；在第一轮账号数据更新之前就要按全量升序重切第二页。
-  localStorage.setItem('wb-sort-accounts','11:asc');
+  localStorage.setItem('wb-sort-accounts','13:asc');
   api.applyAllTableSorts();
   assert.deepStrictEqual(pageReqs(), desc.slice().reverse().slice(50,100));
   assert.strictEqual(reqTh().getAttribute('aria-sort'),'ascending');
@@ -244,11 +245,41 @@ assert.deepStrictEqual(one, one.slice().sort((a, b) => b - a), '单页时照常�
   await api.loadAccounts(true);
   api.applyAllTableSorts();
   assert.deepStrictEqual(pageReqs(), Array.from({length:50},(_,i)=>i+51));
-  localStorage.setItem('wb-sort-accounts','11:desc');
+  localStorage.setItem('wb-sort-accounts','13:desc');
   await api.loadAccounts(true);
   assert.deepStrictEqual(pageReqs(), Array.from({length:50},(_,i)=>70-i));
   assert.strictEqual(reqTh().getAttribute('aria-sort'),'descending');
   api.gotoAcctPage(1);
   assert.strictEqual(pageReqs()[0],900);
+
+  /* ---- 6. 「调用」列排序 + 17 列类型表校验 ---- */
+  const CALL_COL = 4;
+  const RECOVER_COL = 6;
+  const kindsCfg = api.colKinds();
+  assert.strictEqual(kindsCfg.length, 17, 'SORT_COL_KINDS.accounts 应与 17 列表头一致');
+  assert.strictEqual(kindsCfg[CALL_COL], 'num', '「调用」列应按数字(1/0)排序');
+  assert.strictEqual(kindsCfg[RECOVER_COL], 'num', '「恢复时间」列应按时间戳排序');
+  const mixed = accounts.map((a, i) => ({...a, enabled: i % 3 !== 0}));
+  const disabledTotal = mixed.filter(a => !a.enabled).length;
+  const enabledTotal = mixed.length - disabledTotal;
+  window.ACCOUNTS = mixed;
+  const callVals = () => pageRows().map(r => Number(r.children[CALL_COL].getAttribute('data-sort')));
+  const callTh = () => box.querySelectorAll('th')[CALL_COL];
+  api.toggleTableSort('accounts', CALL_COL);
+  assert.deepStrictEqual(api.sortState().accounts, {col: CALL_COL, dir: 'desc'});
+  assert.strictEqual(callTh().getAttribute('aria-sort'), 'descending');
+  assert.ok(callVals().every(v => v === 1), '「调用」降序第 1 页应全为可用(1)');
+  api.gotoAcctPage(2);
+  const p2Desc = callVals();
+  assert.strictEqual(p2Desc.filter(v => v === 1).length, enabledTotal - 50, '第 2 页前半应为剩余可用账号');
+  assert.strictEqual(p2Desc.filter(v => v === 0).length, 100 - enabledTotal, '第 2 页后半应为停用账号');
+  api.toggleTableSort('accounts', CALL_COL);
+  assert.deepStrictEqual(api.sortState().accounts, {col: CALL_COL, dir: 'asc'});
+  assert.strictEqual(callTh().getAttribute('aria-sort'), 'ascending');
+  const p1Asc = callVals();
+  assert.strictEqual(p1Asc.filter(v => v === 0).length, disabledTotal, '「调用」升序第 1 页应把全部停用(0)排在最前');
+  assert.strictEqual(p1Asc[0], 0);
+  assert.strictEqual(p1Asc[disabledTotal - 1], 0);
+  assert.strictEqual(p1Asc[disabledTotal], 1);
   process.stdout.write('OK accounts pagination and polling\n');
 })().catch(e => { console.error(e); process.exitCode = 1; });

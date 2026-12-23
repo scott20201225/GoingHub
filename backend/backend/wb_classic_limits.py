@@ -137,6 +137,8 @@ def initialize(runtime):
     # 上游 429 / code 14018：账号积分已耗尽。它不是凭证失效，也不是某个模型的
     # 短暂频率限制；同一账号的付费请求都会继续失败，应走余额保护。
     app.CREDIT_EXHAUSTED_CODE = 14018
+    # 上游 429 / code 14017：国际版新号未完成注册地区与试用激活。仅在命中时按需补激活。
+    app.TRIAL_NOT_ACTIVATED_CODE = 14017
     #: 上游账号封禁（HTTP 403, code 11140「账号存在异常行为，已被限制使用」）
     #: 命中即持久禁用，不再有冷却时长或自动恢复。保留常量仅兼容外部导入。
     app.RESTRICTED_403_COOLDOWN = wb_accounts.RESTRICTED_ACCOUNT_COOLDOWN
@@ -1023,12 +1025,41 @@ def credential_scope_phrase(detail):
 
 
 def rate_limit_code(detail):
-    """The `code` field of a JSON 429 body, or None when it is not JSON."""
+    """The `code` field of a JSON 429 body, or None when it is not JSON.
+
+    Checks top-level `code`, `error.code`, `error.data.code`, and `data.code`
+    (upstream 14017 arrives wrapped as `{"error":{"data":{"code":14017,...}}}`).
+    """
     try:
         obj = json.loads(detail)
     except Exception:
         return None
-    return obj.get("code") if isinstance(obj, dict) else None
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("code") is not None:
+        return obj.get("code")
+    err = obj.get("error")
+    if isinstance(err, dict):
+        if err.get("code") is not None:
+            return err.get("code")
+        err_data = err.get("data")
+        if isinstance(err_data, dict) and err_data.get("code") is not None:
+            return err_data.get("code")
+    data = obj.get("data")
+    if isinstance(data, dict) and data.get("code") is not None:
+        return data.get("code")
+    return None
+
+
+def rate_limit_is_trial_not_activated(detail):
+    """True when a 429 says an international trial account is not activated (14017)."""
+    try:
+        if int(app.rate_limit_code(detail)) == app.TRIAL_NOT_ACTIVATED_CODE:
+            return True
+    except (TypeError, ValueError):
+        pass
+    text = (detail or "").lower()
+    return "trial version is not yet activated" in text
 
 
 def rate_limit_is_soft_shape(detail):

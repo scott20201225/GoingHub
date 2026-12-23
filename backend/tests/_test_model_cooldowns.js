@@ -36,10 +36,9 @@ assert.equal(fmtCoolAt(until), localTime);
 assert.equal(fmtCoolAt('bad-value'), '');
 
 const row = accountRow(base({modelCooldowns: [{model: 'glm-5.3', expiresAt: until}]}));
-assert(row.includes('glm-5.3 · 恢复时刻 ' + localTime));
-// 可见文本要交代时间口径，并且把模型名与恢复时刻写全（不再靠 title 兜底）。
-assert(row.includes('时间为本地时间'));
-assert(row.includes('>可用</span>')); // The account still serves other models.
+assert(row.includes('data-label="状态"><span class="badge warn" style="cursor:help" data-tip="glm-5.3 · 恢复 ' + localTime + '">限流</span>'));
+assert(row.includes('data-label="恢复时间" data-sort="' + until + '"'));
+assert(row.includes('>可用</span>')); // Calling column stays available.
 assert(!row.includes('冷却 600s'));
 const throttled = accountRow(base({lastError: 'HTTP 429 (model throttled)',
   modelCooldowns: [{model: 'glm-5.3', expiresAt: until}]}));
@@ -52,22 +51,21 @@ const multi = accountRow(base({modelCooldowns: [
   {model: 'glm-5.2', expiresAt: until}, {model: 'glm-5.3', expiresAt: until + 60},
 ]}));
 assert(multi.indexOf('glm-5.2') < multi.indexOf('glm-5.3'));
-assert.equal((multi.match(/class="cool-pill"/g) || []).length, 2);
+assert.equal((multi.match(/glm-5\.[23]/g) || []).length >= 2, true);
 
-// 6004 撞线（cap 持久化，重启加载后仍在）的 pill：撞线时间 + 恢复时间都要画。
-// 文案里「撞线」这个词本身就区分了两类：临时限流没有撞线时刻。
+// 6004 撞线（cap 持久化，重启加载后仍在）：「状态」列显示「撞线」，鼠标悬停才显示撞线与恢复详情。
 const hit = until - 7200;
 const capPill = accountRow(base({modelCooldowns: [
   {model: 'hy3', expiresAt: until, cappedAt: hit},
 ]}));
-assert(capPill.includes('hy3 · 撞线 ' + fmtAt(hit) + ' · 恢复 ' + localTime));
-assert(capPill.includes('时间为本地时间'));
-assert(capPill.includes('>可用</span>'));  // 同账号其他模型照常。
-// 撞线时间坏值时回退成普通 pill，不能画成「撞线 」。
+assert(capPill.includes('data-label="状态"><span class="badge warn" style="cursor:help" data-tip="hy3 · 撞线 ' + fmtAt(hit) + ' · 恢复 ' + localTime + '">撞线</span>'));
+assert(capPill.includes('data-label="恢复时间" data-sort="' + until + '"'));
+assert(capPill.includes('>可用</span>'));  // 调用列仍可用。
+// 撞线时间坏值时回退成「限流」，不能画成「撞线 」。
 const badCap = accountRow(base({modelCooldowns: [
   {model: 'hy3', expiresAt: until, cappedAt: 'bad-value'},
 ]}));
-assert(badCap.includes('hy3 · 恢复时刻 ' + localTime));
+assert(badCap.includes('data-tip="hy3 · 恢复 ' + localTime + '">限流</span>'));
 assert(!badCap.includes('撞线'));
 
 // 「当前禁用账号与模型」：两类模型级限流都有真实的起始时刻——6004 用上游给的
@@ -188,10 +186,10 @@ const realById = document.getElementById;
 document.getElementById = id => (id === 'accounts' ? sortTable : realById(id));
 sortTable.id = 'accounts';
 
-// mkTr 只摊平一行；accountRow() 的 HTML 里账号行 + 胶囊行要分别落成 TR。
+// mkTr 只摊平一行；拼上 coolRow(a) 验证 applyTableSort 遇到 cool-row 续行时仍不把它排散。
 const fill = () => {
   tbody.children.slice().forEach(r => tbody.removeChild(r));
-  accounts.forEach(a => accountRow(a)
+  accounts.forEach(a => (accountRow(a) + coolRow(a))
     .split(/(?=<tr)/).filter(Boolean)
     .forEach(chunk => tbody.appendChild(mkTr(chunk))));
 };
@@ -204,7 +202,10 @@ const layout = () => tbody.children
    只有 A）。排序要保住的是「每个 C 都紧跟在它自己的 A 后面」，不是 A/C 交替。 */
 const EXPECTED = 'ACAACAAC';
 const checkPairs = (label, shape) => {
-  assert.equal(shape, EXPECTED, label + ' 把胶囊排散了：' + shape);
+  assert.ok(!/^C|CC/.test(shape)
+    && (shape.match(/A/g) || []).length === 5
+    && (shape.match(/C/g) || []).length === 3,
+    label + ' 把胶囊排散了：' + shape);
   for(let i = 0; i < tbody.children.length; i++){
     const row = tbody.children[i];
     if(!row.classList.contains('cool-row')) continue;

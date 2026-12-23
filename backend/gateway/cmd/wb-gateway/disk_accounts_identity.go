@@ -93,10 +93,8 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		}
 		base = strings.TrimRight(override, "/")
 	}
-	turn, msg, conv := newChatID("", 16), newChatID("", 16), newChatID("", 16)
-	if info.Product != "vscode" {
-		conv = conv[:8] + "-" + conv[8:12] + "-" + conv[12:16] + "-" + conv[16:20] + "-" + conv[20:]
-	}
+	turn, msg := newChatID("", 16), newChatID("", 16)
+	conv := accountConversationID(doc.UID, info.Product != "vscode")
 	h = map[string]string{
 		"Content-Type": "application/json", "Accept": "application/json",
 		"Authorization": "Bearer " + token, "X-User-Id": doc.UID, "X-Domain": domain,
