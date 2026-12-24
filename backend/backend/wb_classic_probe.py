@@ -177,6 +177,34 @@ def probe_account(account, model=None, timeout=30, _trial_retried=False):
             row["balanceProtected"] = True
             row["fails"] = int(account.fails)
             return row
+        if exc.code == 429:
+            reset_at = app.parse_rate_limit_reset(detail)
+            is_cap = app.rate_limit_is_cap(detail)
+            if is_cap or reset_at:
+                wait = max(1.0, reset_at - time.time()) if reset_at else 60.0
+                account.note_error(
+                    wb_accounts.http_error_message(exc, detail, 80),
+                    model=model, until=reset_at, cooldown=wait, detail=detail,
+                )
+                cap_at = time.time() if is_cap else 0.0
+                if is_cap:
+                    account.model_cap_marks[model] = cap_at
+                app.schedule_window_probe(account, model, reset_at, cap=is_cap,
+                                          cap_at=cap_at)
+                if reset_at:
+                    app.note_limit_event(account, model, reset_at)
+                    if is_cap:
+                        try:
+                            if account.note_model_cap(model, reset_at):
+                                app._save_account_caps(account, model, reset_at)
+                        except Exception as cap_exc:
+                            app.log("account %s: model cap not persisted: %s"
+                                % (account.uid[:8], cap_exc))
+                row["modelCapped"] = bool(is_cap)
+                if reset_at:
+                    row["resetAt"] = reset_at
+                row["fails"] = int(account.fails)
+                return row
         if exc.code == 403 and app.restriction_is_account_level(detail):
             # 测试也认账号级封禁：命中即持久禁用，只有操作者手动启用才解除。
             # 一并记连坐事件：一键测试正好是发现「整池被清扫」的入口。

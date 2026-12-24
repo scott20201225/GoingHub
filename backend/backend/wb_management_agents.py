@@ -141,8 +141,6 @@ def agents_models(app, realm):
                 entry["name"] = name
             # Vision support flag (DSH and clients use this)
             vision = bool(meta.get("supportsImages")) and not meta.get("disabledMultimodal")
-            if mid == "glm-5.3-flash":
-                vision = False
             if vision:
                 entry["supports_vision"] = True
             # 可选的思考档位交给客户端（DSH 用它生成会话里的档位选择器）。

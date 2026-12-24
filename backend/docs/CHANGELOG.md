@@ -1,3 +1,19 @@
+## v2.8.7
+
+- **修复 CodeArts 定时保活误报成功（关闭 #222）**：`keepalive()` 在提前续期遇到临时网络错误、HTTP 5xx 或拒签时返回 `ok=false` 并给出 `failed/auth_rejected/uncertain` 摘要，不再把 `refreshed=0` 计为成功；普通对话保留临时错误回退，新增 `tests/_test_codearts_keepalive.py`。
+- **修复 Go 网关 5 项调度/协议问题**：公平队列跳过小时限额已满的等待者、免费模型免除日积分上限（仍保留日 token/单模型上限）、准入遇到 HTTP 429 也继续换号/出口回退、统一身份别名不再被目录过滤漏掉、chat/Responses/Anthropic 工具调用配对裁剪修复。
+- **修复 Python 核心与账号安全 4 项**：账号保存加锁并防止已删除/重登旧对象回写或复活、临时积分刷新失败不再把账号误标 `token_expired`/需重登、备份导入 400 不再重复 drain 卡死、`WB_POOL_SCOPE=media` 下管理接口不再被 text 池 503 拦截。
+- **修复定价与目录缓存**：`pricing-markup.json` 变更会立即刷新定价输入签名、折叠指纹、ETag 与行级成本记忆；`read_cached_remote_catalog()` 改为纯读取，不再污染 `wb_tiers`、`_catalog_raw`、`_intl_live_model_ids`。
+- **修复 CodeArts / Raccoon / 管理接口**：重新登录清除 `needs_relogin`/认证计数（保留手动停用）、preflight 错误与并发重试只释放一次池槽、acquire 竞态不再排除健康账号、Raccoon 保活如实报告失败、HTTP 403/429 的 200108/200109 风控码触发整号冷却、`/catalog/test-models` 正确解包 3 元组。
+- **修复 WebGateway / 网页工具**：校验后固定连接 IP 防 DNS rebinding、gzip 解压按上限流式截断、恢复 SOCKS5/SOCKS5H 代理、Anthropic multi 模式接管与 `queries` 列表/域名限制透传、WorkBuddy fetch `start_index` 分页修正、中央域名/时间范围过滤。
+- **修复媒体与管理**：视频下载文件名含任务 ID 并原子落盘防覆盖、输入图 SSRF 使用 `is_global` 且固定已验证 IP/走 Go 出站、提交队列 `submitting` 纳入并发与账号占用、仅明确拒签参数标 `rejected`（瞬时无号/限流重排队，模糊错误不再宣称未扣费）、批量接口校验 `uids` 空列表/非数组。
+- **前端安全修复**：行菜单 `esc` 兜底导出、分析维度表/环形图/展开行 HTML 转义、分组标题内联 `onclick` 移除用户数据拼接改 `data-group` 委托。
+- **合入社区 PR #224 / #225 / #226（感谢 @daviesjoin-afk、@YFloret）**：`#224` 按实时 `benefit` 将 CodeArts `glm-5.3-flash` 写入 Go 目录并补齐推理元数据；`#225` 将 `glm-5.3-flash` 纯文本覆盖限定 WorkBuddy 渠道、CodeArts 保留视觉；`#226` 刷新模型清单选择代表账号时跳过已停用/凭证吊销账号。
+- **界面与体验**：保存 v2.8.6 后导航、总览、账号表、积分与用量等界面细化，并补齐 PR #223 目录勾选守卫及 `glm-5.3-flash` 视觉说明；账号表「状态」列将模型级冷却/撞线统一显示为 `模型冷却`（多模型为 `模型冷却 N`，悬停保留撞线与恢复明细），账号级冷却去掉冗余秒数改为 `冷却中`（时间由「恢复时间」列展示）。
+- **修复账号测试 429/6004 误按 60s 整号冷却**：`wb_classic_probe.py` 现正确解析 `429` 重置时间与 `6004` 配额撞线，按模型粒度冷却至 `reset_at` 并持久化免费模型 cap / 挂窗口探针，不再连坐其他模型。
+- **修复 CI 检出脏路径**：`tests/_test_codearts_keepalive.py` 改用 `tempfile.TemporaryDirectory()`，避免 Linux 上生成字面量 `C:\fake-accounts/` 目录导致 `check_clean_checkout.py` 失败。
+- **测试**：全套 400 个套件（304 Python + 96 JS）与 Go 测试全部通过。
+
 ## v2.8.6
 
 - **修复「网关模型清单」空数组 `selected_models: []` 阻塞 `/v1/models` 返回**：未勾选任何模型时视为不限制、默认全放行，仅在勾选了部分模型时启用白名单过滤。

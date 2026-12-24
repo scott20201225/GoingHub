@@ -124,8 +124,15 @@ func trimProviderPayload(payload providerObject) (bool, int) {
 	return true, dropped
 }
 
-// repairToolPairing removes `role:"tool"` messages whose tool_call_id has no
-// owning assistant tool_calls entry in the surviving window.
+// repairToolPairing removes orphan tool results whose owning tool call was
+// dropped by trimming:
+//   - chat: `role:"tool"` messages whose `tool_call_id` has no assistant
+//     `tool_calls` entry;
+//   - responses: `function_call_output` / `custom_tool_call_output` items whose
+//     `call_id` has no `function_call` / `custom_tool_call` item;
+//   - anthropic messages: `tool_result` blocks whose `tool_use_id` has no
+//     surviving `tool_use` block (the message is dropped only when nothing
+//     else remains in its content list).
 //
 // CodeArts rejects the whole request when a tool result arrives without its
 // call. The Go gateway has no equivalent of Python's
@@ -133,10 +140,19 @@ func trimProviderPayload(payload providerObject) (bool, int) {
 // providerMessages), so trimming introduces the orphan risk and this function
 // closes it.
 func repairToolPairing(messages []any) []any {
-	// Collect tool_call ids that are still owned by an assistant message.
+	// Collect tool call ids that are still owned in the surviving window.
 	owned := make(map[string]struct{}, 16)
 	for _, v := range messages {
 		m := chatMap(v)
+		if m == nil {
+			continue
+		}
+		typ := chatString(m["type"])
+		if typ == "function_call" || typ == "custom_tool_call" {
+			if id := chatString(m["call_id"]); id != "" {
+				owned[id] = struct{}{}
+			}
+		}
 		if chatString(m["role"]) != "assistant" {
 			continue
 		}
@@ -145,24 +161,61 @@ func repairToolPairing(messages []any) []any {
 				owned[id] = struct{}{}
 			}
 		}
-	}
-	hasTool := false
-	for _, v := range messages {
-		if chatString(chatMap(v)["role"]) == "tool" {
-			hasTool = true
-			break
+		for _, block := range chatList(m["content"]) {
+			if chatString(chatMap(block)["type"]) == "tool_use" {
+				if id := chatString(chatMap(block)["id"]); id != "" {
+					owned[id] = struct{}{}
+				}
+			}
 		}
-	}
-	if !hasTool {
-		return messages
 	}
 	out := make([]any, 0, len(messages))
 	for _, v := range messages {
 		m := chatMap(v)
+		if m == nil {
+			out = append(out, v)
+			continue
+		}
+		typ := chatString(m["type"])
+		if typ == "function_call_output" || typ == "custom_tool_call_output" {
+			id := chatString(m["call_id"])
+			if _, ok := owned[id]; !ok && id != "" {
+				continue // orphan response tool output - drop it
+			}
+			out = append(out, v)
+			continue
+		}
 		if chatString(m["role"]) == "tool" {
 			id := chatString(m["tool_call_id"])
 			if _, ok := owned[id]; !ok && id != "" {
 				continue // orphan result - drop it
+			}
+		}
+		if blocks := chatList(m["content"]); blocks != nil {
+			cleaned := false
+			kept := make([]any, 0, len(blocks))
+			for _, block := range blocks {
+				b := chatMap(block)
+				if chatString(b["type"]) == "tool_result" {
+					id := chatString(b["tool_use_id"])
+					if _, ok := owned[id]; !ok && id != "" {
+						cleaned = true
+						continue
+					}
+				}
+				kept = append(kept, block)
+			}
+			if cleaned {
+				if len(kept) == 0 {
+					continue
+				}
+				clone := make(map[string]any, len(m))
+				for k, val := range m {
+					clone[k] = val
+				}
+				clone["content"] = kept
+				out = append(out, clone)
+				continue
 			}
 		}
 		out = append(out, v)
@@ -207,8 +260,10 @@ func trimChatBody(body map[string]any) (bool, int) {
 	})
 	if dropped == 0 {
 		body[key] = list
+		return false, 0
 	}
-	return dropped > 0, dropped
+	body[key] = repairToolPairing(body[key].([]any))
+	return true, dropped
 }
 
 // Serialized size decreases monotonically when we remove whole messages.

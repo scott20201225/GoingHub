@@ -35,6 +35,7 @@ import json
 import os
 import random
 import re
+import secrets
 import string
 import socket
 import time
@@ -278,7 +279,8 @@ def fetch_bytes(account, url, timeout=IMAGE_TIMEOUT_SECONDS):
     return data
 
 
-def download_video(account, url, dest_dir, index=0, timeout=VIDEO_DOWNLOAD_TIMEOUT_SECONDS):
+def download_video(account, url, dest_dir, index=0, timeout=VIDEO_DOWNLOAD_TIMEOUT_SECONDS,
+                   task_id=None):
     """把一条产物 URL 落成 `.mp4`，返回绝对路径。
 
     产物是 COS 签名 URL，不需要 Authorization；但走同一个 `urlopen()` 是为了
@@ -296,9 +298,23 @@ def download_video(account, url, dest_dir, index=0, timeout=VIDEO_DOWNLOAD_TIMEO
     if not data:
         raise wb_media.MediaError("EMPTY_RESULT", "下载到的产物是空的：%s" % url)
     os.makedirs(dest_dir, exist_ok=True)
-    path = os.path.join(dest_dir, "video-%s-%d.mp4" % (_safe_stamp(), int(index)))
-    with open(path, "wb") as handle:
-        handle.write(data)
+    ident = re.sub(r"[^0-9A-Za-z_-]+", "-", str(task_id or "")).strip("-")[:40]
+    if not ident:
+        ident = secrets.token_hex(6)
+    name = "video-%s-%s-%s-%d.mp4" % (
+        _safe_stamp(), ident, secrets.token_hex(4), int(index))
+    path = os.path.join(dest_dir, name)
+    tmp = path + ".part"
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     return path
 
 
@@ -315,8 +331,10 @@ def is_public_ip(text):
         address = ipaddress.ip_address(str(text).split("%")[0])
     except ValueError:
         return False
-    return not (address.is_private or address.is_loopback or address.is_link_local
-                or address.is_reserved or address.is_multicast or address.is_unspecified)
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return bool(address.is_global) and not address.is_multicast
 
 
 #: 预签名上传接口（从官方客户端 `CosUploadService.getPresignedUrls` 逆向出来的：
@@ -387,17 +405,8 @@ def upload_reference_file(account, data, filename, timeout=UPLOAD_TIMEOUT_SECOND
     return item["download_url"]
 
 
-def assert_public_url(url, label="输入图"):
-    """校验一个 http(s) URL 指向公网地址；不合法就抛 INVALID_ARGS。
-
-    防的是 SSRF：网关可能监听在 LAN 上（`start-wb-proxy-lan.bat`），一个
-    `image: "http://192.168.1.10:8080/admin"` 就能拿它当内网扫描器；
-    `http://127.0.0.1:8788/accounts` 更直接——自己打自己。
-
-    `label` 只影响报错文案。参考视频/音频走同一个判据，但把它们说成"输入图"
-    会让调用方查错地方——传了本地 mp4 收到"输入图 URL 只支持 http/https"，
-    第一反应通常是去改首帧，而不是换掉那段视频。
-    """
+def _validated_public_target(url, label="输入图"):
+    """校验 URL 并返回 (host, port, validated_public_ips)。"""
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ("http", "https"):
         raise wb_media.MediaError(
@@ -416,12 +425,25 @@ def assert_public_url(url, label="输入图"):
     if not infos:
         raise wb_media.MediaError(
             "INVALID_ARGS", "%s URL 解析不到地址：%s" % (label, host))
+    addrs = []
     for info in infos:
         address = info[4][0]
         if not is_public_ip(address):
             raise wb_media.MediaError(
                 "INVALID_ARGS",
                 "%s URL 指向非公网地址 %s，已拒绝（防 SSRF）：%s" % (label, address, url))
+        if address not in addrs:
+            addrs.append(address)
+    return host, port, addrs
+
+
+def assert_public_url(url, label="输入图"):
+    """校验一个 http(s) URL 指向公网地址；不合法就抛 INVALID_ARGS。
+
+    返回解析出的 (host, port, public_ips)，供后续连接固定使用同一批地址，
+    避免校验后再次 DNS 解析被重绑定绕过。
+    """
+    return _validated_public_target(url, label)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -431,7 +453,29 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _no_redirect_opener():
+def _no_redirect_opener(host=None, port=None, pinned_ip=None):
+    if host and port and pinned_ip:
+        import wb_webtools
+
+        class _PinnedHttp(urllib.request.HTTPHandler):
+            def http_open(self, req):
+                return self.do_open(
+                    lambda h, **kw: wb_webtools._PinnedHTTPConnection(
+                        host, port=port, pinned_ip=pinned_ip,
+                        pinned_port=port, **kw),
+                    req,
+                )
+
+        class _PinnedHttps(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                return self.do_open(
+                    lambda h, **kw: wb_webtools._PinnedHTTPSConnection(
+                        host, port=port, pinned_ip=pinned_ip,
+                        pinned_port=port, context=self._context, **kw),
+                    req,
+                )
+
+        return urllib.request.build_opener(_NoRedirect(), _PinnedHttp(), _PinnedHttps())
     opener = urllib.request.build_opener(_NoRedirect)
     return opener
 
@@ -458,12 +502,28 @@ def _mime_for_url(url):
 
 def _read_input_image(url, timeout=INPUT_IMAGE_TIMEOUT_SECONDS):
     """下载客户端给的输入图，返回 (bytes, 声明的 content-type)。"""
-    assert_public_url(url)
+    target = assert_public_url(url)
+    if not (isinstance(target, tuple) and len(target) == 3):
+        target = _validated_public_target(url)
+    host, port, addrs = target
+    pinned_ip = addrs[0]
     request = urllib.request.Request(url, method="GET")
+
+    def _direct_open():
+        return _no_redirect_opener(host, port, pinned_ip).open(
+            request, timeout=timeout)
+
     try:
-        with _no_redirect_opener().open(request, timeout=timeout) as response:
-            status = getattr(response, "status", 200)
-            if status >= 300:
+        with wb_go_outbound.urlopen(
+                request, kind="media", timeout=timeout, proxy="",
+                fallback=_direct_open) as response:
+            status = getattr(response, "status", None)
+            if status is None:
+                try:
+                    status = response.getcode()
+                except Exception:
+                    status = 200
+            if status is not None and status >= 300:
                 raise wb_media.MediaError(
                     "INVALID_ARGS",
                     "输入图 URL 返回了重定向或错误（HTTP %d），已拒绝跟随：%s" % (status, url))

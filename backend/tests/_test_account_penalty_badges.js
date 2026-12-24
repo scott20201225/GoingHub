@@ -55,7 +55,7 @@ check('降权账号要有降权徽章', degrade.includes('降权 10m'), degrade)
 check('降权账号状态列不能显示正常', !/data-label="状态"[^>]*>[\s\S]*?>正常</.test(degrade), degrade);
 
 const cooled = row({inCooldown: true, cooldownFor: 1200, softStreak: 3});
-check('冷却徽章保留原有文案', cooled.includes('冷却 1200s'), cooled);
+check('冷却徽章不再重复秒数（由恢复时间列承载）', cooled.includes('>冷却中<') && !cooled.includes('冷却 1200s'), cooled);
 check('连续软限流次数进 tooltip', cooled.includes('连续软限流 3 次'), cooled);
 check('只在连踩时才提次数', !row({inCooldown: true, cooldownFor: 60, softStreak: 1})
   .includes('连续软限流'), 'streak=1 不该出现该措辞');
@@ -102,7 +102,7 @@ const multiCap = row({modelCooldowns: [
   {model: 'glm-5.3', expiresAt: capLater, cappedAt: NOW - 600},
   {model: 'deepseek-v4.1-flash', expiresAt: capEarlier, cappedAt: NOW - 300},
 ]});
-check('多模型撞线显示撞线 2', multiCap.includes('>撞线 2<'), multiCap);
+check('多模型撞线显示模型冷却 2', multiCap.includes('>模型冷却 2<'), multiCap);
 check('多模型撞线悬停包含两个模型',
   multiCap.includes('deepseek-v4.1-flash') && multiCap.includes('glm-5.3'), multiCap);
 check('多模型恢复时间取最早 expiresAt',

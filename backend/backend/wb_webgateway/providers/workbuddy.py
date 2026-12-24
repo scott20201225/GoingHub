@@ -83,10 +83,9 @@ def _opener_for_proxy(proxy):
     proxy = str(proxy or "").strip()
     if not proxy:
         return _OPENER
-    return urllib.request.build_opener(
-        _NoRedirect(),
-        urllib.request.ProxyHandler({"http": proxy, "https": proxy}),
-    )
+    import wb_socks5
+
+    return wb_socks5.build_opener(proxy, extra_handlers=[_NoRedirect()])
 
 
 def _rotate_budget():
@@ -179,20 +178,19 @@ class WorkbuddyProvider(Provider):
         content = str(payload.get("content") or "")
         if not content.strip():
             raise ProviderError("no readable content found on the page")
-        try:
-            limit = int(req.get("max_chars") or 20000)
-        except (TypeError, ValueError):
-            limit = 20000
-        limit = max(1, min(FETCH_MAX_CHARS, limit))
+        start, limit, end, requested = self._fetch_window(req)
         final_url = str(payload.get("url") or req.get("url") or "")
-        truncated = len(content) > limit
+        total = len(content)
+        page_end = min(end, total)
+        page = content[start:page_end] if start < total else ""
+        truncated = (page_end < total) or (total >= requested)
         return ir.result_item(
             title=final_url,
             url=final_url,
-            content=content[:limit],
+            content=page,
             source=self.name,
             content_truncated=truncated,
-            next_start_index=limit if truncated else None,
+            next_start_index=end if truncated else None,
         )
 
     # -- 请求体 ----------------------------------------------------------
@@ -222,16 +220,28 @@ class WorkbuddyProvider(Provider):
         return body
 
     @staticmethod
-    def _fetch_body(req):
+    def _fetch_window(req):
         try:
             limit = int(req.get("max_chars") or 20000)
         except (TypeError, ValueError):
             limit = 20000
+        limit = max(1, min(FETCH_MAX_CHARS, limit))
+        try:
+            start = max(0, int(req.get("start_index") or 0))
+        except (TypeError, ValueError):
+            start = 0
+        end = start + limit
+        requested = max(1000, min(FETCH_MAX_CHARS, end))
+        return start, limit, end, requested
+
+    @staticmethod
+    def _fetch_body(req):
+        _start, _limit, _end, requested = WorkbuddyProvider._fetch_window(req)
         body = {
             "url": req.get("url"),
             "format": "markdown",
             "timeout": max(1, DEFAULT_TIMEOUT_MS // 1000),
-            "max_length": max(1000, min(FETCH_MAX_CHARS, limit)),
+            "max_length": requested,
         }
         if req.get("prompt"):
             body["prompt"] = req["prompt"]

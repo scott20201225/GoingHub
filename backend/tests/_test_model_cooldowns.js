@@ -36,7 +36,7 @@ assert.equal(fmtCoolAt(until), localTime);
 assert.equal(fmtCoolAt('bad-value'), '');
 
 const row = accountRow(base({modelCooldowns: [{model: 'glm-5.3', expiresAt: until}]}));
-assert(row.includes('data-label="状态"><span class="badge warn" style="cursor:help" data-tip="glm-5.3 · 恢复 ' + localTime + '">限流</span>'));
+assert(row.includes('data-label="状态"><span class="badge warn" style="cursor:help" data-tip="glm-5.3 · 恢复 ' + localTime + '">模型冷却</span>'));
 assert(row.includes('data-label="恢复时间" data-sort="' + until + '"'));
 assert(row.includes('>可用</span>')); // Calling column stays available.
 assert(!row.includes('冷却 600s'));
@@ -58,14 +58,14 @@ const hit = until - 7200;
 const capPill = accountRow(base({modelCooldowns: [
   {model: 'hy3', expiresAt: until, cappedAt: hit},
 ]}));
-assert(capPill.includes('data-label="状态"><span class="badge warn" style="cursor:help" data-tip="hy3 · 撞线 ' + fmtAt(hit) + ' · 恢复 ' + localTime + '">撞线</span>'));
+assert(capPill.includes('data-label="状态"><span class="badge warn" style="cursor:help" data-tip="hy3 · 撞线 ' + fmtAt(hit) + ' · 恢复 ' + localTime + '">模型冷却</span>'));
 assert(capPill.includes('data-label="恢复时间" data-sort="' + until + '"'));
 assert(capPill.includes('>可用</span>'));  // 调用列仍可用。
 // 撞线时间坏值时回退成「限流」，不能画成「撞线 」。
 const badCap = accountRow(base({modelCooldowns: [
   {model: 'hy3', expiresAt: until, cappedAt: 'bad-value'},
 ]}));
-assert(badCap.includes('data-tip="hy3 · 恢复 ' + localTime + '">限流</span>'));
+assert(badCap.includes('data-tip="hy3 · 恢复 ' + localTime + '">模型冷却</span>'));
 assert(!badCap.includes('撞线'));
 
 // 「当前禁用账号与模型」：两类模型级限流都有真实的起始时刻——6004 用上游给的

@@ -471,7 +471,7 @@ func TestReadCatalogMetadataAndReasoningEfforts(t *testing.T) {
 		t.Fatalf("metadata missing: %v", meta)
 	}
 	data := catalogModelEntries([]string{"deepseek-v4.1-flash", "flash-alias"},
-		map[string]string{"flash-alias": "deepseek-v4.1-flash"}, meta)
+		map[string]string{"flash-alias": "deepseek-v4.1-flash"}, meta, "cn")
 	if len(data) != 2 {
 		t.Fatalf("entries=%v", data)
 	}
@@ -500,7 +500,7 @@ func TestReadCatalogMetadataAndReasoningEfforts(t *testing.T) {
 }
 
 func TestCatalogModelEntryFallback(t *testing.T) {
-	entry := catalogModelEntry("unknown", nil)
+	entry := catalogModelEntry("unknown", nil, "")
 	if entry["id"] != "unknown" || entry["object"] != "model" || entry["owned_by"] != "workbuddy" {
 		t.Fatalf("entry=%v", entry)
 	}
@@ -510,7 +510,7 @@ func TestCatalogModelEntryFallback(t *testing.T) {
 }
 
 func TestCatalogModelEntryProtocolDefaults(t *testing.T) {
-	entry := catalogModelEntry("deepseek-v4.1-flash", nil)
+	entry := catalogModelEntry("deepseek-v4.1-flash", nil, "cn")
 	if !reflect.DeepEqual(entry["reasoning_efforts"], []string{"low", "high", "max"}) ||
 		entry["reasoning_default_effort"] != "high" ||
 		entry["supports_reasoning"] != true ||
@@ -576,8 +576,220 @@ func TestDeepRowDerivedRates(t *testing.T) {
 	}
 }
 
+func TestCatalogSelectionFilter(t *testing.T) {
+	p := &deepPolicy{
+		Default:     "cn",
+		AgentModels: []string{"a"},
+		Aliases:     map[string]string{"alias-a": "a", "alias-b": "b"},
+		Config: dispatch.Config{
+			Keys:     []dispatch.Key{{ID: "k", Enabled: true, Secret: "sk", Realm: "cn"}},
+			Accounts: []dispatch.Account{{UID: "cn", Enabled: true, Realm: "cn", Models: []string{"a", "b", "c"}}},
+		},
+	}
+	p.ValidUntil = time.Now().Add(time.Minute).Unix()
+	d := &deepEngine{}
+	d.policy.Store(p)
+	r := httptest.NewRequest("GET", "/v1/models", nil)
+	r.Header.Set("Authorization", "Bearer sk")
+	w := httptest.NewRecorder()
+	d.catalog(w, r)
+	var got struct{ Data []map[string]any }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("catalog status=%d body=%s", w.Code, w.Body.String())
+	}
+	ids := make([]string, 0, len(got.Data))
+	for _, item := range got.Data {
+		ids = append(ids, chatString(item["id"]))
+	}
+	if !slices.Equal(ids, []string{"a", "alias-a"}) {
+		t.Fatalf("selected catalog=%v, want [a alias-a]", ids)
+	}
+	if got := filterCatalogSelection([]string{"a", "b", "alias-a"}, nil, p.Aliases); len(got) != 3 {
+		t.Fatalf("unrestricted catalog=%v", got)
+	}
+}
+
+func TestCatalogSelectionSkipsProviderRealmsAndLoopbackPanel(t *testing.T) {
+	t.Setenv("WB_PANEL_LOOPBACK_OPEN", "1")
+	p := &deepPolicy{
+		Default:     "cn",
+		AgentModels: []string{"a"},
+		Aliases:     map[string]string{"alias-a": "a", "alias-b": "b"},
+		Config: dispatch.Config{
+			Keys: []dispatch.Key{
+				{ID: "k-cn", Enabled: true, Secret: "sk-cn", Realm: "cn"},
+				{ID: "k-ca", Enabled: true, Secret: "sk-ca", Realm: "codearts"},
+				{ID: "k-rc", Enabled: true, Secret: "sk-rc", Realm: "raccoon"},
+			},
+			Accounts: []dispatch.Account{
+				{UID: "cn", Enabled: true, Realm: "cn", Models: []string{"a", "b", "c"}},
+				{UID: "ca", Enabled: true, Realm: "codearts", Models: []string{"glm-5.2", "deepseek-v4"}},
+				{UID: "rc", Enabled: true, Realm: "raccoon", Models: []string{"rc-model-1"}},
+			},
+		},
+	}
+	p.ValidUntil = time.Now().Add(time.Minute).Unix()
+	d := &deepEngine{}
+	d.policy.Store(p)
+
+	fetchIDs := func(url, addr, secret string) []string {
+		t.Helper()
+		r := httptest.NewRequest("GET", url, nil)
+		if addr != "" {
+			r.RemoteAddr = addr
+		}
+		if secret != "" {
+			r.Header.Set("Authorization", "Bearer "+secret)
+		}
+		w := httptest.NewRecorder()
+		d.catalog(w, r)
+		var got struct{ Data []map[string]any }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("catalog url=%s status=%d body=%s", url, w.Code, w.Body.String())
+		}
+		ids := make([]string, 0, len(got.Data))
+		for _, item := range got.Data {
+			ids = append(ids, chatString(item["id"]))
+		}
+		return ids
+	}
+
+	if ids := fetchIDs("http://example.org/v1/models", "", "sk-ca"); !slices.Equal(ids, []string{"deepseek-v4", "glm-5.2"}) {
+		t.Fatalf("codearts key catalog=%v, want [deepseek-v4 glm-5.2]", ids)
+	}
+	if ids := fetchIDs("http://example.org/v1/models?realm=raccoon", "", "sk-rc"); !slices.Equal(ids, []string{"rc-model-1"}) {
+		t.Fatalf("raccoon key catalog=%v, want [rc-model-1]", ids)
+	}
+	if ids := fetchIDs("http://127.0.0.1/v1/models?realm=cn", "127.0.0.1:12345", ""); !slices.Equal(ids, []string{"a", "alias-a", "alias-b", "b", "c"}) {
+		t.Fatalf("loopback panel catalog=%v, want [a alias-a alias-b b c]", ids)
+	}
+	if ids := fetchIDs("http://127.0.0.1/v1/models?realm=cn", "127.0.0.1:12345", "sk-cn"); !slices.Equal(ids, []string{"a", "alias-a"}) {
+		t.Fatalf("loopback key catalog=%v, want [a alias-a]", ids)
+	}
+}
+
+func TestCatalogSelectionIdentityUnifiedAlias(t *testing.T) {
+	p := &deepPolicy{
+		Default:     "cn",
+		AgentModels: []string{"deepseek-v4.1-flash"},
+		routingPolicy: routingPolicy{
+			UnifiedModelsEnabled: true,
+			UnifiedModels: map[string]map[string]string{
+				"deepseek-v4.1-flash": {"cn": "deepseek-v4.1-flash", "intl": "deepseek-v4.1-flash-sg"},
+				"v41":                 {"cn": "deepseek-v4.1-flash"},
+			},
+		},
+		Config: dispatch.Config{
+			Keys:     []dispatch.Key{{ID: "k", Enabled: true, Secret: "sk", Realm: "cn"}},
+			Accounts: []dispatch.Account{{UID: "cn", Enabled: true, Realm: "cn", Models: []string{"deepseek-v4.1-flash"}}},
+		},
+	}
+	p.ValidUntil = time.Now().Add(time.Minute).Unix()
+	d := &deepEngine{}
+	d.policy.Store(p)
+	r := httptest.NewRequest("GET", "/v1/models", nil)
+	r.Header.Set("Authorization", "Bearer sk")
+	w := httptest.NewRecorder()
+	d.catalog(w, r)
+	var got struct{ Data []map[string]any }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+		t.Fatalf("catalog status=%d body=%s", w.Code, w.Body.String())
+	}
+	ids := make([]string, 0, len(got.Data))
+	for _, item := range got.Data {
+		ids = append(ids, chatString(item["id"]))
+	}
+	if !slices.Equal(ids, []string{"deepseek-v4.1-flash", "v41"}) {
+		t.Fatalf("identity unified catalog=%v, want [deepseek-v4.1-flash v41]", ids)
+	}
+}
+
+func TestCatalogGLMFlashVisionByRealm(t *testing.T) {
+	meta := map[string]any{"supportsImages": true, "supportsToolCall": true}
+	for _, realm := range []string{"cn", "intl"} {
+		item := catalogModelEntry("glm-5.3-flash", meta, realm)
+		if item["supports_vision"] != false || item["vision"] != false || item["vision_note"] == nil ||
+			!reflect.DeepEqual(item["input_modalities"], []string{"text"}) {
+			t.Fatalf("WorkBuddy %s override lost: %#v", realm, item)
+		}
+	}
+	ca := catalogModelEntry("glm-5.3-flash", meta, "codearts")
+	if ca["supports_vision"] != true || ca["vision"] != true || ca["vision_note"] != nil ||
+		!reflect.DeepEqual(ca["input_modalities"], []string{"text", "image"}) {
+		t.Fatalf("CodeArts vision hidden: %#v", ca)
+	}
+
+	// Exercise buildCatalog end-to-end against per-realm cached metadata files.
+	rootDir := t.TempDir()
+	accountsDir := filepath.Join(rootDir, "accounts")
+	catalogDir := filepath.Join(rootDir, "catalog")
+	for _, d := range []string{filepath.Join(accountsDir, "codearts"), catalogDir} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJSON := func(path string, value any) {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeJSON(filepath.Join(catalogDir, "product-config-cn.json"), map[string]any{
+		"models": []any{map[string]any{"id": "glm-5.3-flash", "supportsImages": true, "supportsToolCall": true}},
+	})
+	writeJSON(filepath.Join(accountsDir, "codearts", "provider-catalog.json"), map[string]any{
+		"version": 1, "accounts": map[string]any{}, "metadata": map[string]any{"glm-5.3-flash": meta},
+	})
+	p := &deepPolicy{
+		Default:     "cn",
+		AccountsDir: accountsDir,
+		Config: dispatch.Config{
+			Keys: []dispatch.Key{{ID: "k", Enabled: true, Secret: "sk"}},
+			Accounts: []dispatch.Account{
+				{UID: "cn-1", Realm: "cn", Enabled: true, Models: []string{"glm-5.3-flash"}},
+				{UID: "ca-1", Realm: "codearts", Enabled: true, Models: []string{"glm-5.3-flash"}},
+			},
+		},
+	}
+	p.ValidUntil = time.Now().Add(time.Minute).Unix()
+	d := &deepEngine{}
+	d.policy.Store(p)
+	fetch := func(realm string) map[string]any {
+		t.Helper()
+		r := httptest.NewRequest("GET", "/v1/models?realm="+realm, nil)
+		r.Header.Set("Authorization", "Bearer sk")
+		w := httptest.NewRecorder()
+		d.catalog(w, r)
+		var body struct {
+			Data []map[string]any `json:"data"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &body) != nil {
+			t.Fatalf("catalog status=%d body=%s", w.Code, w.Body.String())
+		}
+		for _, item := range body.Data {
+			if item["id"] == "glm-5.3-flash" {
+				return item
+			}
+		}
+		t.Fatalf("glm-5.3-flash missing for realm %s", realm)
+		return nil
+	}
+	gotCN := fetch("cn")
+	if gotCN["supports_vision"] != false || gotCN["vision_note"] == nil {
+		t.Fatalf("CN vision override missing: %#v", gotCN)
+	}
+	gotCA := fetch("codearts")
+	if gotCA["supports_vision"] != true || gotCA["vision_note"] != nil {
+		t.Fatalf("CodeArts vision metadata wrong: %#v", gotCA)
+	}
+}
+
 func TestCatalogAliasWithoutCache(t *testing.T) {
-	entry := catalogModelEntries([]string{"alias"}, map[string]string{"alias": "deepseek-v4.1-flash"}, nil)[0]
+	entry := catalogModelEntries([]string{"alias"}, map[string]string{"alias": "deepseek-v4.1-flash"}, nil, "cn")[0]
 	if entry["id"] != "alias" || entry["reasoning_default_effort"] != "high" || entry["max_output_tokens"] != 128000 {
 		t.Fatalf("alias defaults=%v", entry)
 	}
@@ -650,18 +862,18 @@ func TestCatalogRealmAndVisibility(t *testing.T) {
 }
 
 func TestCatalogCachedReasoning(t *testing.T) {
-	entry := catalogModelEntry("new-model", map[string]any{"reasoning": map[string]any{"effort": "medium", "canDisableThinking": false}})
+	entry := catalogModelEntry("new-model", map[string]any{"reasoning": map[string]any{"effort": "medium", "canDisableThinking": false}}, "cn")
 	if entry["supports_reasoning"] != true || entry["reasoning_fixed_effort"] != "medium" || entry["reasoning_can_disable"] != false {
 		t.Fatalf("fixed=%v", entry)
 	}
-	entry = catalogModelEntry("deepseek-v4.1-flash", map[string]any{"supportsReasoning": false})
+	entry = catalogModelEntry("deepseek-v4.1-flash", map[string]any{"supportsReasoning": false}, "cn")
 	if entry["supports_reasoning"] != false || entry["reasoning_efforts"] != nil {
 		t.Fatalf("disabled=%v", entry)
 	}
 }
 
 func TestRaccoonCatalogMetadataAndThinkingLevels(t *testing.T) {
-	cold := catalogModelEntry("sn-deepseek-v4-1-flash-1214", nil)
+	cold := catalogModelEntry("sn-deepseek-v4-1-flash-1214", nil, "raccoon")
 	if cold["supports_reasoning"] != true || cold["reasoning_can_disable"] != true {
 		t.Fatalf("cold-start raccoon reasoning missing: %v", cold)
 	}
@@ -696,7 +908,7 @@ func TestRaccoonCatalogMetadataAndThinkingLevels(t *testing.T) {
 	if meta["sn-deepseek-v4-1-flash-1017"] == nil || source == nil {
 		t.Fatalf("expected raccoon catalog metadata, got meta=%v source=%v", meta, source)
 	}
-	loaded := catalogModelEntry("sn-deepseek-v4-1-flash-1017", meta["sn-deepseek-v4-1-flash-1017"])
+	loaded := catalogModelEntry("sn-deepseek-v4-1-flash-1017", meta["sn-deepseek-v4-1-flash-1017"], "raccoon")
 	if loaded["supports_reasoning"] != true || loaded["reasoning_can_disable"] != true {
 		t.Fatalf("loaded raccoon metadata=%v", loaded)
 	}

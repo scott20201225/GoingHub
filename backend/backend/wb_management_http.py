@@ -136,7 +136,23 @@ class ManagementRoutes:
                     self.close_connection = True
                     return self._error(413, "Backup upload size is out of range.", "invalid_request_error")
                 self._handle_expect_continue()
-                result = wb_data_backup.stage(data, self.rfile, size)
+                handler = self
+
+                class _TrackedBodyReader(object):
+                    """Marks the request body consumed once stage() reads from rfile."""
+
+                    def __init__(self, inner):
+                        self._inner = inner
+
+                    def read(self, *args):
+                        chunk = self._inner.read(*args)
+                        handler._body_consumed = True
+                        return chunk
+
+                    def __getattr__(self, name):
+                        return getattr(self._inner, name)
+
+                result = wb_data_backup.stage(data, _TrackedBodyReader(self.rfile), size)
             else:
                 payload = self._payload_or_error()
                 if payload is None:
@@ -1427,7 +1443,7 @@ class ManagementRoutes:
                         return base
                     req = {"model": mid, "messages": [{"role": "user", "content": "hi"}],
                            "max_tokens": 1, "stream": False}
-                    upstream, acct = wb_codearts.open_chat(cfg, req)
+                    upstream, acct, _used = wb_codearts.open_chat(cfg, req)
                     with upstream:
                         chat_obj = app.aggregate_stream(upstream, mid, None)
                     base["elapsed_ms"] = int((_time.time() - t0) * 1000)
@@ -1445,7 +1461,7 @@ class ManagementRoutes:
                         return base
                     req = {"model": mid, "messages": [{"role": "user", "content": "hi"}],
                            "max_tokens": 1, "stream": False}
-                    upstream, acct = wb_raccoon.open_chat(cfg, req)
+                    upstream, acct, _used = wb_raccoon.open_chat(cfg, req)
                     with upstream:
                         chat_obj = app.aggregate_stream(upstream, mid, None)
                     base["elapsed_ms"] = int((_time.time() - t0) * 1000)

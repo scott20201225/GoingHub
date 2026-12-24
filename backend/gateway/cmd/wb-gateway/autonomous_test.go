@@ -163,3 +163,42 @@ func TestAutonomousAccountLimits(t *testing.T) {
 		t.Fatal("account daily cap")
 	}
 }
+
+func TestDailyAllowedExemptsFreeModelsFromCreditCap(t *testing.T) {
+	dir, usage := autoFiles(t)
+	if err := ledger.InitializeEmpty(usage); err != nil {
+		t.Fatal(err)
+	}
+	d, err := openDeep(filepath.Join(usage, "ledger.sqlite3"), "test-day")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.store.Close()
+	p, err := readDiskPolicy(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Accounts) == 0 {
+		t.Fatal("expected disk accounts")
+	}
+	realm := p.Accounts[0].Realm
+	p.Since = 100
+	p.daily = map[string]dailyGuard{realm: {credits: 1}}
+	if err := d.store.Begin("rid-credit"); err != nil {
+		t.Fatal(err)
+	}
+	row := map[string]any{"at": 101, "account": p.Accounts[0].UID, "realm": realm, "model": "paid-model", "outcome": "completed", "status": 200, "key": "test", "credit": 2.0, "prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
+	if err := d.store.Commit("rid-credit", row); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := d.dailyAllowed(p, p.Accounts, "paid-model"); err != nil || len(a) != 0 {
+		t.Fatalf("paid model blocked by daily credit cap: len=%d err=%v", len(a), err)
+	}
+	if a, err := d.dailyAllowed(p, p.Accounts, "hy4flash-free"); err != nil || len(a) != len(p.Accounts) {
+		t.Fatalf("free model exempt from daily credit cap: len=%d want=%d err=%v", len(a), len(p.Accounts), err)
+	}
+	p.daily = map[string]dailyGuard{realm: {tokens: 7}}
+	if a, err := d.dailyAllowed(p, p.Accounts, "hy4flash-free"); err != nil || len(a) != 0 {
+		t.Fatalf("daily token cap still applies to free models: len=%d err=%v", len(a), err)
+	}
+}

@@ -20,6 +20,8 @@ class LocalEnginesProvider(Provider):
             req.get("query"),
             req.get("max_results") or 10,
             req.get("allowed_domains"),
+            blocked_domains=req.get("blocked_domains"),
+            time_range=req.get("time_range"),
         )
         if not out.get("ok"):
             raise ProviderError(out.get("error") or "search failed")

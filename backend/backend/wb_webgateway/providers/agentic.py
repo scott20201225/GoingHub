@@ -360,4 +360,15 @@ class AgenticProvider(Provider):
                 content=capped,
                 source=self.name,
             ))
+        try:
+            import wb_webtools
+
+            rows = wb_webtools.filter_results(
+                rows,
+                allowed_domains=req.get("allowed_domains"),
+                blocked_domains=req.get("blocked_domains"),
+                time_range=req.get("time_range"),
+            )
+        except Exception:
+            pass
         return rows

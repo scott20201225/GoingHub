@@ -290,6 +290,7 @@ class ManualBatchCheckinTests(unittest.TestCase):
         wb_proxy.POOL = type("FakePool", (), {
             "accounts": [a1, a2, a3],
             "get": lambda self, uid: {"u-r1": a1, "u-key": a2, "u-r2": a3}.get(uid),
+            "list_public": lambda self, realm=None: [],
         })()
 
         sleeps = []
@@ -328,7 +329,7 @@ class KeepaliveStaggerAndAuthDiagTests(unittest.TestCase):
             ca_sleeps = []
             with mock.patch.object(wb_codearts, "pool_for", return_value=ca_pool), \
                     mock.patch.object(wb_codearts, "_ensure_token",
-                                      side_effect=lambda acct: ca_refreshed.append(acct.uid)), \
+                                      side_effect=lambda acct, **_kw: (ca_refreshed.append(acct.uid), True)[1]), \
                     mock.patch.object(wb_codearts.time, "sleep",
                                       side_effect=lambda s: ca_sleeps.append(s)):
                 res = wb_codearts.keepalive({"accounts_dir": d})

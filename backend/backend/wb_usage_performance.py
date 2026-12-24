@@ -129,12 +129,18 @@ def _stats_settings():
         app.ACCOUNTS_DIR, settings=data))
     raccoon_estimate = bool(pricing_on and wb_settings.raccoon_pricing_estimate_enabled(
         app.ACCOUNTS_DIR, settings=data))
+    markup_key = None
+    if pricing_on:
+        raw_markup_key = wb_pricing._file_key(wb_pricing.markup_path())
+        if raw_markup_key is not None:
+            markup_key = list(raw_markup_key)
     payload = json.dumps({"aliases": aliases, "pricing": pricing_on,
                           "estimate": estimate,
-                          "raccoon_estimate": raccoon_estimate}, ensure_ascii=True,
+                          "raccoon_estimate": raccoon_estimate,
+                          "markup": markup_key}, ensure_ascii=True,
                          sort_keys=True, separators=(",", ":"))
     return {"pricing_on": pricing_on, "aliases": aliases, "estimate": estimate,
-            "raccoon_estimate": raccoon_estimate,
+            "raccoon_estimate": raccoon_estimate, "markup_key": markup_key,
             "key": hashlib.sha256(payload.encode("ascii")).hexdigest()}
 
 

@@ -73,9 +73,9 @@ try:
     check("seed status", status == 200, (status, payload))
     check("seed has GLM-5.2", any(m["id"] == "GLM-5.2" for m in payload["data"]),
           payload)
-    check("seed benefit flag",
-          any(m.get("benefit") for m in payload["data"]
-              if m["id"] == "glm-5.3-flash"), payload)
+    check("seed glm-5.3-flash is regular",
+          any(m["id"] == "glm-5.3-flash" and not m.get("benefit")
+              for m in payload["data"]), payload)
 
     # 加一个账号
     auth = {
@@ -100,10 +100,15 @@ try:
         with open(catalog_path, encoding="utf-8") as fh:
             persisted = json.load(fh)
         routed = persisted["accounts"]["u1"]["models"]
-        check("provider catalog excludes benefit model",
+        check("provider catalog excludes benefit model from routing list",
               "deepseek-v4-pro-0813" not in routed, routed)
         check("provider catalog has discovered chat ids",
               {"GLM-5.2", "GLM-4.7", "Qwen3-VL-235B"} <= set(routed), routed)
+        glm_meta = persisted["metadata"].get("glm-5.2", {})
+        check("provider catalog persists reasoning metadata",
+              glm_meta.get("supportsReasoning") is True
+              and "none" in glm_meta.get("reasoning", {}).get("supportedEfforts", []),
+              glm_meta)
     check("owned_by", payload["data"][0]["owned_by"] == "codearts")
     check("provider", payload["data"][0]["provider"] == "codearts")
     check("catalog source", payload["catalog"]["source"] == "codearts")
@@ -158,7 +163,8 @@ try:
     check("retired seeds removed",
           "deepseek-v4-flash-0731" not in C.SEED_BENEFIT_MODELS
           and "deepseek-v4-pro-0813" not in C.SEED_BENEFIT_MODELS
-          and "glm-5.3-flash" in C.SEED_BENEFIT_MODELS,
+          and "glm-5.3-flash" in C.SEED_KNOWN_MODELS
+          and "glm-5.3-flash" not in C.SEED_BENEFIT_MODELS,
           C.SEED_BENEFIT_MODELS)
     check("waf message detected",
           C._is_waf_block_message("InferHub.MaaS.003002002.502 CloudWAF 访问被拦截")
@@ -176,6 +182,50 @@ try:
             check("top_p reject %r" % (bad,), True)
     C._validate_top_p({"top_p": 0.95})
     check("top_p accept 0.95", True)
+
+    # Live benefit=False must win for Go's routing catalog, even for IDs that
+    # used to be benefit models (glm-5.3-flash). Real benefit models stay out.
+    import shutil
+    import tempfile
+    from unittest import mock
+    tmp_dir = tempfile.mkdtemp(prefix="wb-codearts-live-cat-")
+    try:
+        auth_tmp = dict(auth, user_id="u-live-flash")
+        pool_tmp = C.CodeArtsPool(tmp_dir, {"enabled": True})
+        pool_tmp.add(C.save_auth(tmp_dir, auth_tmp))
+        acct_tmp = pool_tmp.accounts[0]
+        builtin = [
+            {"id": "glm-5.3-flash", "name": "glm-5.3-flash", "benefit": False,
+             "context_window": 1048576, "max_tokens": 65536, "supports_images": True},
+            {"id": "GLM-5.2", "name": "GLM-5.2", "benefit": False,
+             "context_window": 131072, "max_tokens": 8192},
+        ]
+        benefits = [
+            {"id": "real-benefit-model", "name": "real-benefit-model",
+             "benefit": True, "context_window": 65536, "max_tokens": 4096},
+        ]
+        with mock.patch.object(C, "_fetch_agent_models", return_value=[]), \
+                mock.patch.object(C, "_fetch_builtin_models", return_value=builtin), \
+                mock.patch.object(C, "_fetch_benefit_models", return_value=benefits):
+            C.fetch_models(acct_tmp, auto_claim=False)
+        with open(os.path.join(tmp_dir, "codearts", "provider-catalog.json"),
+                  encoding="utf-8") as fh:
+            persisted_live = json.load(fh)
+        row_live = persisted_live["accounts"][acct_tmp.uid]
+        meta_live = persisted_live["metadata"]["glm-5.3-flash"]
+        check("live benefit=False glm-5.3-flash enters Go routing catalog",
+              "glm-5.3-flash" in row_live["models"]
+              and acct_tmp.is_benefit("glm-5.3-flash") is False, row_live)
+        check("glm-5.3-flash catalog metadata marks always thinking",
+              meta_live.get("onlyReasoning") is True
+              and meta_live.get("reasoning", {}).get("canDisableThinking") is False
+              and meta_live.get("reasoning", {}).get("supportedEfforts") == ["low", "high", "max"],
+              meta_live)
+        check("real benefit=True model stays out of Go routing catalog",
+              "real-benefit-model" not in row_live["models"]
+              and acct_tmp.is_benefit("real-benefit-model") is True, row_live)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 finally:
     try:
         hub.shutdown()

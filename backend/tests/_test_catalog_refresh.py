@@ -450,5 +450,69 @@ class CatalogDiskDumpTests(unittest.TestCase):
         P.persist_remote_catalog("cn", config_payload(["glm-5.3"]))   # 不抛
 
 
+class RepresentativeSelectionTests(unittest.TestCase):
+    """Catalog refresh must pick a live account, not a dead one sorting first.
+
+    Regression: a disabled or upstream-revoked account used to be selected as
+    the realm representative just because its credential file sorted first.
+    The refresh then sent its revoked token upstream, got HTTP 401, and the
+    whole catalog refresh failed ("上游未返回可用目录") even while healthy
+    accounts sat unused behind it. Representative selection must prefer an
+    account whose credential is actually alive.
+    """
+
+    def _write(self, directory, name, payload):
+        with open(os.path.join(directory, name), "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+
+    def _pool(self, directory):
+        pool = P.wb_accounts.AccountPool(directory)
+        pool.load()
+        return pool
+
+    def _dead_cn(self):
+        return {"uid": "aaa-dead", "realm": "cn",
+                "domain": "www.workbuddy.cn", "product": "workbuddy",
+                "accessToken": "dead-token", "refreshToken": "dead-rt",
+                "enabled": False, "refreshRevoked": True,
+                "expiresAt": int(time.time()) - 3600,
+                "lastAuthError":
+                    "HTTP 401: 12153 invalid_grant refresh token revoked"}
+
+    def _healthy(self, uid, realm, domain):
+        return {"uid": uid, "realm": realm, "domain": domain,
+                "product": "workbuddy", "accessToken": uid + "-token",
+                "refreshToken": uid + "-rt", "enabled": True,
+                "expiresAt": int(time.time()) + 86400 * 30}
+
+    def test_dead_account_sorting_first_is_skipped(self):
+        directory = tempfile.mkdtemp(prefix="wb-rep-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        self._write(directory, "aaa-dead.json", self._dead_cn())
+        self._write(directory, "bbb-healthy.json",
+                    self._healthy("bbb-healthy", "cn", "www.workbuddy.cn"))
+        rep = self._pool(directory).representative(realm="cn")
+        self.assertIsNotNone(rep)
+        self.assertEqual(rep.uid, "bbb-healthy")
+
+    def test_healthy_other_realm_still_selected(self):
+        directory = tempfile.mkdtemp(prefix="wb-rep-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        self._write(directory, "aaa-dead.json", self._dead_cn())
+        self._write(directory, "ccc-intl.json",
+                    self._healthy("ccc-intl", "intl", "www.workbuddy.ai"))
+        rep = self._pool(directory).representative(realm="intl")
+        self.assertEqual(rep.uid, "ccc-intl")
+
+    def test_fallback_returns_dead_account_when_none_is_usable(self):
+        """全 realm 都不可用时仍回退旧行为：调用方照旧拿得到账号。"""
+        directory = tempfile.mkdtemp(prefix="wb-rep-")
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        self._write(directory, "aaa-dead.json", self._dead_cn())
+        rep = self._pool(directory).representative(realm="cn")
+        self.assertIsNotNone(rep)
+        self.assertEqual(rep.uid, "aaa-dead")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

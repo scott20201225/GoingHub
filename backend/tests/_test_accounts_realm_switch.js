@@ -50,5 +50,28 @@ for(const realm of ['intl', 'cn', 'codearts', 'raccoon']){
               .test(nextAccountsSwitchBlock),
     '账号页 #nextAccountsRealmSwitch 缺少 ' + realm + ' 切换按钮');
 }
+assert.ok(!nextAccountsSwitchBlock.includes('data-realm="all"') &&
+          !nextAccountsSwitchBlock.includes("switchViewRealm('all')"),
+  '账号页 #nextAccountsRealmSwitch 不应包含「全部」按钮');
+
+const pageGatewayStart = html.indexOf('<div id="pageGateway"');
+const pageGatewayEnd = html.indexOf('</div><!-- /pageGateway -->', pageGatewayStart);
+assert.ok(pageGatewayStart > 0 && pageGatewayEnd > pageGatewayStart, '找不到 #pageGateway');
+const pageGatewayHtml = html.slice(pageGatewayStart, pageGatewayEnd);
+const nextGatewaySwitchAt = pageGatewayHtml.indexOf('id="nextGatewayRealmSwitch"');
+assert.ok(nextGatewaySwitchAt > 0, '模型目录页缺少 #nextGatewayRealmSwitch 分段开关');
+const nextGatewaySwitchBlock = pageGatewayHtml.slice(
+  nextGatewaySwitchAt, pageGatewayHtml.indexOf('</div>', nextGatewaySwitchAt));
+for(const realm of ['intl', 'cn', 'codearts', 'raccoon']){
+  assert.ok(new RegExp('data-realm="' + realm + '"[^>]*onclick="switchViewRealm\\(\'' + realm + '\'\\)"')
+              .test(nextGatewaySwitchBlock),
+    '模型目录页 #nextGatewayRealmSwitch 缺少 ' + realm + ' 切换按钮');
+}
+assert.ok(!nextGatewaySwitchBlock.includes('data-realm="all"') &&
+          !nextGatewaySwitchBlock.includes("switchViewRealm('all')"),
+  '模型目录页 #nextGatewayRealmSwitch 不应包含「全部」按钮');
+
+assert.ok(/const enabledRealms = \(window\.REALM_OPTIONS && window\.REALM_OPTIONS\.length\)[\s\S]{0,400}const enabled = enabledRealms\.includes\(r\);[\s\S]{0,200}btn\.hidden = !enabled;/.test(script),
+  'updateUI 应按 window.REALM_OPTIONS 控制账号与模型目录切换栏各平台按钮显隐');
 
 console.log('header view switch assertions passed');

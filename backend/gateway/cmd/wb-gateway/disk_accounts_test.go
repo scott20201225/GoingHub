@@ -153,6 +153,39 @@ func TestDiskAccountsIntlFlashAliasDefault(t *testing.T) {
 	}
 }
 
+func TestDiskAccountsUsesActiveAgentModels(t *testing.T) {
+	dir := t.TempDir()
+	catDir := t.TempDir()
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "")
+	t.Setenv("WB_PROXY_CATALOG_DIR", catDir)
+	exp := time.Now().Unix() + 300
+	payload, _ := json.Marshal(map[string]any{"sub": "intl-active", "exp": exp, "iss": "https://www.workbuddy.ai"})
+	token := "header." + base64.RawURLEncoding.EncodeToString(payload) + ".sig"
+	saveAuthority(t, filepath.Join(dir, "intl.json"), map[string]any{"accessToken": token, "product": "cli"})
+	saveAuthority(t, filepath.Join(catDir, "product-config-intl.json"), map[string]any{
+		"data": map[string]any{
+			"agents": []map[string]any{{
+				"name":   "cli",
+				"models": []string{"deepseek-v4.1-flash", "future-chat-v9", "auto", "kling-video-v3"},
+			}},
+			"models": []map[string]any{
+				{"id": "deepseek-v4.1-flash"},
+				{"id": "future-chat-v9"},
+				{"id": "deepseek-r1-0528"},
+				{"id": "auto"},
+				{"id": "kling-video-v3"},
+			},
+		},
+	})
+	p := &deepPolicy{}
+	if e := diskAccounts(dir, []byte("{}"), p); e != nil || len(p.Accounts) != 1 {
+		t.Fatalf("active catalog failed: %v", e)
+	}
+	if got, want := p.Accounts[0].Models, []string{"deepseek-v4.1-flash", "future-chat-v9"}; !slices.Equal(got, want) {
+		t.Fatalf("active agent models=%v, want %v", got, want)
+	}
+}
+
 func TestDiskAccountsDynamicCatalogAndNewModels(t *testing.T) {
 	dir := t.TempDir()
 	catDir := t.TempDir()

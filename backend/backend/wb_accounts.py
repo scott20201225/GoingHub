@@ -279,6 +279,25 @@ def fetch_account_profile(account, timeout=15):
 
 _OPENER_CACHE = {}
 _OPENER_LOCK = threading.Lock()
+_ACCOUNT_PATH_LOCKS = {}
+_ACCOUNT_PATH_LOCKS_GUARD = threading.Lock()
+
+
+def _account_path_lock(directory, uid):
+    """Shared per-(directory, uid) lock for Account.save/add/remove.
+
+    A retired Account instance may still be referenced by a background
+    credits/checkin thread after the same uid was re-logged in or deleted.
+    Serialising by file identity keeps an old write from clobbering the new
+    file or resurrecting the deleted one.
+    """
+    key = (os.path.abspath(str(directory or "")), str(uid or ""))
+    with _ACCOUNT_PATH_LOCKS_GUARD:
+        lock = _ACCOUNT_PATH_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _ACCOUNT_PATH_LOCKS[key] = lock
+        return lock
 
 
 def opener_for_proxy(proxy):
@@ -1511,6 +1530,7 @@ class Account(object):
         # minted token can be overwritten by a stale snapshot.
         self._refresh_lock = threading.Lock()
         self._save_lock = threading.Lock()
+        self._retired = False
         # Guards fetch_credits(). The background refresher and the sign-in /
         # daily-activity tasks all call it, and two overlapping fetches would
         # each spend an upstream billing call and then race to publish the
@@ -1818,6 +1838,20 @@ class Account(object):
         # Older files also set refreshRevoked for an ambiguous invalid_grant.
         return self.refresh_revoked and bool(_refresh_revocation_diagnostic(self.last_auth_error))
 
+    @property
+    def credential_usable(self):
+        """Credential is alive enough to answer a direct upstream call.
+
+        Representative selection (catalog refresh, health summaries, media
+        catalogue) must not pick a disabled or upstream-revoked account just
+        because it sorts first: the upstream then answers 401 and the whole
+        refresh fails even while healthy accounts sit unused behind it. This
+        mirrors the base gate of ready() but never triggers a network refresh.
+        """
+        return (self.enabled and bool(self.access_token)
+                and not getattr(self, "token_expired", False)
+                and not self.refresh_revocation_confirmed)
+
     def _load_refresh_state(self, data):
         self.refresh_revoked = bool(data.get("refreshRevoked")) and not self.is_api_key
         error = str(data.get("lastAuthError") or "")
@@ -1884,7 +1918,9 @@ class Account(object):
                     or os.path.islink(bound) or not bound.endswith(".json")):
                 raise ValueError("invalid managed account path")
             path = bound
-        with self._save_lock, (_managed_account_lock(directory, self.uid) if managed else nullcontext()):
+        with _account_path_lock(directory, self.uid), self._save_lock, (_managed_account_lock(directory, self.uid) if managed else nullcontext()):
+            if getattr(self, "_retired", False):
+                return self.path
             if managed and not replace_credentials:
                 self._sync_managed_credential(path)
             tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
@@ -3884,6 +3920,51 @@ class Account(object):
                 break
         return accounts
 
+    def _recover_billing_auth(self, err_str, retry_request):
+        """Recover a credential-shaped billing failure without parking healthy accounts.
+
+        Returns ``(True, response)`` when a refresh + retry succeeded, or
+        ``(False, result_dict)`` with a user-facing error dict. Transient
+        refresh/retry failures keep the account usable instead of setting
+        ``token_expired`` / ``need_relogin``.
+        """
+        if not self.refresh_token:
+            self.token_expired = True
+            self._set_last_error("登录已过期，请重新登录", detail=err_str)
+            return False, {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
+        try:
+            refreshed = bool(self.refresh())
+        except Exception as refresh_exc:
+            refresh_err = _format_http_error(refresh_exc)
+            if _auth_failure_text(refresh_err):
+                self.token_expired = True
+                self._set_last_error("登录已过期，请重新登录", detail=refresh_err)
+                return False, {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
+            self._set_last_error("刷新凭证失败", detail=refresh_err)
+            return False, {"ok": False, "error": refresh_err}
+        if refreshed:
+            try:
+                return True, retry_request()
+            except Exception as retry_exc:
+                retry_err = _format_http_error(retry_exc)
+                if _auth_failure_text(retry_err):
+                    self.token_expired = True
+                    self._set_last_error("登录已过期，请重新登录", detail=retry_err)
+                    return False, {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
+                self._set_last_error("刷新余额失败", detail=retry_err)
+                return False, {"ok": False, "error": retry_err}
+        if os.environ.get("WB_GO_PARENT") == "1" or self.is_api_key:
+            return False, {"ok": False, "error": err_str}
+        if self.refresh_revocation_confirmed:
+            msg = str(self.last_error or "登录已过期，请在账号管理页重新扫码登录")
+            return False, {"ok": False, "error": msg, "need_relogin": True}
+        if getattr(self, "token_expired", False):
+            return False, {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
+        # refresh() failed transiently (network / 5xx): report the refresh error
+        # without parking an otherwise usable account.
+        msg = str(self.last_error or err_str)
+        return False, {"ok": False, "error": msg}
+
     def _fetch_credits_cn_detailed(self):
         cfg = get_realm_config(self.realm)
         headers = self.headers(purpose="billing")
@@ -3896,24 +3977,18 @@ class Account(object):
             s_res = http_json(summary_url, data=b"{}", method="POST", headers=headers,
                               timeout=15, proxy=self.proxy)
         except Exception as exc:
-            err_str = str(exc)
-            if "401" in err_str or "Authorization" in err_str or "Unauthorized" in err_str:
-                if self.refresh_token and self.refresh():
-                    headers = self.headers(purpose="billing")
-                    headers["X-Client-Platform"] = "web"
-                    try:
-                        s_res = http_json(summary_url, data=b"{}", method="POST", headers=headers,
-                                          timeout=15, proxy=self.proxy)
-                    except Exception:
-                        self.token_expired = True
-                        self._set_last_error("登录已过期，请重新登录")
-                        return {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
-                else:
-                    self.token_expired = True
-                    self._set_last_error("登录已过期，请重新登录")
-                    return {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
-            else:
+            err_str = _format_http_error(exc)
+            if not _auth_failure_text(err_str):
                 raise
+            def _retry_summary():
+                h = self.headers(purpose="billing")
+                h["X-Client-Platform"] = "web"
+                return http_json(summary_url, data=b"{}", method="POST", headers=h,
+                                 timeout=15, proxy=self.proxy)
+            ok, recovered = self._recover_billing_auth(err_str, _retry_summary)
+            if not ok:
+                return recovered
+            s_res = recovered
         if s_res.get("code") != 0:
             return {"ok": False, "error": s_res.get("msg") or f"code {s_res.get('code')}"}
         s_data = s_res.get("data") or {}
@@ -4055,22 +4130,18 @@ class Account(object):
             res = http_json(url, data=json.dumps(body).encode(), method="POST", headers=headers,
                             timeout=30, proxy=self.proxy)
         except Exception as exc:
-            err_str = str(exc)
-            if "401" in err_str or "Authorization" in err_str or "Unauthorized" in err_str:
-                if self.refresh_token and self.refresh():
-                    try:
-                        headers = self.headers(purpose="billing")
-                        res = http_json(url, data=json.dumps(body).encode(), method="POST", headers=headers,
-                                        timeout=30, proxy=self.proxy)
-                    except Exception:
-                        self.token_expired = True
-                        self._set_last_error("登录已过期，请重新登录")
-                        return {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
-                else:
-                    self.token_expired = True
-                    self._set_last_error("登录已过期，请重新登录")
-                    return {"ok": False, "error": "登录已过期，请在账号管理页重新扫码登录", "need_relogin": True}
-            return {"ok": False, "error": err_str}
+            err_str = _format_http_error(exc)
+            if _auth_failure_text(err_str):
+                def _retry_fallback():
+                    h = self.headers(purpose="billing")
+                    return http_json(url, data=json.dumps(body).encode(), method="POST", headers=h,
+                                     timeout=30, proxy=self.proxy)
+                ok, recovered = self._recover_billing_auth(err_str, _retry_fallback)
+                if not ok:
+                    return recovered
+                res = recovered
+            else:
+                return {"ok": False, "error": err_str}
         data = res.get("data", {}).get("Response", {}).get("Data", {})
         accounts = data.get("Accounts") or []
         packages = []
@@ -5333,14 +5404,31 @@ class AccountPool(object):
                 with account._throttle_lock:
                     account.last_error = ""
                     account.last_error_detail = ""
-                self.accounts[self.accounts.index(existing)] = account
+                idx = self.accounts.index(existing)
             else:
-                self.accounts.append(account)
-            if os.environ.get("WB_GO_PARENT") == "1":
-                # An explicit login/import intentionally replaces the old tokens.
-                account.save(self.dir, replace_credentials=True)
-            else:
-                account.save(self.dir)
+                idx = -1
+            with _account_path_lock(self.dir, account.uid):
+                if existing is not None:
+                    self.accounts[idx] = account
+                else:
+                    self.accounts.append(account)
+                try:
+                    if os.environ.get("WB_GO_PARENT") == "1":
+                        # An explicit login/import intentionally replaces the old tokens.
+                        account.save(self.dir, replace_credentials=True)
+                    else:
+                        account.save(self.dir)
+                except Exception:
+                    if existing is not None:
+                        self.accounts[idx] = existing
+                    else:
+                        try:
+                            self.accounts.remove(account)
+                        except ValueError:
+                            pass
+                    raise
+                if existing is not None and existing is not account:
+                    existing._retired = True
             self.apply_proxy_slots()
             self.apply_reserve_credits()
             self.apply_expiring_window()
@@ -5350,8 +5438,10 @@ class AccountPool(object):
         with self._lock:
             account = self.get(uid)
             if account is None: return False
-            account.delete()
-            self.accounts.remove(account)
+            with _account_path_lock(self.dir, uid):
+                account._retired = True
+                account.delete()
+                self.accounts.remove(account)
             return True
 
     def preview_import_rows(self, rows, realm=None, overwrite=False):
@@ -6282,6 +6372,14 @@ class AccountPool(object):
             if scope is not None:
                 candidates = [a for a in candidates
                               if wb_pool_scope.in_scope(a, scope)]
+            # A disabled or upstream-revoked account must not be selected just
+            # because it sorts first: the upstream then answers 401 and the
+            # whole catalog refresh fails, even while healthy accounts wait
+            # behind it. Prefer an account whose credential is actually alive;
+            # only if none is, fall back to the previous behaviour.
+            for account in candidates:
+                if account.credential_usable:
+                    return account
             for account in candidates:
                 if account.access_token: return account
             return candidates[0] if candidates else None

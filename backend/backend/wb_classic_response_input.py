@@ -554,6 +554,7 @@ def follow_up_with_tool_results(internal_calls, holder, model, session_key, t_st
         nm = tc["function"]["name"]
         result = app._execute_web_tool(nm, tc["function"]["arguments"], {
             "allowed_accounts": allowed_accounts,
+            "protocol": "responses",
         })
         found = wb_webtools.sources_from_result(result)
         if found:

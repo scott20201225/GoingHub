@@ -207,6 +207,56 @@ func TestAllCoolingFastFail(t *testing.T) {
 	}
 }
 
+func TestFairSkipsHourlyBlockedWaiter(t *testing.T) {
+	cfg, in := fixture()
+	cfg.Accounts[0].Models = []string{"demo/one"}
+	cfg.Accounts[0].HourlyLimit = 1
+	cfg.Accounts[1].Models = []string{"demo/two"}
+	cfg.Keys = []Key{
+		{ID: "k1", Secret: "one", Enabled: true, Accounts: []string{"a"}},
+		{ID: "k2", Secret: "two", Enabled: true, Accounts: []string{"b"}},
+	}
+	cfg.WaitMS = 5000
+	cfg.AccountLimit = 0
+	p := New()
+	now := time.Unix(1800000000, 0)
+	p.now = func() time.Time { return now }
+	// Account "a" is at its hourly cap with 10ms left, so its waiter stays
+	// queued instead of fast-failing with HourlyLimitError.
+	p.hourly["a"] = []time.Time{now.Add(-hourlyWindow + 10*time.Millisecond)}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := in
+	first.Secret, first.Model = "one", "demo/one"
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		l, _, _ := p.Acquire(ctx, cfg, first, nil)
+		if l != nil {
+			l.Release(200)
+		}
+	}()
+	waitCounts(t, p, 1, 0)
+
+	second := in
+	second.Secret, second.Model = "two", "demo/two"
+	fast := cfg
+	fast.WaitMS = 50
+	start := time.Now()
+	l := acquire(t, p, fast, second, nil, 200)
+	if l.Account.UID != "b" {
+		t.Fatalf("got account %s, want b", l.Account.UID)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("healthy request was blocked by hourly-capped waiter: %v", elapsed)
+	}
+	l.Release(200)
+	cancel()
+	<-done
+	waitCounts(t, p, 0, 0)
+}
+
 func TestCooldownAccountAppliesAcrossModels(t *testing.T) {
 	cfg, in := fixture()
 	cfg.WaitMS = 10

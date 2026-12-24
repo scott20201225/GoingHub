@@ -74,6 +74,9 @@ func (p *Pool) turn(self *waiter, now time.Time) bool {
 						continue
 					}
 				}
+				if ok, _ := p.hourlyAvailable(a.UID, a.HourlyLimit, now); !ok {
+					continue
+				}
 				if !p.holdUntil(a.UID, w.model).After(now) {
 					return false
 				}

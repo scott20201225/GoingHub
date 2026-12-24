@@ -60,20 +60,22 @@ function text(id){ const n = el(id); return n ? String(n.textContent) : ''; }
 /* innerHTML 设置在假 DOM 上不反映到 textContent，走 innerHTML 读。 */
 function inner(id){ const n = el(id); return n ? String(n.innerHTML) : ''; }
 
+assert.ok(html.includes('可用积分'), '卡片应有「可用积分」标签');
+assert.ok(html.includes('>账号<'), '卡片底栏应有「账号」标签');
 assert.strictEqual(text('tabIntlCredits'), '180', '国际版总剩余应为全部账号之和');
-assert.ok(inner('tabIntlAvailCred').includes('100'), '国际版可用应排除停用与触发护栏的账号: ' + inner('tabIntlAvailCred'));
-assert.ok(inner('tabIntlAvailCred').includes('可用'), '可用挂点应带「可用」标签');
+assert.strictEqual(text('tabIntlAvailCred'), '100', '国际版可用应排除停用与触发护栏的账号: ' + text('tabIntlAvailCred'));
 assert.ok(inner('tabIntlAccts').includes('>2</b>/5'), '账号计数应与可用同口径（2/5）: ' + inner('tabIntlAccts'));
-assert.ok(inner('tabIntlAccts').includes('账号'), '账号计数应以「账号」结尾');
+assert.strictEqual(text('sharePctIntl'), '56%', '进度百分比应为 100/180 ≈ 56%');
+assert.strictEqual(text('tabIntlKeyBadge'), '0 个', '底栏 Key 数应显示 N 个');
 
 assert.strictEqual(text('tabCnCredits'), '230', '国内版总剩余应为全部账号之和');
-assert.ok(inner('tabCnAvailCred').includes('200'), '国内版可用应排除停用账号: ' + inner('tabCnAvailCred'));
+assert.strictEqual(text('tabCnAvailCred'), '200', '国内版可用应排除停用账号: ' + text('tabCnAvailCred'));
 assert.ok(inner('tabCnAccts').includes('>1</b>/2'), '国内版账号计数应为 1/2');
 
 /* 全都没有积分数据时显示「—」，可用也不显示成 0 */
 window.ACCOUNTS = [{uid: 'x1', realm: 'intl', enabled: true, credits: null}];
 api.updateUI();
 assert.strictEqual(text('tabIntlCredits'), '—', '没有积分数据时总剩余显示 —');
-assert.ok(inner('tabIntlAvailCred').includes('—'), '没有积分数据时可用显示 —');
+assert.strictEqual(text('tabIntlAvailCred'), '—', '没有积分数据时可用显示 —');
 
 console.log('_test_credits_dimensions.js: all assertions passed');

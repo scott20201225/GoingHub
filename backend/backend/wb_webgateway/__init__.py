@@ -89,6 +89,21 @@ def _failure_text(kind, result):
             "Do not retry the same call right away." % (kind, detail or "no provider available"))
 
 
+def _context_domains(value):
+    if isinstance(value, str):
+        parts = value.split(",")
+    elif isinstance(value, (list, tuple, set)):
+        parts = value
+    else:
+        return []
+    out = []
+    for item in parts:
+        text = str(item or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
 def execute_tool(name, arguments, ctx=None):
     """给协议层（Responses 循环）用的字符串出口。
 
@@ -101,7 +116,19 @@ def execute_tool(name, arguments, ctx=None):
         return None
     cfg = _config(registry)
     protocols = cfg.get("inject_protocols") or []
-    take_over = bool(cfg.get("enabled")) and "responses" in protocols
+    ctx = ctx if isinstance(ctx, dict) else {}
+    configured = {str(p).strip().lower() for p in protocols if str(p or "").strip()}
+    protocol = ctx.get("protocol")
+    if protocol:
+        names = ([str(p).strip().lower() for p in protocol]
+                 if isinstance(protocol, (list, tuple, set))
+                 else [str(protocol).strip().lower()])
+        protocol_ok = any(name in configured for name in names if name)
+    else:
+        # Backward-compatible default for callers that predate protocol ctx:
+        # the Responses/Anthropic tool loops are wired to the gateway.
+        protocol_ok = bool(configured & {"responses", "anthropic"})
+    take_over = bool(cfg.get("enabled")) and protocol_ok
     if not take_over:
         try:
             import wb_settings
@@ -124,24 +151,38 @@ def execute_tool(name, arguments, ctx=None):
         args = {}
 
     name = str(name or "").strip()
-    ctx = ctx or {}
+    import wb_webtools
 
     if name in ("web_search", "WebSearch"):
-        query = str(args.get("query") or args.get("queries") or args.get("q") or "").strip()
+        query = wb_webtools.query_args(args)
         if len(query) < 2:
             return "Error: web_search needs a query of at least 2 characters."
+        allowed = args.get("allowed_domains")
+        blocked = args.get("blocked_domains")
+        ctx_allowed = ctx.get("allowed_domains")
+        ctx_blocked = ctx.get("blocked_domains")
+        if ctx_allowed:
+            allowed = _context_domains(ctx_allowed)
+        if ctx_blocked:
+            merged = []
+            for domain in _context_domains(ctx_blocked) + _context_domains(blocked):
+                text = str(domain or "").strip()
+                if text and text not in merged:
+                    merged.append(text)
+            blocked = merged or None
         result = registry.search({
             "query": query,
             "max_results": args.get("numResults") or args.get("max_results") or 5,
-            "allowed_domains": args.get("allowed_domains"),
-            "blocked_domains": args.get("blocked_domains"),
+            "allowed_domains": allowed,
+            "blocked_domains": blocked,
+            "time_range": args.get("time_range") or ctx.get("time_range"),
         }, cfg, ctx)
         if not result.get("providers"):
             return _failure_text("search", result)
         return models.format_text("wb-search", result)
 
     if name in ("web_fetch", "WebFetch"):
-        url = str(args.get("url") or "").strip()
+        url = wb_webtools.url_arg(args)
         if not url:
             return "Error: web_fetch needs a url."
         result = registry.fetch({

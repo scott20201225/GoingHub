@@ -62,6 +62,8 @@ class _DummyAccount:
         self.product = "cli"
         self.fails = 0
         self.successes = 0
+        self.model_cap_marks = {}
+        self.last_error_args = None
 
     def chat_base_url(self):
         return "https://www.workbuddy.ai"
@@ -77,6 +79,10 @@ class _DummyAccount:
 
     def note_error(self, *a, **k):
         self.fails += 1
+        self.last_error_args = (a, k)
+
+    def note_model_cap(self, model, reset_at):
+        return True
 
     def note_balance_cooled(self, *a, **k):
         self.fails += 1
@@ -148,14 +154,32 @@ def _http_err(code, body_str):
     )
 
 
-# 4a: 429/6004 不应调用 activate_intl_trial
+# 4a: 429/6004 不应调用 activate_intl_trial，且带 resetAt 时记模型级撞线而非 60s 账号冷却
 acc_6004 = _DummyAccount(uid="u-6004", realm="intl")
+cap_reset_ts = 1798066970
+cap_body = json.dumps({
+    "code": 6004,
+    "msg": "usage exceeds frequency limit, your usage will reset at 2026-12-24 07:02:50 UTC+8",
+    "resetAt": cap_reset_ts,
+})
 with mock.patch.object(wb_classic_probe.wb_go_outbound, "urlopen",
-                       side_effect=_http_err(429, OTHER_429)), \
-     mock.patch.object(wb_accounts, "activate_intl_trial") as m_act:
+                       side_effect=_http_err(429, cap_body)), \
+     mock.patch.object(wb_accounts, "activate_intl_trial") as m_act, \
+     mock.patch.object(wb_proxy, "schedule_window_probe") as m_probe, \
+     mock.patch.object(wb_proxy, "note_limit_event") as m_lim, \
+     mock.patch.object(wb_proxy, "_save_account_caps"):
     row_6004 = wb_classic_probe.probe_account(acc_6004, model="deepseek-v4.1-flash")
 check("429/6004 不触发激活", m_act.call_count, 0)
 check("429/6004 仍返回失败", row_6004["ok"], False)
+check("429/6004 标记 modelCapped", row_6004.get("modelCapped"), True)
+check("429/6004 返回上游 resetAt", row_6004.get("resetAt"), cap_reset_ts)
+check("429/6004 写入模型级冷却而非整号 60s 冷却",
+      acc_6004.last_error_args[1].get("model"), "deepseek-v4.1-flash")
+check("429/6004 透传 until=resetAt",
+      acc_6004.last_error_args[1].get("until"), cap_reset_ts)
+check("429/6004 记录 model_cap_marks",
+      "deepseek-v4.1-flash" in acc_6004.model_cap_marks, True)
+check("429/6004 调度窗口探针与限额事件", (m_probe.call_count, m_lim.call_count), (1, 1))
 
 # 4b: 429/14017 触发一次激活并自动重测成功
 acc_14017 = _DummyAccount(uid="u-14017-probe", realm="intl")

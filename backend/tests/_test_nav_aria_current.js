@@ -35,7 +35,7 @@ function check(label, ok, detail) {
 const NAV_IDS = [
   'btnNavGateway', 'btnNavAccounts', 'btnNavApi', 'btnNavTasks',
   'btnNavMedia', 'btnNavAnalytics', 'btnNavLogs', 'btnNavSettings',
-  'btnNavAgents', 'btnNavModels', 'btnNavRequests',
+  'btnNavModels', 'btnNavRequests',
 ];
 NAV_IDS.forEach(function(id){
   check('dashboard.html 里存在 #' + id,

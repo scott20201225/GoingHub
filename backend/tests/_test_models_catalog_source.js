@@ -120,7 +120,8 @@ function rowsById(html){
       const label = (cell[1].match(/data-label="([^"]*)"/) || [])[1];
       if(label) cells[label] = cell[2];
     }
-    const id = text(cells['模型 ID']);
+    const idMatch = /<b>([^<]+)<\/b>/.exec(cells['模型 ID'] || '');
+    const id = idMatch ? idMatch[1].trim() : text(cells['模型 ID']);
     if(id) rows[id] = cells;
   }
   return rows;
@@ -135,7 +136,10 @@ let rows = rowsById(render([{
 }]));
 let r = rows['hy3'];
 check('the reader finds the row by its bare id', !!r, JSON.stringify(Object.keys(rows)));
-check('the id cell stays the bare id', text(r['模型 ID']) === 'hy3', r['模型 ID']);
+check('the id cell keeps the bare id in <b> and renders note subtext below',
+      /<b>hy3<\/b>/.test(r['模型 ID'])
+      && r['模型 ID'].includes('<div class="model-id-note">')
+      && r['模型 ID'].includes('推理旗舰'), r['模型 ID']);
 check('name column shows the display name', r['名称'].includes('混元 3'), r['名称']);
 check('default model carries the star', r['名称'].includes('★'), r['名称']);
 check('description rides the name tooltip',
@@ -143,10 +147,10 @@ check('description rides the name tooltip',
 check('sampling column shows temperature and top_p',
       r['默认采样参数'].includes('温度 0.9') && r['默认采样参数'].includes('top_p 1'),
       r['默认采样参数']);
-check('thinking column shows the default level',
-      r['思考档位'].includes('默认 high'), r['思考档位']);
-check('thinking column says thinking cannot be disabled',
-      r['思考档位'].includes('不可关闭思考'), r['思考档位']);
+check('thinking control column shows the default level',
+      r['思考控制'].includes('title="默认 high"') && r['思考控制'].includes('>high<'), r['思考控制']);
+check('model ID tags show always-on thinking',
+      r['模型 ID'].includes('思考常开') && r['模型 ID'].includes('不可关闭思考'), r['模型 ID']);
 check('thinking levels are still listed as badges',
       r['思考档位'].includes('low') && r['思考档位'].includes('high'),
       r['思考档位']);
@@ -163,7 +167,7 @@ check('temperature renders raw', r['默认采样参数'].includes('温度 1'), r
 check('no top_p listed when absent',
       !r['默认采样参数'].includes('top_p'), r['默认采样参数']);
 check('thinking can be disabled when upstream says so',
-      r['思考档位'].includes('可关闭思考'), r['思考档位']);
+      r['思考档位'].includes('off (可关)') && r['思考档位'].includes('可关闭思考'), r['思考档位']);
 
 // 7. 全缺模型：两个新列都是破折号，不凭空造值。
 rows = rowsById(render([{ id: 'm3' }]));
@@ -211,16 +215,16 @@ async function testModelReasoningControls(){
   window.MODEL_REASONING_EFFORTS = {};
   const controls = rowsById(render(models));
   check('adjustable model can follow client or disable reasoning',
-        /<select/.test(controls.Adjustable['思考档位'])
-        && controls.Adjustable['思考档位'].includes('value="none"')
-        && controls.Adjustable['思考档位'].includes('跟随客户端'));
+        /<select/.test(controls.Adjustable['思考控制'])
+        && controls.Adjustable['思考控制'].includes('value="none"')
+        && controls.Adjustable['思考控制'].includes('跟随客户端'));
   check('always-thinking model has a picker without none',
-        /<select/.test(controls.always['思考档位'])
-        && !controls.always['思考档位'].includes('value="none"'));
+        /<select/.test(controls.always['思考控制'])
+        && !controls.always['思考控制'].includes('value="none"'));
   check('fixed and single efforts stay read-only',
-        !/<select/.test(controls.fixed['思考档位'] + controls.single['思考档位']));
+        !/<select/.test(controls.fixed['思考控制'] + controls.single['思考控制']));
   check('follow client has no override switch',
-        !controls.Adjustable['思考档位'].includes('强制覆盖'));
+        !controls.Adjustable['思考控制'].includes('强制覆盖'));
 
   const posts = [];
   global.fetch = window.fetch = async (url, options) => {
@@ -237,7 +241,7 @@ async function testModelReasoningControls(){
   select.closest = checkbox.closest = () => row;
   await api.saveModelReasoningControl(select);
   check('saving an effort refreshes the override switch',
-        rowsById(tbody.innerHTML).Adjustable['思考档位'].includes('强制覆盖'));
+        rowsById(tbody.innerHTML).Adjustable['思考控制'].includes('强制覆盖'));
   checkbox.checked = true;
   await api.saveModelReasoningControl(checkbox);
   select.value = '';

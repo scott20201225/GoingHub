@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"slices"
+	"sort"
 	"strings"
 )
 
@@ -122,45 +123,195 @@ func isDiskChatModel(id string, tags []string, hasMediaSpec bool) bool {
 	return true
 }
 
-// diskRealmChatModels returns the realm's bundled chat catalog merged with any
-// new chat models advertised by the cached upstream product-config JSON.
-func diskRealmChatModels(dir, realm string) []string {
-	out := slices.Clone(diskChatModels[realm])
-	seen := make(map[string]bool, len(out))
-	for _, id := range out {
-		seen[strings.ToLower(id)] = true
+type diskCatalogItem struct {
+	ID              string   `json:"id"`
+	Tags            []string `json:"tags"`
+	VideoGeneration any      `json:"videoGeneration"`
+	ImageGeneration any      `json:"imageGeneration"`
+}
+
+type diskProductCatalog struct {
+	Agents any               `json:"agents"`
+	Models []diskCatalogItem `json:"models"`
+	Data   struct {
+		Agents any               `json:"agents"`
+		Models []diskCatalogItem `json:"models"`
+	} `json:"data"`
+}
+
+func diskCatalogModelLists(agents any) (cli, other [][]string) {
+	add := func(name string, entry any) {
+		obj := chatMap(entry)
+		if obj == nil {
+			return
+		}
+		rows := chatList(obj["models"])
+		if len(rows) == 0 {
+			return
+		}
+		if _, ok := rows[0].(string); !ok {
+			return
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if text, ok := row.(string); ok {
+				if text = strings.TrimSpace(text); text != "" {
+					ids = append(ids, text)
+				}
+			}
+		}
+		if len(ids) == 0 {
+			return
+		}
+		if strings.EqualFold(strings.TrimSpace(name), "cli") {
+			cli = append(cli, ids)
+		} else {
+			other = append(other, ids)
+		}
 	}
+	switch value := agents.(type) {
+	case []any:
+		for _, entry := range value {
+			obj := chatMap(entry)
+			if obj == nil {
+				continue
+			}
+			add(chatString(obj["name"]), obj)
+		}
+	case map[string]any:
+		names := make([]string, 0, len(value))
+		for name := range value {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			add(name, value[name])
+		}
+	}
+	return cli, other
+}
+
+// diskActiveAgentModels mirrors wb_classic_catalog.parse_remote_catalog: the
+// picker's live membership is the longest agents[].models list, preferring an
+// agent named "cli". The models[] array is metadata only and may keep legacy
+// entries that are no longer advertised upstream.
+func diskActiveAgentModels(roots ...any) []string {
+	var cli, other [][]string
+	for _, root := range roots {
+		c, o := diskCatalogModelLists(root)
+		cli = append(cli, c...)
+		other = append(other, o...)
+	}
+	pool := cli
+	if len(pool) == 0 {
+		pool = other
+	}
+	var best []string
+	for _, ids := range pool {
+		if len(ids) > len(best) {
+			best = ids
+		}
+	}
+	return best
+}
+
+// diskRealmChatModels returns the realm's chat catalog. When the cached
+// upstream product-config carries an agents[].models list, that list is the
+// live source of truth and legacy static-only IDs are not re-added. The
+// bundled snapshot is only the fallback when no live membership is available.
+func diskRealmChatModels(dir, realm string) []string {
+	static := slices.Clone(diskChatModels[realm])
 	raw, err := diskMediaFile(diskMediaDir(dir, "WB_PROXY_CATALOG_DIR", "catalog"), "product-config-"+realm+".json")
 	if err != nil || len(raw) == 0 {
-		return out
+		return static
 	}
-	type catalogItem struct {
-		ID              string   `json:"id"`
-		Tags            []string `json:"tags"`
-		VideoGeneration any      `json:"videoGeneration"`
-		ImageGeneration any      `json:"imageGeneration"`
-	}
-	var doc struct {
-		Data   struct{ Models []catalogItem } `json:"data"`
-		Models []catalogItem                  `json:"models"`
-	}
+	var doc diskProductCatalog
 	if json.Unmarshal(raw, &doc) != nil {
-		return out
+		return static
 	}
 	models := doc.Data.Models
 	if models == nil {
 		models = doc.Models
 	}
-	for _, m := range models {
-		id := strings.TrimSpace(m.ID)
-		hasMedia := m.VideoGeneration != nil || m.ImageGeneration != nil
-		if !isDiskChatModel(id, m.Tags, hasMedia) {
+	meta := make(map[string]diskCatalogItem, len(models))
+	for _, item := range models {
+		if id := strings.ToLower(strings.TrimSpace(item.ID)); id != "" {
+			if _, exists := meta[id]; !exists {
+				meta[id] = item
+			}
+		}
+	}
+	if active := diskActiveAgentModels(doc.Agents, doc.Data.Agents); len(active) > 0 {
+		out := make([]string, 0, len(active))
+		seen := make(map[string]bool, len(active))
+		for _, id := range active {
+			id = strings.TrimSpace(id)
+			key := strings.ToLower(id)
+			if id == "" || seen[key] {
+				continue
+			}
+			item, ok := meta[key]
+			tags := []string(nil)
+			hasMedia := false
+			if ok {
+				tags = item.Tags
+				hasMedia = item.VideoGeneration != nil || item.ImageGeneration != nil
+			}
+			if !isDiskChatModel(id, tags, hasMedia) {
+				continue
+			}
+			seen[key] = true
+			out = append(out, id)
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	// Legacy cache without agents membership keeps the old merge behavior.
+	out := static
+	seen := make(map[string]bool, len(out))
+	for _, id := range out {
+		seen[strings.ToLower(id)] = true
+	}
+	for _, item := range models {
+		id := strings.TrimSpace(item.ID)
+		hasMedia := item.VideoGeneration != nil || item.ImageGeneration != nil
+		if !isDiskChatModel(id, item.Tags, hasMedia) {
 			continue
 		}
 		key := strings.ToLower(id)
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func diskAgentModels(m diskFields) []string {
+	raw, ok := m["agent_models"]
+	if !ok || len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var rows []any
+	if json.Unmarshal(raw, &rows) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(rows))
+	seen := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		text, ok := row.(string)
+		if !ok {
+			continue
+		}
+		text = strings.TrimSpace(text)
+		if text == "" || seen[text] {
+			continue
+		}
+		seen[text] = true
+		out = append(out, text)
+		if len(out) >= 200 {
+			break
 		}
 	}
 	return out

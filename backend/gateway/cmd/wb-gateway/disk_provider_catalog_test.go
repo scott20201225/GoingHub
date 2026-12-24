@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,5 +94,63 @@ func TestDiskProviderCatalogFallbackAndRevision(t *testing.T) {
 	}
 	if !slices.Contains(rows["rc"].Models, "sn-?*") || slices.Contains(rows["rc"].Models, "sn-x") {
 		t.Fatalf("unsupported Raccoon catalog did not fall back: %#v", rows["rc"].Models)
+	}
+}
+
+func TestCodeArtsSelectedCatalogIncludesGLMFlash(t *testing.T) {
+	dir, cfg := diskProviderFixture(t)
+	cfg["default_realm"] = "codearts"
+	cfg["agent_models"] = []string{"deepseek-v4.1-flash-1017", "kimi-k3.1-pro", "glm-5.3", "glm-5.3-flash"}
+	cfg["api_keys"] = []any{map[string]any{
+		"id": "ca-key", "key": "ca-secret", "realm": "codearts", "enabled": true,
+	}}
+	saveAuthority(t, filepath.Join(dir, "codearts", "provider-catalog.json"), map[string]any{
+		"version": 1, "updated_at": 1,
+		"accounts": map[string]any{
+			"ca": map[string]any{
+				"fetched_at": 1,
+				"models": []any{
+					"deepseek-v4.1-flash-1017", "kimi-k3.1-pro", "glm-5.3", "glm-5.3-flash",
+				},
+			},
+		},
+		"metadata": map[string]any{
+			"glm-5.3-flash": map[string]any{
+				"name": "glm-5.3-flash", "supportsToolCall": true,
+				"supportsReasoning": true, "onlyReasoning": true,
+				"reasoning": map[string]any{
+					"supportedEfforts": []string{"low", "high", "max"}, "canDisableThinking": false,
+				},
+			},
+		},
+	})
+	p, _ := diskProviderPolicy(t, dir, cfg)
+	d := &deepEngine{}
+	d.policy.Store(p)
+	r := httptest.NewRequest("GET", "/v1/models", nil)
+	r.Header.Set("Authorization", "Bearer ca-secret")
+	w := httptest.NewRecorder()
+	d.catalog(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("catalog status=%d body=%s", w.Code, w.Body.String())
+	}
+	var payload struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil || len(payload.Data) != 4 {
+		t.Fatalf("catalog entries=%d err=%v body=%s", len(payload.Data), err, w.Body.String())
+	}
+	found := false
+	for _, item := range payload.Data {
+		if item["id"] != "glm-5.3-flash" {
+			continue
+		}
+		found = true
+		if item["reasoning_can_disable"] != false || item["always_reasoning"] != true {
+			t.Fatalf("glm-5.3-flash reasoning metadata mismatch: %#v", item)
+		}
+	}
+	if !found {
+		t.Fatalf("glm-5.3-flash missing from catalog: %s", w.Body.String())
 	}
 }

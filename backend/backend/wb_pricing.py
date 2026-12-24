@@ -1719,6 +1719,7 @@ def markup_path():
 
 
 _markup_cache = {"key": None, "data": {}}
+_EMPTY_MARKUP = {}
 
 
 def _read_markup():
@@ -1744,7 +1745,7 @@ def load_markup(*, fresh=False):
     """The per-model calibration table; callers treat it as read-only."""
     key = _file_key(markup_path(), fresh=fresh)
     if key is None:
-        return {}
+        return _EMPTY_MARKUP
     with _policy_lock:
         if _markup_cache["key"] == key:
             return _markup_cache["data"]

@@ -119,6 +119,7 @@ class MediaTaskStore(object):
         self._logger = logger
         self._clock = clock or time.time
         self._lock = threading.RLock()
+        self._account_reserve_lock = threading.Lock()
         self._queue = queue.Queue()
         self._tasks = {}
         self._credit_releases = {}  # Runtime-only callbacks, never persisted.
@@ -275,17 +276,26 @@ class MediaTaskStore(object):
         """注入"怎么提交"（选账号 + 调上游）。`None` 表示本进程不代提。"""
         self._submitter = submitter
 
+    def reserve_submitting_account(self, task_id, uid):
+        """Record the account selected for an in-flight submission so
+        concurrent submitters treat it as busy before the upstream returns."""
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is not None and task.get("status") == "submitting":
+                task["account"] = uid
+
     def active_count(self):
-        """**已经提交到上游、还没结束**的任务数（= 真正占着并发的那些）。"""
+        """已经在跑（或正在提交占位）的任务数 = 占用并发闸的槽位。"""
         with self._lock:
             return sum(1 for task in self._tasks.values()
-                       if task["status"] in ("queued", "running"))
+                       if task["status"] in ("queued", "running", "submitting"))
 
     def busy_accounts(self):
-        """正在跑任务的账号 uid 集合。调度器用它把并行任务摊到不同账号上。"""
+        """正在跑或正在提交任务的账号 uid 集合。"""
         with self._lock:
             return {task.get("account") for task in self._tasks.values()
-                    if task["status"] in ("queued", "running") and task.get("account")}
+                    if task["status"] in ("queued", "running", "submitting")
+                    and task.get("account")}
 
     def waiting_count(self):
         with self._lock:
@@ -302,6 +312,31 @@ class MediaTaskStore(object):
                 return waiters.index(task_id) + 1
             except ValueError:
                 return 0
+
+    @staticmethod
+    def _is_transient_submit_error(exc):
+        code = str(getattr(exc, "code", "") or "").upper()
+        msg = str(getattr(exc, "message", None) or exc or "").lower()
+        if code in ("RATE_LIMIT", "NO_ACCOUNT", "NO_USABLE_ACCOUNT", "BUSY"):
+            return True
+        for needle in ("没有可用", "账号正忙", "no available account",
+                       "no usable account", "no account", "rate limit",
+                       "too many requests", "限流", "429"):
+            if needle in msg:
+                return True
+        return False
+
+    def _requeue_submitting(self, task_id, payload, note=""):
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None or task.get("status") != "submitting":
+                return
+            task["status"] = "waiting"
+            task["error"] = ""
+            self._waiting_bodies[task_id] = payload
+            self._persist_locked()
+        if note:
+            self._log("media task %s: 暂缓提交并放回队列（%s）" % (task_id, note[:160]))
 
     def _pump(self):
         """把排队中的任务尽量提交出去：并发未满 + 有等待者 + 有提交器。
@@ -331,14 +366,33 @@ class MediaTaskStore(object):
                 continue
             task_for_submit = dict(snapshot)
             task_for_submit.update(payload)
+            current = self.get(candidate)
+            if current is None or current.get("status") != "submitting":
+                continue
             try:
                 outcome = submitter(task_for_submit) or {}
             except wb_media.MediaError as exc:
-                # 未扣费：可以放心让客户端立刻重试。
-                self._finish(candidate, "rejected", error=exc.message)
+                code = str(getattr(exc, "code", "") or "").upper()
+                message = str(getattr(exc, "message", None) or exc or "")
+                if code in ("REJECTED", "INVALID_ARGS"):
+                    # 上游在受理前明确拒绝：任务没建、积分没花，可立即重试。
+                    self._finish(candidate, "rejected", error=message)
+                    continue
+                if self._is_transient_submit_error(exc):
+                    # 账号暂时不可用 / 限流：放回等待队列，不丢任务。
+                    self._requeue_submitting(candidate, payload, message)
+                    return
+                # 其它错误（超时/5xx/网络/AUTH 等）可能已到上游并扣费：
+                # 不能宣称“未扣费、可立即重试”，否则会造成重复扣费。
+                self._finish(
+                    candidate, "failed",
+                    error="提交结果不确定（上游可能已受理并扣费），请先确认再重试：%s"
+                          % message)
                 continue
             except Exception as exc:                      # noqa: BLE001
-                self._finish(candidate, "rejected", error="提交失败：%s" % (exc,))
+                self._finish(
+                    candidate, "failed",
+                    error="提交异常（上游可能已受理并扣费）：%s" % (exc,))
                 continue
             if outcome.get("release_credit"):
                 with self._lock:
@@ -374,7 +428,7 @@ class MediaTaskStore(object):
     def pending_count(self):
         with self._lock:
             return sum(1 for task in self._tasks.values()
-                       if task["status"] in ("queued", "running"))
+                       if task["status"] in ("queued", "running", "submitting"))
 
     def stats(self):
         with self._lock:
@@ -558,8 +612,14 @@ class MediaTaskStore(object):
         paths = []
         try:
             for index, url in enumerate(outcome.get("videos") or []):
-                paths.append(self.client.download_video(
-                    account, url, self.out_dir, index=index))
+                try:
+                    paths.append(self.client.download_video(
+                        account, url, self.out_dir, index=index, task_id=task_id))
+                except TypeError as exc:
+                    if "task_id" not in str(exc):
+                        raise
+                    paths.append(self.client.download_video(
+                        account, url, self.out_dir, index=index))
         except wb_media.MediaError as exc:
             # 产物已经生成了却下载不下来：把已知的 URL 留在任务行里，别让线索丢失。
             self._finish(task_id, "failed", error="下载产物失败：%s" % exc.message,

@@ -158,3 +158,87 @@ func TestTrimReportsWhenFloorDoesNotFit(t *testing.T) {
 		t.Fatalf("floor case should not trim: trimmed=%v dropped=%d", trimmed, dropped)
 	}
 }
+
+func TestTrimChatBodyRepairsOrphanToolPairs(t *testing.T) {
+	// Chat messages: keeping 5 non-pinned messages exceeds budget, so trimTail
+	// drops the first non-pinned assistant tool_call and keeps its tool result.
+	msgs := []any{
+		providerObject{"role": "system", "content": "sys"},
+		providerObject{"role": "assistant", "content": strings.Repeat("a", 3<<20), "tool_calls": []any{
+			providerObject{"id": "call_boundary", "type": "function", "function": providerObject{"name": "f", "arguments": "{}"}},
+		}},
+		providerObject{"role": "tool", "tool_call_id": "call_boundary", "content": strings.Repeat("t", 3<<20)},
+		providerObject{"role": "user", "content": strings.Repeat("u", 2500<<10)},
+		providerObject{"role": "assistant", "content": strings.Repeat("b", 2500<<10)},
+		providerObject{"role": "user", "content": "tail"},
+	}
+	body := map[string]any{"model": "m", "messages": msgs}
+	trimmed, dropped := trimChatBody(body)
+	if !trimmed || dropped != 1 {
+		t.Fatalf("expected boundary trim: trimmed=%v dropped=%d", trimmed, dropped)
+	}
+	for _, v := range body["messages"].([]any) {
+		m := chatMap(v)
+		if chatString(m["role"]) == "tool" {
+			t.Fatalf("orphan chat tool result survived trim: %#v", m)
+		}
+	}
+
+	// Responses input: same boundary drop between function_call and
+	// function_call_output must remove the orphan function_call_output.
+	input := []any{
+		providerObject{"type": "function_call", "call_id": "call_r", "name": "f", "arguments": strings.Repeat("a", 3<<20)},
+		providerObject{"type": "function_call_output", "call_id": "call_r", "output": strings.Repeat("t", 3<<20)},
+		providerObject{"role": "user", "content": strings.Repeat("u", 2500<<10)},
+		providerObject{"type": "message", "role": "assistant", "content": strings.Repeat("b", 2500<<10)},
+		providerObject{"role": "user", "content": "tail"},
+	}
+	respBody := map[string]any{"model": "m", "input": input}
+	trimmed, dropped = trimChatBody(respBody)
+	if !trimmed || dropped != 1 {
+		t.Fatalf("expected responses boundary trim: trimmed=%v dropped=%d", trimmed, dropped)
+	}
+	for _, v := range respBody["input"].([]any) {
+		m := chatMap(v)
+		if chatString(m["type"]) == "function_call_output" || chatString(m["type"]) == "function_call" {
+			t.Fatalf("orphan responses tool item survived trim: %#v", m)
+		}
+	}
+}
+
+func TestRepairToolPairingResponsesAndAnthropic(t *testing.T) {
+	// Responses: keep surviving custom_tool_call pair, drop orphan output.
+	respItems := []any{
+		providerObject{"type": "custom_tool_call", "call_id": "ok", "name": "f", "input": "{}"},
+		providerObject{"type": "custom_tool_call_output", "call_id": "ok", "output": "kept"},
+		providerObject{"type": "function_call_output", "call_id": "orphan", "output": "drop"},
+	}
+	gotResp := repairToolPairing(respItems)
+	if len(gotResp) != 2 || chatString(chatMap(gotResp[1])["call_id"]) != "ok" {
+		t.Fatalf("responses pairing repair=%#v", gotResp)
+	}
+
+	// Anthropic: keep owned tool_result, strip orphan block; drop message with
+	// only orphan blocks; preserve accompanying text in mixed content.
+	anthMsgs := []any{
+		providerObject{"role": "assistant", "content": []any{
+			providerObject{"type": "tool_use", "id": "tu_ok", "name": "f", "input": map[string]any{}},
+		}},
+		providerObject{"role": "user", "content": []any{
+			providerObject{"type": "tool_result", "tool_use_id": "tu_ok", "content": "kept"},
+			providerObject{"type": "tool_result", "tool_use_id": "tu_orphan", "content": "drop"},
+			providerObject{"type": "text", "text": "keep-me"},
+		}},
+		providerObject{"role": "user", "content": []any{
+			providerObject{"type": "tool_result", "tool_use_id": "tu_only_orphan", "content": "drop-msg"},
+		}},
+	}
+	gotAnth := repairToolPairing(anthMsgs)
+	if len(gotAnth) != 2 {
+		t.Fatalf("anthropic pairing repair len=%d: %#v", len(gotAnth), gotAnth)
+	}
+	blocks := chatList(chatMap(gotAnth[1])["content"])
+	if len(blocks) != 2 || chatString(chatMap(blocks[1])["type"]) != "text" {
+		t.Fatalf("mixed anthropic content not preserved: %#v", blocks)
+	}
+}

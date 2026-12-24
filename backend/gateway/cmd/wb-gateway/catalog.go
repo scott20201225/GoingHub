@@ -57,8 +57,11 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 	if !ok {
 		return nil, "", nil, 401, "invalid API key"
 	}
+	if realm != "codearts" && realm != "raccoon" && !(local && secret == "") {
+		models = filterCatalogSelection(models, p.AgentModels, aliases)
+	}
 	meta, source := readCatalogMetadata(p.AccountsDir, realm)
-	data := catalogModelEntries(models, aliases, meta)
+	data := catalogModelEntries(models, aliases, meta, realm)
 	if realm == "" {
 		// Resolve metadata only through the same account and key filters as discovery.
 		// Duplicate IDs prefer the active default, then the stable realm order.
@@ -74,7 +77,7 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 				continue
 			}
 			fields, _ := readCatalogMetadata(p.AccountsDir, exit)
-			for _, entry := range catalogModelEntries(ids, aliases, fields) {
+			for _, entry := range catalogModelEntries(ids, aliases, fields, exit) {
 				id := entry["id"].(string)
 				if byID[id] == nil {
 					entry["realm"] = exit
@@ -141,6 +144,62 @@ func visibleCatalog(cfg dispatch.Config, secret, realm string, aliases map[strin
 // panelLoopbackAllowed mirrors the Python worker's loopback panel trust used
 // by the local dashboard (WB_PANEL_LOOPBACK_OPEN=1). Deliberately narrow:
 // loopback peer, loopback Host, and same-origin Origin / Sec-Fetch-Site.
+// filterCatalogSelection mirrors wb_http_models.filter_models_by_selection:
+// a saved non-empty panel selection is a discovery whitelist; an absent or
+// empty list leaves the catalogue unrestricted. Aliases follow their selected
+// target because Python filters concrete entries before appending aliases.
+func filterCatalogSelection(models []string, selection []string, aliases map[string]string) []string {
+	if len(selection) == 0 || len(models) == 0 {
+		return models
+	}
+	chosen := make(map[string]bool, len(selection))
+	for _, id := range selection {
+		if text := strings.TrimSpace(id); text != "" {
+			chosen[text] = true
+		}
+	}
+	if len(chosen) == 0 {
+		return models
+	}
+	base := make(map[string]bool, len(models))
+	for _, id := range models {
+		if target, alias := aliases[id]; alias && !strings.EqualFold(target, id) {
+			continue
+		}
+		if chosen[id] {
+			base[id] = true
+		}
+	}
+	keep := make(map[string]bool, len(models))
+	for id := range base {
+		keep[id] = true
+	}
+	for _, id := range models {
+		target, alias := aliases[id]
+		if !alias {
+			continue
+		}
+		for i := 0; target != "" && i < 8; i++ {
+			if base[target] {
+				keep[id] = true
+				break
+			}
+			next, ok := aliases[target]
+			if !ok {
+				break
+			}
+			target = next
+		}
+	}
+	out := make([]string, 0, len(models))
+	for _, id := range models {
+		if keep[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func panelLoopbackAllowed(r *http.Request) bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("WB_PANEL_LOOPBACK_OPEN"))) {
 	case "1", "on", "true", "yes":

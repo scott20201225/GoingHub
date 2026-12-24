@@ -484,7 +484,16 @@ def accounts_refresh(app, payload):
     rows = wb_workers.paced_map(refresh, paced_targets(), lambda: None, size=len(work_targets), kind="refresh")
     results_by_id = dict(zip(map(id, work_targets), rows))
     results = [results_by_id[id(a)] for a in orig_targets]
-    return {"results": results}
+    resp = {"results": results}
+    if uid and orig_targets:
+        target_uid = orig_targets[0].uid
+        views_fn = getattr(app, "account_views", None)
+        if callable(views_fn):
+            for view in views_fn():
+                if view.get("uid") == target_uid:
+                    resp["account"] = view
+                    break
+    return resp
 
 
 def accounts_sync_profile(app, payload):

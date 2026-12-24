@@ -160,7 +160,7 @@ const accountCell = rowHtml.match(/<td style="text-align:center" data-label="账
 check('账号列里已无胶囊', accountCell && !/cool-pill/.test(accountCell[1]),
   accountCell && accountCell[1].slice(-120));
 check('账号行撞线详情收进「状态」列悬停提示，不再另起 cool-row',
-  /data-label="状态"><span class="badge warn" style="cursor:help" data-tip="[^"]*撞线[^"]*">撞线<\/span>/.test(rowHtml)
+  /data-label="状态"><span class="badge warn" style="cursor:help" data-tip="[^"]*撞线[^"]*">模型冷却<\/span>/.test(rowHtml)
   && !/class="cool-row"/.test(rowHtml), rowHtml.slice(-260));
 check('整段渲染只是一行（账号行本身）',
   (rowHtml.match(/<tr/g) || []).length === 1, (rowHtml.match(/<tr/g) || []).length);
@@ -191,11 +191,11 @@ check('无冷却无达限时不新增行',
 //   ① cool-row 自己不能画 border-top；
 //   ② 账号行要让出 th,td 默认的 border-bottom（否则那条实线还在）。
 check('撞线详情不再另起 cool-row，账号行不带 has-alert',
-  /^<tr>/.test(rowHtml), rowHtml.slice(0, 40));
+  /^<tr data-uid="[^"]+">/.test(rowHtml), rowHtml.slice(0, 40));
 check('恢复时间列直接展示恢复时刻',
   /data-label="恢复时间" data-sort="\d+">/.test(rowHtml), rowHtml.slice(-260));
 check('无续行时账号行不带多余 class',
-  /^<tr>/.test(api.accountRow(Object.assign({}, acctBase))),
+  /^<tr data-uid="[^"]+">/.test(api.accountRow(Object.assign({}, acctBase))),
   api.accountRow(Object.assign({}, acctBase)).slice(0, 40));
 
 const seamStyle = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]

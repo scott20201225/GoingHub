@@ -1566,10 +1566,14 @@ class RaccoonPool(object):
                     acct.cool_until = time.time() + delay
         self.save_state()
 
-    def note_rate_limit(self, acct, message, model=""):
+    def note_rate_limit(self, acct, message, model="", code=None):
         now = time.time()
-        acct.last_error = str(message or "")[:200]
-        risk = _risk_control_code(message)
+        raw_message = str(message or "").strip()
+        code_text = str(code or "").strip()
+        risk = _risk_control_code(raw_message) or _risk_control_code(code_text)
+        if risk and risk not in raw_message:
+            raw_message = ("%s [%s]" % (raw_message, risk)).strip() if raw_message else risk
+        acct.last_error = raw_message[:200]
         if risk:
             # 整号风控：冷却期内停止一切上游试探（重试会被记为新异常并续封）。
             acct.cool_until = max(acct.cool_until, now + RISK_CONTROL_COOLDOWNS[risk])
@@ -1706,6 +1710,8 @@ def _classify_error(status, body_text):
         return "client"
     if status >= 400 and _content_filter_signal(lower):
         return "content_blocked"
+    if status in (403, 429) and (_risk_control_code(body_text) or _limiter_signal(lower)):
+        return "soft_rate"
     if status in (401, 403):
         return "session_dead"
     if status == 429:
@@ -1731,6 +1737,8 @@ def _classify_error(status, body_text):
 
 def _classify_stream_text(raw):
     lower = str(raw or "").lower()
+    if _risk_control_code(raw):
+        return "soft_rate"
     if _content_filter_signal(lower):
         return "content_blocked"
     if _queue_unavailable(raw):
@@ -1770,6 +1778,31 @@ def _error_text(raw):
         if code not in (None, "", 0, "0"):
             return "code=%s" % code
     return text.strip()[:500]
+
+
+def _error_code(raw):
+    """Business code from a JSON error body (top-level or nested error/data)."""
+    if isinstance(raw, dict):
+        parsed = raw
+    else:
+        text = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+        try:
+            parsed = json.loads(text)
+        except Exception:
+            return ""
+    if not isinstance(parsed, dict):
+        return ""
+    for container in (parsed,
+                      parsed.get("error") if isinstance(parsed.get("error"), dict) else None,
+                      parsed.get("data") if isinstance(parsed.get("data"), dict) else None):
+        if not isinstance(container, dict):
+            continue
+        code = container.get("code")
+        if code in (None, "", 0, "0"):
+            code = container.get("error_code")
+        if code not in (None, "", 0, "0"):
+            return str(code)
+    return ""
 
 
 def _raise_classified(kind, status, message, code=None):
@@ -3540,7 +3573,8 @@ def _client_chat_once(acct, body, cfg, requested_model, turn_title=""):
         err_text = err_raw.decode("utf-8", "replace")
         msg = _error_text(err_raw) or ("HTTP %d" % exc.code)
         kind = _classify_error(exc.code, err_text)
-        _raise_classified(kind, exc.code, msg)
+        code = _error_code(err_raw) or _risk_control_code(err_text) or None
+        _raise_classified(kind, exc.code, msg, code=code)
     except (urllib.error.URLError, socket.timeout, TimeoutError,
             ConnectionError, OSError) as exc:
         reason = getattr(exc, "reason", None) or exc
@@ -3561,8 +3595,9 @@ def _client_chat_once(acct, body, cfg, requested_model, turn_title=""):
             kind = _classify_stream_text(raw_str)
             if kind == "none":
                 kind = "server"
+            code = _error_code(wrapped) or _risk_control_code(raw_str) or None
             _raise_classified(kind, 429 if kind in ("plan_limit", "soft_rate") else 502,
-                              _error_text(raw_str.encode("utf-8")))
+                              _error_text(raw_str.encode("utf-8")), code=code)
         if wrapped is None:
             raise RaccoonServerError("上游非流式响应无法解析", status=502)
         return RaccoonStream(wrapped, requested_model, acct, acct.pool)
@@ -3586,7 +3621,8 @@ def _client_chat_once(acct, body, cfg, requested_model, turn_title=""):
                 kind = "server"
             status = 429 if kind in ("plan_limit", "soft_rate") else (
                 401 if kind == "session_dead" else 502)
-            _raise_classified(kind, status, _error_text(raw_str.encode("utf-8")))
+            code = _error_code(first_obj) or _risk_control_code(raw_str) or None
+            _raise_classified(kind, status, _error_text(raw_str.encode("utf-8")), code=code)
     return RaccoonStream(_ReplayRaw(peeked, resp), requested_model, acct, acct.pool)
 
 
@@ -3664,7 +3700,8 @@ def open_chat(config, body, session_key=None, allowed_accounts=None, turn_title=
             exclude.add(acct.uid)
             last_error = exc
         except RaccoonBusy as exc:
-            pool.note_rate_limit(acct, str(exc), model=requested_model)
+            pool.note_rate_limit(acct, str(exc), model=requested_model,
+                                 code=getattr(exc, "code", None))
             pool.release(acct)
             exclude.add(acct.uid)
             last_error = exc
@@ -3677,7 +3714,8 @@ def open_chat(config, body, session_key=None, allowed_accounts=None, turn_title=
                 cooldown = float(config.get("credit_cooldown_seconds", CREDIT_COOLDOWN))
                 pool.note_error(acct, str(exc), soft=True, cooldown=cooldown)
             elif is_rate:
-                pool.note_rate_limit(acct, str(exc), model=requested_model)
+                pool.note_rate_limit(acct, str(exc), model=requested_model,
+                                     code=getattr(exc, "code", None))
             elif exc.code == "EMPTY_STREAM":
                 acct.last_error = str(exc)[:200]
             else:
@@ -3850,7 +3888,8 @@ def _post_image(config, path, raw_body, content_type, turn_title="", allowed_acc
             text = raw.decode("utf-8", "replace")
             if status >= 400:
                 kind = _classify_error(status, text)
-                _raise_classified(kind, status, _error_text(raw) or ("HTTP %d" % status))
+                code = _error_code(raw) or _risk_control_code(text) or None
+                _raise_classified(kind, status, _error_text(raw) or ("HTTP %d" % status), code=code)
             parsed = json.loads(text)
             if not isinstance(parsed, dict):
                 raise RaccoonServerError("小浣熊生图返回非 JSON 对象", status=502)
@@ -3866,7 +3905,8 @@ def _post_image(config, path, raw_body, content_type, turn_title="", allowed_acc
             exclude.add(acct.uid)
             last_error = exc
         except RaccoonBusy as exc:
-            pool.note_rate_limit(acct, str(exc), model=IMAGE_MODEL_ID)
+            pool.note_rate_limit(acct, str(exc), model=IMAGE_MODEL_ID,
+                                 code=getattr(exc, "code", None))
             pool.release(acct)
             exclude.add(acct.uid)
             last_error = exc
@@ -3879,7 +3919,8 @@ def _post_image(config, path, raw_body, content_type, turn_title="", allowed_acc
                 pool.note_error(acct, str(exc), soft=True,
                                 cooldown=float(config.get("credit_cooldown_seconds", CREDIT_COOLDOWN)))
             elif is_rate:
-                pool.note_rate_limit(acct, str(exc), model=IMAGE_MODEL_ID)
+                pool.note_rate_limit(acct, str(exc), model=IMAGE_MODEL_ID,
+                                     code=getattr(exc, "code", None))
             else:
                 pool.note_error(acct, str(exc))
             pool.release(acct)
@@ -4281,10 +4322,11 @@ def _checkin_account(acct, cfg=None, timeout=15.0):
 
 
 def _normalize_uids(uids):
-    if not isinstance(uids, (list, tuple, set)):
+    if uids is None:
         return None
-    out = {str(u or "").strip() for u in uids if str(u or "").strip()}
-    return out or None
+    if isinstance(uids, str) or not isinstance(uids, (list, tuple, set, frozenset)):
+        raise RaccoonBadRequest("uids must be a list")
+    return {str(u or "").strip() for u in uids if str(u or "").strip()}
 
 
 def checkin(config, uid="", uids=None):
@@ -4609,10 +4651,22 @@ def refresh_credits(config, uids=None):
     }
 
 
+def _classify_keepalive_error(exc):
+    if isinstance(exc, RaccoonAuthError):
+        return "auth_rejected", False
+    status = getattr(exc, "status", None)
+    if isinstance(exc, RaccoonUnavailable) or status is None or status >= 500:
+        return "uncertain", True
+    return "error", False
+
+
 def keepalive(config, uids=None):
     pool = pool_for(config["accounts_dir"], trigger_auto=False)
     uid_set = _normalize_uids(uids)
     refreshed = 0
+    failed = 0
+    auth_rejected = 0
+    uncertain = 0
     errors = []
     skew = float(config.get("refresh_skew_seconds", REFRESH_SKEW))
     if uid_set is not None:
@@ -4646,19 +4700,51 @@ def keepalive(config, uids=None):
             if _ensure_token(acct, config, force=False):
                 refreshed += 1
         except RaccoonError as exc:
-            errors.append("%s: %s" % (acct.nickname, str(exc)[:160]))
+            failed += 1
+            kind, token_state_uncertain = _classify_keepalive_error(exc)
+            if kind == "auth_rejected":
+                auth_rejected += 1
+            elif kind == "uncertain":
+                uncertain += 1
+            errors.append({
+                "uid": getattr(acct, "uid", ""),
+                "label": getattr(acct, "nickname", "") or getattr(acct, "uid", "") or "unknown",
+                "kind": kind,
+                "token_state_uncertain": token_state_uncertain,
+                "status": getattr(exc, "status", None),
+                "message": str(exc).strip() or exc.__class__.__name__,
+            })
     invalidate_overview()
     checked_total = len(accounts) if uid_set is not None else len(pool.accounts)
+    ok = (failed == 0)
+    if ok:
+        message = "已检查 %d 个账号，续期 %d 个" % (checked_total, refreshed)
+    else:
+        parts = [
+            "已检查 %d 个账号，续期 %d 个，失败 %d 个"
+            % (checked_total, refreshed, failed)
+        ]
+        if auth_rejected:
+            parts.append("拒签需重登 %d 个" % auth_rejected)
+        if uncertain:
+            parts.append("网络/服务端结果不确定 %d 个" % uncertain)
+        parts.append("首个错误（%s）：%s" % (errors[0]["label"], errors[0]["message"]))
+        message = "，".join(parts)
     return {
-        "ok": True,
+        "ok": ok,
         "refreshed": refreshed,
-        "errors": errors[:3],
-        "message": "已检查 %d 个账号，续期 %d 个" % (checked_total, refreshed),
+        "failed": failed,
+        "auth_rejected": auth_rejected,
+        "uncertain": uncertain,
+        "errors": errors,
+        "message": message,
     }
 
 
 def remove_many(config, uids):
-    uid_list = list(uids or [])
+    if isinstance(uids, str) or not isinstance(uids, (list, tuple, set, frozenset)):
+        raise RaccoonBadRequest("uids must be a list")
+    uid_list = [str(u).strip() for u in uids if str(u or "").strip()]
     if not uid_list:
         raise RaccoonBadRequest("uids required")
     pool = pool_for(config["accounts_dir"], trigger_auto=False)

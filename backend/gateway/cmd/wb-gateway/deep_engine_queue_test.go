@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -115,4 +116,44 @@ func TestDeepQueueStatusReload(t *testing.T) {
 	queueStatus(t, g, 0, 1, 1)
 	held.Release(200)
 	queueStatus(t, g, 0, 1, 0)
+}
+
+func TestDeepRealmFallbackOnAdmission429(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, "data: "+`{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	g := newGateway(bootstrap{Token: "local", Epoch: "test", Internal: "http://127.0.0.1:1", NativeRoutes: []string{"chat"}})
+	defer g.transport.CloseIdleConnections()
+	defer g.upstream.CloseIdleConnections()
+	g.deep = mediaEngine(t, mediaDB(t), "test")
+	g.deep.standalone = true
+	file := filepath.Join(t.TempDir(), "settings.json")
+	p := &deepPolicy{
+		Settings:      file,
+		Default:       "cn",
+		routingPolicy: routingPolicy{RealmFallbackChain: "cn>intl"},
+	}
+	p.Digest = saveAuthority(t, file, map[string]int{"limit": 0, "account": 0})
+	p.WaitMS = 100
+	p.Keys = []dispatch.Key{{Enabled: true, Secret: "synthetic", ID: "key"}}
+	p.Accounts = []dispatch.Account{
+		{Enabled: true, UID: "cn-1", Realm: "cn", Models: []string{"demo"}, URL: "http://127.0.0.1:1"},
+		{Enabled: true, UID: "intl-1", Realm: "intl", Models: []string{"demo"}, URL: server.URL, Headers: map[string]string{"Authorization": "Bearer mock"}},
+	}
+	if !g.deep.install(p) {
+		t.Fatal("install")
+	}
+	g.deep.pool.CooldownAccount("cn-1", time.Hour)
+
+	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"demo","messages":[{"role":"user","content":"hi"}]}`))
+	r.Header.Set("Authorization", "Bearer synthetic")
+	rec := httptest.NewRecorder()
+	g.deepRequest(rec, r, "chat")
+	if rec.Code != 200 || hits.Load() != 1 {
+		t.Fatalf("realm fallback on 429 failed: status=%d hits=%d body=%s", rec.Code, hits.Load(), rec.Body.String())
+	}
 }

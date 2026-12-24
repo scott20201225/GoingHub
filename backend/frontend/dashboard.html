@@ -225,6 +225,19 @@ html:not([data-lang="en"]) #modelsTable .model-desc-en{display:none}
 #modelsTable .model-pick{width:14px;height:14px;margin:0;flex-shrink:0;cursor:pointer}
 #modelsTable td.model-id-cell label{display:inline-flex;align-items:center;gap:7px;max-width:100%;cursor:pointer}
 #modelsTable td.model-id-cell b{overflow:hidden;text-overflow:ellipsis}
+#modelsTable :is(col,th,td):nth-child(2),#modelsTable :is(col,th,td):nth-child(3),#modelsTable :is(col,th,td):nth-child(5),#modelsTable :is(col,th,td):nth-child(10){display:none!important}
+#modelsTable td.model-id-cell .model-id-note{display:none!important}
+#modelsTable td.model-id-cell .model-id-tags{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:5px;padding-left:22px;flex-basis:100%}
+#modelsTable .model-tag{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-family:var(--font-sans,inherit);font-size:10.5px;font-weight:600;line-height:1.45;white-space:nowrap}
+#modelsTable .model-tag.is-warm{background:rgba(245,158,11,.13);color:#b45309;border:1px solid rgba(245,158,11,.24)}
+#modelsTable .model-tag.is-think{background:rgba(124,58,237,.11);color:var(--think);border:1px solid rgba(124,58,237,.24)}
+#modelsTable .model-tag.is-warn{background:var(--warn-soft);color:var(--warn);border:1px solid rgba(183,121,31,.35)}
+#modelsTable .model-default-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650;line-height:1.35;background:rgba(16,185,129,.12);color:#059669;border:1px solid rgba(16,185,129,.22);white-space:nowrap}
+#modelsTable .badge-effort.is-off{background:rgba(245,158,11,.13);color:#b45309;border-color:rgba(245,158,11,.24)}
+#modelsTable .model-sample-text{font-size:11.5px;color:var(--dim);white-space:nowrap}
+[data-theme="dark"] #modelsTable .model-tag.is-warm,
+[data-theme="dark"] #modelsTable .badge-effort.is-off{background:rgba(245,158,11,.18);color:#fcd34d;border-color:rgba(245,158,11,.32)}
+[data-theme="dark"] #modelsTable .model-default-pill{background:rgba(16,185,129,.18);color:#34d399;border-color:rgba(16,185,129,.32)}
 th,td{text-align:right;padding:9px 12px;border-bottom:1px solid var(--line);
   font-variant-numeric:tabular-nums;vertical-align:middle}
 th{color:var(--dim);font-weight:600;font-size:12px;white-space:nowrap;background:var(--panel2);text-align:center}
@@ -3994,7 +4007,13 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '思考': 'Reasoning',
     '思考 Token：DeepSeek/R1 等推理模型的思考量': 'Reasoning tokens: how much reasoning models such as DeepSeek/R1 think',
     '思考档位': 'Reasoning levels',
+    '思考控制': 'Thinking control',
+    '思考常开': 'Always think',
+    'off (可关)': 'off',
+    '采样参数': 'Sampling',
     '跟随客户端': 'Follow client',
+    '可关': 'toggleable',
+    '不可关': 'always on',
     '关闭思考 (none)': 'Disable reasoning (none)',
     '强制覆盖': 'Override client',
     '总 Token': 'Total tokens',
@@ -4915,6 +4934,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '预计稍后归来': 'Expected back later',
     '429 软冷却上限（秒，指数退避封顶）': '429 soft cooldown cap (s, exponential backoff)',
     '模型级 429 冷却: ': 'Model 429 cooldown: ',
+    '模型冷却': 'Model cooling',
     '模型冷却(': 'Model cooling (',
     '预算 ≈ ': 'budget ≈ ',
     // 剩余用量（batch 2）：分段记账、按模型总剩余、未参与标记。
@@ -5905,7 +5925,13 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
 
     '视图': '檢視',
     "思考档位": "思考檔位",
+    "思考控制": "思考控制",
+    "思考常开": "思考常開",
+    "off (可关)": "off (可關)",
+    "采样参数": "採樣參數",
     "跟随客户端": "跟隨用戶端",
+    "可关": "可關",
+    "不可关": "不可關",
     "关闭思考 (none)": "關閉思考 (none)",
     "强制覆盖": "強制覆寫",
       "积分总额度 (0 = 不限)": "積分總額度 (0 = 不限)",
@@ -6300,6 +6326,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "导入小浣熊账号": "匯入小浣熊帳號",
     "429 软冷却上限（秒，指数退避封顶）": "429 軟冷卻上限（秒，指數退避封頂）",
     "模型级 429 冷却: ": "模型級 429 冷卻: ",
+    "模型冷却": "模型冷卻",
     "模型冷却(": "模型冷卻(",
     "点击查看积分与钱包明细": "點擊查看積分與錢包明細",
     "点击查询积分明细": "點擊查詢積分明細",
@@ -8407,196 +8434,320 @@ html[data-ui="next"] :is(#pageOverview,#pageGateway,#pageApi,#pageAnalytics,
   display:block !important;
 }
 
-/* Model catalog: one heading, source badge, compact two-row toolbar, clear table. */
+/* Model catalog: aligned with the Accounts page card, pill, filterbar and table styling. */
 html[data-ui="next"] #pageGateway #gatewayModelsSection{
-  padding:14px 16px;
+  padding:18px 20px;
+  border-radius:14px;
+  border:1px solid var(--line);
+  background:var(--panel);
+  box-shadow:var(--shadow-sm);
+  margin-bottom:18px;
+}
+html[data-ui="next"] body.win-capped #pageGateway #gatewayModelsSection{
+  padding-top:0;
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > div:first-child{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:8px;
-  margin-bottom:8px !important;
+  gap:10px;
+  margin-bottom:12px !important;
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > div:first-child > h2{
   display:flex;
   align-items:center;
   flex-wrap:wrap;
-  gap:6px;
+  gap:8px;
   min-width:0;
-  font-size:14px;
+  font-size:15px;
+  font-weight:700;
+  letter-spacing:-.01em;
+}
+html[data-ui="next"] #pageGateway #modelsRealmTag{
+  font-size:12px;
+  font-weight:500;
+  color:var(--dim);
+  margin-left:0;
+}
+html[data-ui="next"] #pageGateway #availModelCount{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:3px 11px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:600;
+  font-style:normal;
+  line-height:1.4;
+  background:rgba(16,185,129,.12);
+  color:#059669;
+  white-space:nowrap;
+  margin-left:0;
+}
+html[data-ui="next"] #pageGateway #availModelCount:empty{
+  display:none;
+}
+html[data-ui="next"] #pageGateway #availModelCount::before{
+  content:"";
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:#10b981;
+  flex-shrink:0;
+}
+html[data-ui="next"][data-theme="dark"] #pageGateway #availModelCount{
+  background:rgba(16,185,129,.18);
+  color:#34d399;
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > div:first-child > div{
-  gap:6px !important;
+  gap:8px !important;
 }
+html[data-ui="next"] #pageGateway #gatewayModelsSection > div:first-child > .tw-inline-actions,
 html[data-ui="next"] #pageGateway #gatewayModelsSection > div:first-child > div > div{
   display:none;
 }
-html[data-ui="next"] #pageGateway .next-source-badge{
-  display:inline-flex;
-  align-items:center;
-  gap:4px;
-  max-width:min(420px,100%);
-  padding:2px 7px;
-  border:1px solid var(--border);
-  border-radius:999px;
-  background:var(--surface);
-  color:var(--muted);
-  font-size:9.5px;
-  font-style:normal;
-  font-weight:550;
-  line-height:1.5;
-  text-transform:none;
-  letter-spacing:0;
-  vertical-align:middle;
+html[data-ui="next"] #pageGateway :is(#btnRefreshModels,#btnBatchTestModels){
+  min-height:32px;
+  padding:5px 11px !important;
+  font-size:12px !important;
+  font-weight:500;
+  border-radius:8px;
+  white-space:nowrap;
+}
+@media (min-width:641px){
+  html[data-ui="next"] #pageGateway .next-source-badge{
+    display:flex !important;
+    flex-direction:row !important;
+    align-items:center !important;
+    flex-wrap:wrap !important;
+    gap:4px 12px !important;
+    width:100%;
+    max-width:100%;
+    box-sizing:border-box;
+    margin:0 0 12px !important;
+    padding:8px 14px !important;
+    border-radius:10px !important;
+    font-size:12px !important;
+    line-height:1.5 !important;
+    font-style:normal;
+    font-weight:500;
+    text-transform:none;
+    letter-spacing:0;
+  }
+  html[data-ui="next"] #pageGateway .next-source-badge:empty{
+    display:none !important;
+  }
 }
 html[data-ui="next"] #pageGateway .next-source-badge > span{
-  overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  white-space:normal;
+  overflow:visible;
+  text-overflow:clip;
+  max-width:none;
+  overflow-wrap:anywhere;
 }
 html[data-ui="next"] #pageGateway .next-source-badge > b{
-  overflow:hidden;
-  max-width:260px;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  white-space:normal;
+  overflow:visible;
+  text-overflow:clip;
+  max-width:none;
+  overflow-wrap:anywhere;
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar{
   display:flex;
   align-items:center;
   flex-wrap:wrap;
-  gap:5px 6px;
-  margin:0 0 6px;
-  padding:0;
-  border:0;
-  background:transparent;
+  gap:8px;
+  margin:0 0 12px;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--panel2);
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar #modelCatalogFilter{
-  flex:1 1 230px;
-  min-width:170px;
-  min-height:29px;
-  font-size:11px !important;
+  flex:1 1 240px;
+  min-width:180px;
+  min-height:34px;
+  padding:6px 10px !important;
+  border-radius:8px !important;
+  font-size:12px !important;
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar > button{
-  min-height:29px;
-  padding:4px 8px !important;
-  font-size:10px !important;
+  min-height:32px;
+  padding:5px 10px !important;
+  font-size:12px !important;
+  font-weight:500;
+  border-radius:8px;
 }
 html[data-ui="next"] #pageGateway #modelPickActions{
   display:flex;
   align-items:center;
-  gap:4px;
+  flex-wrap:wrap;
+  gap:6px;
   min-width:0;
   margin-inline-start:auto;
 }
 html[data-ui="next"] #pageGateway #modelPickActions button{
-  min-height:27px;
-  padding:3px 7px !important;
-  font-size:9.5px !important;
+  min-height:32px;
+  padding:5px 10px !important;
+  font-size:12px !important;
+  font-weight:500;
+  border-radius:8px;
+}
+html[data-ui="next"] #pageGateway #btnSaveModelSelection{
+  border-color:var(--accent) !important;
+  color:var(--accent) !important;
+  background:var(--accent-soft) !important;
 }
 html[data-ui="next"] #pageGateway #modelSelectionStatus{
   overflow:hidden;
-  max-width:160px;
+  max-width:180px;
   text-overflow:ellipsis;
   white-space:nowrap;
+  font-size:12px;
 }
 html[data-ui="next"] #pageGateway #modelPickHint{
   overflow:hidden;
-  margin:0 0 7px !important;
-  color:var(--muted) !important;
-  font-size:10px !important;
-  line-height:1.45 !important;
+  margin:0 0 12px !important;
+  color:var(--dim) !important;
+  font-size:12px !important;
+  line-height:1.5 !important;
   text-overflow:ellipsis;
   white-space:nowrap;
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > .next-table-scroll{
-  border:1px solid var(--border);
-  border-radius:10px;
-  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--panel);
+  overflow:auto;
 }
 html[data-ui="next"] #pageGateway #modelsTable{
   width:100%;
-  min-width:1080px;
+  min-width:0;
   border-collapse:separate;
   border-spacing:0;
-  table-layout:fixed;
+  table-layout:auto;
+  font-size:12.5px;
 }
 html[data-ui="next"] #pageGateway #modelsTable thead th{
   position:sticky;
   top:0;
   z-index:2;
-  padding:8px 9px !important;
-  border-bottom:1px solid var(--border) !important;
-  background:var(--surface) !important;
-  color:var(--muted) !important;
-  font-size:9.5px !important;
+  padding:9px 7px !important;
+  border-bottom:1px solid var(--line) !important;
+  background:var(--panel2) !important;
+  color:var(--dim) !important;
+  font-size:11px !important;
   font-weight:700 !important;
-  letter-spacing:.025em;
+  letter-spacing:.02em;
   text-transform:none;
 }
+html[data-ui="next"] #pageGateway #modelsTable thead th:first-child,
+html[data-ui="next"] #pageGateway #modelsTable tbody td:first-child{
+  padding-left:12px !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable thead th:last-child,
+html[data-ui="next"] #pageGateway #modelsTable tbody td:last-child{
+  padding-right:12px !important;
+}
 html[data-ui="next"] #pageGateway #modelsTable tbody td{
-  padding:8px 9px !important;
-  border-bottom:1px solid var(--border) !important;
-  font-size:10.5px;
+  padding:10px 7px !important;
+  border-bottom:1px solid var(--line) !important;
+  font-size:12px;
   line-height:1.45;
+  color:var(--fg);
+  vertical-align:middle;
+}
+html[data-ui="next"] #pageGateway #modelsTable tbody td:not(.model-id-cell){
+  white-space:nowrap !important;
 }
 html[data-ui="next"] #pageGateway #modelsTable tbody tr:last-child td{
   border-bottom:0 !important;
 }
 html[data-ui="next"] #pageGateway #modelsTable tbody tr:hover td{
-  background:var(--surface) !important;
+  background:var(--panel2) !important;
+}
+html[data-ui="next"] #pageGateway #modelPickActions button[hidden]{
+  display:none !important;
 }
 html[data-ui="next"] #pageGateway #modelsTable :is(td,th):first-child{
-  width:15% !important;
+  width:auto;
+  min-width:180px;
   white-space:normal !important;
+  overflow:visible !important;
+  text-overflow:clip !important;
   overflow-wrap:anywhere;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(2){
-  width:9% !important;
+html[data-ui="next"] #pageGateway #modelsTable :is(td,th):not(:first-child){
+  width:1%;
+  white-space:nowrap !important;
+  overflow:visible !important;
+  text-overflow:clip !important;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(3){
-  width:13% !important;
+html[data-ui="next"] #pageGateway #modelsTable td.model-map-cell{
+  min-width:120px;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(4){
-  width:10% !important;
+html[data-ui="next"] #pageGateway #modelsTable .model-effort-ctrl{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  white-space:nowrap;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(5){
-  width:11% !important;
+html[data-ui="next"] #pageGateway #modelsTable .model-effort-meta{
+  font-size:11px;
+  color:var(--dim);
+  white-space:nowrap;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(6){
-  width:7% !important;
+html[data-ui="next"] #pageGateway #modelsTable .model-pick{
+  width:14px;
+  height:14px;
 }
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(7){
-  width:7% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(8){
-  width:11% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(9){
-  width:8% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable :is(td,th):nth-child(10){
-  width:9% !important;
-}
-html[data-ui="next"] #pageGateway #modelsTable .badge{
+html[data-ui="next"] #pageGateway #modelsTable .badge,
+html[data-ui="next"] #pageGateway #modelsTable .badge-effort{
   display:inline-flex;
   align-items:center;
   max-width:100%;
-  margin:1px 2px 1px 0;
+  margin:1px 3px 1px 0;
   padding:2px 6px !important;
-  font-size:9px !important;
-  line-height:1.45;
+  border-radius:999px !important;
+  font-size:10.5px !important;
+  font-weight:600 !important;
+  line-height:1.35;
   vertical-align:middle;
+}
+html[data-ui="next"] #pageGateway #modelsTable td[data-label="连通性"] button.sec.mini{
+  min-height:26px;
+  padding:3px 8px !important;
+  font-size:11px !important;
+  border-radius:8px;
+}
+html[data-ui="next"] #pageGateway #modelsTable td[data-label="思考控制"] select{
+  min-height:26px;
+  padding:2px 6px !important;
+  font-size:11px !important;
+  border-radius:7px !important;
+}
+html[data-ui="next"] #pageGateway #modelsTable td[data-label="思考控制"] .cs-wrap{
+  min-width:0;
+}
+html[data-ui="next"] #pageGateway #modelsTable td[data-label="思考控制"] .cs-trigger{
+  min-width:0;
+  min-height:26px;
+  padding:2px 7px;
+  font-size:11px;
+  gap:4px;
 }
 html[data-ui="next"] #pageGateway #modelsTable .model-map-input{
   width:100%;
   min-width:0;
-  min-height:28px;
-  padding:4px 6px !important;
-  font-size:10px !important;
+  min-height:30px;
+  padding:5px 8px !important;
+  font-size:12px !important;
+  border-radius:7px !important;
 }
-html[data-ui="next"] #pageGateway #modelsTable .catalog-model-row td[data-label="模型 ID"]{
-  color:var(--text);
+html[data-ui="next"] #pageGateway #modelsTable .catalog-model-row td[data-label="模型 ID"],
+html[data-ui="next"] #pageGateway #modelsTable td.model-id-cell b{
+  color:var(--fg);
+  font-size:13px;
   font-weight:650;
   letter-spacing:-.01em;
 }
@@ -8605,9 +8756,6 @@ html[data-ui="next"] #pageGateway #modelsTable .catalog-model-row td[data-label=
   html[data-ui="next"] #nextSidebar{
     width:216px;
     flex-basis:216px;
-  }
-  html[data-ui="next"] #pageGateway #modelsTable{
-    min-width:1040px;
   }
 }
 
@@ -8688,6 +8836,12 @@ html[data-ui="next"] #pageGateway #modelsTable .catalog-model-row td[data-label=
   }
   html[data-ui="next"] #pageGateway #modelsTable :is(td,th):is(:first-child,:nth-child(2),:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(10)){
     width:auto !important;
+  }
+  html[data-ui="next"] #pageGateway #modelsTable :is(td,th):is(:nth-child(11),:nth-child(12)){
+    width:auto !important;
+  }
+  html[data-ui="next"] #pageGateway #modelsTable tbody td:not(.model-id-cell){
+    white-space:normal !important;
   }
 }
 
@@ -11056,19 +11210,19 @@ html:not([data-ui="next"]) #pageGateway .next-source-badge > b{
    写成行内 style（padding:7px 10px; align-items:baseline），这里用 !important
    压过行内样式，避免它按文字基线摆放而“上浮”，与标题不在一条水平线上。 */
 #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading{
-  display:flex!important;align-items:center!important;flex-wrap:wrap;gap:6px;
+  display:flex!important;align-items:center!important;flex-wrap:wrap;gap:10px;
   margin:0!important;min-height:22px;
 }
 #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > span,
-#pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > em{
+#pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > em:not(#availModelCount){
   display:inline-flex!important;align-items:center!important;
   height:22px!important;line-height:1!important;margin:0!important;font-style:normal;
 }
 #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > #modelsSourceLine{
   display:inline-flex!important;align-items:center!important;
-  height:22px!important;min-height:22px!important;box-sizing:border-box!important;
-  margin:0!important;padding:0 8px!important;
-  font-size:12px!important;line-height:1!important;vertical-align:middle!important;
+  height:auto!important;min-height:24px!important;box-sizing:border-box!important;
+  margin:0!important;padding:3px 10px!important;border-radius:999px!important;
+  font-size:11px!important;line-height:1.4!important;vertical-align:middle!important;
   flex-wrap:nowrap!important;overflow:hidden!important;
 }
 #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > #modelsSourceLine > *{
@@ -11266,6 +11420,44 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
 #pageOverview .credit-share{height:5px;border-radius:6px;background:var(--line);margin-top:10px;overflow:hidden}
 #pageOverview .credit-share span{display:block;height:100%;background:var(--accent2);border-radius:inherit}
 #pageOverview .realm-card:has(.credit-share) .tw-card-metrics{margin-top:auto}
+.realm-card.rc-v2{padding:16px 18px;display:flex;flex-direction:column;gap:0}
+.rc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+.rc-head-left{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.rc-title{font-size:15px;font-weight:700;color:var(--fg);letter-spacing:-.01em;line-height:1.3}
+.rc-default-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;background:rgba(16,185,129,.12);color:#059669;white-space:nowrap}
+[data-theme="dark"] .rc-default-pill{background:rgba(16,185,129,.18);color:#34d399}
+.rc-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;margin-right:5px;vertical-align:1px}
+.rc-kpi{display:flex;flex-direction:column}
+.rc-kpi-label{font-size:12px;color:var(--dim);line-height:1.3;margin-bottom:4px}
+.rc-kpi-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.rc-kpi-nums{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;min-width:0}
+.rc-avail-num{font-size:25px;font-weight:800;line-height:1.15;letter-spacing:-.02em;color:var(--fg);font-variant-numeric:tabular-nums}
+.rc-total-num{font-size:13px;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums}
+.rc-pct{font-size:14px;font-weight:700;color:#10b981;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rc-pct.is-warn{color:var(--warn)}
+.rc-pct.is-bad{color:var(--bad)}
+#pageOverview .rc-v2 .credit-share{height:6px;border-radius:999px;background:var(--panel3);margin-top:10px;overflow:hidden}
+#pageOverview .rc-v2 .credit-share span{display:block;height:100%;background:#10b981;border-radius:999px;transition:width .25s ease}
+#pageOverview .rc-v2 .credit-share span.is-warn{background:var(--warn)}
+#pageOverview .rc-v2 .credit-share span.is-bad{background:var(--bad)}
+.rc-v2 .credit-exp7{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding:8px 12px;border-radius:10px;background:rgba(254,243,199,.78);border:1px solid rgba(217,119,6,.26);color:#92400e;font-size:12px;line-height:1.3}
+.rc-v2 .credit-exp7[data-empty="1"]{display:none}
+[data-theme="dark"] .rc-v2 .credit-exp7{background:rgba(217,119,6,.14);border-color:rgba(245,158,11,.32);color:#fcd34d}
+.rc-v2 .credit-exp7-left{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.rc-v2 .credit-exp7-left svg{width:14px;height:14px;flex:0 0 14px;opacity:.88}
+.rc-v2 .credit-exp7-right{display:inline-flex;align-items:baseline;gap:3px;white-space:nowrap}
+.rc-v2 .credit-exp7-num{font-size:13px;font-weight:700;color:#b45309;font-variant-numeric:tabular-nums}
+[data-theme="dark"] .rc-v2 .credit-exp7-num{color:#fbbf24}
+.rc-v2 .credit-exp7-unit{font-size:12px;font-weight:600;color:#b45309}
+[data-theme="dark"] .rc-v2 .credit-exp7-unit{color:#fbbf24}
+.rc-foot{margin-top:auto;padding-top:14px}
+.rc-foot-inner{display:grid;grid-template-columns:1fr 1fr;padding-top:12px;border-top:1px solid var(--line)}
+.rc-stat{display:flex;flex-direction:column;gap:4px;min-width:0}
+.rc-stat-sep{padding-left:16px;border-left:1px solid var(--line)}
+.rc-stat-label{font-size:12px;color:var(--dim);line-height:1.2}
+.rc-stat-val{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;line-height:1.3}
+.rc-stat-val b{font-weight:700;color:var(--fg)}
+.rc-stat-dot{width:7px;height:7px;border-radius:50%;background:#10b981;flex:0 0 7px}
 #recentCompact[aria-pressed="true"]{background:var(--accent)!important;color:white!important;border-color:transparent!important}
 #recentTimings:not([hidden]){padding:9px 12px;border-radius:8px;background:var(--accent-soft);display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin:12px 0;font-size:12px;color:var(--dim)}
 #recentTimings b{font-variant-numeric:tabular-nums;color:var(--fg);margin-left:4px}
@@ -11276,6 +11468,11 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
 #recent.compact-requests tbody tr:hover{background:var(--panel2)}
 footer .log-path{display:inline-block;vertical-align:top;max-width:100%;overflow-wrap:anywhere}
 footer .log-path summary{cursor:pointer;color:var(--accent)}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) h2.acct-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:600;font-style:normal;line-height:1.4;background:rgba(16,185,129,.12);color:#059669;white-space:nowrap}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill:empty{display:none}
+:is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:#10b981;flex-shrink:0}
+[data-theme="dark"] :is(#workbuddyAccountsSection,#codeartsAccountsSection,#raccoonAccountsSection) .acct-count-pill{background:rgba(16,185,129,.18);color:#34d399}
 #accountsBody #accountToolbar{flex-wrap:wrap;overflow:visible;gap:6px}
 #accountsBody #accountToolbar .tb-group{flex-wrap:wrap;min-width:0;max-width:100%;gap:4px}
 #accountsBody #btnAcctMore{display:inline-flex;align-items:center;justify-content:center;width:auto;gap:6px}
@@ -11810,27 +12007,35 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
 .acct-col-grip{display:none}
 @media (min-width:641px){
   :is(#accounts,#raccoonAccounts) table.account-cards thead th:not(:first-child),
-  #codeartsAccounts table.codearts-table thead th:not(:first-child){border-left:1px solid var(--line)}
+  #codeartsAccounts table.codearts-table thead th:not(:first-child),
+  #modelsTable thead th:not(:first-child){border-left:1px solid var(--line)}
   :where(#accounts,#raccoonAccounts) table.account-cards thead th:where(:not(:nth-child(1)):not(:nth-child(2)):not(:nth-child(3)):not(:last-child)),
-  :where(#codeartsAccounts) table.codearts-table thead th:where(:not(:first-child):not(:last-child)){position:relative}
+  :where(#codeartsAccounts) table.codearts-table thead th:where(:not(:first-child):not(:last-child)),
+  #modelsTable thead th{position:relative}
   :is(#accounts,#raccoonAccounts) table.account-cards thead th .acct-col-grip,
-  #codeartsAccounts table.codearts-table thead th .acct-col-grip{
+  #codeartsAccounts table.codearts-table thead th .acct-col-grip,
+  #modelsTable thead th .acct-col-grip{
     display:block;position:absolute;top:0;right:-4px;bottom:0;width:9px;
     cursor:col-resize;z-index:12;user-select:none;touch-action:none;background:transparent;
   }
   :is(#accounts,#raccoonAccounts) table.account-cards thead th .acct-col-grip::after,
-  #codeartsAccounts table.codearts-table thead th .acct-col-grip::after{
+  #codeartsAccounts table.codearts-table thead th .acct-col-grip::after,
+  #modelsTable thead th .acct-col-grip::after{
     content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;
     transform:translateX(-50%);background:transparent;transition:background .12s ease;
   }
   :is(#accounts,#raccoonAccounts) table.account-cards thead th:has(.acct-col-grip:hover),
   :is(#accounts,#raccoonAccounts) table.account-cards thead th:has(.acct-col-grip.is-dragging),
   #codeartsAccounts table.codearts-table thead th:has(.acct-col-grip:hover),
-  #codeartsAccounts table.codearts-table thead th:has(.acct-col-grip.is-dragging){z-index:15}
+  #codeartsAccounts table.codearts-table thead th:has(.acct-col-grip.is-dragging),
+  #modelsTable thead th:has(.acct-col-grip:hover),
+  #modelsTable thead th:has(.acct-col-grip.is-dragging){z-index:15}
   :is(#accounts,#raccoonAccounts) table.account-cards thead th .acct-col-grip:hover::after,
   :is(#accounts,#raccoonAccounts) table.account-cards thead th .acct-col-grip.is-dragging::after,
   #codeartsAccounts table.codearts-table thead th .acct-col-grip:hover::after,
-  #codeartsAccounts table.codearts-table thead th .acct-col-grip.is-dragging::after{
+  #codeartsAccounts table.codearts-table thead th .acct-col-grip.is-dragging::after,
+  #modelsTable thead th .acct-col-grip:hover::after,
+  #modelsTable thead th .acct-col-grip.is-dragging::after{
     background:var(--accent);
   }
   #accounts:not(.hide-col-2) table.account-cards[data-col3-left] :is(th,tbody tr:not(.cool-row) td):nth-child(3){left:var(--wb-col3-left)}
@@ -11964,7 +12169,11 @@ html[data-ui="next"] .a2-popover:not([hidden]){
 }
 /* 设置页二级导航整合到一级侧栏「设置」下方可展开子菜单；桌面展开态设置页单栏全宽，窄图标栏与移动端保留顶部胶囊兜底 */
 html[data-ui="next"] #nextSidebar #nextNav{
-  flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;
+  flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  scrollbar-width:none;-ms-overflow-style:none;
+}
+html[data-ui="next"] #nextSidebar #nextNav::-webkit-scrollbar{
+  display:none;width:0;height:0;
 }
 html[data-ui="next"] #nextSidebar .next-nav-chev{
   margin-left:auto;width:14px!important;height:14px!important;flex:0 0 14px!important;
@@ -12423,10 +12632,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5l2 5h4l2-5M10 14l2 2 2-2"/></svg>
         <span>媒体</span>
       </button>
-        <button type="button" class="next-nav-item" data-next-tab="agents" onclick="nextGo('agents')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M9 7V5.5A2.5 2.5 0 0 1 11.5 3h1A2.5 2.5 0 0 1 15 5.5V7M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>
-        <span>智能体</span>
-      </button>
       </div>
     </div>
 
@@ -12529,9 +12734,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     </div>
     <div class="console-nav-group">
       <div class="console-nav-caption">配置中心</div>
-      <button class="main-nav-btn" id="btnNavAgents" onclick="switchMainTab('agents')">
-        智能体
-      </button>
       <button class="main-nav-btn" id="btnNavSettings" onclick="switchMainTab('settings')">
         设置
       </button>
@@ -12556,83 +12758,145 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   <div class="realm-cards-grid">
     
     <!-- 卡片 1: 国际版 (Global) -->
-    <div id="tabIntl" class="realm-card active" onclick="switchViewRealm('intl')">
-      <div class="tw-inline-actions tw-mb-2">
-        <span class="realm-badge-intl">国际版 (Global)</span>
-        <span id="tabIntlDefaultBadge" class="badge ok mini tw-hidden">默认出口</span>
-        <span id="tabIntlViewBadge" class="badge s mini">当前视图</span>
+    <div id="tabIntl" class="realm-card rc-v2 active" onclick="switchViewRealm('intl')">
+      <div class="rc-head">
+        <div class="rc-head-left">
+          <span class="rc-title">国际版 (Global)</span>
+          <span id="tabIntlDefaultBadge" class="rc-default-pill" style="display:none"><span class="rc-dot" aria-hidden="true"></span>默认出口</span>
+        </div>
       </div>
-      <div class="tw-card-metrics">
-        <div class="credit-stack">
-          <div class="credit-summary">
-            <span id="tabIntlAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-            <span class="tw-help-tight">/ <span id="tabIntlCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">0</span> 总积分 · <span id="tabIntlAccts" class="tw-strong">0/0 账号</span></span>
+      <div class="rc-kpi">
+        <div class="rc-kpi-label">可用积分</div>
+        <div class="rc-kpi-row">
+          <div class="rc-kpi-nums">
+            <span id="tabIntlAvailCred" class="rc-avail-num" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="rc-total-num">/ <span id="tabIntlCredits" title="总积分：全部账号（含停用）之和">0</span></span>
           </div>
-          <div id="tabIntlExpiring7" class="credit-exp7" data-empty="1" title="7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。">
-            <span class="credit-exp7-label">7天内到期</span><b class="credit-exp7-num">—</b><span class="credit-exp7-unit">积分</span>
+          <span id="sharePctIntl" class="rc-pct"></span>
+        </div>
+        <div class="credit-share" hidden aria-hidden="true"><span id="shareIntl"></span></div>
+      </div>
+      <div id="tabIntlExpiring7" class="credit-exp7" data-empty="1" title="7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。">
+        <span class="credit-exp7-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="credit-exp7-label">7天内到期</span></span>
+        <span class="credit-exp7-right"><b class="credit-exp7-num">—</b><span class="credit-exp7-unit">积分</span></span>
+      </div>
+      <div class="rc-foot">
+        <div class="rc-foot-inner">
+          <div class="rc-stat">
+            <span class="rc-stat-label">账号</span>
+            <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabIntlAccts"><b>0</b>/0</span></span>
+          </div>
+          <div class="rc-stat rc-stat-sep">
+            <span class="rc-stat-label">Key</span>
+            <span id="tabIntlKeyBadge" class="rc-stat-val">0 个</span>
           </div>
         </div>
-        <span id="tabIntlKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
-      <div class="credit-share" hidden aria-hidden="true"><span id="shareIntl"></span></div>
     </div>
 
     <!-- 卡片 2: 国内版 (China) -->
-    <div id="tabCn" class="realm-card" onclick="switchViewRealm('cn')">
-      <div class="tw-inline-actions tw-mb-2">
-        <span class="realm-badge-cn">国内版 (China)</span>
-        <span id="tabCnDefaultBadge" class="badge ok mini tw-hidden">默认出口</span>
-        <span id="tabCnViewBadge" class="badge warn mini tw-hidden">当前视图</span>
+    <div id="tabCn" class="realm-card rc-v2" onclick="switchViewRealm('cn')">
+      <div class="rc-head">
+        <div class="rc-head-left">
+          <span class="rc-title">国内版 (China)</span>
+          <span id="tabCnDefaultBadge" class="rc-default-pill" style="display:none"><span class="rc-dot" aria-hidden="true"></span>默认出口</span>
+        </div>
       </div>
-      <div class="tw-card-metrics">
-        <div class="credit-stack">
-          <div class="credit-summary">
-            <span id="tabCnAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-            <span class="tw-help-tight">/ <span id="tabCnCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">0</span> 总积分 · <span id="tabCnAccts" class="tw-strong">0/0 账号</span></span>
+      <div class="rc-kpi">
+        <div class="rc-kpi-label">可用积分</div>
+        <div class="rc-kpi-row">
+          <div class="rc-kpi-nums">
+            <span id="tabCnAvailCred" class="rc-avail-num" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="rc-total-num">/ <span id="tabCnCredits" title="总积分：全部账号（含停用）之和">0</span></span>
           </div>
-          <div id="tabCnExpiring7" class="credit-exp7" data-empty="1" title="7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。">
-            <span class="credit-exp7-label">7天内到期</span><b class="credit-exp7-num">—</b><span class="credit-exp7-unit">积分</span>
+          <span id="sharePctCn" class="rc-pct"></span>
+        </div>
+        <div class="credit-share" hidden aria-hidden="true"><span id="shareCn"></span></div>
+      </div>
+      <div id="tabCnExpiring7" class="credit-exp7" data-empty="1" title="7 天内到期的积分：按最近一次积分刷新的包级快照计算，与账号卡上的「临期」徽标同一口径；只统计启用且未触发护栏的账号，与「可用积分」同一口径。">
+        <span class="credit-exp7-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="credit-exp7-label">7天内到期</span></span>
+        <span class="credit-exp7-right"><b class="credit-exp7-num">—</b><span class="credit-exp7-unit">积分</span></span>
+      </div>
+      <div class="rc-foot">
+        <div class="rc-foot-inner">
+          <div class="rc-stat">
+            <span class="rc-stat-label">账号</span>
+            <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabCnAccts"><b>0</b>/0</span></span>
+          </div>
+          <div class="rc-stat rc-stat-sep">
+            <span class="rc-stat-label">Key</span>
+            <span id="tabCnKeyBadge" class="rc-stat-val">0 个</span>
           </div>
         </div>
-        <span id="tabCnKeyBadge" class="badge warn mini">0 个 Key</span>
       </div>
-      <div class="credit-share" hidden aria-hidden="true"><span id="shareCn"></span></div>
     </div>
 
     <!-- 卡片 3: CodeArts (华为云) -->
-    <div id="tabCodearts" class="realm-card" style="display:none" onclick="switchViewRealm('codearts')">
-      <div class="tw-inline-actions tw-mb-2">
-        <span class="realm-badge-codearts">CodeArts (华为云)</span>
-        <span id="tabCodeartsDefaultBadge" class="badge ok mini tw-hidden">默认出口</span>
-        <span id="tabCodeartsViewBadge" class="badge s mini tw-hidden">当前视图</span>
-        <span id="tabCodeartsOffline" class="badge bad mini tw-hidden">离线</span>
-      </div>
-      <div class="tw-card-metrics">
-        <div class="credit-summary">
-          <span id="tabCodeartsAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-          <span class="tw-help-tight">/ <span id="tabCodeartsCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">—</span> 总积分 · <span id="tabCodeartsAccts" class="tw-strong"><b style="color:var(--accent)"><span id="tabCodeartsHealthy">—</span></b>/<span id="tabCodeartsTotal">0</span> 账号</span><span id="tabCodeartsModels" hidden>0</span></span>
+    <div id="tabCodearts" class="realm-card rc-v2" style="display:none" onclick="switchViewRealm('codearts')">
+      <div class="rc-head">
+        <div class="rc-head-left">
+          <span class="rc-title">CodeArts (华为云)</span>
+          <span id="tabCodeartsDefaultBadge" class="rc-default-pill" style="display:none"><span class="rc-dot" aria-hidden="true"></span>默认出口</span>
+          <span id="tabCodeartsOffline" class="badge bad mini tw-hidden">离线</span>
         </div>
-        <span id="tabCodeartsKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
-      <div class="credit-share" hidden aria-hidden="true"><span id="shareCodearts"></span></div>
+      <div class="rc-kpi">
+        <div class="rc-kpi-label">可用积分</div>
+        <div class="rc-kpi-row">
+          <div class="rc-kpi-nums">
+            <span id="tabCodeartsAvailCred" class="rc-avail-num" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="rc-total-num">/ <span id="tabCodeartsCredits" title="总积分：全部账号（含停用）之和">—</span></span>
+          </div>
+          <span id="sharePctCodearts" class="rc-pct"></span>
+        </div>
+        <div class="credit-share" hidden aria-hidden="true"><span id="shareCodearts"></span></div>
+      </div>
+      <div class="rc-foot">
+        <div class="rc-foot-inner">
+          <div class="rc-stat">
+            <span class="rc-stat-label">账号</span>
+            <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabCodeartsAccts"><b><span id="tabCodeartsHealthy">—</span></b>/<span id="tabCodeartsTotal">0</span></span><span id="tabCodeartsModels" hidden>0</span></span>
+          </div>
+          <div class="rc-stat rc-stat-sep">
+            <span class="rc-stat-label">Key</span>
+            <span id="tabCodeartsKeyBadge" class="rc-stat-val">0 个</span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 卡片 4: 小浣熊 (商汤 Raccoon) -->
-    <div id="tabRaccoon" class="realm-card" style="display:none" onclick="switchViewRealm('raccoon')">
-      <div class="tw-inline-actions tw-mb-2">
-        <span class="realm-badge-raccoon">小浣熊 (Raccoon)</span>
-        <span id="tabRaccoonDefaultBadge" class="badge ok mini tw-hidden">默认出口</span>
-        <span id="tabRaccoonViewBadge" class="badge s mini tw-hidden">当前视图</span>
-        <span id="tabRaccoonOffline" class="badge bad mini tw-hidden">离线</span>
-      </div>
-      <div class="tw-card-metrics">
-        <div class="credit-summary">
-          <span id="tabRaccoonAvailCred" class="tw-credit-value tw-credit-positive" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
-          <span class="tw-help-tight">/ <span id="tabRaccoonCredits" class="tw-strong" title="总积分：全部账号（含停用）之和">—</span> 总积分 · <span id="tabRaccoonAccts" class="tw-strong"><b style="color:var(--accent)"><span id="tabRaccoonHealthy">—</span></b>/<span id="tabRaccoonTotal">0</span> 账号</span><span id="tabRaccoonModels" hidden>0</span></span>
+    <div id="tabRaccoon" class="realm-card rc-v2" style="display:none" onclick="switchViewRealm('raccoon')">
+      <div class="rc-head">
+        <div class="rc-head-left">
+          <span class="rc-title">小浣熊 (Raccoon)</span>
+          <span id="tabRaccoonDefaultBadge" class="rc-default-pill" style="display:none"><span class="rc-dot" aria-hidden="true"></span>默认出口</span>
+          <span id="tabRaccoonOffline" class="badge bad mini tw-hidden">离线</span>
         </div>
-        <span id="tabRaccoonKeyBadge" class="badge s mini">0 个 Key</span>
       </div>
-      <div class="credit-share" hidden aria-hidden="true"><span id="shareRaccoon"></span></div>
+      <div class="rc-kpi">
+        <div class="rc-kpi-label">可用积分</div>
+        <div class="rc-kpi-row">
+          <div class="rc-kpi-nums">
+            <span id="tabRaccoonAvailCred" class="rc-avail-num" title="可用积分：只算启用且未触发保留/限额护栏的账号之和，与「N/M 账号」同一口径">0</span>
+            <span class="rc-total-num">/ <span id="tabRaccoonCredits" title="总积分：全部账号（含停用）之和">—</span></span>
+          </div>
+          <span id="sharePctRaccoon" class="rc-pct"></span>
+        </div>
+        <div class="credit-share" hidden aria-hidden="true"><span id="shareRaccoon"></span></div>
+      </div>
+      <div class="rc-foot">
+        <div class="rc-foot-inner">
+          <div class="rc-stat">
+            <span class="rc-stat-label">账号</span>
+            <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabRaccoonAccts"><b><span id="tabRaccoonHealthy">—</span></b>/<span id="tabRaccoonTotal">0</span></span><span id="tabRaccoonModels" hidden>0</span></span>
+          </div>
+          <div class="rc-stat rc-stat-sep">
+            <span class="rc-stat-label">Key</span>
+            <span id="tabRaccoonKeyBadge" class="rc-stat-val">0 个</span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 卡片 5: 网关出口控制 -->
@@ -12831,7 +13095,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       </div>
       <div class="next-page-intro-actions">
         <div class="next-realm-switch" id="nextGatewayRealmSwitch" role="group" aria-label="版本视图">
-          <button type="button" data-realm="all" onclick="switchViewRealm('all')" aria-pressed="false">全部</button>
           <button type="button" data-realm="intl" onclick="switchViewRealm('intl')" aria-pressed="false">国际版</button>
           <button type="button" data-realm="cn" onclick="switchViewRealm('cn')" aria-pressed="false">国内版</button>
           <button type="button" data-realm="codearts" id="nextGatewayRealmCodearts" onclick="switchViewRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
@@ -12843,17 +13106,12 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   <!-- 版本模型库与能力清单 -->
   <section id="gatewayModelsSection">
     <div class="tw-section-head">
-      <h2 class="next-models-heading tw-section-title"><span>模型清单</span><em id="modelsRealmTag" class="tw-realm-tag"></em><em id="availModelCount"></em><span id="modelsSourceLine" class="next-source-badge" role="status" aria-live="polite" title="模型目录来源"></span></h2>
+      <h2 class="next-models-heading tw-section-title"><span>模型清单</span><em id="modelsRealmTag" class="tw-realm-tag"></em><em id="availModelCount"></em></h2>
       <div class="tw-inline-actions">
         <div class="tw-help-tight">展示当前视图下官方对话大模型、上下文容量、推理/视觉能力、思考控制、默认采样参数及在售倍率</div>
-        <!-- 手动刷新：强制走一次上游 /v3/config（只在当前视图的版本上，用该
-             版本的账号），成功后本表立即重载。服务端同一版本 30s 冷却。 -->
-        <button class="sec mini" id="btnRefreshModels" onclick="refreshModelCatalog(this)"
-                title="立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）">刷新模型清单</button>
-        <button class="sec mini" id="btnBatchTestModels" onclick="toggleBatchTestModels()"
-                title="并发测试当前筛选可见模型的连通性（最多 3 路并发，可随时停止）">批量测试连通性</button>
       </div>
     </div>
+    <div id="modelsSourceLine" class="next-source-badge" role="status" aria-live="polite" title="模型目录来源"></div>
     <!-- 勾选语义（静态说明）：复选框只决定「一键配置」把哪些模型写进 DSH 等
          客户端，不改网关路由（未勾选的模型在网关侧照常可用）。选择是全局一份，
          不按版本视图分开；服务端没存过时按「全部勾选」画（= 升级前行为）。 -->
@@ -12861,30 +13119,43 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <input id="modelCatalogFilter" class="console-search" type="search" placeholder="搜索模型 ID、名称或能力" aria-label="搜索模型清单" oninput="MODEL_CATALOG_FILTER=this.value;renderAvailableModels()">
       <span class="console-filter-count" id="modelCatalogFilterCount"></span>
       <button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button>
-      <span id="modelPickActions" class="layout-action-group"><button class="sec mini" onclick="applyModelPickAction('all')">全选</button><button class="sec mini" onclick="applyModelPickAction('none')">全不选</button><button class="sec mini" onclick="applyModelPickAction('invert')">反选</button><button class="sec mini" id="btnSaveModelSelection" onclick="saveModelSelection()">保存勾选</button><span id="modelSelectionStatus" class="tw-status-warn"></span></span>
+      <span id="modelPickActions" class="layout-action-group"><button class="sec mini" onclick="applyModelPickAction('all')">全选</button><button class="sec mini" onclick="applyModelPickAction('none')">全不选</button><button class="sec mini" onclick="applyModelPickAction('invert')">反选</button><button class="sec mini" id="btnSaveModelSelection" onclick="saveModelSelection()">保存勾选</button><!-- 手动刷新：强制走一次上游 /v3/config（只在当前视图的版本上，用该版本的账号），成功后本表立即重载。服务端同一版本 30s 冷却。 --><button class="sec mini" id="btnRefreshModels" onclick="refreshModelCatalog(this)" title="立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）">刷新模型清单</button><button class="sec mini" id="btnBatchTestModels" onclick="toggleBatchTestModels()" title="并发测试当前筛选可见模型的连通性（最多 3 路并发，可随时停止）">批量测试连通性</button><button type="button" class="sec mini" id="resetModelColWidths" hidden title="恢复模型清单默认列宽">重置列宽</button><span id="modelSelectionStatus" class="tw-status-warn"></span></span>
     </div>
     <div id="modelBatchTestSummary" class="tw-hint-block" style="display:none;align-items:center;justify-content:space-between;gap:8px"></div>
-    <div id="modelPickHint" class="tw-hint-block"
-         title="勾选结果存在网关设置里，对所有版本视图生效；未勾选只影响一键配置写入客户端的模型清单。未保存过的国际版清单会根据账号档位默认选择 Pro Only 模型。">勾选用于一键配置写入客户端。保存后重新一键配置并重启客户端。</div>
     <!-- 清单来源横幅：API 获取 → 绿色状态条（附刷新时间）；非 API（项目默认
          信息/缓存文件）→ 黄色警示「模型、倍率数据可能不一致」。内容由
          /v1/models 的 catalog 字段驱动，见 renderModelsSourceLine。 -->
     
     <div class="next-table-scroll">
       <table id="modelsTable" class="data-cards">
+        <colgroup>
+          <col class="model-col-id">
+          <col class="model-col-name">
+          <col class="model-col-note">
+          <col class="model-col-rate">
+          <col class="model-col-cap">
+          <col class="model-col-ctx">
+          <col class="model-col-out">
+          <col class="model-col-effort">
+          <col class="model-col-ctrl">
+          <col class="model-col-sample">
+          <col class="model-col-probe">
+          <col id="modelAliasCol" class="model-col-alias" style="display:none">
+        </colgroup>
         <thead>
           <tr>
-            <th style="text-align:left;width:15%">模型 ID</th>
-            <th style="text-align:left;width:9%">名称</th>
-            <th style="text-align:left;width:13%" title="WorkBuddy 模型目录自带的模型说明">备注</th>
-            <th style="text-align:center;width:10%">消费倍率 / 优惠</th>
-            <th style="text-align:center;width:11%">模型能力</th>
-            <th style="text-align:center;width:7%">上下文窗口</th>
-            <th style="text-align:center;width:7%">最大输出</th>
-            <th style="text-align:left;width:11%">思考档位</th>
-            <th style="text-align:left;width:8%;white-space:nowrap">默认采样参数</th>
-            <th style="text-align:center;width:9%;white-space:nowrap">连通性</th>
-            <th id="modelAliasTh" style="text-align:left;width:9%;white-space:nowrap" title="客户端用这个名字调用时，网关按本行的模型 ID 转发。留空 = 对外名称就是模型 ID 本身。填的名字不必出现在本清单里。">对外名称</th>
+            <th style="text-align:left">模型 ID</th>
+            <th style="text-align:left">名称</th>
+            <th style="text-align:left" title="WorkBuddy 模型目录自带的模型说明">备注</th>
+            <th style="text-align:center">消费倍率</th>
+            <th style="text-align:center">模型能力</th>
+            <th style="text-align:center">上下文</th>
+            <th style="text-align:center">最大输出</th>
+            <th style="text-align:left">思考档位</th>
+            <th style="text-align:left;white-space:nowrap">思考控制</th>
+            <th style="text-align:left;white-space:nowrap">采样参数</th>
+            <th style="text-align:center;white-space:nowrap">连通性</th>
+            <th id="modelAliasTh" style="text-align:left;white-space:nowrap" title="客户端用这个名字调用时，网关按本行的模型 ID 转发。留空 = 对外名称就是模型 ID 本身。填的名字不必出现在本清单里。">对外名称</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -12903,7 +13174,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       <div class="tw-page-desc">管理账号池：添加/导入/导出、启用停用、凭证与积分刷新与代理出口绑定。</div>
     </div>
     <div class="next-realm-switch" id="nextAccountsRealmSwitch" role="group" aria-label="版本视图">
-      <button type="button" data-realm="all" onclick="switchViewRealm('all')" aria-pressed="false">全部</button>
       <button type="button" data-realm="intl" onclick="switchViewRealm('intl')" aria-pressed="false">国际版</button>
       <button type="button" data-realm="cn" onclick="switchViewRealm('cn')" aria-pressed="false">国内版</button>
       <button type="button" data-realm="codearts" id="nextAccountsRealmCodearts" onclick="switchViewRealm('codearts')" aria-pressed="false" hidden style="display:none">CodeArts</button>
@@ -12916,7 +13186,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   <!-- CodeArts 视图：账号池由本进程直接管理。 -->
   <section id="codeartsAccountsSection" style="display:none">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
-      <h2 style="margin:0">CodeArts 账号<em id="codeartsAcctCount"></em></h2>
+      <h2 class="acct-title-row" style="margin:0">CodeArts 账号<em id="codeartsAcctCount" class="acct-count-pill"></em></h2>
       <div class="legend" style="margin:0">账号、token 续期、模型发现、冷却与签到都由本进程直接完成。</div>
     </div>
     <div class="console-filterbar acct-filterbar" aria-label="CodeArts 账号筛选">
@@ -12970,10 +13240,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   </section>
   <!-- 小浣熊视图：商汤 Raccoon 账号池由本进程直接管理。 -->
   <section id="raccoonAccountsSection" style="display:none">
-    <h2 title="多个小浣熊账号按会话粘性 + 积分/权重/429动态分布调度；某个账号异常时自动切换">
-      <button type="button" class="disclosure" id="raccoonAccountsToggle" aria-expanded="true"
-              aria-controls="raccoonAccountsBody" onclick="toggleRaccoonAccountsSection(event)"
-              title="折叠 / 展开账号区"><span class="disclosure-chevron" aria-hidden="true"></span>小浣熊账号</button><em id="raccoonAcctCount"></em>
+    <h2 class="acct-title-row" title="多个小浣熊账号按会话粘性 + 积分/权重/429动态分布调度；某个账号异常时自动切换">
+      <span id="raccoonAccountsToggle">小浣熊账号</span><em id="raccoonAcctCount" class="acct-count-pill"></em>
     </h2>
     <div id="raccoonAccountsBody" class="collapse">
       <div class="collapse-inner">
@@ -13054,12 +13322,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <div id="raccoonDisabledList"></div>
   </section>
   <section id="workbuddyAccountsSection">
-    <h2 title="多个账号按会话粘性 + 轮询使用；某个账号被上游拒绝时自动切到下一个">
-      <!-- 折叠开关：真按钮，所以键盘可达；aria-expanded、chevron
-           方向与正文可见性三者永远同步。标题与计数留在正文之外，收起时仍可见。 -->
-      <button type="button" class="disclosure" id="accountsToggle" aria-expanded="true"
-              aria-controls="accountsBody" onclick="toggleAccountsSection(event)"
-              title="折叠 / 展开账号区"><span class="disclosure-chevron" aria-hidden="true"></span>账号列表</button><em id="acctCount"></em>
+    <h2 class="acct-title-row" title="多个账号按会话粘性 + 轮询使用；某个账号被上游拒绝时自动切到下一个">
+      <span id="accountsToggle">账号列表</span><em id="acctCount" class="acct-count-pill"></em>
     </h2>
     <div id="accountsBody" class="collapse">
       <div class="collapse-inner">
@@ -13085,9 +13349,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <option value="200">每页 200 条</option>
         <option value="0">显示全部</option>
       </select>
-      <button id="chooseCols" class="sec mini" type="button" aria-haspopup="dialog">显示列</button>
-      <span class="console-filter-count" id="accountFilterCount">全部账号</span>
       <button type="button" class="sec mini" onclick="clearAccountFilters()">清除筛选</button>
+      <span class="console-filter-count" id="accountFilterCount">全部账号</span>
+      <button id="chooseCols" class="sec mini" type="button" aria-haspopup="dialog">显示列</button>
     </div>
     <div class="toolbar" id="accountToolbar">
     <button onclick="openLoginModal()">添加</button>
@@ -15961,10 +16225,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>
         <span>自动化任务</span>
       </button>
-      <button type="button" class="next-more-item" data-next-tab="agents" onclick="nextGo('agents')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M9 7V5.5A2.5 2.5 0 0 1 11.5 3h1A2.5 2.5 0 0 1 15 5.5V7M9 12h.01M15 12h.01M9.5 15.5h5"/></svg>
-        <span>智能体</span>
-      </button>
       <button type="button" class="next-more-item" data-next-tab="media" onclick="nextGo('media')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5l2 5h4l2-5M10 14l2 2 2-2"/></svg>
         <span>媒体</span>
@@ -16590,24 +16850,16 @@ function updateUI(){
   const tCn = document.getElementById("tabCn");
   const tCa = document.getElementById("tabCodearts");
   const tRac = document.getElementById("tabRaccoon");
-  if(tIntl) tIntl.className = "realm-card" + (isIntlView ? " active" : "");
-  if(tCn) tCn.className = "realm-card" + (isCnView ? " active" : "");
+  if(tIntl) tIntl.className = "realm-card rc-v2" + (isIntlView ? " active" : "");
+  if(tCn) tCn.className = "realm-card rc-v2" + (isCnView ? " active" : "");
   if(tCa){
     tCa.style.display = caEnabled ? "" : "none";
-    tCa.className = "realm-card" + (isCodeartsView ? " active" : "");
+    tCa.className = "realm-card rc-v2" + (isCodeartsView ? " active" : "");
   }
   if(tRac){
     tRac.style.display = racEnabled ? "" : "none";
-    tRac.className = "realm-card" + (isRaccoonView ? " active" : "");
+    tRac.className = "realm-card rc-v2" + (isRaccoonView ? " active" : "");
   }
-  const vbIntl = document.getElementById("tabIntlViewBadge");
-  if(vbIntl) vbIntl.style.display = isIntlView ? "inline-block" : "none";
-  const vbCn = document.getElementById("tabCnViewBadge");
-  if(vbCn) vbCn.style.display = isCnView ? "inline-block" : "none";
-  const vbCa = document.getElementById("tabCodeartsViewBadge");
-  if(vbCa) vbCa.style.display = isCodeartsView ? "inline-block" : "none";
-  const vbRac = document.getElementById("tabRaccoonViewBadge");
-  if(vbRac) vbRac.style.display = isRaccoonView ? "inline-block" : "none";
 
   // 账号页页头的版本切换与上面卡片同一份状态（VIEW_REALM），所以两边永远
   // 一起亮：在账号页切过去，回网关页看到的就是刚切的那一版，反之亦然。
@@ -16633,22 +16885,19 @@ function updateUI(){
     rsRac.classList.toggle("active", isRaccoonView);
     rsRac.setAttribute("aria-pressed", isRaccoonView ? "true" : "false");
   }
+  const enabledRealms = (window.REALM_OPTIONS && window.REALM_OPTIONS.length)
+    ? window.REALM_OPTIONS : ["intl", "cn"];
   ["nextGatewayRealmSwitch", "nextAccountsRealmSwitch"].forEach(function(switchId){
     const switchEl = document.getElementById(switchId);
     if(!switchEl || typeof switchEl.querySelectorAll !== "function") return;
     switchEl.querySelectorAll("[data-realm]").forEach(function(btn){
       const r = btn.getAttribute("data-realm");
-      const active = (r === "all" && isAllView) || (r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView);
+      const enabled = enabledRealms.includes(r);
+      const active = enabled && ((r === "intl" && isIntlView) || (r === "cn" && isCnView) || (r === "codearts" && isCodeartsView) || (r === "raccoon" && isRaccoonView));
+      btn.hidden = !enabled;
+      btn.style.display = enabled ? "" : "none";
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
-      if(r === "codearts"){
-        btn.hidden = !caEnabled;
-        btn.style.display = caEnabled ? "" : "none";
-      }
-      if(r === "raccoon"){
-        btn.hidden = !racEnabled;
-        btn.style.display = racEnabled ? "" : "none";
-      }
     });
   });
 
@@ -16738,14 +16987,14 @@ function updateUI(){
   if(elGwKeyBadge) elGwKeyBadge.textContent = activeKeysTotal + ' 个 Key 生效';
 
   const elIntlKey = document.getElementById("tabIntlKeyBadge");
-  if(elIntlKey) elIntlKey.textContent = intlKeys + ' 个 Key';
+  if(elIntlKey) elIntlKey.textContent = intlKeys + ' 个';
 
   const elCnKey = document.getElementById("tabCnKeyBadge");
-  if(elCnKey) elCnKey.textContent = cnKeys + ' 个 Key';
+  if(elCnKey) elCnKey.textContent = cnKeys + ' 个';
   const elCaKey = document.getElementById("tabCodeartsKeyBadge");
-  if(elCaKey) elCaKey.textContent = caKeys + ' 个 Key';
+  if(elCaKey) elCaKey.textContent = caKeys + ' 个';
   const elRacKey = document.getElementById("tabRaccoonKeyBadge");
-  if(elRacKey) elRacKey.textContent = racKeys + ' 个 Key';
+  if(elRacKey) elRacKey.textContent = racKeys + ' 个';
 
   // 左侧卡片账号数与积分统计：大数字是「总剩余」（含停用账号），副行的
   // 「可用」只算 isAcctActive（启用且未触发保留/限额护栏）的账号——与旁边
@@ -16794,27 +17043,46 @@ function updateUI(){
   // 护栏的账号，与旁边的 N/M 账号计数同一口径）；小字 = 总积分（全部账号
   // 含停用）。数字各挂各的节点，样式（大字/小字）由 HTML 决定。
   // Available share of known total credits, not a remaining quota percentage.
-  function setCreditShare(id, available, total){
+  function setCreditShare(id, pctId, available, total){
     const fill = document.getElementById(id);
-    if(!fill || !fill.parentElement) return;
-    fill.parentElement.hidden = !(total > 0 && Number.isFinite(available));
-    if(!fill.parentElement.hidden) fill.style.width = Math.min(100, Math.max(0, 100 * available / total)) + '%';
+    const pctEl = pctId ? document.getElementById(pctId) : null;
+    const valid = total > 0 && Number.isFinite(available);
+    if(fill && fill.parentElement){
+      fill.parentElement.hidden = !valid;
+      if(valid){
+        const pct = Math.min(100, Math.max(0, 100 * available / total));
+        fill.style.width = pct + '%';
+        fill.classList.toggle('is-warn', pct < 50 && pct >= 20);
+        fill.classList.toggle('is-bad', pct < 20);
+      }
+    }
+    if(pctEl){
+      if(valid){
+        const pct = Math.min(100, Math.max(0, 100 * available / total));
+        pctEl.textContent = Math.round(pct) + '%';
+        pctEl.classList.toggle('is-warn', pct < 50 && pct >= 20);
+        pctEl.classList.toggle('is-bad', pct < 20);
+      } else {
+        pctEl.textContent = '';
+        pctEl.classList.remove('is-warn', 'is-bad');
+      }
+    }
   }
-  setCreditShare('shareIntl', hasIntlAvail ? intlAvailCred : null, intlCred);
-  setCreditShare('shareCn', hasCnAvail ? cnAvailCred : null, cnCred);
+  setCreditShare('shareIntl', 'sharePctIntl', hasIntlAvail ? intlAvailCred : null, intlCred);
+  setCreditShare('shareCn', 'sharePctCn', hasCnAvail ? cnAvailCred : null, cnCred);
   const elIntlCred = document.getElementById("tabIntlCredits");
   if(elIntlCred) elIntlCred.textContent = hasIntlCred ? fmt(intlCred) : "—";
   const elIntlAvail = document.getElementById("tabIntlAvailCred");
-  if(elIntlAvail) elIntlAvail.innerHTML = '<span class="credit-kind">可用</span> ' + (hasIntlAvail ? fmt(intlAvailCred) : "—");
+  if(elIntlAvail) elIntlAvail.textContent = hasIntlAvail ? fmt(intlAvailCred) : "—";
   const elIntlAcct = document.getElementById("tabIntlAccts");
-  if(elIntlAcct) elIntlAcct.innerHTML = '<b style="color:var(--accent)">' + intlActive + '</b>/' + intlAccts.length + ' 账号';
+  if(elIntlAcct) elIntlAcct.innerHTML = '<b>' + intlActive + '</b>/' + intlAccts.length;
 
   const elCnCred = document.getElementById("tabCnCredits");
   if(elCnCred) elCnCred.textContent = hasCnCred ? fmt(cnCred) : "—";
   const elCnAvail = document.getElementById("tabCnAvailCred");
-  if(elCnAvail) elCnAvail.innerHTML = '<span class="credit-kind">可用</span> ' + (hasCnAvail ? fmt(cnAvailCred) : "—");
+  if(elCnAvail) elCnAvail.textContent = hasCnAvail ? fmt(cnAvailCred) : "—";
   const elCnAcct = document.getElementById("tabCnAccts");
-  if(elCnAcct) elCnAcct.innerHTML = '<b style="color:var(--accent)">' + cnActive + '</b>/' + cnAccts.length + ' 账号';
+  if(elCnAcct) elCnAcct.innerHTML = '<b>' + cnActive + '</b>/' + cnAccts.length;
 
   function summarizeExternalCredits(ov){
     const list = Array.isArray(ov && ov.accounts) ? ov.accounts : [];
@@ -16855,8 +17123,8 @@ function updateUI(){
   const elCaCredits = document.getElementById("tabCodeartsCredits");
   if(elCaCredits) elCaCredits.textContent = caCredSum.hasTotal ? fmtCredits(caCredSum.total) : "—";
   const elCaAvail = document.getElementById("tabCodeartsAvailCred");
-  if(elCaAvail) elCaAvail.innerHTML = '<span class="credit-kind">可用</span> ' + (caCredSum.hasAvail ? fmtCredits(caCredSum.avail) : "—");
-  setCreditShare("shareCodearts", caCredSum.hasAvail ? caCredSum.avail : null, caCredSum.total);
+  if(elCaAvail) elCaAvail.textContent = caCredSum.hasAvail ? fmtCredits(caCredSum.avail) : "—";
+  setCreditShare("shareCodearts", "sharePctCodearts", caCredSum.hasAvail ? caCredSum.avail : null, caCredSum.total);
   const elCaOffline = document.getElementById("tabCodeartsOffline");
   if(elCaOffline) elCaOffline.style.display = (ca.online === false) ? "inline-block" : "none";
 
@@ -16876,8 +17144,8 @@ function updateUI(){
   const elRacCredits = document.getElementById("tabRaccoonCredits");
   if(elRacCredits) elRacCredits.textContent = racCredSum.hasTotal ? fmtCredits(racCredSum.total) : "—";
   const elRacAvail = document.getElementById("tabRaccoonAvailCred");
-  if(elRacAvail) elRacAvail.innerHTML = '<span class="credit-kind">可用</span> ' + (racCredSum.hasAvail ? fmtCredits(racCredSum.avail) : "—");
-  setCreditShare("shareRaccoon", racCredSum.hasAvail ? racCredSum.avail : null, racCredSum.total);
+  if(elRacAvail) elRacAvail.textContent = racCredSum.hasAvail ? fmtCredits(racCredSum.avail) : "—";
+  setCreditShare("shareRaccoon", "sharePctRaccoon", racCredSum.hasAvail ? racCredSum.avail : null, racCredSum.total);
   const elRacOffline = document.getElementById("tabRaccoonOffline");
   if(elRacOffline) elRacOffline.style.display = (rac.online === false) ? "inline-block" : "none";
 
@@ -17228,7 +17496,7 @@ function renderCodeartsAccounts(r){
   const all = (r && r.accounts) || [];
   const accounts = codeartsFilteredAccounts(r || {accounts: []});
   const enabledCount = all.filter(function(a){ return !a.disabled; }).length;
-  if(count) count.textContent = all.length ? ("（共 " + all.length + " 个，启用 " + enabledCount + " 个）") : "";
+  if(count) count.textContent = all.length ? ("CodeArts · 启用 " + enabledCount + "/" + all.length) : "";
   const fc = document.getElementById("codeartsFilterCount");
   if(fc) fc.textContent = "显示 " + accounts.length + " / " + all.length + " 个账号";
   if(!box) return;
@@ -17520,7 +17788,7 @@ async function codeartsKeepalive(btn){
   if(btn) btn.disabled = true;
   try{
     const r = await postJSON("/codearts/keepalive", {});
-    toast((r && r.message) || "已发起保活", "ok");
+    toast((r && r.message) || "已发起保活", (r && r.ok === false) ? "bad" : "ok");
     await loadCodeartsOverview(true);
   }catch(e){
     toast("保活失败: " + e.message, "bad");
@@ -17831,21 +18099,18 @@ let _raccoonAccountsCollapsed = (function(){
   try { return localStorage.getItem(RACCOON_COLLAPSED_KEY) === "1"; } catch(e){ return false; }
 })();
 
-function applyRaccoonAccountsCollapsed(collapsed){
-  _raccoonAccountsCollapsed = collapsed === true;
+// 账号区取消折叠：始终保持展开（兼容旧版 localStorage 里残留的折叠标记）。
+function applyRaccoonAccountsCollapsed(){
+  _raccoonAccountsCollapsed = false;
   const body = document.getElementById("raccoonAccountsBody");
-  const btn = document.getElementById("raccoonAccountsToggle");
-  if(body) body.classList.toggle("collapsed", _raccoonAccountsCollapsed);
-  if(btn) btn.setAttribute("aria-expanded", _raccoonAccountsCollapsed ? "false" : "true");
-  return _raccoonAccountsCollapsed;
+  if(body) body.classList.remove("collapsed");
+  return false;
 }
-applyRaccoonAccountsCollapsed(_raccoonAccountsCollapsed);
+applyRaccoonAccountsCollapsed();
 
 function toggleRaccoonAccountsSection(evt){
   if(evt && evt.preventDefault) evt.preventDefault();
-  const next = !_raccoonAccountsCollapsed;
-  applyRaccoonAccountsCollapsed(next);
-  try { localStorage.setItem(RACCOON_COLLAPSED_KEY, next ? "1" : "0"); } catch(e){}
+  return applyRaccoonAccountsCollapsed();
 }
 
 function toggleRaccoonAdvanced(btn){
@@ -18294,6 +18559,14 @@ function raccoonAccountRowHtml(a){
     + '<td class="acct-actions" style="text-align:center;white-space:nowrap;vertical-align:middle">' + actionsHtml + '</td></tr>';
 }
 
+function a2RaccoonGroupAction(btn, act){
+  const row = btn && typeof btn.closest === 'function' ? btn.closest('tr.acct-group-row') : null;
+  const group = row && typeof row.getAttribute === 'function' ? (row.getAttribute('data-group') || '') : '';
+  if(act === 'toggle') toggleRaccoonGroupCollapse(group);
+  else if(act === 'enable') setRaccoonGroupEnabled(group, true, btn);
+  else if(act === 'disable') setRaccoonGroupEnabled(group, false, btn);
+  else if(act === 'focus') focusRaccoonGroup(group);
+}
 function raccoonAccountRowsGrouped(list){
   const buckets = new Map();
   list.forEach(function(a){
@@ -18310,14 +18583,14 @@ function raccoonAccountRowsGrouped(list){
     const enabled = rows.filter(function(a){ return !a.disabled; }).length;
     const collapsed = RACCOON_GROUP_COLLAPSED.has(String(name || ""));
     const actions = name
-      ? '<button class="sec mini" onclick="setRaccoonGroupEnabled(&quot;' + key + '&quot;, true, this)">本组启用</button>'
-        + '<button class="sec mini" onclick="setRaccoonGroupEnabled(&quot;' + key + '&quot;, false, this)">本组停用</button>'
-        + '<button class="sec mini" onclick="focusRaccoonGroup(&quot;' + key + '&quot;)">只看此组</button>'
+      ? '<button class="sec mini" onclick="a2RaccoonGroupAction(this, \'enable\')">本组启用</button>'
+        + '<button class="sec mini" onclick="a2RaccoonGroupAction(this, \'disable\')">本组停用</button>'
+        + '<button class="sec mini" onclick="a2RaccoonGroupAction(this, \'focus\')">只看此组</button>'
       : '<span class="acct-group-count">未归组的账号没有服务端分组，先给它们设一个分组</span>';
     const header = '<tr class="acct-group-row" data-group="' + key + '"><td colspan="12">'
       + '<div class="acct-group-head">'
       +   '<button type="button" class="acct-group-toggle" aria-expanded="' + (collapsed ? 'false' : 'true') + '"'
-      +     ' onclick="toggleRaccoonGroupCollapse(&quot;' + key + '&quot;)">'
+      +     ' onclick="a2RaccoonGroupAction(this, \'toggle\')">'
       +     '<span class="acct-group-caret" aria-hidden="true"></span>'
       +     '<span>' + label + '</span>'
       +   '</button>'
@@ -18345,7 +18618,7 @@ function renderRaccoonAccounts(r){
   const usable = list.filter(function(a){ return !a.disabled; }).length;
   const filterCount = document.getElementById("raccoonFilterCount");
   if(filterCount) filterCount.textContent = "显示 " + list.length + " / " + allAccounts.length + " 个账号";
-  if(count) count.textContent = list.length ? ("（共 " + list.length + " 个，启用 " + usable + " 个）") : "";
+  if(count) count.textContent = list.length ? ("小浣熊 · 启用 " + usable + "/" + list.length) : "";
   if(!box) return;
   if(!allAccounts.length){
     clearRaccoonSelection();
@@ -19909,9 +20182,9 @@ function renderModelReasoningControl(model){
   const value = rule ? rule.effort : '';
   const disabled = modelEffortSaves.has(id) ? ' disabled' : '';
   const options = [['', '跟随客户端'], ...levels.map(level => [level, level])];
-  if(canDisable) options.push(['none', '关闭思考 (none)']);
+  if(canDisable) options.push(['none', '关闭思考']);
   const selected = options.some(([level]) => level === value);
-  return '<div data-model-effort-id="' + esc(id) + '" style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px">'
+  return '<span data-model-effort-id="' + esc(id) + '" class="model-effort-picker" style="display:inline-flex;flex-wrap:nowrap;align-items:center;gap:4px">'
     + '<select aria-label="思考档位" style="max-width:100%;font-size:12px" onchange="saveModelReasoningControl(this)"' + disabled + '>'
     + (selected ? '' : '<option disabled selected>' + esc(value) + '</option>')
     + options.map(([level, label]) => '<option value="' + esc(level) + '"'
@@ -19920,7 +20193,7 @@ function renderModelReasoningControl(model){
     + (value ? '<label style="font-size:11px;white-space:nowrap"><input type="checkbox"'
       + (rule.override === true ? ' checked' : '') + disabled
       + ' onchange="saveModelReasoningControl(this)">强制覆盖</label>' : '')
-    + '</div>';
+    + '</span>';
 }
 
 async function saveModelReasoningControl(control){
@@ -20133,6 +20406,8 @@ function renderAvailableModels(){
   const aliasOn = window.MODEL_ALIASES_ENABLED === true;
   const aliasTh = document.getElementById('modelAliasTh');
   if(aliasTh) aliasTh.style.display = aliasOn ? '' : 'none';
+  const aliasCol = document.getElementById('modelAliasCol');
+  if(aliasCol) aliasCol.style.display = aliasOn ? '' : 'none';
   updateAvailModelCount();
   const query = MODEL_CATALOG_FILTER.trim().toLowerCase();
   const modelsList = catalogModelsData();
@@ -20145,11 +20420,11 @@ function renderAvailableModels(){
   const count = document.getElementById('modelCatalogFilterCount');
   if(count) count.textContent = query ? ('显示 ' + visibleModels.length + ' / ' + modelsList.length + ' 个模型') : '';
   if(!modelsList.length){
-    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 11 : 10) + '" class="empty">暂无可用模型</td></tr>';
+    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 12 : 11) + '" class="empty">暂无可用模型</td></tr>';
     return;
   }
   if(!visibleModels.length){
-    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 11 : 10) + '"><div class="console-filter-empty"><span>没有符合当前条件的模型</span><button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button></div></td></tr>';
+    tb.innerHTML = '<tr><td colspan="' + (aliasOn ? 12 : 11) + '"><div class="console-filter-empty"><span>没有符合当前条件的模型</span><button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button></div></td></tr>';
     return;
   }
   tb.innerHTML = visibleModels.map(m => {
@@ -20194,7 +20469,7 @@ function renderAvailableModels(){
     const hasVis = m.supports_vision || m.vision || m.multimodal || (m.input_modalities && m.input_modalities.includes('image'));
     if(hasVis){
       caps.push('<span class="badge ok" style="font-size:11px">视觉</span>');
-    } else if(m.id === 'glm-5.3-flash' || m.vision_note){
+    } else if(m.vision_note){
       const tip = m.vision_note || '上游配置宣告支持多模态，但实际后端未接入视觉通道，已强制修正为纯文本';
       caps.push('<span class="badge warn" style="font-size:11px;background:var(--warn-soft);color:var(--warn);border-color:rgba(183,121,31,.35)" title="' + esc(tip) + '">文本 (实测无视觉)</span>');
     } else {
@@ -20232,12 +20507,12 @@ function renderAvailableModels(){
       const tip = '声称 ' + (claimed ? fmtK(claimed) : '?') + ' · 实测 ' + fmtK(clamp);
       if(!claimed){
         maxOut = '<b style="color:var(--warn)">' + fmtK(clamp) + ' ⚠</b>'
-          + '<div style="font-size:11px;color:var(--warn);margin-top:2px" title="' + esc(tip) + '">实测上限</div>';
+          + '<span style="font-size:11px;color:var(--warn);margin-left:4px" title="' + esc(tip) + '">实测上限</span>';
       }else if(clamp < claimed){
         const ratio = claimed / clamp;
         const xs = (ratio >= 10 ? Math.round(ratio) : Math.round(ratio * 10) / 10) + '×';
         maxOut = '<b style="color:var(--warn)">' + fmtK(clamp) + ' ⚠</b>'
-          + '<div style="font-size:11px;color:var(--warn);margin-top:2px" title="' + esc(tip) + '">钳制 ' + xs + '</div>';
+          + '<span style="font-size:11px;color:var(--warn);margin-left:4px" title="' + esc(tip) + '">钳制 ' + xs + '</span>';
       }else{
         maxOut = '<b>' + fmtK(clamp) + '</b> <span style="color:var(--accent2)">✓</span>';
       }
@@ -20258,19 +20533,21 @@ function renderAvailableModels(){
     } else if(m.supports_reasoning){
       effort = '<span class="badge-effort">原生</span>';
     }
-    const effortNotes = [];
-    if(m.reasoning_default_effort){
-      effortNotes.push('默认 ' + esc(String(m.reasoning_default_effort)));
-    }
     if(m.reasoning_can_disable === true){
-      effortNotes.push('可关闭思考');
-    } else if(m.reasoning_can_disable === false){
-      effortNotes.push('不可关闭思考');
+      const offChip = '<span class="badge-effort is-off" title="可关闭思考">off (可关)</span>';
+      effort = (m.reasoning_fixed_effort || (m.reasoning_efforts && m.reasoning_efforts.length) || m.supports_reasoning)
+        ? (effort + ' ' + offChip)
+        : offChip;
     }
-    if(effortNotes.length){
-      effort += '<div style="font-size:11px;color:var(--dim);margin-top:2px">' + effortNotes.join(' · ') + '</div>';
-    }
-    effort += renderModelReasoningControl(m);
+    const effortPicker = renderModelReasoningControl(m);
+    const defaultPillHtml = m.reasoning_default_effort
+      ? '<span class="model-default-pill" title="' + esc('默认 ' + String(m.reasoning_default_effort)) + '">' + esc(String(m.reasoning_default_effort)) + '</span>'
+      : '';
+    const effortCtrlCell = '<td style="text-align:left" class="model-effort-ctrl-cell" data-label="思考控制">'
+      + (effortPicker || defaultPillHtml
+          ? '<span class="model-effort-ctrl">' + effortPicker + defaultPillHtml + '</span>'
+          : '<span style="color:var(--dim)">—</span>')
+      + '</td>';
 
     // 6. 名称（默认模型带星标；描述挂在名称的悬浮提示上）
     const nm = String(m.name || '').trim();
@@ -20297,9 +20574,9 @@ function renderAvailableModels(){
     const samples = [];
     if(m.temperature != null) samples.push('温度 ' + esc(String(m.temperature)));
     if(m.top_p != null) samples.push('top_p ' + esc(String(m.top_p)));
-    const sampleCell = '<td style="text-align:left;padding-right:14px" data-label="默认采样参数">'
+    const sampleCell = '<td style="text-align:left" data-label="默认采样参数">'
       + (samples.length
-          ? '<span style="font-size:12px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap">' + samples.map(s => '<span style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:2px 8px">' + s + '</span>').join('') + '</span>'
+          ? '<span class="model-sample-text">' + samples.join(' · ') + '</span>'
           : '<span style="color:var(--dim)">—</span>')
       + '</td>';
 
@@ -20312,11 +20589,30 @@ function renderAvailableModels(){
     const realmBadge = (window.VIEW_REALM === 'all' && m.realm)
       ? ' <span class="badge mini" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
       : '';
+    const idNoteSpan = (cls, text) => text
+      ? '<span class="' + cls + '" data-no-i18n title="' + esc(text) + '">' + esc(text) + '</span>'
+      : '';
+    const idNoteHtml = (descZh || descEn)
+      ? '<div class="model-id-note">' + idNoteSpan('model-desc-zh', descZh) + idNoteSpan('model-desc-en', descEn) + '</div>'
+      : '';
+    const idTags = [];
+    if(hasTool) idTags.push('<span class="model-tag is-warm">工具</span>');
+    if(hasVis){
+      idTags.push('<span class="model-tag is-warm">视觉</span>');
+    } else if(m.vision_note){
+      const tip = m.vision_note || '上游配置宣告支持多模态，但实际后端未接入视觉通道，已强制修正为纯文本';
+      idTags.push('<span class="model-tag is-warn" title="' + esc(tip) + '">无视觉</span>');
+    }
+    if(hasReasoning) idTags.push('<span class="model-tag is-think">推理</span>');
+    if(m.reasoning_can_disable === false){
+      idTags.push('<span class="model-tag is-warm" title="不可关闭思考">思考常开</span>');
+    }
+    const idTagsHtml = idTags.length ? '<div class="model-id-tags">' + idTags.join('') + '</div>' : '';
     return '<tr class="catalog-model-row' + (expanded ? ' model-expanded' : '') + '">'
       + '<td style="text-align:left" class="mono model-id-cell" data-label="模型 ID" title="' + esc(m.id) + '">'
       + '<label><input type="checkbox" class="model-pick" data-model-id="' + esc(m.id) + '"'
       + (picked ? ' checked' : '')
-      + ' title="勾选后该模型才会写入 DSH 等客户端的一键配置"><b>' + esc(m.id) + '</b></label>' + realmBadge
+      + ' title="勾选后该模型才会写入 DSH 等客户端的一键配置"><b>' + esc(m.id) + '</b></label>' + realmBadge + idNoteHtml + idTagsHtml
       + '<button type="button" class="sec mini catalog-model-details" data-model="' + esc(m.id) + '"'
       + ' aria-expanded="' + expanded + '" aria-label="详情" data-label="详情" onclick="toggleCatalogModelDetails(this)"></button></td>'
       + nameCell
@@ -20326,12 +20622,14 @@ function renderAvailableModels(){
       + '<td style="text-align:center" data-label="上下文">' + ctx + '</td>'
       + '<td style="text-align:center" data-label="最大输出">' + maxOut + '</td>'
       + '<td style="text-align:left" data-label="思考档位">' + effort + '</td>'
+      + effortCtrlCell
       + sampleCell
       + modelTestCell(m)
       + modelMapCell(m)
       + '</tr>';
   }).join('');
   applyTableSort('modelsTable');
+  if(typeof window.initAcctColResize === 'function') window.initAcctColResize('models');
 }
 
 let CURRENT_GROWTH_UID = 'all';
@@ -21322,6 +21620,7 @@ const fmtCompact = n => {
   return fmt(v);
 };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+if(typeof window !== 'undefined') window.esc = esc;
 const ms = v => v == null ? '—' : (v >= 1000 ? (v/1000).toFixed(2) + ' s' : Math.round(v) + ' ms');
 const pct = v => v == null ? '—' : v.toFixed(1) + '%';
 
@@ -21398,7 +21697,7 @@ const SORT_DENY_TABLES = new Set(['recent', 'desktopScanBody', 'creditsModalCont
    （下拉框、按钮、拼给人看的标签串）。 */
 const SORT_COL_KINDS = {
   // 末列「对外名称」是输入框（控件列不参与排序），登记成 null。
-  modelsTable:      ['text', 'text', 'text', 'num', 'text', 'num', 'num', 'text', 'text', null],
+  modelsTable:      ['text', 'text', 'text', 'num', 'text', 'num', 'num', 'text', 'text', 'text', null],
   growthTable:      ['text', 'text', 'num', 'num', 'text'],
   // 时间列是 ISO 串，字典序就是时间序，不必另给排序值。
   creditHistoryTable: ['text', 'text', 'text', 'num', 'num'],
@@ -21458,6 +21757,10 @@ function cellRaw(cell){
     const en = document.documentElement.getAttribute('data-lang') === 'en';
     const span = cell.querySelector(en ? '.model-desc-en' : '.model-desc-zh');
     return {text: span?.textContent.trim() || '', forced: false};
+  }
+  if(cell.classList?.contains('model-id-cell')){
+    const b = cell.querySelector ? cell.querySelector('b') : null;
+    return {text: String(b && b.textContent != null ? b.textContent : (cell.textContent == null ? '' : cell.textContent)).trim(), forced: false};
   }
   const forced = cell.getAttribute ? cell.getAttribute('data-sort') : null;
   if(forced != null && forced !== '') return {text: String(forced), forced: true};
@@ -22805,8 +23108,8 @@ function accountRow(a){
   const limitTip = modelLimitHits.map(([mid, v]) =>
     String(mid) + ' · 今日已用 ' + fmt(v) + ' / 上限 ' + fmt(modelLimitVal) + ' token（本地 0 点恢复）'
   ).join('\n');
-  const capLabel = capItems.length > 1 ? ('撞线 ' + capItems.length) : '撞线';
-  const plainLabel = plainCoolItems.length > 1 ? ('限流 ' + plainCoolItems.length) : '限流';
+  const capLabel = capItems.length > 1 ? ('模型冷却 ' + capItems.length) : '模型冷却';
+  const plainLabel = plainCoolItems.length > 1 ? ('模型冷却 ' + plainCoolItems.length) : '模型冷却';
   const limitLabel = modelLimitHits.length > 1 ? ('达限 ' + modelLimitHits.length) : '达限';
   const state = a.accountBanned
               ? '<span class="badge bad" style="cursor:help" data-tip="' + esc('上游已封禁该账号（403 / code 11140），已停止派发与自动任务。官方申诉解封后请在面板手动启用；不会自动恢复。' + errSnippet) + '">账号封禁</span>'
@@ -22818,7 +23121,7 @@ function accountRow(a){
               : a.creditLimitReached ? '<span class="badge warn" style="cursor:help" data-tip="' + esc('今日已消费 ' + Number(a.dailyCreditsToday || 0).toFixed(2) + ' / ' + (a.dailyCreditLimit || 0) + ' 积分，仅免费模型可用（本地 0 点恢复）') + '">积分限额</span>'
               : a.breakerFor ? '<span class="badge bad" style="cursor:help" data-tip="' + esc('上游连续失败触发熔断，本窗口内不接单；账号与凭证本身没问题，' + fmtLeft(a.breakerFor) + '后自动恢复') + '">熔断 ' + fmtLeft(a.breakerFor) + '</span>'
               : a.degradeFor ? '<span class="badge warn" style="cursor:help" data-tip="' + esc('连续未知失败进入降权窗口，' + fmtLeft(a.degradeFor) + '后恢复') + '">降权 ' + fmtLeft(a.degradeFor) + '</span>'
-              : a.inCooldown ? '<span class="badge warn"' + (Number(a.softStreak || 0) > 1 ? ' style="cursor:help" data-tip="连续软限流 ' + Number(a.softStreak) + ' 次，冷却时间按 2 倍递增"' : '') + '>冷却 ' + (a.cooldownFor||0) + 's</span>'
+              : a.inCooldown ? '<span class="badge warn"' + (Number(a.softStreak || 0) > 1 ? ' style="cursor:help" data-tip="连续软限流 ' + Number(a.softStreak) + ' 次，冷却时间按 2 倍递增"' : '') + '>冷却中</span>'
               : capItems.length
               ? '<span class="badge warn" style="cursor:help" data-tip="' + esc(capTip) + '">' + capLabel + '</span>'
               : plainCoolItems.length
@@ -22961,7 +23264,7 @@ function accountRow(a){
   if(a.source) nameTipParts.push('来源：' + String(a.source));
   if(a.machineId) nameTipParts.push('设备码：' + String(a.machineId));
   const nameTip = nameTipParts.join(' · ');
-  return '<tr' + (alertRows ? ' class="has-alert"' : '') + '>'
+  return '<tr data-uid="' + uidAttr + '"' + (alertRows ? ' class="has-alert"' : '') + '>'
     // 勾选列：固定在最左侧，表头有全选框。批量操作（刷新 / 测试 / 启停 /
     // 挪号池）都以勾选为准，所以这一列始终渲染。
     + '<td class="acct-check" style="text-align:center">'
@@ -23168,6 +23471,8 @@ function accountIsHealthy(a){
   return !!isAcctActive(a) && !a.accountBanned && !hasConfirmedRevocation(a) && !(a.tokenExpired || a.expiresIn === 'expired')
     && !a.inCooldown && !a.breakerFor && !a.degradeFor;
 }
+const ACCT_GROUP_NONE = '__wb_ungrouped__';
+const ACCT_GROUP_EXCLUDE_PREFIX = '__wb_exclude__:';
 const ACCOUNT_FILTERS = {query: '', status: '', group: '', errorCode: ''};
 function accountErrorText(a){
   return String((a && (a.lastErrorDetail || a.lastError)) || '');
@@ -23185,7 +23490,16 @@ function accountErrorCode(a){
 function accountMatchesFilters(a){
   const q = ACCOUNT_FILTERS.query.trim().toLowerCase();
   if(q && ![a.nickname, a.note, a.uid].some(v => String(v || '').toLowerCase().includes(q))) return false;
-  if(ACCOUNT_FILTERS.group && String(a.group || '') !== ACCOUNT_FILTERS.group) return false;
+  if(ACCOUNT_FILTERS.group){
+    const ag = String(a.group || '').trim();
+    if(ACCOUNT_FILTERS.group === ACCT_GROUP_NONE){
+      if(ag) return false;
+    } else if(ACCOUNT_FILTERS.group.indexOf(ACCT_GROUP_EXCLUDE_PREFIX) === 0){
+      if(ag === ACCOUNT_FILTERS.group.slice(ACCT_GROUP_EXCLUDE_PREFIX.length)) return false;
+    } else if(ag !== ACCOUNT_FILTERS.group){
+      return false;
+    }
+  }
   if(ACCOUNT_FILTERS.errorCode && accountErrorCode(a) !== ACCOUNT_FILTERS.errorCode) return false;
   if(ACCOUNT_FILTERS.status === 'disabled') return !a.enabled || !!a.accountBanned;
   if(ACCOUNT_FILTERS.status === 'non_renewable'){
@@ -23789,7 +24103,8 @@ function toggleAccountGroupCollapse(name){
 }
 // 「只看此组」= 把筛选条上的分组下拉切到该组；不另开一套过滤口径。
 function focusAccountGroup(name){
-  ACCOUNT_FILTERS.group = String(name || '');
+  const g = String(name || '').trim();
+  ACCOUNT_FILTERS.group = g || ACCT_GROUP_NONE;
   const sel = document.getElementById('accountGroupFilter');
   if(sel) sel.value = ACCOUNT_FILTERS.group;
   ACCT_PAGE = 1;
@@ -23812,20 +24127,28 @@ async function setGroupAccountsEnabled(name, enable, btn){
     if(btn) btn.disabled = false;
   }
 }
+function a2AccountGroupAction(btn, act){
+  const row = btn && typeof btn.closest === 'function' ? btn.closest('tr.acct-group-row') : null;
+  const group = row && typeof row.getAttribute === 'function' ? (row.getAttribute('data-group') || '') : '';
+  if(act === 'toggle') toggleAccountGroupCollapse(group);
+  else if(act === 'enable') setGroupAccountsEnabled(group, true, btn);
+  else if(act === 'disable') setGroupAccountsEnabled(group, false, btn);
+  else if(act === 'focus') focusAccountGroup(group);
+}
 function accountGroupHeaderRow(name, rows){
   const key = esc(String(name || ''));
   const label = esc(name || '未分组');
   const enabled = rows.filter(a => a.enabled).length;
   const collapsed = ACCT_GROUP_COLLAPSED.has(String(name || ''));
   const actions = name
-    ? '<button class="sec mini" onclick="setGroupAccountsEnabled(&quot;' + key + '&quot;, true, this)">本组启用</button>'
-      + '<button class="sec mini" onclick="setGroupAccountsEnabled(&quot;' + key + '&quot;, false, this)">本组停用</button>'
-      + '<button class="sec mini" onclick="focusAccountGroup(&quot;' + key + '&quot;)">只看此组</button>'
+    ? '<button class="sec mini" onclick="a2AccountGroupAction(this, \'enable\')">本组启用</button>'
+      + '<button class="sec mini" onclick="a2AccountGroupAction(this, \'disable\')">本组停用</button>'
+      + '<button class="sec mini" onclick="a2AccountGroupAction(this, \'focus\')">只看此组</button>'
     : '<span class="acct-group-count">未归组的账号没有服务端分组，先给它们设一个分组</span>';
   return '<tr class="acct-group-row" data-group="' + key + '"><td colspan="15">'
     + '<div class="acct-group-head">'
     +   '<button type="button" class="acct-group-toggle" aria-expanded="' + (collapsed ? 'false' : 'true') + '"'
-    +     ' onclick="toggleAccountGroupCollapse(&quot;' + key + '&quot;)">'
+    +     ' onclick="a2AccountGroupAction(this, \'toggle\')">'
     +     '<span class="acct-group-caret" aria-hidden="true"></span>'
     +     '<span>' + label + '</span>'
     +   '</button>'
@@ -23874,15 +24197,22 @@ function renderAccounts(){
     + POOL_FILTER;
   const groupSelect = document.getElementById('accountGroupFilter');
   if(groupSelect){
-    const groups = Array.from(new Set(list.map(a => String(a.group || '')).filter(Boolean))).sort();
+    const groups = Array.from(new Set(list.map(a => String(a.group || '').trim()).filter(Boolean))).sort();
     const current = ACCOUNT_FILTERS.group;
+    const validVals = new Set(['', ACCT_GROUP_NONE]);
+    groups.forEach(g => {
+      validVals.add(g);
+      validVals.add(ACCT_GROUP_EXCLUDE_PREFIX + g);
+    });
     const optsHtml = '<option value="">全部分组</option>'
-      + groups.map(g => '<option value="' + esc(g) + '">' + esc(g) + '</option>').join('');
+      + '<option value="' + ACCT_GROUP_NONE + '">未分组</option>'
+      + groups.map(g => '<option value="' + esc(g) + '">' + esc(g) + '</option>').join('')
+      + groups.map(g => '<option value="' + esc(ACCT_GROUP_EXCLUDE_PREFIX + g) + '">排除：' + esc(g) + '</option>').join('');
     if(!groupSelect.dataset || groupSelect.dataset.wbOpts !== optsHtml){
       groupSelect.innerHTML = optsHtml;
       if(groupSelect.dataset) groupSelect.dataset.wbOpts = optsHtml;
     }
-    groupSelect.value = groups.includes(current) ? current : '';
+    groupSelect.value = validVals.has(current) ? current : '';
     if(groupSelect.value !== current) ACCOUNT_FILTERS.group = '';
   }
   if(ACCT_PAGE_FILTER !== filterKey){ ACCT_PAGE_FILTER = filterKey; ACCT_PAGE = 1; }
@@ -23942,7 +24272,7 @@ function renderAccounts(){
   const prevHeight = (!resetScroll && box.offsetHeight) ? box.offsetHeight : 0;
   if(prevHeight > 0 && box.style) box.style.minHeight = prevHeight + 'px';
   document.getElementById('acctCount').textContent =
-    list.length ? ('（' + viewName + '共 ' + list.length + ' 个，启用 ' + usable + ' 个）') : '';
+    list.length ? (viewName + ' · 启用 ' + usable + '/' + list.length) : '';
   ACCT_FIXED_KINDS = null;
   if(!list.length){
     if(box.style) box.style.minHeight = '';
@@ -24119,6 +24449,54 @@ async function loadAccounts(poll, opts){
   }catch(e){ toast('账号加载失败: ' + e.message); }
 }
 
+const ACCOUNT_PATCH_LABELS = new Set(['档位', '账号', '调用', '状态', '恢复时间', '积分']);
+function patchAccountRowInDom(acct){
+  if(!acct || !acct.uid || typeof document === 'undefined' || !document.getElementById) return false;
+  const box = document.getElementById('accounts');
+  const tbody = box && box.querySelector ? box.querySelector('tbody') : null;
+  if(!tbody || !tbody.children) return false;
+  const wantUid = String(acct.uid);
+  let targetTr = null;
+  const rows = tbody.children;
+  for(let i = 0; i < rows.length; i++){
+    const r = rows[i];
+    if(r && r.getAttribute && r.getAttribute('data-uid') === wantUid){
+      targetTr = r;
+      break;
+    }
+  }
+  if(!targetTr){
+    if(typeof accountsRenderFp === 'function') lastAccountsFp = accountsRenderFp();
+    return true;
+  }
+  if(typeof document.createElement !== 'function' || typeof accountRow !== 'function') return false;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = '<table><tbody>' + accountRow(acct) + '</tbody></table>';
+  const newTr = tmp.querySelector ? tmp.querySelector('tr') : null;
+  if(!newTr || !targetTr.children || !newTr.children) return false;
+  const oldCells = {};
+  for(let i = 0; i < targetTr.children.length; i++){
+    const td = targetTr.children[i];
+    const lbl = td && td.getAttribute ? td.getAttribute('data-label') : '';
+    if(lbl && ACCOUNT_PATCH_LABELS.has(lbl)) oldCells[lbl] = td;
+  }
+  for(let i = 0; i < newTr.children.length; i++){
+    const newTd = newTr.children[i];
+    const lbl = newTd && newTd.getAttribute ? newTd.getAttribute('data-label') : '';
+    const oldTd = lbl ? oldCells[lbl] : null;
+    if(!oldTd) continue;
+    oldTd.innerHTML = newTd.innerHTML;
+    ['data-sort', 'data-tip'].forEach(function(attr){
+      if(!newTd.getAttribute || !oldTd.setAttribute) return;
+      const val = newTd.getAttribute(attr);
+      if(val !== null && val !== undefined) oldTd.setAttribute(attr, val);
+      else if(oldTd.removeAttribute) oldTd.removeAttribute(attr);
+    });
+  }
+  if(typeof accountsRenderFp === 'function') lastAccountsFp = accountsRenderFp();
+  return true;
+}
+
 async function fetchCredits(btn){
   const scope = acctScopeUids();
   const uids = scope.uids || [];
@@ -24139,6 +24517,7 @@ async function fetchCredits(btn){
     window.ACCOUNTS = (window.ACCOUNTS || []).map(function(a){
       return a && a.uid === uid ? Object.assign({}, a, mine) : a;
     });
+    if(typeof patchAccountRowInDom === 'function' && patchAccountRowInDom(mine)) return;
     renderAccounts();
   };
   const worker = async function(){
@@ -24688,20 +25067,50 @@ function renderTestAll(r){
 }
 async function refreshAccounts(btn){
   const scope = acctScopeUids();
-  if(!scope.uids.length){
+  const uids = (scope.uids || []).slice();
+  if(!uids.length){
     if(btn){ btn.disabled = false; btn.textContent = '刷新凭证'; }
     toast('当前没有可刷新的账号', 'warn');
     return;
   }
   if(btn){ btn.disabled = true; btn.textContent = '刷新中...'; }
+  const total = uids.length;
+  let done = 0, okc = 0;
+  const bad = [];
+  const mergeAccount = function(acct){
+    if(!acct || !acct.uid || typeof window === 'undefined') return;
+    window.ACCOUNTS = (window.ACCOUNTS || []).map(function(a){
+      return a && a.uid === acct.uid ? Object.assign({}, a, acct) : a;
+    });
+    if(typeof patchAccountRowInDom === 'function' && patchAccountRowInDom(acct)) return;
+    if(typeof renderAccounts === 'function') renderAccounts();
+  };
+  const worker = async function(){
+    while(uids.length){
+      const uid = uids.shift();
+      try{
+        const r = await postJSON('/accounts/refresh', {uid: uid});
+        const item = (r && r.results && r.results[0]) || {uid: uid, ok: false, error: '未知错误'};
+        if(item.ok) okc += 1;
+        else bad.push(item);
+        if(r && r.account) mergeAccount(r.account);
+      }catch(e){
+        bad.push({uid: uid, ok: false, error: (e && e.message) || '未知错误', _thrown: true});
+      }finally{
+        done += 1;
+        if(btn) btn.textContent = '刷新中... ' + done + '/' + total;
+      }
+    }
+  };
   try{
-    const r = await postJSON('/accounts/refresh', {uids: scope.uids});
-    const results = r.results || [];
-    const okc = results.filter(x=>x.ok).length;
-    const bad = results.filter(x=>!x.ok);
-    toast('刷新完成: ' + okc + '/' + results.length, bad.length ? 'warn' : 'ok');
-    if(bad.length){
-      toast('刷新失败: ' + (bad[0].error || '未知错误') + ' (' + bad.length + ')', 'bad');
+    await Promise.all(Array.from({length: Math.min(3, total)}, worker));
+    if(okc === 0 && bad.length && bad.every(function(x){ return x._thrown; })){
+      toast('刷新失败: ' + (bad[0].error || '未知错误'), 'bad');
+    } else {
+      toast('刷新完成: ' + okc + '/' + total, bad.length ? 'warn' : 'ok');
+      if(bad.length){
+        toast('刷新失败: ' + (bad[0].error || '未知错误') + ' (' + bad.length + ')', 'bad');
+      }
     }
     await loadAccounts();
   }catch(e){
@@ -24744,7 +25153,10 @@ async function setAllTasks(enable, btn){
 }
 async function setCurrentGroup(enable, btn){
   const group = String(ACCOUNT_FILTERS.group || '').trim();
-  if(!group){ toast('请先在账号筛选栏选择分组', 'warn'); return; }
+  if(!group || group === ACCT_GROUP_NONE || group.indexOf(ACCT_GROUP_EXCLUDE_PREFIX) === 0){
+    toast(group ? '当前为「未分组 / 排除」筛选，请直接点上方「启用 / 停用」作用于当前筛选结果' : '请先在账号筛选栏选择分组', 'warn');
+    return;
+  }
   if(!(await (typeof wbConfirm === 'function' ? wbConfirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？') : confirm((enable ? '启用' : '停用') + '分组「' + group + '」中的全部账号？')))) return;
   if(btn) btn.disabled = true;
   try{
@@ -27433,31 +27845,21 @@ function accountsSectionBody(){
   return document.getElementById('accountsBody');
 }
 
-// 唯一的写入口：aria-expanded、正文的 collapsed 类与内存状态一起改，
-// 三者不可能不同步。
-function applyAccountsCollapsed(collapsed){
-  _accountsCollapsed = collapsed === true;
+// 账号区取消折叠：始终保持展开（兼容旧版 settings.json 里残留的 accounts_collapsed: true）。
+function applyAccountsCollapsed(){
+  _accountsCollapsed = false;
   const body = accountsSectionBody();
-  const btn = document.getElementById('accountsToggle');
-  if(body) body.classList.toggle('collapsed', _accountsCollapsed);
-  if(btn) btn.setAttribute('aria-expanded', _accountsCollapsed ? 'false' : 'true');
-  return _accountsCollapsed;
+  if(body) body.classList.remove('collapsed');
+  return false;
 }
 
 function accountsCollapsed(){
-  return _accountsCollapsed;
+  return false;
 }
 
-// 显式选择走既有的 settings save 通道（一个键的 patch，不动别的设置）。
 async function toggleAccountsSection(evt){
   if(evt && evt.preventDefault) evt.preventDefault();
-  const next = !_accountsCollapsed;
-  applyAccountsCollapsed(next);
-  try {
-    await postJSON('/settings/save', {accounts_collapsed: next});
-  } catch(e) {
-    toast('折叠状态保存失败: ' + e.message, 'bad');
-  }
+  return applyAccountsCollapsed();
 }
 // ==== 账号区折叠结束 ====
 
@@ -33624,8 +34026,9 @@ function switchMainTab(tab){
     // 用量页默认「全部」：进入时若没有明确的用量范围，回到 all。
     setViewRealm('all');
   }
-  if(prevTab === 'analytics' && tab !== 'analytics' && window.VIEW_REALM === 'all'){
-    setViewRealm(window.ACTIVE_GATEWAY_REALM || 'intl');
+  if(tab !== 'analytics' && window.VIEW_REALM === 'all'){
+    const fallback = window.ACTIVE_GATEWAY_REALM || (window.REALM_OPTIONS && window.REALM_OPTIONS[0]) || 'intl';
+    setViewRealm(fallback);
   }
   if(typeof syncAnalyticsRealmButtons === 'function') syncAnalyticsRealmButtons();
   document.querySelectorAll('[data-analytics-only]').forEach(function(el){
@@ -33641,6 +34044,11 @@ function switchMainTab(tab){
       if(typeof requestAnimationFrame === 'function') requestAnimationFrame(runResize);
       else runResize();
     }
+  }
+  if(tab === 'gateway' && typeof initAcctColResize === 'function'){
+    var runModelResize = function(){ initAcctColResize('models'); };
+    if(typeof requestAnimationFrame === 'function') requestAnimationFrame(runModelResize);
+    else runModelResize();
   }
   // Remember the page across reloads. The URL is updated so the address bar
   // matches what is on screen and a copied link reopens the same page;
@@ -36764,7 +37172,7 @@ const dimDefs = {
       const list = Array.isArray(a.models) ? a.models : Object.entries(a.models || {}).map(([name,v])=>({model:name, window:v}));
       return list.map(m => ({
         key: m.model || m.name,
-        who: `<div class="who"><b>${m.model || m.name || '—'}</b><span>${fmtCompact(m.window.requests)} 次请求</span></div>`,
+        who: `<div class="who"><b>${esc(m.model || m.name || '—')}</b><span>${fmtCompact(m.window.requests)} 次请求</span></div>`,
         req: m.window.requests,
         tok: m.window.total_tokens ?? m.window.tokens,
         tokSub: `思考 ${fmtCompact(m.window.reasoning_tokens ?? m.window.reasoning ?? 0)} · 缓存 ${fmtCompact(m.window.cached_tokens ?? 0)}`,
@@ -36788,7 +37196,7 @@ const dimDefs = {
       const a = state.analytics; if (!a) return [];
       return (a.accounts || []).map(acc => ({
         key: acc.uid,
-        who: `<div class="who"><b>${acc.nickname || acc.uid.slice(0,8)} <span class="realm-tag ${acc.realm === 'intl' ? 'realm-intl' : 'realm-cn'}">${acc.realm === 'intl' ? '国际版' : '国内版'}</span></b><span data-tip="UID：${acc.uid}">${(acc.uid||'').slice(0,13)}…</span></div>`,
+        who: `<div class="who"><b>${esc(acc.nickname || String(acc.uid || '').slice(0,8))} <span class="realm-tag ${acc.realm === 'intl' ? 'realm-intl' : 'realm-cn'}">${acc.realm === 'intl' ? '国际版' : '国内版'}</span></b><span data-tip="UID：${esc(acc.uid || '')}">${esc(String(acc.uid || '').slice(0,13))}…</span></div>`,
         req: acc.window.requests,
         tok: acc.window.total_tokens,
         tokSub: `思考 ${fmtCompact(acc.window.reasoning_tokens)} · 缓存 ${fmtCompact(acc.window.cached_tokens)}`,
@@ -36811,7 +37219,7 @@ const dimDefs = {
       const a = state.analytics; if (!a) return [];
       return (a.keys || []).map(k => ({
         key: 'key:' + (k.key || k.name),
-        who: `<div class="who"><b>${k.name || k.key}</b><span>${k.source === 'panel' ? '面板创建' : k.source || ''}${k.realm ? ' · ' + k.realm : ''}</span></div>`,
+        who: `<div class="who"><b>${esc(k.name || k.key)}</b><span>${esc(k.source === 'panel' ? '面板创建' : (k.source || ''))}${k.realm ? ' · ' + esc(k.realm) : ''}</span></div>`,
         req: k.window.requests,
         tok: k.window.total_tokens,
         tokSub: `思考 ${fmtCompact(k.window.reasoning_tokens)} · 缓存 ${fmtCompact(k.window.cached_tokens)}`,
@@ -36900,12 +37308,12 @@ function renderDim(){
       tok: `<div class="tokcell"><span class="t">${numSpan(r.tok)}</span><div class="minibar"><i style="width:${Math.max(2,pct)}%;--bar-color:${colors[ri % colors.length]}"></i></div><span class="sub">${r.tokSub || ''}</span></div>`,
       speed: r.speed != null ? Number(r.speed).toFixed(0) + ' tok/s' : '—',
       cache: fmtPct(r.cache),
-      credit: (r.credit != null && r.credit !== '—') ? (Number(r.credit) > 0 ? '<b style="color:var(--warn)">'+r.credit+'</b>' : r.credit) : '—',
+      credit: (r.credit != null && r.credit !== '—') ? (Number(r.credit) > 0 ? '<b style="color:var(--warn)">'+esc(r.credit)+'</b>' : esc(r.credit)) : '—',
       creditRatio: renderCreditRatio(r.creditSample),
       remain: remainTxt,
       cost: r.cost != null ? fmtCostCny(r.cost) : '—',
     };
-    return `<tr class="dim-row" data-key="${encodeURIComponent(r.key || '')}">` + columns.map(c => `<td class="${c.align === 'num' ? 'num ' : ''}${c.id === 'cache' ? cacheCls : ''}" data-dim-col="${c.id}">${cells[c.id] == null ? '—' : cells[c.id]}</td>`).join('') + '</tr>';
+    return `<tr class="dim-row" data-key="${esc(encodeURIComponent(String(r.key || '')))}">` + columns.map(c => `<td class="${c.align === 'num' ? 'num ' : ''}${c.id === 'cache' ? cacheCls : ''}" data-dim-col="${c.id}">${cells[c.id] == null ? '—' : cells[c.id]}</td>`).join('') + '</tr>';
   }).join('');
   applyOpenKey();
 }
@@ -36929,7 +37337,7 @@ function modelByAccount(modelName){
     const wm = (acc.window_models || {})[modelName];
     if (wm && (wm.tokens || wm.requests)){
       out.push({
-        name: acc.nickname || acc.uid.slice(0, 8),
+        name: acc.nickname || String(acc.uid || '').slice(0, 8),
         realm: acc.realm,
         tokens: wm.tokens || 0,
         requests: wm.requests || 0,
@@ -36940,7 +37348,7 @@ function modelByAccount(modelName){
 }
 function accountByModel(uid){
   const a = state.analytics;
-  const acc = (a.accounts || []).find(x => x.uid === uid);
+  const acc = (a.accounts || []).find(x => String(x.uid || '') === uid);
   if (!acc || !acc.window_models) return [];
   return Object.entries(acc.window_models)
     .filter(([, v]) => (v.tokens || 0) > 0 || (v.requests || 0) > 0)
@@ -36958,7 +37366,7 @@ function donutHTML(items, colors){
   const top = items[0];
   const topPct = top ? (top.tokens / total * 100) : 0;
   return `<div class="donut" style="background:conic-gradient(${segs.join(',')})">
-    <div class="hole"><b>${topPct.toFixed(0)}%</b><span>${top ? top.name.slice(0, 9) : ''}</span></div>
+    <div class="hole"><b>${topPct.toFixed(0)}%</b><span>${esc(top ? String(top.name || '').slice(0, 9) : '')}</span></div>
   </div>`;
 }
 function buildExpandRow(rowKey){
@@ -36989,7 +37397,7 @@ function buildExpandRow(rowKey){
   }
   const list = shown.map((x, i) => `<div class="exp-item">
       <i style="background:${colors[i % colors.length]}"></i>
-      <span class="nm" title="${x.name}">${x.name}</span>
+      <span class="nm" title="${esc(x.name)}">${esc(x.name)}</span>
       <span class="pct">${(x.tokens / total * 100).toFixed(1)}%</span>
       <span class="val" ${Number.isFinite(x.tokens) ? `data-tip="${fullNum(x.tokens)}"` : ''}>${fmtCompact(x.tokens)}</span>
     </div>`).join('');
@@ -41559,9 +41967,20 @@ function quickMatches(items, query){
       stickyVar: null,
       stickyCheckWidth: 0,
       resetBtnId: 'resetCodeartsColWidths'
+    },
+    models: {
+      boxId: 'gatewayModelsSection',
+      tableSelector: '#modelsTable',
+      storageKey: 'wb.models.colWidths',
+      stickyVar: null,
+      stickyCheckWidth: 0,
+      resetBtnId: 'resetModelColWidths',
+      startIdx: 0,
+      skipAutoMin: true,
+      fillContainer: true
     }
   };
-  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0 };
+  var lastResizedAt = { wb: 0, raccoon: 0, codearts: 0, models: 0 };
   // 各列静态保底最小宽（像素），确保内容不被挤出或截断；实际双胶囊等会再按 DOM 动态测量。
   var COL_MIN_W = {
     'acct-col-version': 62,
@@ -41578,12 +41997,21 @@ function quickMatches(items, query){
     'acct-col-credits': 92,
     'acct-col-usage': 88,
     'acct-col-today': 82,
-    'acct-col-added': 96
+    'acct-col-added': 96,
+    'model-col-id': 160,
+    'model-col-rate': 96,
+    'model-col-ctx': 64,
+    'model-col-out': 76,
+    'model-col-effort': 180,
+    'model-col-ctrl': 135,
+    'model-col-probe': 72,
+    'model-col-alias': 100
   };
   // 允许长文本自然折行的列，不按内容无限撑宽（仅使用静态保底）。
   var WRAP_COLS = {
     'acct-col-name': 1,
-    'acct-col-tags': 1
+    'acct-col-tags': 1,
+    'model-col-id': 1
   };
   var MAX_AUTO_MIN = 320;
 
@@ -41699,6 +42127,24 @@ function quickMatches(items, query){
       table.style.removeProperty(cfg.stickyVar);
     }
   }
+  function getVisibleColIndices(cols, ths){
+    var vis = [];
+    for(var i = 0; i < cols.length; i++){
+      if(ths[i] && typeof ths[i].getBoundingClientRect === 'function' && ths[i].getBoundingClientRect().width > 0){
+        vis.push(i);
+      }
+    }
+    return vis;
+  }
+  function syncResetBtn(cfg, saved){
+    if(!cfg.skipAutoMin) return;
+    var btn = document.getElementById(cfg.resetBtnId);
+    if(!btn) return;
+    var hasCustom = cfg.fillContainer
+      ? !!(saved && saved.mode === 'pct3' && saved.cols && Object.keys(saved.cols).length > 0)
+      : !!(saved && Object.keys(saved).length > 0);
+    btn.hidden = !hasCustom;
+  }
   function applyWidths(cfg, table, cols){
     var saved = readWidths(cfg);
     var ths = table.querySelectorAll('thead th');
@@ -41708,6 +42154,41 @@ function quickMatches(items, query){
     var desktop = isDesktopTable();
     table.style.removeProperty('width');
     table.style.removeProperty('min-width');
+    if(cfg.skipAutoMin){
+      var pctMap = (cfg.fillContainer && saved && saved.mode === 'pct3' && saved.cols && typeof saved.cols === 'object' && Object.keys(saved.cols).length > 0)
+        ? saved.cols : null;
+      if(cfg.fillContainer){
+        if(desktop && pctMap){
+          table.style.setProperty('table-layout', 'fixed', 'important');
+        }else{
+          table.style.removeProperty('table-layout');
+        }
+      }
+      for(var mi = 0; mi < cols.length; mi++){
+        delete cols[mi].dataset.autoMin;
+        if(!desktop){
+          cols[mi].style.removeProperty('width');
+          continue;
+        }
+        if(cfg.fillContainer){
+          var mpct = pctMap ? parseFloat(pctMap[colKey(cols[mi], mi)]) : NaN;
+          if(isFinite(mpct) && mpct >= 2 && mpct <= 70){
+            cols[mi].style.setProperty('width', mpct + '%', 'important');
+          }else{
+            cols[mi].style.removeProperty('width');
+          }
+          continue;
+        }
+        var mraw = parseInt(saved[colKey(cols[mi], mi)], 10);
+        if(isFinite(mraw) && mraw >= MIN_W && mraw <= MAX_W){
+          cols[mi].style.setProperty('width', Math.max(mraw, colMinFloor(cols[mi])) + 'px', 'important');
+        }else{
+          cols[mi].style.removeProperty('width');
+        }
+      }
+      syncResetBtn(cfg, saved);
+      return;
+    }
     var tableHidden = !!(typeof table.getClientRects === 'function' && table.getClientRects().length === 0);
     var n = cols.length;
     var rawVals = new Array(n);
@@ -41799,7 +42280,16 @@ function quickMatches(items, query){
     var ths = table.querySelectorAll('thead th');
     if(!cols.length || ths.length < 3) return;
     applyWidths(cfg, table, cols);
-    for(var i = 1; i < ths.length - 1; i++){
+    if(cfg.fillContainer){
+      var visCols = getVisibleColIndices(cols, ths);
+      var lastVisIdx = visCols.length ? visCols[visCols.length - 1] : -1;
+      for(var gi = 0; gi < ths.length; gi++){
+        var existingGrip = ths[gi] ? ths[gi].querySelector('.acct-col-grip') : null;
+        if(existingGrip) existingGrip.hidden = (gi === lastVisIdx);
+      }
+    }
+    var startIdx = (typeof cfg.startIdx === 'number') ? cfg.startIdx : 1;
+    for(var i = startIdx; i < ths.length - 1; i++){
       (function(idx, th){
         if(th.querySelector('.acct-col-grip')) return;
         var grip = document.createElement('span');
@@ -41812,6 +42302,11 @@ function quickMatches(items, query){
         grip.addEventListener('dblclick', function(e){
           e.stopPropagation();
           e.preventDefault();
+          if(cfg.fillContainer){
+            resetAcctColWidths(channel);
+            lastResizedAt[channel] = Date.now();
+            return;
+          }
           var map = readWidths(cfg);
           delete map[colKey(cols[idx], idx)];
           writeWidths(cfg, map);
@@ -41830,27 +42325,60 @@ function quickMatches(items, query){
           var startTotal = 0;
           var roundedSnap = [];
           var dragMinW = 0;
+          var nextIdx = -1;
+          var nextStartW = 0;
+          var nextMinW = 0;
+          var dragVis = [];
           function beginDrag(){
-            dragged = true;
             for(var j = 0; j < cols.length; j++){
               var wj = ths[j] ? Math.round(ths[j].getBoundingClientRect().width) : 0;
               roundedSnap[j] = wj;
-              if(wj > 0) startTotal += wj;
+              if(wj > 0){
+                startTotal += wj;
+                dragVis.push(j);
+              }
             }
+            if(cfg.fillContainer){
+              var pos = dragVis.indexOf(idx);
+              if(pos < 0 || pos >= dragVis.length - 1) return false;
+              nextIdx = dragVis[pos + 1];
+              nextStartW = roundedSnap[nextIdx];
+              nextMinW = colMinFloor(cols[nextIdx]);
+            }
+            dragged = true;
             startW = roundedSnap[idx] || Math.round(th.getBoundingClientRect().width);
-            dragMinW = measureColMinW(table, cols, ths, idx);
+            dragMinW = cfg.skipAutoMin ? colMinFloor(cols[idx]) : measureColMinW(table, cols, ths, idx);
             for(var j = 0; j < cols.length; j++){
               if(roundedSnap[j] > 0) cols[j].style.setProperty('width', roundedSnap[j] + 'px', 'important');
             }
-            table.style.setProperty('width', startTotal + 'px', 'important');
-            table.style.setProperty('min-width', startTotal + 'px', 'important');
+            if(cfg.fillContainer){
+              table.style.setProperty('table-layout', 'fixed', 'important');
+            }else{
+              table.style.setProperty('width', startTotal + 'px', 'important');
+              table.style.setProperty('min-width', startTotal + 'px', 'important');
+            }
             grip.classList.add('is-dragging');
             if(document.body && document.body.style) document.body.style.cursor = 'col-resize';
+            return true;
+          }
+          function applySplit(rawDx){
+            var maxGrow = Math.min(MAX_W - startW, nextStartW - nextMinW);
+            var maxShrink = Math.min(startW - dragMinW, MAX_W - nextStartW);
+            var clampedDx = Math.max(-maxShrink, Math.min(maxGrow, Math.round(rawDx)));
+            var newA = startW + clampedDx;
+            var newB = nextStartW - clampedDx;
+            if(cols[idx]) cols[idx].style.setProperty('width', newA + 'px', 'important');
+            if(cols[nextIdx]) cols[nextIdx].style.setProperty('width', newB + 'px', 'important');
+            return [newA, newB];
           }
           function onMove(ev){
             if(!dragged){
               if(Math.abs(ev.clientX - startX) < 2) return;
-              beginDrag();
+              if(!beginDrag()) return;
+            }
+            if(cfg.fillContainer){
+              applySplit(ev.clientX - startX);
+              return;
             }
             var nextW = clampW(startW + (ev.clientX - startX), dragMinW);
             var nextTotal = Math.max(300, Math.round(startTotal + (nextW - startW)));
@@ -41865,6 +42393,26 @@ function quickMatches(items, query){
             if(!dragged) return;
             grip.classList.remove('is-dragging');
             if(document.body && document.body.style) document.body.style.cursor = '';
+            if(cfg.fillContainer){
+              var pair = applySplit(ev.clientX - startX);
+              roundedSnap[idx] = pair[0];
+              roundedSnap[nextIdx] = pair[1];
+              var pctCols = {};
+              var acc = 0;
+              for(var k = 0; k < dragVis.length; k++){
+                var ci = dragVis[k];
+                var p = (k === dragVis.length - 1)
+                  ? Math.round((100 - acc) * 100) / 100
+                  : Math.round((roundedSnap[ci] / startTotal) * 10000) / 100;
+                pctCols[colKey(cols[ci], ci)] = p;
+                acc += p;
+              }
+              var payload = { mode: 'pct3', cols: pctCols };
+              writeWidths(cfg, payload);
+              applyWidths(cfg, table, cols);
+              lastResizedAt[channel] = Date.now();
+              return;
+            }
             var finalW = clampW(startW + (ev.clientX - startX), dragMinW);
             var finalTotal = Math.max(300, Math.round(startTotal + (finalW - startW)));
             if(cols[idx]) cols[idx].style.setProperty('width', finalW + 'px', 'important');
@@ -41874,6 +42422,7 @@ function quickMatches(items, query){
             var map = readWidths(cfg);
             map[colKey(cols[idx], idx)] = finalW;
             writeWidths(cfg, map);
+            syncResetBtn(cfg, map);
             lastResizedAt[channel] = Date.now();
           }
           document.addEventListener('mousemove', onMove);
@@ -41907,6 +42456,7 @@ function quickMatches(items, query){
         }
         table.style.removeProperty('width');
         table.style.removeProperty('min-width');
+        table.style.removeProperty('table-layout');
         applyWidths(cfg, table, cols);
       }
     }
@@ -41918,6 +42468,7 @@ function quickMatches(items, query){
   });
   window.initAcctColResize = initAcctColResize;
   window.resetAcctColWidths = resetAcctColWidths;
+  initAcctColResize('models');
 })();
 </script>
 <script>
@@ -41962,7 +42513,11 @@ function quickMatches(items, query){
     var acct = null;
     var items = [];
     var isReloginRow = !!(anchor && anchor.previousElementSibling && anchor.previousElementSibling.classList && anchor.previousElementSibling.classList.contains('danger'));
-    var escFn = typeof window.esc === 'function' ? window.esc : function(s){ return String(s || ''); };
+    var escFn = typeof window.esc === 'function' ? window.esc : function(s){
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+      });
+    };
     if(channel === 'codearts'){
       acct = (((window.CODEARTS_OVERVIEW || {}).accounts) || []).find(function(a){ return a && a.uid === uid; });
       if(!acct) return;

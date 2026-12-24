@@ -89,7 +89,10 @@ class WebRoutes:
                     call.get("name"), call.get("arguments"),
                     {"key_entry": getattr(self, "key_entry", None),
                      "key_id": self._key_id(),
-                     "allowed_accounts": self._key_allowed_accounts()})
+                     "allowed_accounts": self._key_allowed_accounts(),
+                     "protocol": "anthropic",
+                     "allowed_domains": web_meta.get("allowed_domains"),
+                     "blocked_domains": web_meta.get("blocked_domains")})
                 tool_messages.append({"role": "tool", "tool_call_id": call_id,
                                       "name": call.get("name"), "content": outcome})
                 blocks.extend(app._web_blocks_from_call(call, outcome))

@@ -72,7 +72,8 @@ func (d *deepEngine) dailyAllowed(p *deepPolicy, accounts []dispatch.Account, mo
 	for _, a := range accounts {
 		guard := p.daily[a.Realm]
 		u := usage[a.UID]
-		if guard.tokens > 0 && u.Tokens >= guard.tokens || guard.credits > 0 && u.Credit >= float64(guard.credits) || guard.model > 0 && u.ModelTokens >= guard.model {
+		free := isFreeModelPolicyRealm(p, model, a.Realm)
+		if guard.tokens > 0 && u.Tokens >= guard.tokens || !free && guard.credits > 0 && u.Credit >= float64(guard.credits) || guard.model > 0 && u.ModelTokens >= guard.model {
 			continue
 		}
 		out = append(out, a)

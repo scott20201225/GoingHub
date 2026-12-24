@@ -93,14 +93,14 @@ func readProviderCatalogMetadata(accountsDir, realm string) (map[string]map[stri
 	return meta, source
 }
 
-func catalogModelEntries(models []string, aliases map[string]string, meta map[string]map[string]any) []map[string]any {
+func catalogModelEntries(models []string, aliases map[string]string, meta map[string]map[string]any, realm string) []map[string]any {
 	data := make([]map[string]any, 0, len(models))
 	for _, id := range models {
 		target := id
 		if alias := aliases[id]; alias != "" {
 			target = alias
 		}
-		item := catalogModelEntry(target, meta[strings.ToLower(target)])
+		item := catalogModelEntry(target, meta[strings.ToLower(target)], realm)
 		if target != id {
 			item["id"] = id
 			item["name"] = id
@@ -110,7 +110,7 @@ func catalogModelEntries(models []string, aliases map[string]string, meta map[st
 	return data
 }
 
-func catalogModelEntry(id string, meta map[string]any) map[string]any {
+func catalogModelEntry(id string, meta map[string]any, realm string) map[string]any {
 	item := map[string]any{
 		"id":       id,
 		"object":   "model",
@@ -178,9 +178,15 @@ func catalogModelEntry(id string, meta map[string]any) map[string]any {
 	}
 
 	vision := catalogBool(meta["supportsImages"]) && !catalogBool(meta["disabledMultimodal"])
-	if strings.EqualFold(id, "glm-5.3-flash") {
-		vision = false
-		item["vision_note"] = "上游宣告多模态但实际通道不支持读图，已修正为纯文本"
+	// WorkBuddy issue #315: its glm-5.3-flash channel advertises images but does
+	// not accept them. CodeArts serves the same ID with working vision, so the
+	// override must stay scoped to WorkBuddy realms.
+	switch strings.ToLower(strings.TrimSpace(realm)) {
+	case "cn", "intl":
+		if strings.EqualFold(id, "glm-5.3-flash") {
+			vision = false
+			item["vision_note"] = "上游宣告多模态但实际通道不支持读图，已修正为纯文本"
+		}
 	}
 	tools := catalogBool(meta["supportsToolCall"])
 	reasoning := chatMap(meta["reasoning"])

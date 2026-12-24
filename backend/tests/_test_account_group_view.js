@@ -175,6 +175,45 @@ ok('未分组不做批量启停（空分组不能退化成全池操作）', () =
   assert.ok(toasts.some(t => /未分组/.test(t)), 'user needs to be told why: ' + toasts);
 });
 
+ok('未分组与排除分组筛选逻辑', () => {
+  const mStart = script.indexOf('const ACCT_GROUP_NONE =');
+  const mEnd = script.indexOf('function resetAccountFilters()', mStart);
+  assert.ok(mStart > 0 && mEnd > mStart, '找不到 ACCT_GROUP_NONE / accountMatchesFilters');
+  const helper = new Function(
+    'hasConfirmedRevocation',
+    'accountIsHealthy',
+    script.slice(mStart, mEnd)
+    + '\nreturn {ACCT_GROUP_NONE, ACCT_GROUP_EXCLUDE_PREFIX, ACCOUNT_FILTERS, accountMatchesFilters};'
+  )(() => false, () => true);
+  const a1 = {uid: 'u1', group: '1', enabled: true};
+  const a2 = {uid: 'u2', group: '2', enabled: true};
+  const aNone = {uid: 'u3', group: '', enabled: true};
+
+  helper.ACCOUNT_FILTERS.group = helper.ACCT_GROUP_NONE;
+  assert.strictEqual(helper.accountMatchesFilters(a1), false);
+  assert.strictEqual(helper.accountMatchesFilters(a2), false);
+  assert.strictEqual(helper.accountMatchesFilters(aNone), true, '未分组筛选应只匹配空分组账号');
+
+  helper.ACCOUNT_FILTERS.group = helper.ACCT_GROUP_EXCLUDE_PREFIX + '1';
+  assert.strictEqual(helper.accountMatchesFilters(a1), false, '排除：1 应筛掉分组 1');
+  assert.strictEqual(helper.accountMatchesFilters(a2), true, '排除：1 应保留其他分组');
+  assert.strictEqual(helper.accountMatchesFilters(aNone), true, '排除：1 应保留未分组');
+
+  helper.ACCOUNT_FILTERS.group = '1';
+  assert.strictEqual(helper.accountMatchesFilters(a1), true);
+  assert.strictEqual(helper.accountMatchesFilters(a2), false);
+  assert.strictEqual(helper.accountMatchesFilters(aNone), false);
+
+  // 确认 renderAccounts 下拉框构建包含「未分组」和「排除：」选项，并保留哨兵值
+  const rBody = script.slice(script.indexOf('function renderAccounts()'), script.indexOf('function renderAccounts()') + 2000);
+  assert.ok(rBody.includes("'<option value=\"' + ACCT_GROUP_NONE + '\">未分组</option>'"),
+    'renderAccounts 应生成「未分组」选项');
+  assert.ok(rBody.includes("\">排除：' + esc(g) + '</option>'"),
+    'renderAccounts 应为每个分组生成「排除：」选项');
+  assert.ok(rBody.includes('validVals.has(current)'),
+    'renderAccounts 应保留未分组/排除哨兵值，不误清空');
+});
+
 ok('开关切换会接管 / 归还排序开关', () => {
   assert.strictEqual(api.mode(), false);
   api.toggleAccountGroupView();

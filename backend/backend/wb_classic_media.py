@@ -902,8 +902,6 @@ def submit_queued_video_task(task):
     model_id = task.get("model")
     realm = task.get("realm") or "cn"
     store = app.media_tasks()
-    # 先把正在跑任务的账号排掉：并行任务摊到不同账号上，别在同一个账号上叠风控。
-    excluded = set(store.busy_accounts() or ())
 
     key_id = task.get("key") or ""
     if key_id:
@@ -930,12 +928,15 @@ def submit_queued_video_task(task):
             realm, model_id, cost_hint, avoid, allowed=allowed)
 
     guard = wb_accounts.CreditGuard(app, realm)
-    account = guarded_media_pick(guard, pick, excluded, model_id, body, cost_hint)
-    if account is None:
-        # 所有账号都在跑任务：退一步用任意可用账号（排队总比报错好）。
-        account = guarded_media_pick(guard, pick, set(), model_id, body, cost_hint)
-    if account is None:
-        raise wb_media.MediaError("UPSTREAM", "没有可用账号跑这次生视频")
+    with store._account_reserve_lock:
+        excluded = set(store.busy_accounts() or ())
+        account = guarded_media_pick(guard, pick, excluded, model_id, body, cost_hint)
+        if account is None:
+            # 所有账号都在跑任务：退一步用任意可用账号（排队总比报错好）。
+            account = guarded_media_pick(guard, pick, set(), model_id, body, cost_hint)
+        if account is None:
+            raise wb_media.MediaError("UPSTREAM", "没有可用账号跑这次生视频")
+        store.reserve_submitting_account(task.get("id"), account.uid)
     try:
         submission = wb_media_client.submit_video(account, body)
         account.note_success(model=model_id)

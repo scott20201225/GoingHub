@@ -221,13 +221,22 @@ func catalogAliases(p *deepPolicy, realm string) map[string]string {
 	names := map[string]string{}
 	if p.UnifiedModelsEnabled {
 		for name, row := range p.UnifiedModels {
-			if row[realm] != "" {
-				names[name] = routeModel(p, name, realm)
+			if row[realm] == "" {
+				continue
 			}
+			target := routeModel(p, name, realm)
+			if target == "" || strings.EqualFold(target, name) {
+				continue
+			}
+			names[name] = target
 		}
 	}
 	for name := range p.Aliases {
-		names[name] = routeModel(p, name, realm)
+		target := routeModel(p, name, realm)
+		if target == "" || strings.EqualFold(target, name) {
+			continue
+		}
+		names[name] = target
 	}
 	return names
 }

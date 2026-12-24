@@ -484,10 +484,6 @@ def model_entry(mid, meta, realm=None):
     # ---- modality / capability ----
     # disabledMultimodal explicitly turns image input off; absent means allowed.
     vision = bool(meta.get("supportsImages")) and not meta.get("disabledMultimodal")
-    if mid == "glm-5.3-flash":
-        # 强制修正：上游元数据虽宣告支持多模态，但后端实际未接入视觉通道（见 issue #315）
-        vision = False
-        item["vision_note"] = "上游宣告多模态但实际通道不支持读图，已修正为纯文本"
     tools = bool(meta.get("supportsToolCall"))
     thinks = bool(meta.get("supportsReasoning"))
     inputs = ["text"] + (["image"] if vision else [])
@@ -1004,6 +1000,18 @@ def _ingest_catalog_payload(realm, payload):
     return parsed
 
 
+def _read_cached_catalog_payload(realm):
+    """Raw desktop cache JSON for a realm, without touching global state."""
+    if realm not in ("intl", "cn"):
+        return None
+    try:
+        with open(app.product_config_path(realm), encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def read_cached_remote_catalog(realm):
     """(ids, meta) from the desktop cache file, parsed like the remote."""
     if realm == "all":
@@ -1017,12 +1025,10 @@ def read_cached_remote_catalog(realm):
         meta = dict(second[1])
         meta.update(first[1])
         return ids, meta
-    try:
-        with open(app.product_config_path(realm), encoding="utf-8") as fh:
-            payload = json.load(fh)
-    except Exception:
+    payload = _read_cached_catalog_payload(realm)
+    if payload is None:
         return None
-    return app._ingest_catalog_payload(realm, payload)
+    return app.parse_remote_catalog(payload)
 
 
 def _catalog_remote_enabled():
@@ -1089,6 +1095,12 @@ def curated_live_sources(realm):
     cached = app.read_cached_remote_catalog(realm)
     if cached:
         ids, meta = cached
+        if realm in ("intl", "cn") and app.read_cached_remote_catalog is read_cached_remote_catalog:
+            payload = _read_cached_catalog_payload(realm)
+            if payload is not None:
+                parsed = app.parse_remote_catalog(payload)
+                if parsed and list(parsed[0]) == list(ids):
+                    app._ingest_catalog_payload(realm, payload)
         return ([(mid, meta.get(mid) or {})
                 for mid in app.curate_remote_catalog(realm, ids, meta)], True, "cache")
     legacy = app.read_product_config_models(realm=realm)

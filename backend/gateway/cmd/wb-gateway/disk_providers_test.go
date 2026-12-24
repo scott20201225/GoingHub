@@ -84,7 +84,7 @@ func TestDiskProvidersAuthority(t *testing.T) {
 	}
 	ca, rc, em := rows["ca"], rows["rc"], rows["embeddings:text"]
 	if ca.URL != "http://127.0.0.1:1/snap/api/v2/chat/completions" || ca.Headers["x-auth-token"] != "fixture-ca" || ca.Signing["secret_access_key"] != "fixture-signing" ||
-		!slices.Contains(ca.Models, "GLM-5.2") || slices.Contains(ca.Models, "glm-5.3-flash") {
+		!slices.Contains(ca.Models, "GLM-5.2") || !slices.Contains(ca.Models, "glm-5.3-flash") {
 		t.Fatal("CodeArts policy")
 	}
 	if rc.URL != "http://127.0.0.1:1/llm/chat/completions" || rc.Headers["Authorization"] != "Bearer fixture-rc" || rc.Headers["x-client-version"] != "v2.3.4" || !slices.Equal(rc.Models, []string{"raccoon-8c4485", "raccoon-*", "sn-?*"}) {

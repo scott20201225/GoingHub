@@ -63,12 +63,10 @@ class GatewayDispatch:
             or path.startswith("/v1/videos/")
             or path in ("/v1/media/models", "/media/models")
         )
+        # 池边界只拦公开推理/模型发现入口；面板管理视图（/usage*、/activity*、
+        # /accounts* 等）在媒体实例上也要能正常打开和使用。
         is_text_route = path in (
             "/v1/models", "/models", "/codex/models", "/v1/balance-summary",
-            "/usage", "/v1/usage", "/usage/recent", "/usage/analytics", "/usage/live",
-            "/usage/model-credit-trend",
-            "/usage/by-account", "/usage/remaining", "/usage/perf",
-            "/usage/timeseries", "/usage/board", "/activity/history",
         )
         if is_media_route and not wb_pool_scope.entry_allows(
                 wb_pool_scope.SCOPE_MEDIA):
@@ -567,7 +565,7 @@ class GatewayDispatch:
             return self._error(
                 403, "这个入口只服务文本模型；图片 / 视频请走媒体号池的入口",
                 "pool_boundary")
-        if (not is_media_route
+        if (not is_media_route and not is_account_route
                 and not wb_pool_scope.entry_allows(wb_pool_scope.SCOPE_TEXT)):
             return self._error(
                 503, "这个入口只服务图片 / 视频生成；文本模型请走文本号池的入口",

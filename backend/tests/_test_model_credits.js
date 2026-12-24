@@ -133,4 +133,17 @@ check('the runtime tooltip carries the upstream code', cell.includes('11158'), c
 cell = creditsCell({id: 'gpt-6-astra', credits: 'x6.67'});
 check('no entitlement means no label', !cell.includes('Pro Only'), cell);
 
+// 7. Vision badge follows vision_note, not a channel-blind hardcoded model ID.
+window.VIEW_REALM = 'codearts';
+creditsCell({id: 'glm-5.3-flash', supports_vision: true, vision: true,
+             input_modalities: ['text', 'image']});
+check('CodeArts glm-5.3-flash with working vision shows the vision badge',
+      tbody.innerHTML.includes('>视觉</span>') && !tbody.innerHTML.includes('文本 (实测无视觉)'),
+      tbody.innerHTML);
+window.VIEW_REALM = 'cn';
+creditsCell({id: 'glm-5.3-flash', supports_vision: false, vision: false,
+             input_modalities: ['text'], vision_note: 'WorkBuddy text-only override'});
+check('WorkBuddy glm-5.3-flash with vision_note still shows the text-only note',
+      tbody.innerHTML.includes('文本 (实测无视觉)'), tbody.innerHTML);
+
 console.log('model credits assertions passed (' + checks + ' checks)');

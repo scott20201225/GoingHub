@@ -207,6 +207,7 @@ from wb_usage_snapshots import (
     _usage_snapshot_scope, usage_snapshot, usage_snapshot_etag, _fold_cost, _open_usage_or_file,
     _usage_log_key, _log_offset_holds, _log_tail_signature, _log_resume_ok, _pricing_inputs,
     _pricing_unchanged, _pricing_record_new, _pricing_record_ok, _copy_pricing_record, _timeline_at_value,
+    _pricing_markup, _pricing_tables,
     _timeline_row_at, _pricing_timeline_digest, _priced_note, _pricing_record_close,
     _pricing_used_unchanged, _realm_inputs, _account_files_key, _account_realm_map,
     _realm_fold_reproducible, _scan_usage_from, _read_usage_rows, _copy_usage_bucket, _copy_usage_snapshot,
@@ -472,7 +473,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.8.6"
+    server_version = "wb-proxy/2.8.7"
 
 
 def agents_module():
@@ -537,7 +538,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.8.6",
+        "version": "2.8.7",
     }
 
 

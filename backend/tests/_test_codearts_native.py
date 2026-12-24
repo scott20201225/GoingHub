@@ -268,6 +268,8 @@ try:
     check("entries benefit flag",
           any(e.get("benefit") for e in entries if e["id"] == "deepseek-v4-pro-0813"))
     check("models meta source", C.models_meta(C.load_config(ACCOUNTS))["source"] == "codearts")
+    check("glm-5.3-flash known vision on CodeArts",
+          C._known_vision("glm-5.3-flash") is True and C._known_vision("GLM-5.2") is False)
 
     print("== credits ==")
     info = C.fetch_account_info(acct)

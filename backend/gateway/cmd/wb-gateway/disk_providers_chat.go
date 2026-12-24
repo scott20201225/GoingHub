@@ -14,6 +14,7 @@ import (
 // Raccoon permits sn- direct requests only when the whole family is usable.
 var diskCodeArtsSeeds = []string{
 	"GLM-5.2", "GLM-5.2-ArkTS-SPARK", "GLM-5.1", "GLM-4.7",
+	"glm-5.3-flash",
 	"OpenPangu-2.0-Pro", "OpenPangu-2.0-Flash",
 	"Qwen3-VL-235B", "Qwen3.5-397B-A17B-VL", "Qwen3.6-27B-VL",
 }

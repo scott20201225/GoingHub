@@ -43,16 +43,18 @@ const NAV = [
 ];
 const navButtons = [...html.matchAll(/<button class="main-nav-btn[^"]*" id="(btnNav\w+)"[^>]*>/g)].map(m => m[1]);
 const EXPECTED = ['btnNavGateway', 'btnNavAccounts', 'btnNavApi', 'btnNavTasks', 'btnNavMedia', 'btnNavAnalytics',
-                  'btnNavLogs', 'btnNavAgents', 'btnNavSettings'];
+                  'btnNavLogs', 'btnNavSettings'];
 check(JSON.stringify(navButtons) === JSON.stringify(EXPECTED),
   '左侧菜单主导航顺序或入口不符合预期，实得 ' + navButtons.join(','));
 
 // 每个按钮仍指向原来的页面。
-  ['gateway', 'accounts', 'tasks', 'media', 'analytics', 'agents', 'api', 'settings', 'logs'].forEach(key => {
+  ['gateway', 'accounts', 'tasks', 'media', 'analytics', 'api', 'settings', 'logs'].forEach(key => {
   const id = 'btnNav' + key.charAt(0).toUpperCase() + key.slice(1);
   check(new RegExp('id="' + id + '"[^>]*onclick="switchMainTab\\(\'' + key + '\'\\)"').test(html),
     id + ' 应当仍然切到 ' + key + ' 页');
 });
+check(!/<button[^>]*data-next-tab="agents"/.test(html) && !html.includes('id="btnNavAgents"'),
+  '菜单中不应再保留「智能体」入口');
 
 // 新增的两个入口是内容入口，不是新页面：不进页面清单，也不带 btnNav 前缀
 // （页面清单按 id 前缀推导，带上前缀就会被当成可隐藏/可切换的页面）。

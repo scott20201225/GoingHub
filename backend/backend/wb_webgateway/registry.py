@@ -13,6 +13,7 @@
 
 import threading
 import time
+import urllib.parse
 
 from . import ir
 from .providers.base import FetchTargetError, ProviderError
@@ -113,9 +114,45 @@ class Registry(object):
 
     # -- 执行 ------------------------------------------------------------
 
+    @staticmethod
+    def _filter_results(items, req):
+        rows = list(items or [])
+        try:
+            import wb_webtools
+
+            return wb_webtools.filter_results(
+                rows,
+                allowed_domains=req.get("allowed_domains"),
+                blocked_domains=req.get("blocked_domains"),
+                time_range=req.get("time_range"),
+            )
+        except Exception:
+            allow = [str(x or "").strip().lower().lstrip(".")
+                     for x in (req.get("allowed_domains") or ()) if str(x or "").strip()]
+            block = [str(x or "").strip().lower().lstrip(".")
+                     for x in (req.get("blocked_domains") or ()) if str(x or "").strip()]
+            if not allow and not block:
+                return rows
+            out = []
+            for item in rows:
+                url = item.get("url") if isinstance(item, dict) else ""
+                try:
+                    host = (urllib.parse.urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
+                except Exception:
+                    host = ""
+                if allow and not any(host == d or host.endswith("." + d) for d in allow):
+                    continue
+                if block and any(host == d or host.endswith("." + d) for d in block):
+                    continue
+                out.append(item)
+            return out
+
     def search(self, req, cfg, ctx=None):
         started = time.time()
         response = ir.new_response(req.get("query"))
+        filtered_empty = None
+        filters_on = bool(req.get("allowed_domains") or req.get("blocked_domains")
+                          or req.get("time_range"))
         for provider, entry in self.candidates("search", cfg.get("search_providers"),
                                                req.get("providers")):
             if self.cooling(provider.name):
@@ -132,10 +169,20 @@ class Registry(object):
                               "%s: %s" % (type(exc).__name__, exc))
                 self._record_failure(provider.name)
                 continue
+            rows = list(items or [])
+            filtered = self._filter_results(rows, req)
+            if rows and not filtered and filters_on:
+                # Every returned item violated the request's domain/time
+                # filter; let another provider attempt to supply valid rows.
+                filtered_empty = provider.name
+                continue
             self._record_success(provider.name)
             ir.mark_provider(response, provider.name)
-            response["results"] = list(items or [])
+            response["results"] = filtered
             break
+        if not response["providers"] and filtered_empty:
+            ir.mark_provider(response, filtered_empty)
+            response["results"] = []
         return ir.finalize(response, (time.time() - started) * 1000)
 
     def fetch(self, req, cfg, ctx=None):

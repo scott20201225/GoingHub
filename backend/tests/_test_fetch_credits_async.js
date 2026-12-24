@@ -65,5 +65,55 @@ const fetchCredits = new Function(
   assert.strictEqual(loads, 1, '最后统一回读一次');
   assert.strictEqual(refreshes, 1);
   assert.ok(toasts.length >= 1 && toasts[0][0].includes('已刷新'), '最终 toast');
+
+  // 验证 patchAccountRowInDom 仅原地更新目标行的显示单元格，不替换其它行节点。
+  const pStart = html.indexOf('const ACCOUNT_PATCH_LABELS =');
+  const pEnd = html.indexOf('\nasync function fetchCredits(', pStart);
+  assert.ok(pStart > 0 && pEnd > pStart, '找不到 patchAccountRowInDom');
+  const mkCell = (label, txt, attrs) => ({
+    innerHTML: txt,
+    attrs: Object.assign({ 'data-label': label }, attrs || {}),
+    getAttribute(k){ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+    setAttribute(k, v){ this.attrs[k] = String(v); },
+    removeAttribute(k){ delete this.attrs[k]; },
+  });
+  const trA = {
+    attrs: { 'data-uid': 'a' },
+    getAttribute(k){ return this.attrs[k] || null; },
+    children: [mkCell('积分', 'old-a', { 'data-sort': '1' }), mkCell('操作', 'btn-a')],
+  };
+  const trB = {
+    attrs: { 'data-uid': 'b' },
+    getAttribute(k){ return this.attrs[k] || null; },
+    children: [mkCell('积分', 'old-b'), mkCell('操作', 'btn-b')],
+  };
+  const tbody = { children: [trA, trB] };
+  const fakeDoc = {
+    getElementById: id => id === 'accounts' ? { querySelector: () => tbody } : null,
+    createElement: () => ({
+      innerHTML: '',
+      querySelector: () => ({
+        children: [
+          mkCell('积分', 'new-a', { 'data-sort': '99', 'data-tip': 'updated' }),
+          mkCell('操作', 'SHOULD_NOT_OVERWRITE'),
+        ],
+      }),
+    }),
+  };
+  let syncedFp = null;
+  const patchFn = new Function(
+    'document', 'accountRow', 'accountsRenderFp',
+    html.slice(pStart, pEnd) + '\nlet lastAccountsFp = ""; return { patchAccountRowInDom, getFp: () => lastAccountsFp };'
+  )(fakeDoc, () => '', () => 'fp-1');
+  assert.strictEqual(patchFn.patchAccountRowInDom({ uid: 'a' }), true);
+  assert.strictEqual(trA.children[0].innerHTML, 'new-a', '目标行积分格应原地更新');
+  assert.strictEqual(trA.children[0].getAttribute('data-sort'), '99');
+  assert.strictEqual(trA.children[0].getAttribute('data-tip'), 'updated');
+  assert.strictEqual(trA.children[1].innerHTML, 'btn-a', '操作列 DOM 不应被替换');
+  assert.strictEqual(trB.children[0].innerHTML, 'old-b', '其他行不应被触碰');
+  assert.strictEqual(patchFn.getFp(), 'fp-1', '应同步 lastAccountsFp');
+  assert.strictEqual(patchFn.patchAccountRowInDom({ uid: 'missing' }), true, '不在当前页也返回 true 不触发整表重绘');
+  assert.ok(html.includes('data-uid="\' + uidAttr + \'"'), 'accountRow 应输出 data-uid 属性');
+
   console.log('fetch credits async assertions passed');
 })().catch(e => { console.error(e); process.exit(1); });

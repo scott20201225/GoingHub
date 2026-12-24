@@ -84,13 +84,13 @@ CHECKIN_CAMPAIGN_TYPES = ("USER_LOGIN",)
 HEADER_MAAS_TYPE = "maas_type"
 MAAS_BENEFIT = "benefit"
 
-#: 冷启动种子：首次发现前也能列出/路由福利模型。
-#: deepseek-v4-flash-0731 / deepseek-v4-pro-0813 已从福利网关下线（2026-12-01 实测 TM.000010051），不再作为种子。
-SEED_BENEFIT_MODELS = (
-    "glm-5.3-flash",
-)
+#: 冷启动福利模型种子。glm-5.3-flash 已由上游作为普通模型发布（benefit=False），
+#: 归入 SEED_KNOWN_MODELS；deepseek-v4-flash-0731 / deepseek-v4-pro-0813 已下线。
+#: 分类始终以实时发现的 benefit 标志为准，不用静态种子覆盖普通模型。
+SEED_BENEFIT_MODELS = ()
 SEED_KNOWN_MODELS = (
     "GLM-5.2", "GLM-5.2-ArkTS-SPARK", "GLM-5.1", "GLM-4.7",
+    "glm-5.3-flash",
     "OpenPangu-2.0-Pro", "OpenPangu-2.0-Flash",
     "Qwen3-VL-235B", "Qwen3.5-397B-A17B-VL", "Qwen3.6-27B-VL",
 )
@@ -968,6 +968,8 @@ class CodeArtsPool(object):
                     existing.auth = acct.auth
                     existing.proxy_slot = acct.proxy_slot
                     existing.nickname = acct.nickname
+                    existing.needs_relogin = False
+                    existing.auth_err_count = 0
                     if not existing.manual_disabled:
                         existing.disabled = False
                         existing.disabled_reason = ""
@@ -1462,6 +1464,7 @@ def _canonical_model(acct, model):
 _KNOWN_VISION_IDS = {
     "qwen3-vl-235b", "qwen3.5-397b-a17b-vl",
     "qwen3.6-27b-vl", "kimi-k2.6-vl",
+    "glm-5.3-flash",  # Verified reading image payloads on CodeArts chat.
 }
 
 
@@ -1712,7 +1715,9 @@ def fetch_models(acct, timeout=20.0, auto_claim=True):
         metadata = {}
         for m in merged:
             mid = str(m["id"])
-            if acct.is_benefit(mid) or mid in SEED_BENEFIT_MODELS:
+            # Classify by live discovery (acct.model_benefit), not static seeds:
+            # glm-5.3-flash is a regular model upstream now.
+            if acct.is_benefit(mid):
                 continue
             routing.append(mid)
             ctx = int(m.get("context_window") or 0)
@@ -1732,6 +1737,17 @@ def fetch_models(acct, timeout=20.0, auto_claim=True):
                 meta["descriptionZh"] = str(m["desc"])
             if m.get("credits"):
                 meta["credits"] = m["credits"]
+            # Persist the same reasoning capabilities model_entries() exposes so
+            # the Go /v1/models catalog does not fall back to WorkBuddy defaults.
+            efforts = REASONING_EFFORTS.get(mid.lower())
+            if efforts:
+                meta["supportsReasoning"] = True
+                meta["reasoning"] = {
+                    "supportedEfforts": list(efforts),
+                    "canDisableThinking": "none" in efforts,
+                }
+            if mid.lower() == "glm-5.3-flash":
+                meta["onlyReasoning"] = True
             metadata[mid.lower()] = meta
         wb_provider_catalog.save_models(
             acct.pool.folder, acct.uid, routing, now=acct.models_fetched_at,
@@ -2437,7 +2453,7 @@ class CodeArtsStream(object):
         yield b"data: [DONE]\n\n"
 
 
-def _ensure_token(acct, force=False, failed_token=None):
+def _ensure_token(acct, force=False, failed_token=None, strict_refresh=False):
     """保证账号手上有一张当前可用的访问凭证。
 
     force=True 用于「上游刚回了 401/403」：凭证的 expiration 看起来还没到，
@@ -2446,15 +2462,15 @@ def _ensure_token(acct, force=False, failed_token=None):
     并发消费；传入 failed_token 时，若并发请求已经换到新凭证则直接复用。
     """
     if not force and not acct.expiring_soon() and not acct.expired():
-        return
+        return False
     # refresh_token 是一次性的：同一账号并发刷新会让后一个请求拿到已消费的
     # token。串行化，并在拿到锁后重新判断（前一个请求可能已经刷好了）。
     with acct._refresh_lock:
         if force:
             if failed_token and acct.auth.get("cloud_dragon_token") != failed_token:
-                return
+                return False
         elif not acct.expiring_soon() and not acct.expired():
-            return
+            return False
         try:
             token = refresh_token_for(acct.auth, proxy=acct.proxy)
         except CodeArtsAuthError as exc:
@@ -2465,10 +2481,11 @@ def _ensure_token(acct, force=False, failed_token=None):
             acct.pool.note_auth_failure(acct, str(exc))
             raise
         except CodeArtsError:
-            if force or acct.expired():
+            if force or strict_refresh or acct.expired():
                 raise
-            return
+            return False
         acct.update_auth(token)
+        return True
 
 
 def _model_unavailable_reason(message):
@@ -2948,7 +2965,12 @@ def _client_chat(acct, body, session_key):
                 pass
             raise
         except CodeArtsUpstreamError as exc:
-            stream.close()
+            # Keep the pool slot owned by open_chat: only close the response
+            # transport here so retries and error paths release exactly once.
+            try:
+                resp.close()
+            except Exception:
+                pass
             if _is_concurrency_message(str(exc)):
                 last_error = exc
                 if attempt < 2:
@@ -2964,11 +2986,17 @@ def _client_chat(acct, body, session_key):
             # 这一层以前是裸 `except Exception: stream.close(); raise`，异常直接
             # 冒到上层变成 500：既不换号也不留痕。归到 CodeArtsUnavailable 之后
             # 走正常的「换下一个号」路径，且不会把账号打进冷却。
-            stream.close()
+            try:
+                resp.close()
+            except Exception:
+                pass
             raise CodeArtsUnavailable(
                 "CodeArts 响应流中断：%s" % (exc or type(exc).__name__)) from None
         except Exception:
-            stream.close()
+            try:
+                resp.close()
+            except Exception:
+                pass
             raise
         return stream, model
     raise last_error or CodeArtsUpstreamError("CodeArts 并发会话已满")
@@ -3014,13 +3042,23 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
     wait_deadline = wait_started + _busy_wait_seconds(config)
     for _ in range(attempts):
         acct = None
+        misses = 0
         while True:
-            acct = pool.pick(model, session_key=session_key, exclude=exclude,
-                             allowed_accounts=allowed_accounts)
-            if acct is not None:
+            candidate = pool.pick(model, session_key=session_key, exclude=exclude,
+                                  allowed_accounts=allowed_accounts)
+            if candidate is not None and pool.acquire(candidate):
+                acct = candidate
                 break
+            if candidate is not None:
+                # Lost the race between pick() and acquire(): the account is
+                # healthy, just momentarily full. Re-pick without excluding it.
+                misses += 1
+                if misses <= 4:
+                    continue
             busy = pool.busy_accounts(exclude=exclude,
                                       allowed_accounts=allowed_accounts)
+            if not busy and candidate is not None:
+                busy = [candidate]
             if not busy:
                 # 池是空的 / 账号全被停用或冷却：排队也等不到名额。
                 break
@@ -3030,11 +3068,9 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
                     _busy_message(busy, time.time() - wait_started))
             # 上限 0.25s：即使 notify 丢了一次，也能很快重新检查名额。
             pool.wait_for_slot(min(remaining, 0.25))
+            misses = 0
         if acct is None:
             break
-        if not pool.acquire(acct):
-            exclude.add(acct.uid)
-            continue
         try:
             _ensure_token(acct)
             try:
@@ -3989,9 +4025,22 @@ def drop_missing_bindings(accounts_dir, slots):
     return changed
 
 
+def _classify_keepalive_error(exc):
+    if isinstance(exc, CodeArtsAuthError):
+        return "auth_rejected", False
+    status = getattr(exc, "status", None)
+    if isinstance(exc, CodeArtsUnavailable) or status is None or status >= 500:
+        return "uncertain", True
+    return "error", False
+
+
 def keepalive(config):
     pool = pool_for(config["accounts_dir"])
     refreshed = 0
+    failed = 0
+    auth_rejected = 0
+    uncertain = 0
+    errors = []
     candidates = [
         acct for acct in list(pool.accounts)
         if not acct.disabled and (acct.expiring_soon() or acct.expired())
@@ -4005,12 +4054,47 @@ def keepalive(config):
                 time.sleep(delay)
         attempted += 1
         try:
-            _ensure_token(acct)
-            refreshed += 1
-        except CodeArtsError:
-            pass
-    return {"ok": True, "refreshed": refreshed,
-            "message": "已检查 %d 个账号，续期 %d 个" % (len(pool.accounts), refreshed)}
+            updated = _ensure_token(acct, strict_refresh=True)
+            if updated is not False:
+                refreshed += 1
+        except CodeArtsError as exc:
+            failed += 1
+            kind, token_state_uncertain = _classify_keepalive_error(exc)
+            if kind == "auth_rejected":
+                auth_rejected += 1
+            elif kind == "uncertain":
+                uncertain += 1
+            errors.append({
+                "uid": getattr(acct, "uid", ""),
+                "label": getattr(acct, "label", "") or getattr(acct, "uid", "") or "unknown",
+                "kind": kind,
+                "token_state_uncertain": token_state_uncertain,
+                "status": getattr(exc, "status", None),
+                "message": str(exc).strip() or exc.__class__.__name__,
+            })
+    ok = (failed == 0)
+    if ok:
+        message = "已检查 %d 个账号，续期 %d 个" % (len(pool.accounts), refreshed)
+    else:
+        parts = [
+            "已检查 %d 个账号，续期 %d 个，失败 %d 个"
+            % (len(pool.accounts), refreshed, failed)
+        ]
+        if auth_rejected:
+            parts.append("拒签需重登 %d 个" % auth_rejected)
+        if uncertain:
+            parts.append("网络/服务端结果不确定 %d 个（一次性 refresh_token 可能已被上游消费）" % uncertain)
+        parts.append("首个错误（%s）：%s" % (errors[0]["label"], errors[0]["message"]))
+        message = "，".join(parts)
+    return {
+        "ok": ok,
+        "refreshed": refreshed,
+        "failed": failed,
+        "auth_rejected": auth_rejected,
+        "uncertain": uncertain,
+        "errors": errors,
+        "message": message,
+    }
 
 
 def _credit_request(acct, method, path, payload=None, timeout=30.0):
@@ -4145,8 +4229,12 @@ def _checkin(config, uid="", uids=None):
             raise CodeArtsNotFound("account not found")
         _ensure_token(acct)
         return checkin_account(acct)
-    uid_set = ({str(u).strip() for u in uids if str(u).strip()}
-               if isinstance(uids, list) and uids else None)
+    if uids is None:
+        uid_set = None
+    elif isinstance(uids, str) or not isinstance(uids, (list, tuple, set, frozenset)):
+        raise CodeArtsBadRequest("uids must be a list")
+    else:
+        uid_set = {str(u).strip() for u in uids if str(u or "").strip()}
     results = []
     pending = []
     skipped_disabled = 0

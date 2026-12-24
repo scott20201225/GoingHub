@@ -8,6 +8,28 @@ import wb_raccoon
 import wb_time
 
 
+def _parse_uids(payload):
+    """Parse an optional bulk-scope ``uids`` field.
+
+    Omitted (or not present) means the whole pool (None); a present field
+    must be a non-empty JSON list of uid strings.  Invalid or empty explicit
+    lists must never silently fall back to operating on every account.
+    """
+    if "uids" not in payload:
+        return None
+    raw = payload.get("uids")
+    if not isinstance(raw, list):
+        raise ValueError("uids must be a list")
+    uids = []
+    for item in raw:
+        text = str(item).strip() if isinstance(item, (str, int, float)) else ""
+        if text and text not in uids:
+            uids.append(text)
+    if not uids:
+        raise ValueError("uids must be a non-empty list")
+    return uids
+
+
 def get_codearts_oauth_callback(app, handler, query):
     cfg = wb_codearts.load_config(app.ACCOUNTS_DIR)
     try:
@@ -130,7 +152,11 @@ def codearts(app, handler, path, payload):
             return handler._json(200, wb_codearts.refresh_credits(cfg))
         if path == "/codearts/accounts/checkin":
             # uid 可空：空 = 全员签到（支持可选 uids 范围）。
-            result = wb_codearts.checkin(cfg, uid, uids=payload.get("uids"))
+            try:
+                uids = _parse_uids(payload)
+            except ValueError as exc:
+                return handler._error(400, str(exc), "invalid_request_error")
+            result = wb_codearts.checkin(cfg, uid, uids=uids)
             wb_codearts.invalidate_overview()
             return handler._json(200, result)
         if not uid:
@@ -294,9 +320,10 @@ def raccoon(app, handler, path, payload):
             return handler._json(200, wb_raccoon.oauth_callback(
                 cfg, payload.get("session_id"),
                 payload.get("callback_url")))
-        raw_uids = payload.get("uids")
-        uids = (list(dict.fromkeys(str(u).strip() for u in raw_uids if str(u).strip()))
-                if isinstance(raw_uids, list) else None)
+        try:
+            uids = _parse_uids(payload)
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
         if path == "/raccoon/keepalive":
             return handler._json(200, wb_raccoon.keepalive(cfg, uids=uids))
         if path == "/raccoon/models/refresh":
@@ -366,9 +393,9 @@ def raccoon(app, handler, path, payload):
         if path == "/raccoon/accounts/delete":
             return handler._json(200, wb_raccoon.remove(cfg, uid))
         if path == "/raccoon/accounts/clear-cooldown":
-            if payload.get("uids") is not None or not uid:
+            if uids is not None or not uid:
                 return handler._json(200, wb_raccoon.clear_cooldown_many(
-                    cfg, uids=payload.get("uids")))
+                    cfg, uids=uids))
             return handler._json(200, wb_raccoon.clear_cooldown(cfg, uid))
         return handler._error(404, "unknown raccoon endpoint",
                            "invalid_request_error")

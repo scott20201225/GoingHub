@@ -831,7 +831,9 @@ class Scheduler:
             self.log(f"CodeArts 自动保活失败: {exc}")
             return 0
         refreshed = int(res.get("refreshed") or 0)
-        if refreshed:
+        if not res.get("ok", True):
+            self.log(f"✗ CodeArts 自动保活异常: {res.get('message') or '未知错误'}")
+        elif refreshed:
             self.log(f"✓ CodeArts 自动保活续期 {refreshed} 个账号")
         return refreshed
 
@@ -948,7 +950,9 @@ class Scheduler:
             self.log(f"小浣熊自动保活失败: {exc}")
             return 0
         refreshed = int(res.get("refreshed") or 0)
-        if refreshed:
+        if not res.get("ok", True):
+            self.log(f"✗ 小浣熊自动保活异常: {res.get('message') or '未知错误'}")
+        elif refreshed:
             self.log(f"✓ 小浣熊自动保活续期 {refreshed} 个账号")
         return refreshed
 

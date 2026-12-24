@@ -57,8 +57,11 @@ Stack Exchange 的公开 API、Google News RSS）。任何失败都回一句可�
 
 import base64
 import collections
+import datetime
 import gzip
 import html as _html
+import http.client
+import io
 import ipaddress
 import json
 import os
@@ -253,23 +256,29 @@ def _ip_is_public(text):
     return bool(ip.is_global) and not ip.is_multicast
 
 
-def _resolve_host_public(host):
-    """(ok, problem)。DNS 解析出来的每个位址都必须是公网。"""
+def _resolve_host_addresses(host):
+    """Resolve once and return (public IP list, problem)."""
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except Exception as exc:
-        return False, "could not resolve %s (%s)" % (host, type(exc).__name__)
+        return [], "could not resolve %s (%s)" % (host, type(exc).__name__)
     addrs = []
     for info in infos:
         addr = (info[4] or ("",))[0]
         if addr and addr not in addrs:
             addrs.append(addr)
     if not addrs:
-        return False, "could not resolve %s" % host
+        return [], "could not resolve %s" % host
     for addr in addrs:
         if not _ip_is_public(addr):
-            return False, "%s resolves to a non-public address (%s)" % (host, addr)
-    return True, ""
+            return [], "%s resolves to a non-public address (%s)" % (host, addr)
+    return addrs, ""
+
+
+def _resolve_host_public(host):
+    """(ok, problem)。DNS 解析出来的每个位址都必须是公网。"""
+    addrs, problem = _resolve_host_addresses(host)
+    return (not problem), problem
 def _guard_url(url, resolve=False):
     """只允许对外的一般 http(s) 网址；resolve=True 时再核对 DNS 解析结果。"""
     try:
@@ -315,6 +324,84 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, safe_url)
 
 
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTP connection that connects only to the already-validated IP."""
+
+    def __init__(self, host, port=None, timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+                 source_address=None, blocksize=8192, pinned_ip=None, pinned_port=None):
+        super().__init__(host, port=port, timeout=timeout,
+                         source_address=source_address, blocksize=blocksize)
+        self._pinned_ip = pinned_ip
+        self._pinned_port = pinned_port
+
+    def connect(self):
+        self.sock = socket.create_connection(
+            (self._pinned_ip, self._pinned_port), self.timeout, self.source_address)
+        if self._tunnel_host:
+            self._tunnel()
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection pinned to a validated IP while preserving TLS SNI/Host."""
+
+    def __init__(self, host, port=None, timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+                 source_address=None, *, context=None, blocksize=8192,
+                 pinned_ip=None, pinned_port=None):
+        super().__init__(host, port=port, timeout=timeout,
+                         source_address=source_address, context=context,
+                         blocksize=blocksize)
+        self._pinned_ip = pinned_ip
+        self._pinned_port = pinned_port
+
+    def connect(self):
+        raw_sock = socket.create_connection(
+            (self._pinned_ip, self._pinned_port), self.timeout, self.source_address)
+        try:
+            self.sock = self._context.wrap_socket(
+                raw_sock, server_hostname=self.host)
+        except Exception:
+            try:
+                raw_sock.close()
+            except Exception:
+                pass
+            raise
+
+
+def _pinned_target(req):
+    parts = urllib.parse.urlsplit(req.full_url)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
+    addrs, problem = _resolve_host_addresses(host)
+    if problem:
+        raise urllib.error.URLError(problem)
+    return host, port, addrs[0]
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    """Direct HTTP handler that pins the validated address for the TCP connect."""
+
+    def http_open(self, req):
+        host, port, ip = _pinned_target(req)
+        return self.do_open(
+            lambda h, **kw: _PinnedHTTPConnection(
+                host, port=port, pinned_ip=ip, pinned_port=port, **kw),
+            req,
+        )
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    """Direct HTTPS handler that pins the validated address for the TCP connect."""
+
+    def https_open(self, req):
+        host, port, ip = _pinned_target(req)
+        return self.do_open(
+            lambda h, **kw: _PinnedHTTPSConnection(
+                host, port=port, pinned_ip=ip, pinned_port=port,
+                context=self._context, **kw),
+            req,
+        )
+
+
 def _egress_proxy():
     """此工具专用的出口代理；没设就走 urllib 预设（环境变数 HTTP(S)_PROXY）。"""
     raw = (os.environ.get("WB_WEB_TOOLS_PROXY") or "").strip()
@@ -339,6 +426,7 @@ def _open_url(url, timeout=HTTP_TIMEOUT, max_bytes=MAX_BODY_BYTES, accept=None):
     if proxy:
         opener = wb_socks5.build_opener(proxy, extra_handlers=handlers)
     else:
+        handlers.extend([_PinnedHTTPHandler(), _PinnedHTTPSHandler()])
         opener = urllib.request.build_opener(*handlers)
     _throttle()
     with opener.open(req, timeout=timeout) as resp:
@@ -355,9 +443,12 @@ def _open_url(url, timeout=HTTP_TIMEOUT, max_bytes=MAX_BODY_BYTES, accept=None):
         encoding = (resp.headers.get("Content-Encoding") or "").lower()
     if "gzip" in encoding:
         try:
-            raw = gzip.decompress(raw)
+            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                raw = gz.read(max_bytes + 1)
         except Exception:
             pass
+        if len(raw) > max_bytes:
+            raw = raw[:max_bytes]
     charset = ""
     m = re.search(r"charset\s*=\s*[\"']?([\w\-]+)", ctype, re.I)
     if m:
@@ -691,6 +782,104 @@ def _page_looks_blocked(text, spec):
     return False
 
 
+TIME_RANGE_SECONDS = {"day": 86400, "week": 7 * 86400,
+                      "month": 30 * 86400, "year": 365 * 86400}
+
+
+def _domain_patterns(values):
+    out = []
+    if isinstance(values, str):
+        values = [values]
+    for raw in values or ():
+        text = str(raw or "").strip().lower().rstrip(".")
+        if text.startswith("*."):
+            text = text[2:]
+        text = text.lstrip(".")
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _host_matches(url, domains):
+    try:
+        host = (urllib.parse.urlsplit(str(url or "")).hostname or "").lower().rstrip(".")
+    except Exception:
+        host = ""
+    if not host:
+        return False
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def _parse_result_timestamp(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        num = float(text)
+        if num > 1e12:
+            num /= 1000.0
+        if num > 0:
+            return num
+    except ValueError:
+        pass
+    months = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+              "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+    m = re.match(
+        r"^(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+"
+        r"(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s+([+-]\d{4}|[A-Za-z]{1,3}))?\s*$",
+        text,
+    )
+    if m:
+        month = months.get(m.group(2).lower())
+        if month:
+            tz = datetime.timezone.utc
+            zone = m.group(7) or ""
+            if zone and zone[0] in "+-":
+                sign = 1 if zone[0] == "+" else -1
+                tz = datetime.timezone(datetime.timedelta(
+                    hours=sign * int(zone[1:3]), minutes=sign * int(zone[3:5])))
+            try:
+                return datetime.datetime(
+                    int(m.group(3)), month, int(m.group(1)),
+                    int(m.group(4)), int(m.group(5)), int(m.group(6) or 0),
+                    tzinfo=tz).timestamp()
+            except ValueError:
+                pass
+    try:
+        dt = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def filter_results(results, allowed_domains=None, blocked_domains=None,
+                   time_range=None, now=None):
+    """Apply host-suffix and optional time-range filters to result rows."""
+    allow = _domain_patterns(allowed_domains)
+    block = _domain_patterns(blocked_domains)
+    seconds = TIME_RANGE_SECONDS.get(str(time_range or "").strip().lower())
+    cutoff = ((time.time() if now is None else float(now)) - seconds) if seconds else None
+    out = []
+    for item in results or ():
+        if not isinstance(item, dict):
+            out.append(item)
+            continue
+        url = item.get("url") or ""
+        if allow and not _host_matches(url, allow):
+            continue
+        if block and _host_matches(url, block):
+            continue
+        if cutoff is not None:
+            stamp = _parse_result_timestamp(
+                item.get("published_date") or item.get("date"))
+            if stamp is not None and stamp < cutoff:
+                continue
+        out.append(item)
+    return out
+
+
 def _run_engine(name, query, n, timeout):
     """跑一家引擎：回 {state: ok|empty|blocked|error, results, detail}。"""
     spec = _ENGINES.get(name)
@@ -733,7 +922,8 @@ def _format_results(query, results, note=""):
             "Cite the sources you used at the end of your answer.")
 
 
-def _search_fanout(query, n, structured=False):
+def _search_fanout(query, n, structured=False, allowed_domains=None,
+                   blocked_domains=None, time_range=None):
     """依序打所有引擎；第一家成功的直接回报，只有全挂才回错误。
 
     常规引擎（DuckDuckGo / Bing）接手时结果与平常无异；换成 Wikipedia /
@@ -775,8 +965,17 @@ def _search_fanout(query, n, structured=False):
         state = str(outcome.get("state") or "error")
         detail = str(outcome.get("detail") or "")
         if state == "ok":
-            _clear_cooling(name)
-            return outcome.get("results") or []
+            raw_results = list(outcome.get("results") or [])
+            results = filter_results(raw_results, allowed_domains, blocked_domains,
+                                     time_range)
+            if results:
+                _clear_cooling(name)
+                return results
+            clean_empty[0] = True
+            if raw_results:
+                _log("webtools: %s returned %d result(s), all filtered by request constraints"
+                     % (name, len(raw_results)), level="INFO")
+            return None
         if state in ("blocked", "error"):
             cooldown = COOLDOWN_BLOCKED if state == "blocked" else COOLDOWN_ERROR
             _mark_cooling(name, cooldown, "%s: %s" % (state, detail or "?"))
@@ -1132,14 +1331,11 @@ format_results = _format_results
 
 
 def _domain_matches(url, allow):
-    try:
-        host = (urllib.parse.urlsplit(url).hostname or "").lower()
-    except Exception:
-        return False
-    return any(host == d or host.endswith("." + d) for d in allow)
+    return _host_matches(url, _domain_patterns(allow))
 
 
-def web_search_results(query, num_results=5, allowed_domains=None):
+def web_search_results(query, num_results=5, allowed_domains=None,
+                       blocked_domains=None, time_range=None):
     """结构化搜寻，永不抛例外。"""
     query = str(query or "").strip()
     if len(query) < 2:
@@ -1149,12 +1345,16 @@ def web_search_results(query, num_results=5, allowed_domains=None):
     except (TypeError, ValueError):
         n = 5
     n = max(1, min(MAX_RESULTS, n))
-    out = _search_fanout(query, n, structured=True)
+    out = _search_fanout(
+        query, n, structured=True,
+        allowed_domains=allowed_domains,
+        blocked_domains=blocked_domains,
+        time_range=time_range)
     if not isinstance(out, dict):
         return {"ok": False, "results": [], "error": "unexpected engine response"}
-    allow = [str(d).strip().lower() for d in (allowed_domains or []) if str(d or "").strip()]
-    if allow and out.get("results"):
-        out["results"] = [r for r in out["results"] if _domain_matches(r.get("url") or "", allow)]
+    if out.get("results"):
+        out["results"] = filter_results(
+            out["results"], allowed_domains, blocked_domains, time_range)
     out["query"] = query
     return out
 

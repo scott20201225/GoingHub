@@ -52,6 +52,7 @@ func diskSettings(raw []byte, p *deepPolicy) error {
 	if next.Aliases, ok = diskAliases(m); !ok {
 		return errors.New("invalid gateway model aliases")
 	}
+	next.AgentModels = diskAgentModels(m)
 	if !diskRouting(m, &next) {
 		return errors.New("invalid gateway routing policy")
 	}

@@ -81,7 +81,7 @@ def initialize(runtime):
 
     # 记录里的固定字段（进程内构造与 checkpoint 采纳都按这一组校验）。
     app._PRICED_FIELDS = ("refs", "timeline", "timeline_at", "timeline_models",
-                      "unresolved", "backfilled", "builtin")
+                      "unresolved", "backfilled", "builtin", "markup")
     # 时间线投影摘要的记忆：值是一个元组 (时间线对象, 参数键, 摘要)，一次 get 拿全
     # （与 _object_digest 的记忆同一个写法）——两个状态锁下的线程同时算也不会读到
     # 拼起来的值；元组里握着时间线对象，身份不会被回收复用。
@@ -364,6 +364,20 @@ def _log_resume_ok(state, log_key, path=None):
     return app._log_tail_signature(state["offset"], path) == state["tail"]
 
 
+def _pricing_markup(pricing):
+    return pricing[7] if pricing is not None and len(pricing) > 7 else None
+
+
+def _pricing_tables(pricing):
+    """The captured (policies, timeline, doc, markup) cost_for_row input."""
+    if pricing is None:
+        return None
+    markup = app._pricing_markup(pricing)
+    if isinstance(markup, dict):
+        return (None, pricing[1], pricing[2], pricing[3], markup)
+    return pricing[:4]
+
+
 def _pricing_inputs(pricing_on=None, stats=None):
     """Capture every per-scan pricing/settings input once, including its signature."""
     try:
@@ -373,42 +387,51 @@ def _pricing_inputs(pricing_on=None, stats=None):
         estimate = bool(enabled and stats["estimate"])
         key = stats["key"]
         if enabled != stats["pricing_on"]:
+            markup_sig = None
+            if enabled:
+                raw_key = wb_pricing._file_key(wb_pricing.markup_path())
+                if raw_key is not None:
+                    markup_sig = list(raw_key)
             raw = json.dumps({"aliases": aliases, "pricing": enabled,
-                              "estimate": estimate}, sort_keys=True,
-                             separators=(",", ":"))
+                              "estimate": estimate, "markup": markup_sig},
+                             sort_keys=True, separators=(",", ":"))
             key = hashlib.sha256(raw.encode("ascii")).hexdigest()
         if not enabled:
-            return (False, None, None, None, aliases, False, key)
+            return (False, None, None, None, aliases, False, key, None)
         policies = wb_pricing.load_policies() or app._EMPTY_POLICIES
         timeline = wb_pricing.load_timeline() or app._EMPTY_TIMELINE
         doc = wb_pricing.load_pricing()
+        markup = wb_pricing.load_markup()
+        if not isinstance(markup, dict):
+            markup = wb_pricing._EMPTY_MARKUP
         if estimate:
             tl_lock = getattr(app, "_pricing_timeline_lock", None)
             inputs_memo = getattr(app, "_pricing_inputs_memo", None)
-            memo_key = (key, id(policies), id(timeline), id(doc))
+            memo_key = (key, id(policies), id(timeline), id(doc), id(markup))
             if tl_lock is not None and inputs_memo is not None:
                 with tl_lock:
                     mhit = inputs_memo.get(memo_key)
                     if (mhit is not None and mhit[0] is policies and mhit[1] is timeline
-                            and mhit[2] is doc and mhit[3] == len(policies)
-                            and mhit[4] == len(timeline)):
+                            and mhit[2] is doc and mhit[3] is markup
+                            and mhit[4] == len(policies)
+                            and mhit[5] == len(timeline)):
                         if isinstance(inputs_memo, collections.OrderedDict):
                             inputs_memo.move_to_end(memo_key)
-                        return mhit[5]
+                        return mhit[6]
             # Opt-in only: CodeArts sentinel rows dynamically consult these
             # tables, so persisted folds must prove the same content survived.
             digest = "|".join(app._object_digest(value) or "-"
-                              for value in (policies, timeline, doc))
+                              for value in (policies, timeline, doc, markup))
             final_key = hashlib.sha256((key + "|" + digest).encode("ascii")).hexdigest()
-            res = (True, policies, timeline, doc, aliases, estimate, final_key)
+            res = (True, policies, timeline, doc, aliases, estimate, final_key, markup)
             if tl_lock is not None and inputs_memo is not None:
                 with tl_lock:
                     while len(inputs_memo) >= 16:
                         inputs_memo.popitem(last=False)
                     inputs_memo[memo_key] = (
-                        policies, timeline, doc, len(policies), len(timeline), res)
+                        policies, timeline, doc, markup, len(policies), len(timeline), res)
             return res
-        return (True, policies, timeline, doc, aliases, estimate, key)
+        return (True, policies, timeline, doc, aliases, estimate, key, markup)
     except Exception as exc:
         app.log("pricing inputs unreadable: %s" % exc)
         return None
@@ -420,6 +443,7 @@ def _pricing_unchanged(previous, current):
         return False
     return (previous[0] == current[0] and previous[1] is current[1]
             and previous[2] is current[2] and previous[3] is current[3]
+            and app._pricing_markup(previous) is app._pricing_markup(current)
             and app._pricing_stats_key(previous) == app._pricing_stats_key(current))
 
 
@@ -427,7 +451,7 @@ def _pricing_record_new():
     """一份空的状态指纹记录（见上面一节；字段固定、可 JSON 往返）。"""
     return {"refs": {}, "timeline": None, "timeline_at": None,
             "timeline_models": [], "unresolved": [], "backfilled": False,
-            "builtin": None}
+            "builtin": None, "markup": None}
 
 
 def _pricing_record_ok(record):
@@ -444,7 +468,7 @@ def _pricing_record_ok(record):
         if not isinstance(pid, str) or not (digest is None
                                             or isinstance(digest, str)):
             return False
-    for field in ("timeline", "builtin"):
+    for field in ("timeline", "builtin", "markup"):
         value = record[field]
         if not (value is None or isinstance(value, str)):
             return False
@@ -643,6 +667,9 @@ def _pricing_record_close(priced, pricing):
     if priced is None or pricing is None:
         return
     priced["timeline"] = app._pricing_timeline_digest(pricing[2], priced)
+    markup = app._pricing_markup(pricing)
+    priced["markup"] = (app._object_digest(markup)
+                        if markup is not None else None)
 
 
 def _pricing_used_unchanged(record, pricing):
@@ -672,6 +699,10 @@ def _pricing_used_unchanged(record, pricing):
     if record["builtin"] is not None:
         if app._object_digest(pricing[3]) != record["builtin"]:
             return False
+    markup = app._pricing_markup(pricing)
+    current_markup = app._object_digest(markup) if markup is not None else None
+    if record.get("markup") != current_markup:
+        return False
     return True
 
 
@@ -1050,7 +1081,7 @@ def _row_cost(row, pricing, pricing_on):
     if isinstance(row, dict) and row.get("cost_policy") == "raccoon:unpriced":
         estimate = bool(pricing_on and wb_settings.raccoon_pricing_estimate_enabled(
             app.ACCOUNTS_DIR))
-    tables = pricing[:4] if pricing is not None else None
+    tables = app._pricing_tables(pricing)
     if pricing is None or not row:
         return wb_pricing.cost_for_row(row, details=False, enabled=pricing_on,
                                        estimate=estimate, tables=tables)
