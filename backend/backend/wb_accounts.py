@@ -1,5 +1,6 @@
 import re
 import base64
+import copy
 from contextlib import contextmanager, nullcontext
 import datetime
 import hashlib
@@ -1131,22 +1132,59 @@ def _package_expire_epoch(package):
         return None
 
 
+_MANAGED_FLOCK_TIMEOUT = 15.0
+
+
+def _acquire_managed_flock(fcntl_mod, fd, timeout_seconds=_MANAGED_FLOCK_TIMEOUT):
+    """Bounded retry on nonblocking flock contention with Go diskRefresh."""
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    while True:
+        try:
+            fcntl_mod.flock(fd, fcntl_mod.LOCK_EX | fcntl_mod.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
+def _open_managed_sidecar(path, flags, timeout_seconds=_MANAGED_FLOCK_TIMEOUT):
+    """Open sidecar file; on Windows retry share-mode conflicts with Go's handle."""
+    if os.name != "nt":
+        return os.open(path, flags, 0o600)
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    while True:
+        try:
+            return os.open(path, flags, 0o600)
+        except PermissionError as exc:
+            # Go opens sidecar via CreateFile with dwShareMode=0; contention surfaces
+            # as ERROR_SHARING_VIOLATION (32). Retry os.open until Go closes handle.
+            if getattr(exc, "winerror", None) != 32 or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 @contextmanager
 def _managed_account_lock(directory, uid):
-    """Serialize panel writes with diskRefresh in the Go parent."""
+    """Serialize panel writes with diskRefresh in the Go parent.
+
+    Must never be called while holding pool._lock: the bounded flock wait can
+    last seconds and pool.get()/pick() must stay responsive.
+    """
     digest = hashlib.sha256(uid.encode("utf-8")).hexdigest()
     path = os.path.join(directory, ".wb-refresh-" + digest + ".lock")
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-    # Go opens the sidecar with share mode zero on Windows. Keeping this
-    # handle open excludes that writer in either acquisition order.
-    fd = os.open(path, flags, 0o600)
+    fd = _open_managed_sidecar(path, flags)
     try:
         if os.name != "nt":
             import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _acquire_managed_flock(fcntl, fd)
         yield
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 _guard_warning_lock = threading.Lock()
@@ -1554,6 +1592,17 @@ class Account(object):
         cooldown for inspection. The local credential file must not: save()
         strips RUNTIME_ONLY_FIELDS before writing.
         """
+        with self._throttle_lock:
+            last_error = self.last_error
+            cooldown_until = self.cooldown_until
+            account_banned = bool(self.account_banned)
+            banned_at = self.banned_at
+            model_caps = {mid: dict(entry) for mid, entry in self.model_caps.items()}
+            refresh_revoked = bool(self.refresh_revoked)
+            last_auth_error = self.last_auth_error
+            last_auth_error_at = self.last_auth_error_at
+        with self._balance_lock:
+            credits_copy = copy.deepcopy(self.credits)
         return {
             "uid": self.uid,
             "nickname": self.nickname,
@@ -1580,15 +1629,15 @@ class Account(object):
             "group": self.group,
             "disabledModels": list(self.disabled_models),
             "poolScope": self.pool_scope,
-            "lastError": self.last_error,
-            "cooldownUntil": self.cooldown_until,
+            "lastError": last_error,
+            "cooldownUntil": cooldown_until,
             # 持久化：上游账号封禁按小时到工作日计，重启后仍然成立（见
             # note_restricted）。导入侧不认这个字段，换机器不会把账号一起停掉。
-            "accountBanned": bool(self.account_banned),
-            "bannedAt": self.banned_at,
+            "accountBanned": account_banned,
+            "bannedAt": banned_at,
             # 保留旧字段供老版本读取；新版本不再用它表达封禁状态。
             "restrictedUntil": 0.0,
-            "credits": self.credits,
+            "credits": credits_copy,
             # 账号档位（#505）。持久化：一天一次的计费摘要结论，重启后仍然
             # 有效；导入到另一台机器时按 VOLATILE_FIELDS 丢掉，不把上一台
             # 机器的档位当成结论。
@@ -1597,10 +1646,10 @@ class Account(object):
             "lastDailyChat": self.last_daily_chat,
             "lastActivityReport": self.last_activity_report,
             # 持久化：6004 的恢复时间是上游给的事实，重启后仍然成立（见 __init__）。
-            "modelCaps": {mid: dict(entry) for mid, entry in self.model_caps.items()},
-            "refreshRevoked": bool(self.refresh_revoked),
-            "lastAuthError": self.last_auth_error,
-            "lastAuthErrorAt": self.last_auth_error_at,
+            "modelCaps": model_caps,
+            "refreshRevoked": refresh_revoked,
+            "lastAuthError": last_auth_error,
+            "lastAuthErrorAt": last_auth_error_at,
         }
 
     def _throttle_snapshot(self, now):
@@ -1860,6 +1909,8 @@ class Account(object):
         # A future local exp does not override an explicit upstream revocation.
         self.token_expired = not self.access_token or bool(diagnostic)
         self.auth_failed_401 = diagnostic.startswith("HTTP 401")
+        if diagnostic:
+            self.enabled = False
         try:
             self.last_auth_error_at = max(
                 0.0, float(data.get("lastAuthErrorAt") or 0))
@@ -1900,7 +1951,7 @@ class Account(object):
             # A failed Go refresh changes the diagnosis but not the token pair.
             self._load_refresh_state(data)
 
-    def save(self, directory, *, replace_credentials=False):
+    def save(self, directory, *, replace_credentials=False, _before_write=None):
         os.makedirs(directory, exist_ok=True)
         safe_uid = re.sub(r"[^A-Za-z0-9_-]", "_", str(self.uid or "")).strip("_ ")
         name = (safe_uid or uuid.uuid4().hex) + ".json"
@@ -1923,6 +1974,7 @@ class Account(object):
                 return self.path
             if managed and not replace_credentials:
                 self._sync_managed_credential(path)
+            undo = _before_write(self) if _before_write is not None else None
             tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
             try:
                 payload = self.to_dict()
@@ -1940,6 +1992,11 @@ class Account(object):
                     json.dump(payload, fh, ensure_ascii=False, indent=2)
                 os.replace(tmp, path)
             except Exception:
+                if undo is not None:
+                    try:
+                        undo()
+                    except Exception:
+                        pass
                 try:
                     os.unlink(tmp)
                 except Exception:
@@ -2867,6 +2924,11 @@ class Account(object):
         }
         if self.enterprise_id:
             headers["X-Enterprise-Id"] = self.enterprise_id
+        headers.update(wb_identity.desktop_client_headers(self.realm))
+        headers.update(wb_identity.trace_headers(with_parent=False))
+        device_token = self._device_token()
+        if device_token:
+            headers["X-Device-Token"] = device_token
         try:
             payload = http_json(url, data=b"{}", method="POST", headers=headers, timeout=30,
                                 proxy=self.proxy)
@@ -2878,6 +2940,8 @@ class Account(object):
                 self.refresh_revoked = True
                 self.token_expired = True
                 self.auth_failed_401 = True
+                if diagnostic:
+                    self.enabled = False
                 self.last_auth_error = err_msg[:500]
                 self.last_auth_error_at = time.time()
                 reason = "上游已吊销会话" if diagnostic else "登录凭据不可续期"
@@ -4931,6 +4995,9 @@ class SessionAffinity(object):
             if len(self.bindings) >= self.max_entries:
                 self.bindings = {k: v for k, v in self.bindings.items()
                                  if v and v[0][1] > now}
+                while key not in self.bindings and len(self.bindings) >= self.max_entries:
+                    oldest_key = min(self.bindings, key=lambda k: self.bindings[k][0][1])
+                    self.bindings.pop(oldest_key, None)
             entries = [entry for entry in (self.bindings.get(key) or [])
                        if entry[0] != uid]
             entries.insert(0, (uid, now + self.ttl))
@@ -5248,6 +5315,7 @@ class AccountPool(object):
         self._manual_weights = {}
         # 临期层最近 60 秒的选择记录：[(stamp, uid)]，用于份额上限。
         self._expiry_pick_log = []
+        self._expiry_lock = threading.Lock()
         self.expiring_today_first = False
         # 页内轮转（超限对话）的每页游标，键是 (页号, 页大小)；整池轮转仍用
         # _cursor，两条轮转互不挪动对方的位置。派生值，不落盘。
@@ -5361,8 +5429,12 @@ class AccountPool(object):
         return None
 
     def add(self, account):
-        with self._lock:
-            existing = self.get(account.uid)
+        # Outermost per-uid _account_path_lock (RLock) serializes file write + pool list
+        # swap against concurrent add/remove of the SAME uid. pool._lock is only held
+        # briefly inside for list reads/writes, NEVER across flock/save IO waits.
+        with _account_path_lock(self.dir, account.uid):
+            with self._lock:
+                existing = self.get(account.uid)
             if existing is not None:
                 account.added_at = existing.added_at
                 account.path = existing.path
@@ -5374,7 +5446,8 @@ class AccountPool(object):
                     account.enabled = False
                     account.tasks_enabled = False
                 if not account.credits and existing.credits:
-                    account.credits = existing.credits
+                    with existing._balance_lock:
+                        account.credits = copy.deepcopy(existing.credits)
                 # 重新登录 / 扫码换 token 不该丢掉已经读到的档位（#505）。
                 if not account.tier and existing.tier:
                     account.apply_tier(existing.tier)
@@ -5407,41 +5480,46 @@ class AccountPool(object):
                 idx = self.accounts.index(existing)
             else:
                 idx = -1
-            with _account_path_lock(self.dir, account.uid):
-                if existing is not None:
-                    self.accounts[idx] = account
+            # Save to disk BEFORE mutating pool list (pool._lock not held during flock wait).
+            # On failure list is untouched (no failed intermediate object ever enters pool).
+            if os.environ.get("WB_GO_PARENT") == "1":
+                account.save(self.dir, replace_credentials=True)
+            else:
+                account.save(self.dir)
+            with self._lock:
+                cur_idx = next((i for i, a in enumerate(self.accounts) if a.uid == account.uid), -1)
+                if cur_idx >= 0:
+                    prev = self.accounts[cur_idx]
+                    self.accounts[cur_idx] = account
                 else:
+                    prev = None
                     self.accounts.append(account)
-                try:
-                    if os.environ.get("WB_GO_PARENT") == "1":
-                        # An explicit login/import intentionally replaces the old tokens.
-                        account.save(self.dir, replace_credentials=True)
-                    else:
-                        account.save(self.dir)
-                except Exception:
-                    if existing is not None:
-                        self.accounts[idx] = existing
-                    else:
-                        try:
-                            self.accounts.remove(account)
-                        except ValueError:
-                            pass
-                    raise
-                if existing is not None and existing is not account:
-                    existing._retired = True
-            self.apply_proxy_slots()
-            self.apply_reserve_credits()
-            self.apply_expiring_window()
-            return account
+                if prev is not None and prev is not account:
+                    prev._retired = True
+        self.apply_proxy_slots()
+        self.apply_reserve_credits()
+        self.apply_expiring_window()
+        return account
 
     def remove(self, uid):
-        with self._lock:
-            account = self.get(uid)
-            if account is None: return False
-            with _account_path_lock(self.dir, uid):
-                account._retired = True
+        # Same outer per-uid lock as add/save: no concurrent add(uid) can write a file while
+        # delete() is running, and no in-flight save can resurrect file after _retired=True
+        # because save() checks _retired inside this same _account_path_lock.
+        with _account_path_lock(self.dir, uid):
+            with self._lock:
+                account = self.get(uid)
+            if account is None:
+                return False
+            try:
                 account.delete()
-                self.accounts.remove(account)
+            except Exception:
+                # If file is already gone on disk deletion succeeded; else re-raise and
+                # leave pool list completely untouched (never re-insert duplicate uid).
+                if not (account.path and not os.path.exists(account.path)):
+                    raise
+            account._retired = True
+            with self._lock:
+                self.accounts[:] = [a for a in self.accounts if a.uid != uid]
             return True
 
     def preview_import_rows(self, rows, realm=None, overwrite=False):
@@ -5471,7 +5549,7 @@ class AccountPool(object):
             seen.add(uid)
         return preview
 
-    def import_rows(self, rows, realm=None, overwrite=False):
+    def import_rows(self, rows, realm=None, overwrite=False, default_disabled=False):
         """Add accounts from exported/foreign rows.
 
         Returns a report dict:
@@ -5503,6 +5581,10 @@ class AccountPool(object):
                 skipped.append({"uid": uid, "reason": "already exists"})
                 continue
 
+            if default_disabled:
+                kwargs["enabled"] = False
+                kwargs["tasksEnabled"] = False
+
             try:
                 self.add(Account(kwargs))
             except Exception as exc:
@@ -5520,20 +5602,45 @@ class AccountPool(object):
             "invalid": invalid,
         }
 
+    @staticmethod
+    def _save_account_enabled(account, directory, enabled, tasks_enabled=None):
+        """Apply enabled/tasks_enabled inside save() AFTER flock acquired, with full undo.
+
+        Mutating after flock acquisition means no memory fields change while
+        waiting on Go's refresh lock, so concurrent runtime updates made during
+        the wait are never clobbered by a stale snapshot rollback.
+        """
+        def apply(acct):
+            with acct._throttle_lock:
+                scalars = {k: getattr(acct, k) for k in (
+                    "enabled", "tasks_enabled", "account_banned", "banned_at", "restricted_until",
+                    "last_error", "last_error_detail", "cooldown_until", "balance_until")}
+                mc = dict(acct.model_cooldowns)
+                mca = dict(acct.model_cooldowns_at)
+            acct.enabled = bool(enabled)
+            acct.tasks_enabled = (bool(tasks_enabled)
+                                  if tasks_enabled is not None else bool(enabled))
+            if enabled:
+                acct.clear_account_ban()
+                acct.clear_error()
+
+            def undo():
+                with acct._throttle_lock:
+                    for k, v in scalars.items():
+                        setattr(acct, k, v)
+                    acct.model_cooldowns.clear()
+                    acct.model_cooldowns.update(mc)
+                    acct.model_cooldowns_at.clear()
+                    acct.model_cooldowns_at.update(mca)
+            return undo
+
+        account.save(directory, _before_write=apply)
+
     def set_enabled(self, uid, enabled, tasks_enabled=None):
         account = self.get(uid)
-        if account is None: return None
-        account.enabled = bool(enabled)
-        # Disabling stops tasks too unless the caller names the task flag
-        # explicitly; the panel sends both when it wants API-only or
-        # tasks-only behaviour.
-        account.tasks_enabled = (bool(tasks_enabled)
-                                 if tasks_enabled is not None
-                                 else bool(enabled))
-        if enabled:
-            account.clear_account_ban()
-            account.clear_error()
-        account.save(self.dir)
+        if account is None:
+            return None
+        self._save_account_enabled(account, self.dir, enabled, tasks_enabled)
         self.apply_proxy_slots()
         return account.public()
 
@@ -5575,15 +5682,20 @@ class AccountPool(object):
         return account.public()
 
     def set_note(self, uid, note):
-        """设置账号备注（面板标记「批量」/「自用」等），落盘并回公共视图。
-
-        空串 = 清除备注；与调度无关，纯展示。
-        """
         account = self.get(uid)
         if account is None:
             return None
-        account.note = str(note or "").strip()[:200]
-        account.save(self.dir)
+        cleaned = str(note or "").strip()[:200]
+
+        def apply_note(acct):
+            prev_note = acct.note
+            acct.note = cleaned
+
+            def undo():
+                acct.note = prev_note
+            return undo
+
+        account.save(self.dir, _before_write=apply_note)
         return account.public()
 
     def set_group(self, uid, group):
@@ -5846,51 +5958,40 @@ class AccountPool(object):
 
     def set_all_enabled(self, enabled, realm=None):
         with self._lock:
-            for account in self.accounts:
-                if realm and account.realm != realm: continue
-                account.enabled = bool(enabled)
-                account.tasks_enabled = bool(enabled)
-                if enabled:
-                    account.clear_account_ban()
-                    account.clear_error()
-                account.save(self.dir)
+            targets = [a for a in self.accounts if not realm or a.realm == realm]
+        for account in targets:
+            self._save_account_enabled(account, self.dir, enabled)
         self.apply_proxy_slots()
 
     def set_enabled_many(self, uids, enabled):
-        """Enable/disable exactly the selected accounts.
-
-        The panel's checkbox selection is an explicit operator choice, so this
-        must not widen to a group or the whole pool when a UID is missing.
-        Callers validate missing UIDs before calling; this method only applies
-        the requested set and returns the accounts that were changed.
-        """
+        """Enable/disable exactly the selected accounts (no pool._lock held during save)."""
         wanted = {str(uid) for uid in uids if uid}
-        changed = []
         with self._lock:
-            for account in self.accounts:
-                if str(account.uid) not in wanted:
-                    continue
-                account.enabled = bool(enabled)
-                account.tasks_enabled = bool(enabled)
-                if enabled:
-                    account.clear_account_ban()
-                    account.clear_error()
-                account.save(self.dir)
-                changed.append(account.uid)
+            targets = [a for a in self.accounts if str(a.uid) in wanted]
+        changed = []
+        for account in targets:
+            self._save_account_enabled(account, self.dir, enabled)
+            changed.append(account.uid)
         self.apply_proxy_slots()
         return changed
 
     def set_tasks_enabled_many(self, uids, tasks_enabled):
-        """Toggle tasks_enabled on the exact selected accounts without changing API enabled state."""
+        """Toggle tasks_enabled on the selected accounts without changing API enabled state."""
         wanted = {str(uid) for uid in uids if uid}
-        changed = []
         with self._lock:
-            for account in self.accounts:
-                if str(account.uid) not in wanted:
-                    continue
-                account.tasks_enabled = bool(tasks_enabled)
-                account.save(self.dir)
-                changed.append(account.uid)
+            targets = [a for a in self.accounts if str(a.uid) in wanted]
+        flag = bool(tasks_enabled)
+        changed = []
+        for account in targets:
+            def apply_tasks(acct, value=flag):
+                prev = acct.tasks_enabled
+                acct.tasks_enabled = value
+
+                def undo():
+                    acct.tasks_enabled = prev
+                return undo
+            account.save(self.dir, _before_write=apply_tasks)
+            changed.append(account.uid)
         return changed
 
     def set_group_enabled(self, group, enabled):
@@ -5898,18 +5999,12 @@ class AccountPool(object):
         group = str(group or "").strip()
         if not group:
             return []
-        changed = []
         with self._lock:
-            for account in self.accounts:
-                if account.group != group:
-                    continue
-                account.enabled = bool(enabled)
-                account.tasks_enabled = bool(enabled)
-                if enabled:
-                    account.clear_account_ban()
-                    account.clear_error()
-                account.save(self.dir)
-                changed.append(account.uid)
+            targets = [a for a in self.accounts if a.group == group]
+        changed = []
+        for account in targets:
+            self._save_account_enabled(account, self.dir, enabled)
+            changed.append(account.uid)
         self.apply_proxy_slots()
         return changed
 
@@ -6155,25 +6250,26 @@ class AccountPool(object):
         # expiring_share_cap%（0 = 不限）。只挡「已经吃满」的账号，窗口内其他
         # 账号照常接单；如果全被挡（cap 设得极小）就放行，绝不空转。
         now = time.time()
-        log = self._expiry_pick_log
-        while log and log[0][0] <= now - 60.0:
-            log.pop(0)
-        total = len(log)
-        if len(ready) > 1 and total > 0:
-            allowed = []
-            for account in ready:
-                cap = int(getattr(account, "expiring_share_cap", 0) or 0)
-                if cap <= 0:
-                    allowed.append(account)
-                    continue
-                used = sum(1 for _stamp, uid in log if uid == account.uid)
-                if (used + 1) * 100.0 <= cap * (total + 1):
-                    allowed.append(account)
-            if allowed:
-                ready = allowed
-        picked = self._weighted_pick(ready)
-        if picked is not None:
-            self._expiry_pick_log.append((now, picked.uid))
+        with self._expiry_lock:
+            log = self._expiry_pick_log
+            while log and log[0][0] <= now - 60.0:
+                log.pop(0)
+            total = len(log)
+            if len(ready) > 1 and total > 0:
+                allowed = []
+                for account in ready:
+                    cap = int(getattr(account, "expiring_share_cap", 0) or 0)
+                    if cap <= 0:
+                        allowed.append(account)
+                        continue
+                    used = sum(1 for _stamp, uid in log if uid == account.uid)
+                    if (used + 1) * 100.0 <= cap * (total + 1):
+                        allowed.append(account)
+                if allowed:
+                    ready = allowed
+            picked = self._weighted_pick(ready)
+            if picked is not None:
+                self._expiry_pick_log.append((now, picked.uid))
         return picked
 
     def _expiry_weight(self, account):
@@ -6814,6 +6910,8 @@ def account_to_export(account):
     # Keep the credential and identity; drop nothing, but mark the file source
     # so a re-import on the same machine does not look like a desktop import.
     data.pop("path", None)
+    data.pop("proxy", None)
+    data.pop("proxySlot", None)
     return data
 
 
@@ -6986,7 +7084,8 @@ def normalise_import_row(row, realm=None):
         "expiresAt": (0 if api_key
                       else normalize_epoch(pick("expiresAt")) or jwt_exp(token)),
         "source": str(pick("source") or (SOURCE_API_KEY if api_key else "import")),
-        "proxySlot": str(pick("proxySlot") or pick("proxy_slot") or "").strip(),
+        # Drop imported proxy bindings; overwrite preserves the local binding in AccountPool.add().
+        "proxySlot": "",
         "note": note,
         "group": str(pick("group") or "").strip()[:64],
         "weight": weight,

@@ -24,11 +24,14 @@ var (
 	errRefreshProxy   = errors.New("refresh: unsupported network configuration")
 	errRefreshRemote  = errors.New("refresh: upstream rejected or unavailable")
 	errRefreshWrite   = errors.New("refresh: persistence failed")
+	errRefreshNotDue  = errors.New("refresh: not due for keepalive")
 )
 
 type refreshAccount struct {
 	UID, Realm, Domain, EnterpriseID, Source string
 	AccessToken, RefreshToken                string
+	DeviceToken                              string
+	Device                                   string `json:"device_token"`
 	APIKey, AccountBanned, RefreshRevoked    bool
 	Enabled                                  *bool
 	ExpiresAt                                json.RawMessage
@@ -73,11 +76,35 @@ func refreshIdentity(path string) (os.FileInfo, error) {
 	return f.Stat()
 }
 
+func diskRefreshKeepalive(ctx context.Context, dir, uid string, leadSec, idleSec int64) error {
+	tr := newUpstreamTransport()
+	tr.DisableKeepAlives = true
+	tr.DisableCompression = true
+	defer tr.CloseIdleConnections()
+	return diskRefreshKeepaliveWith(ctx, dir, uid, tr, leadSec, idleSec)
+}
+
 func diskRefreshWith(ctx context.Context, dir, uid string, tr http.RoundTripper) error {
 	return diskRefreshForceWith(ctx, dir, uid, tr, false)
 }
 
 func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTripper, force bool) error {
+	return diskRefreshOptionsWith(ctx, dir, uid, tr, refreshOptions{force: force})
+}
+
+func diskRefreshKeepaliveWith(ctx context.Context, dir, uid string, tr http.RoundTripper, leadSec, idleSec int64) error {
+	return diskRefreshOptionsWith(ctx, dir, uid, tr, refreshOptions{keepalive: true, leadSec: leadSec, idleSec: idleSec})
+}
+
+type refreshOptions struct {
+	force     bool
+	keepalive bool
+	leadSec   int64
+	idleSec   int64
+}
+
+func diskRefreshOptionsWith(ctx context.Context, dir, uid string, tr http.RoundTripper, opts refreshOptions) error {
+	force := opts.force
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -155,7 +182,19 @@ func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTri
 	if exp != 0 && (expiry == 0 || exp < expiry) {
 		expiry = exp
 	}
-	if !force {
+	if opts.keepalive {
+		// Keepalive never overrides disabled or refreshRevoked flags above, and
+		// re-checks due-ness inside the sidecar lock against the latest token so a
+		// rotation that happened while this refresh queued is never repeated.
+		if expiry <= 0 {
+			return errRefreshAccount
+		}
+		nowUnix := time.Now().Unix()
+		cfg := keepaliveConfig{LeadSec: opts.leadSec, IdleSec: opts.idleSec}
+		if due, _ := keepaliveDue(uid, expiry, keepaliveTokenIAT(a.AccessToken), nowUnix, cfg); !due {
+			return errRefreshNotDue
+		}
+	} else if !force {
 		if expiry <= 0 {
 			return errRefreshAccount
 		}
@@ -182,6 +221,7 @@ func diskRefreshForceWith(ctx context.Context, dir, uid string, tr http.RoundTri
 		doc["refreshRevoked"] = json.RawMessage("true")
 		doc["tokenExpired"] = json.RawMessage("true")
 		doc["authFailed401"] = json.RawMessage("true")
+		doc["enabled"] = json.RawMessage("false")
 		doc["lastAuthError"], _ = json.Marshal(revoked)
 		doc["lastAuthErrorAt"], _ = json.Marshal(time.Now().Unix())
 	} else if exchangeErr != nil {

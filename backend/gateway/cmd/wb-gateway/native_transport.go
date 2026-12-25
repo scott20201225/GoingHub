@@ -411,6 +411,9 @@ type attemptResult struct {
 	safeRetry       bool
 	channelRejected bool
 	errCode         int64
+	errDetail       string
+	resetAt         int64
+	retryAfter      int
 	nativeResult
 	status int
 	kind   string
@@ -482,29 +485,71 @@ var upstreamResetPattern = regexp.MustCompile(`(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}
 
 func upstreamCapReset(detail []byte) (time.Time, bool) {
 	match := upstreamResetPattern.FindSubmatch(detail)
-	if len(match) != 4 {
-		return time.Time{}, false
-	}
-	hour, err := strconv.Atoi(string(match[2]))
-	if err != nil {
-		return time.Time{}, false
-	}
-	minute := 0
-	if len(match[3]) > 0 {
-		minute, err = strconv.Atoi(string(match[3]))
-		if err != nil || minute > 59 {
-			return time.Time{}, false
+	if len(match) == 4 {
+		hour, err := strconv.Atoi(string(match[2]))
+		if err == nil {
+			minute := 0
+			if len(match[3]) > 0 {
+				minute, err = strconv.Atoi(string(match[3]))
+				if err != nil || minute > 59 {
+					goto jsonFallback
+				}
+			}
+			offset := hour * 3600
+			if hour < 0 {
+				offset -= minute * 60
+			} else {
+				offset += minute * 60
+			}
+			stamp := strings.ReplaceAll(string(match[1]), "T", " ")
+			if parsed, err := time.ParseInLocation("2006-01-02 15:04:05", stamp, time.FixedZone("upstream", offset)); err == nil {
+				return parsed.UTC(), true
+			}
 		}
 	}
-	offset := hour * 3600
-	if hour < 0 {
-		offset -= minute * 60
-	} else {
-		offset += minute * 60
+jsonFallback:
+	start := bytes.IndexByte(detail, '{')
+	end := bytes.LastIndexByte(detail, '}')
+	if start >= 0 && end > start {
+		var obj map[string]any
+		if json.Unmarshal(detail[start:end+1], &obj) == nil && obj != nil {
+			cands := []any{obj["resetAt"], obj["reset_at"]}
+			if extra, ok := obj["extra"].(map[string]any); ok {
+				cands = append(cands, extra["resetAt"], extra["reset_at"])
+			}
+			for _, cand := range cands {
+				if sec, ok := parseResetEpochAny(cand); ok {
+					return time.Unix(sec, 0).UTC(), true
+				}
+			}
+		}
 	}
-	stamp := strings.ReplaceAll(string(match[1]), "T", " ")
-	parsed, err := time.ParseInLocation("2006-01-02 15:04:05", stamp, time.FixedZone("upstream", offset))
-	return parsed.UTC(), err == nil
+	return time.Time{}, false
+}
+
+func parseResetEpochAny(v any) (int64, bool) {
+	var f float64
+	switch t := v.(type) {
+	case float64:
+		f = t
+	case int64:
+		f = float64(t)
+	case json.Number:
+		var err error
+		f, err = t.Float64()
+		if err != nil {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	if f > 1e11 {
+		f /= 1000.0
+	}
+	if f <= 0 || f > 4102444800 {
+		return 0, false
+	}
+	return int64(f), true
 }
 
 func persistUpstreamModelCap(store *ledger.Store, account, realm, model, upstreamModel string, at, reset time.Time, bestEffort bool) error {
@@ -577,30 +622,36 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 	started = time.Now()
 	res, err := g.upstream.RoundTrip(g.trace(req))
 	timer.Stop()
-	if err == nil && g.deep != nil && g.deep.pool != nil && u.AccountUID != "" {
+	var retryAfterSec int
+	if err == nil {
 		switch res.StatusCode {
 		case http.StatusOK:
-			g.deep.pool.ObserveHeaders(u.AccountUID, time.Since(started))
+			if g.deep != nil && g.deep.pool != nil && u.AccountUID != "" {
+				g.deep.pool.ObserveHeaders(u.AccountUID, time.Since(started))
+			}
 		case http.StatusTooManyRequests:
 			if delay := upstreamRetryAfter(res.Header.Get("Retry-After"), time.Now()); delay > 0 {
-				logical := p.LogicalModel
-				if logical == "" {
-					logical = p.Model
-				}
-				if policy := g.deep.policy.Load(); policy != nil && p.EchoModel != "" {
-					requested := p.EchoModel
-					if mapped := policy.Aliases[strings.ToLower(requested)]; mapped != "" {
-						requested = mapped
+				retryAfterSec = int(delay.Seconds())
+				if g.deep != nil && g.deep.pool != nil && u.AccountUID != "" {
+					logical := p.LogicalModel
+					if logical == "" {
+						logical = p.Model
 					}
-					if policy.IntlModels[strings.ToLower(requested)] == p.Model {
-						logical = requested
+					if policy := g.deep.policy.Load(); policy != nil && p.EchoModel != "" {
+						requested := p.EchoModel
+						if mapped := policy.Aliases[strings.ToLower(requested)]; mapped != "" {
+							requested = mapped
+						}
+						if policy.IntlModels[strings.ToLower(requested)] == p.Model {
+							logical = requested
+						}
 					}
+					g.deep.pool.RetryAfter(u.AccountUID, logical, delay)
 				}
-				g.deep.pool.RetryAfter(u.AccountUID, logical, delay)
 			}
 		}
 	}
-	out = attemptResult{status: 502, kind: "transport_error"}
+	out = attemptResult{status: 502, kind: "transport_error", retryAfter: retryAfterSec}
 	var dialErr *upstreamDialError
 	if errors.As(err, &dialErr) {
 		out.kind = "dial_error"
@@ -617,7 +668,7 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 				stop := time.AfterFunc(250*time.Millisecond, func() { cancel(errBody) })
 				var readErr error
 				detail, readErr = io.ReadAll(io.LimitReader(res.Body, 16385))
-				if g.deep != nil && readErr == nil && len(detail) <= 16384 {
+				if readErr == nil && len(detail) <= 16384 {
 					var envelope map[string]json.RawMessage
 					if json.Unmarshal(detail, &envelope) == nil && envelope != nil {
 						out.safeRetry = envelope["usage"] == nil && envelope["choices"] == nil && envelope["output"] == nil && envelope["content"] == nil && (envelope["message"] != nil || envelope["error"] != nil)
@@ -629,8 +680,18 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 					}
 				}
 				stop.Stop()
-			} else if g.deep != nil && res.ContentLength == 0 && res.StatusCode >= 500 && res.StatusCode <= 599 {
+			} else if res.ContentLength == 0 && res.StatusCode >= 500 && res.StatusCode <= 599 {
 				out.safeRetry = true
+			}
+			if len(detail) > 0 {
+				limit := len(detail)
+				if limit > 2000 {
+					limit = 2000
+					for limit > 0 && !utf8.RuneStart(detail[limit]) {
+						limit--
+					}
+				}
+				out.errDetail = string(detail[:limit])
 			}
 			if len(detail) <= 16384 && (strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "json") || bytes.HasPrefix(bytes.TrimSpace(detail), []byte("{"))) {
 				code = upstreamFailureCode(detail)
@@ -638,13 +699,16 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusForbidden {
 				out.channelRejected = isChannelRejection(res.StatusCode, detail)
 			}
-			if code == 6004 && res.StatusCode == http.StatusTooManyRequests && g.deep != nil {
+			if res.StatusCode == http.StatusTooManyRequests {
 				if reset, ok := upstreamCapReset(detail); ok {
-					logicalModel := p.LogicalModel
-					if logicalModel == "" {
-						logicalModel = p.Model
+					out.resetAt = reset.Unix()
+					if code == 6004 && g.deep != nil {
+						logicalModel := p.LogicalModel
+						if logicalModel == "" {
+							logicalModel = p.Model
+						}
+						g.deep.recordUpstreamModelCap(u.AccountUID, p.Realm, logicalModel, p.Model, started, reset)
 					}
-					g.deep.recordUpstreamModelCap(u.AccountUID, p.Realm, logicalModel, p.Model, started, reset)
 				}
 			}
 			out.kind = "unexpected_status"
@@ -726,6 +790,24 @@ func (g *gateway) retry(ctx context.Context, id string, p nativePlan, out attemp
 	msg["http_status"] = 0
 	if out.kind == "http_error" {
 		msg["http_status"] = out.status
+	}
+	if out.errCode != 0 {
+		msg["error_code"] = out.errCode
+	}
+	if out.resetAt > 0 {
+		msg["reset_at"] = out.resetAt
+	}
+	if out.retryAfter > 0 {
+		msg["retry_after"] = out.retryAfter
+	}
+	if out.kind == "http_error" && out.status >= 500 {
+		msg["safe_retry"] = out.safeRetry
+	}
+	if out.channelRejected {
+		msg["channel_rejected"] = true
+	}
+	if out.errDetail != "" {
+		msg["error_detail"] = out.errDetail
 	}
 	// A retry may contain only a new attempt and its complete upstream plan.
 	next := p
@@ -866,6 +948,9 @@ func (g *gateway) runNative(w streamWriter, r *http.Request, id string, p native
 			started || ctx.Err() != nil || stage > 2 || len(out.Usage) > 0 {
 			break
 		}
+		if out.kind == "http_error" && (out.status == 400 || out.status == 403 || (out.status >= 500 && !out.safeRetry)) {
+			break
+		}
 		next, ok := g.retry(ctx, id, p, out, stage)
 		if !ok || seen[next.AttemptID] {
 			break
@@ -895,6 +980,20 @@ func (g *gateway) runNative(w streamWriter, r *http.Request, id string, p native
 	msg["outcome"], msg["status"], msg["error_message"] = outcome, out.status, out.kind
 	msg["auto_retry"], msg["stream"] = len(seen) > 1, p.Stream
 	msg["elapsed_ms"], msg["usage"] = elapsed.Milliseconds(), out.Usage
+	if out.kind != "" {
+		if out.errCode != 0 {
+			msg["error_code"] = out.errCode
+		}
+		if out.resetAt > 0 {
+			msg["reset_at"] = out.resetAt
+		}
+		if out.retryAfter > 0 {
+			msg["retry_after"] = out.retryAfter
+		}
+		if out.errDetail != "" {
+			msg["error_detail"] = out.errDetail
+		}
+	}
 	if first > 0 {
 		msg["ttft_ms"], msg["gen_ms"] = first.Milliseconds(), (elapsed - first).Milliseconds()
 	}

@@ -1775,10 +1775,19 @@ def save_runtime_override(model, or_id):
         else:
             data.pop(model, None)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2, sort_keys=True)
-        os.replace(tmp, path)
+        fd, tmp = tempfile.mkstemp(prefix=".pricing-overrides-", suffix=".tmp",
+                                   dir=os.path.dirname(path) or ".")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=2, sort_keys=True)
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            raise
         _runtime_overrides_cache.update({"key": None, "data": data})
     _forget_file_key(path)
     return data
@@ -2432,12 +2441,23 @@ def prune_policies(protect=()):
     if not removed:
         return []
     path = policies_path()
-    tmp = path + ".tmp"
     with _policy_lock:
-        with wb_ledger.rewrite(path, tmp) as fh:
-            for pid, policy in policies.items():
-                if pid in keep:
-                    fh.write(json.dumps(policy, ensure_ascii=False) + "\n")
+        pdir = os.path.dirname(path) or "."
+        os.makedirs(pdir, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".pricing-policies-", suffix=".tmp", dir=pdir)
+        os.close(fd)
+        try:
+            with wb_ledger.rewrite(path, tmp) as fh:
+                for pid, policy in policies.items():
+                    if pid in keep:
+                        fh.write(json.dumps(policy, ensure_ascii=False) + "\n")
+        except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            raise
         _policies_cache.update({"key": None, "data": None})
         _forget_file_key(path)
     return removed
@@ -2795,21 +2815,23 @@ class PriceRefresher(threading.Thread):
         """
         try:
             gateway = gateway_module()
-            known = set(hub_model_ids())
+            known = {str(m).strip().lower() for m in hub_model_ids() if str(m).strip()}
             out, seen = [], set()
+            fetcher = getattr(gateway, "cached_live_sources", None) or gateway.curated_live_sources
             for realm in LIVE_CATALOG_REALMS:
                 try:
                     # (entries, extras, source) - the source label is for the
                     # panel's provenance line; pricing only reads the entries.
-                    entries, _extras, _source = gateway.curated_live_sources(realm)
+                    entries, _extras, _source = fetcher(realm)
                 except Exception as exc:
                     self.log("live 目录取不到（%s），该区域本轮只按内置目录：%s"
                              % (realm, exc))
                     continue
                 for mid, _meta in entries or []:
                     mid = str(mid or "").strip()
-                    if mid and mid not in known and mid not in seen:
-                        seen.add(mid)
+                    key = mid.lower()
+                    if key and key not in known and key not in seen:
+                        seen.add(key)
                         out.append(mid)
             return out
         except Exception as exc:

@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **项目说明**：本项目为原仓库 `ardeyouxipianyi/workbuddy2api-hub` 原作者继续开发与持续维护的后续版本。
 >
-> **官方交流群**：[https://t.me/wb2apihub](https://t.me/wb2apihub)
+> **官方交流群**：[https://t.me/wb2api_hub](https://t.me/wb2api_hub)
 >
 > **赞助与合作**：诚邀赞助本项目持续开发与维护，欢迎联系 [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com)，或通过官方交流群联系。
 >
@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.7-2496ED?style=flat-square" alt="Version 2.8.7"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8-2496ED?style=flat-square" alt="Version 2.8.8"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -202,7 +202,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 400 个套件：304 个 Python + 96 个 JS（`node` 须在 `PATH` 上）。
+- 402 个套件：305 个 Python + 97 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---

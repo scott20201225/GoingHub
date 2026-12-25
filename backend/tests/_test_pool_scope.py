@@ -21,6 +21,7 @@ import os
 import sys
 import tempfile
 import unittest
+import types
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
@@ -211,6 +212,45 @@ class BoundaryTests(unittest.TestCase):
         self.assertIsNone(wb_pool_text.TextPool(pool).pick(realm="cn"))
         self.assertEqual(wb_pool_media.MediaPool(pool).pick(realm="cn").uid,
                          "media-a")
+
+    def test_media_instance_allows_watermark_post_past_pool_boundary(self):
+        import wb_http_dispatch
+        import wb_http_auth
+
+        os.environ["WB_POOL_SCOPE"] = "media"
+        fake_app = types.SimpleNamespace(
+            ACCOUNTS_DIR="/tmp",
+            _CHAT_PATHS=(),
+            BODYLESS_PANEL_POSTS=(),
+            MCP_PATH="/mcp",
+            WATERMARK_POST_PATHS=("/v1/images/strip-watermark",),
+            WATERMARK_MAX_PAYLOAD_BYTES=50 * 1024 * 1024,
+            MEDIA_POST_PATHS=("/v1/images/generations",),
+            AUDIO_POST_PATHS=(),
+            EMBEDDINGS_POST_PATHS=(),
+            WATERMARK_HOST_SUFFIXES=(),
+            key_credit_exhausted=lambda *a, **k: (False, 0.0, 0.0),
+        )
+        reached = []
+
+        fake_self = types.SimpleNamespace(
+            path="/v1/images/strip-watermark",
+            server=None,
+            _hybrid_verified=False,
+            _apply_pinned_route=lambda: True,
+            _is_panel_route=lambda p: False,
+            _authorized=lambda: True,
+            _payload_or_error_for_media=lambda *a, **k: {"image": "fake"},
+            _maybe_web_model=lambda *a, **k: False,
+            key_entry=None,
+            _key_id=lambda: "test-key",
+            _handle_watermark_post=lambda payload: reached.append(payload) or ("OK", 200),
+            _error=lambda status, msg, kind: ("ERR", status, msg),
+        )
+        with mock.patch.dict(wb_http_dispatch.__dict__, {"app": fake_app}):
+            res = wb_http_dispatch.GatewayDispatch.do_POST(fake_self)
+        self.assertEqual(res, ("OK", 200), "media-pool instance must let watermark reach handler, got %r" % (res,))
+        self.assertEqual(len(reached), 1)
 
     def test_text_instance_refuses_media_entry(self):
         os.environ["WB_POOL_SCOPE"] = "text"

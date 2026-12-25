@@ -40,28 +40,37 @@ class DefaultVersionTests(unittest.TestCase):
 
     def test_verified_defaults(self):
         self.assertEqual(wb_identity.desktop_ua("intl"),
-                         "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0")
+                         "WorkBuddy/5.13.4 workbuddy-ai/5.13.4 CLI/2.185.0")
         self.assertEqual(wb_identity.desktop_ua("cn"),
-                         "WorkBuddy/5.13.1 WorkBuddy/5.13.1 CLI/2.185.0")
+                         "WorkBuddy/5.13.2 WorkBuddy/5.13.2 CLI/2.185.0")
         defaults = wb_identity.default_versions()
-        self.assertEqual(defaults["desktop_intl"], "5.12.5")
-        self.assertEqual(defaults["desktop_cli"], "2.181.0")
+        self.assertEqual(defaults["desktop_intl"], "5.13.4")
+        self.assertEqual(defaults["desktop_cli"], "2.185.0")
         self.assertEqual(defaults["desktop_cli_cn"], "2.185.0")
         self.assertEqual(wb_identity.vscode_ua(),
                          "VSCode/1.151.1 CodeBuddy/4.12.44272834")
-        self.assertEqual(wb_identity.cli_version(), "2.191.3")
-        self.assertEqual(wb_identity.sdk_version(), "7.2.0")
+        self.assertEqual(wb_identity.cli_version(), "2.191.9")
+        self.assertEqual(wb_identity.sdk_version(), "7.39.0")
         self.assertEqual(wb_identity.node_version(), "v22.21.1")
 
     def test_desktop_client_headers_sent_on_both_realms(self):
         intl_h = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
-        self.assertEqual(intl_h.get("X-Client-Version"), "5.12.5")
+        self.assertEqual(intl_h.get("X-Client-Version"), "5.13.4")
         self.assertEqual(intl_h.get("X-Client-Product"), "workbuddy-ai")
-        self.assertIn(intl_h.get("X-Client-Platform"), ("windows", "darwin", "linux"))
+        self.assertIn(intl_h.get("X-Client-Platform"), ("windows", "macos", "linux"))
         cn_h = wb_identity.build_identity_headers("workbuddy", "cn", "u1", "tok")
-        self.assertEqual(cn_h.get("X-Client-Version"), "5.13.1")
+        self.assertEqual(cn_h.get("X-Client-Version"), "5.13.2")
         self.assertEqual(cn_h.get("X-Client-Product"), "WorkBuddy")
-        self.assertIn(cn_h.get("X-Client-Platform"), ("windows", "darwin", "linux"))
+        self.assertIn(cn_h.get("X-Client-Platform"), ("windows", "macos", "linux"))
+        old_os = os.environ.get("WB_IDENTITY_OS")
+        try:
+            os.environ["WB_IDENTITY_OS"] = "MacOS"
+            self.assertEqual(wb_identity.desktop_client_headers("intl")["X-Client-Platform"], "macos")
+        finally:
+            if old_os is None:
+                os.environ.pop("WB_IDENTITY_OS", None)
+            else:
+                os.environ["WB_IDENTITY_OS"] = old_os
 
     def test_desktop_override_changes_both_version_and_ua(self):
         wb_identity.configure_versions({"desktop_cn": "9.9.9"})
@@ -69,7 +78,7 @@ class DefaultVersionTests(unittest.TestCase):
         self.assertIn("WorkBuddy/9.9.9 WorkBuddy/9.9.9",
                       wb_identity.desktop_ua("cn"))
         # The other realm keeps its default.
-        self.assertEqual(wb_identity.desktop_version("intl"), "5.12.5")
+        self.assertEqual(wb_identity.desktop_version("intl"), "5.13.4")
 
     def test_vscode_and_cli_overrides(self):
         wb_identity.configure_versions({"vscode_product": "1.2.3",
@@ -89,9 +98,9 @@ class DefaultVersionTests(unittest.TestCase):
         for realm in ("cn", "intl"):
             self.assertTrue(wb_identity.desktop_ua(realm).endswith("CLI/9.0.0"))
         wb_identity.configure_versions({})
-        self.assertEqual(wb_identity.desktop_version("intl"), "5.12.5")
+        self.assertEqual(wb_identity.desktop_version("intl"), "5.13.4")
         self.assertTrue(wb_identity.desktop_ua("cn").endswith("CLI/2.185.0"))
-        self.assertTrue(wb_identity.desktop_ua("intl").endswith("CLI/2.181.0"))
+        self.assertTrue(wb_identity.desktop_ua("intl").endswith("CLI/2.185.0"))
 
 
 class SettingTests(unittest.TestCase):
@@ -161,7 +170,7 @@ class PasswordGateTests(unittest.TestCase):
         status, _body = self.save("wrong", {"desktop_cn": "9.9.9"})
         self.assertEqual(status, 401)
         self.assertEqual(wb_settings.identity_versions(self.dir), {})
-        self.assertEqual(wb_identity.desktop_version("cn"), "5.13.1")
+        self.assertEqual(wb_identity.desktop_version("cn"), "5.13.2")
 
     def test_default_panel_password_saves_and_applies(self):
         status, body = self.save("admin", {"desktop_cn": "9.9.9"})
@@ -210,6 +219,7 @@ class DesktopChatProfileTests(unittest.TestCase):
                 self.assertEqual(headers["Accept"], "application/json")
                 self.assertEqual(headers["Authorization"], "Bearer fixture")
                 self.assertEqual(headers["X-User-Id"], "desktop-fixture")
+                self.assertEqual(headers["X-Agent-Core"], "agent-cli")
                 for name in ("Origin", "Referer", "Accept-Language", "X-Requested-With",
                              "X-CodeBuddy-Request", "X-Machine-ID", "X-Session-ID"):
                     self.assertNotIn(name, headers)

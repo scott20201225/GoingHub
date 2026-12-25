@@ -583,6 +583,14 @@ def save_config(accounts_dir, patch):
             if key in patch:
                 merged[key] = patch[key]
         cleaned = _normalize_config(merged, accounts_dir)
+        # Go diskProviderText 要求 client_version 全部为 32..126 可打印 ASCII，否则
+        # raccoon.enabled=true 时整份 Go 策略会被判非法并 Store(nil) 导致全站 503。
+        # 仅在启用时拦截：存量已写坏版本号时，必须允许 {"enabled": False} 自救关闭，
+        # Go 在 raccoon.enabled=false 时不校验 client_version（disk_providers.go）。
+        if cleaned.get("enabled"):
+            ver = str(cleaned.get("client_version") or "").strip()
+            if any(ord(ch) < 32 or ord(ch) > 126 for ch in ver):
+                raise ValueError("client_version must be printable ASCII")
         data = wb_settings.load(accounts_dir)
         data["raccoon"] = {k: cleaned[k] for k in DEFAULTS}
         wb_settings.save(accounts_dir, data)
@@ -2475,13 +2483,6 @@ def _import_one_credential(cfg, item):
     acct = _finish_login(cfg, doc)
     pool = pool_for(cfg["accounts_dir"], trigger_auto=False)
     changed = False
-    slot_val = str(item.get("proxy_slot") or item.get("proxySlot") or "").strip()
-    if slot_val:
-        with acct._lock:
-            acct.proxy_slot = slot_val
-            acct.auth["proxySlot"] = slot_val
-            acct.auth = save_auth(pool.accounts_dir, acct.auth)
-        pool.apply_proxy_slots()
     if item.get("note"):
         pool.set_note(acct.uid, item.get("note"))
         changed = True
@@ -4809,7 +4810,6 @@ def export_accounts(config, uids=None):
             "refresh_token": auth.get("refresh_token") or "",
             "expires_at": auth.get("expires_at") or 0,
             "client_device_id": auth.get("client_device_id") or "",
-            "proxy_slot": acct.proxy_slot,
             "note": acct.note,
             "group": acct.group,
             "weight": int(acct.weight or 1),

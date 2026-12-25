@@ -907,7 +907,9 @@ class ManagementRoutes:
     def _get_scheduler(self):
         if not self._authorized():
             return
-        return self._json_panel(200, app.SCHEDULER.status() if app.SCHEDULER else {"enabled": False, "msg": "未运行"})
+        data = dict(app.SCHEDULER.status() if app.SCHEDULER else {"enabled": False, "msg": "未运行"})
+        data["token_keepalive"] = wb_management_tasks.scheduler_keepalive_view(app)
+        return self._json_panel(200, data)
 
     def _get_pricing(self):
         return wb_management_usage.get_pricing(app, self)

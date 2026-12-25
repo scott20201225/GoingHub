@@ -447,6 +447,7 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 	}
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); w.watch(c) }()
+	go runKeepaliveLoop(c, &w)
 	defer func() { cancel(); <-stopped }()
 	// Only a ready management worker can confirm a portable update.
 	appVersion := os.Getenv("WB_UPGRADE_VERSION")
@@ -468,10 +469,11 @@ func runDisk(ctx context.Context, args []string, output io.Writer) (result error
 			json.NewEncoder(rw).Encode(map[string]any{"ok": healthy, "engine": "go", "autonomous": true, "panel": g.panel != nil && g.panel.peer.Load() != nil})
 			return
 		}
-		if !(g.panel != nil && panelCatalog(r)) && g.serveAux(rw, r) {
+		delegateAux := g.panel != nil && (panelCatalog(r) || panelWatermarkRequest(r))
+		if !delegateAux && g.serveAux(rw, r) {
 			return
 		}
-		if g.panel != nil && (panelPath(r.URL.Path) || panelCatalog(r)) {
+		if g.panel != nil && (panelPath(r.URL.Path) || delegateAux) {
 			g.panel.serve(rw, r)
 			return
 		}

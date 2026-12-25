@@ -57,11 +57,30 @@ func panelCatalog(r *http.Request) bool {
 	return false
 }
 
+// panelWatermarkRequest reports browser panel requests to the watermark strip
+// endpoint that carry a panel session header. They delegate to Python so the
+// panel session (not an API key in browser localStorage) authenticates them.
+// API-key clients without X-Panel-Token continue to Go's native serveAux.
+func panelWatermarkRequest(r *http.Request) bool {
+	// Delegate only browser panel-session requests that carry NO API key.
+	// Requests with an API key must stay on Go's native serveAux even if they
+	// also carry a stale/garbage X-Panel-Token header (TestM29Aux contract).
+	return r != nil && r.Method == "POST" &&
+		r.URL.Path == "/v1/images/strip-watermark" &&
+		r.Header.Get("X-Panel-Token") != "" && deepSecret(r) == ""
+}
+
 // Never delegate an inference path, even while the management worker is down.
 func panelPath(name string) bool {
 	clean := path.Clean("/" + strings.ReplaceAll(name, "\\", "/"))
 	if reserved(name) || deepRoute(clean) != "" {
 		return false
+	}
+	// External account management APIs authenticate with external API keys in
+	// Python; delegate them to the worker instead of falling into Go 404.
+	if clean == "/v1/accounts" || clean == "/v1/accounts/authorize" ||
+		strings.HasPrefix(clean, "/v1/accounts/authorize/") {
+		return true
 	}
 	for _, prefix := range []string{"/v1", "/v1beta", "/models", "/codex", "/messages", "/responses", "/completions", "/chat", "/images", "/audio", "/videos", "/embeddings", "/mcp", "/u"} {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {

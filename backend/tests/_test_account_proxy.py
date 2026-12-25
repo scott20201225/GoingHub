@@ -180,5 +180,100 @@ check(
 )
 
 print()
+print("[6] export / import never carry proxy or proxySlot")
+import base64
+
+def _fake_jwt(uid):
+    def _enc(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode("utf-8")).rstrip(b"=").decode("ascii")
+    return "%s.%s.sig" % (_enc({"alg": "none"}), _enc({"sub": uid, "exp": 4000000000}))
+
+exp_acc = A.Account(
+    {
+        "uid": "u-exp-1",
+        "nickname": "exp1",
+        "domain": "www.workbuddy.ai",
+        "realm": "intl",
+        "accessToken": _fake_jwt("u-exp-1"),
+        "proxySlot": "slot-1",
+        "proxy": "http://127.0.0.1:8080",
+    }
+)
+local_dict = exp_acc.to_dict()
+check("to_dict keeps local proxySlot", local_dict.get("proxySlot") == "slot-1", local_dict.get("proxySlot"))
+check("to_dict keeps local proxy", local_dict.get("proxy") == "http://127.0.0.1:8080", local_dict.get("proxy"))
+
+exp_one = A.account_to_export(exp_acc)
+exp_doc_row = A.build_export_document([exp_acc])["accounts"][0]
+check("account_to_export omits proxy", "proxy" not in exp_one, exp_one.keys())
+check("account_to_export omits proxySlot", "proxySlot" not in exp_one, exp_one.keys())
+check("build_export_document omits proxy", "proxy" not in exp_doc_row, exp_doc_row.keys())
+check("build_export_document omits proxySlot", "proxySlot" not in exp_doc_row, exp_doc_row.keys())
+
+norm = A.normalise_import_row(
+    {
+        "uid": "u-imp-1",
+        "nickname": "imp1",
+        "domain": "www.workbuddy.ai",
+        "realm": "intl",
+        "accessToken": _fake_jwt("u-imp-1"),
+        "proxy": "http://127.0.0.1:8080",
+        "proxySlot": "slot-1",
+        "proxy_slot": "slot-2",
+    }
+)
+check("normalise_import_row clears proxySlot", norm.get("proxySlot") == "", norm.get("proxySlot"))
+check("normalise_import_row omits proxy", "proxy" not in norm, norm.keys())
+
+imp_dir = os.path.join(_TMP.name, "imp-pool")
+imp_pool = A.AccountPool(imp_dir, log=lambda m: None)
+imp_pool.add(
+    A.Account(
+        {
+            "uid": "u-local-1",
+            "nickname": "local1",
+            "domain": "www.workbuddy.ai",
+            "realm": "intl",
+            "accessToken": _fake_jwt("u-local-1"),
+            "proxySlot": "slot-local",
+            "proxy": "http://127.0.0.1:9999",
+        }
+    )
+)
+report = imp_pool.import_rows(
+    [
+        {
+            "uid": "u-new-1",
+            "nickname": "new1",
+            "domain": "www.workbuddy.ai",
+            "realm": "intl",
+            "accessToken": _fake_jwt("u-new-1"),
+            "proxy": "http://127.0.0.1:8080",
+            "proxySlot": "slot-remote",
+            "proxy_slot": "slot-remote-2",
+        },
+        {
+            "uid": "u-local-1",
+            "nickname": "local1-updated",
+            "domain": "www.workbuddy.ai",
+            "realm": "intl",
+            "accessToken": _fake_jwt("u-local-1"),
+            "proxy": "http://127.0.0.1:8080",
+            "proxySlot": "slot-remote",
+            "proxy_slot": "slot-remote-2",
+        },
+    ],
+    overwrite=True,
+)
+check("import_rows added u-new-1", report["added"] == ["u-new-1"], report)
+check("import_rows updated u-local-1", report["updated"] == ["u-local-1"], report)
+new_acc = imp_pool.get("u-new-1")
+check("new imported account has no proxy_slot", new_acc and new_acc.proxy_slot == "", new_acc.proxy_slot if new_acc else None)
+check("new imported account has no proxy_legacy", new_acc and new_acc.proxy_legacy == "", new_acc.proxy_legacy if new_acc else None)
+kept_acc = imp_pool.get("u-local-1")
+check("overwrite keeps local proxy_slot", kept_acc and kept_acc.proxy_slot == "slot-local", kept_acc.proxy_slot if kept_acc else None)
+check("overwrite keeps local proxy_legacy", kept_acc and kept_acc.proxy_legacy == "http://127.0.0.1:9999", kept_acc.proxy_legacy if kept_acc else None)
+
+print()
 print("PASS=%d FAIL=%d" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

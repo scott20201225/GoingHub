@@ -3,6 +3,7 @@
 import base64
 import itertools
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -23,6 +24,11 @@ def initialize(runtime):
     app = runtime
 
 
+# 与 Go serveAux 的 stripSlot（容量 1、忙时立即 503）对齐：Python 去水印为纯 Python 逐像素解码，
+# 大图单张耗时秒级，限制同时只跑 1 张，避免并发请求在管理 worker 内抢 GIL 与大内存缓冲拖垮面板。
+_WATERMARK_STRIP_SEMAPHORE = threading.BoundedSemaphore(1)
+
+
 
 
 
@@ -41,43 +47,49 @@ class AudioEmbeddingRoutes:
             return self._error(
                 403, "watermark strip is disabled (settings.watermark.enabled = false)",
                 "invalid_request_error")
-        raw = payload.get("image")
+        if not _WATERMARK_STRIP_SEMAPHORE.acquire(blocking=False):
+            return self._error(
+                503, "image processor busy", "invalid_request_error")
         try:
-            kind, value = wb_watermark.classify_input(raw)
-            if kind == "url":
-                data = self._watermark_fetch(value)
-            elif kind == "data":
-                try:
-                    data = base64.b64decode(value, validate=True)
-                except Exception:
-                    raise wb_watermark.NotImageError("data URL 的 base64 解不开")
-            else:
-                try:
-                    data = base64.b64decode(value, validate=True)
-                except Exception:
-                    raise wb_watermark.NotImageError("image 既不是 URL 也不是合法 base64")
-            if len(data) > wb_watermark.MAX_BYTES:
-                raise wb_watermark.TooLargeError(
-                    "图片超过 %d 字节上限" % wb_watermark.MAX_BYTES)
-            result, output = wb_watermark.strip(
-                data,
-                min_blank_px=payload.get("min_blank_px"),
-                keep_blank=payload.get("keep_blank"),
-                fmt=payload.get("format") or "",
-                quality=payload.get("quality"),
-                white_lum=config["white_lum"])
-        except wb_watermark.StripError as exc:
-            body = dict(exc.result or {})
-            body["error"] = {"message": exc.message, "type": "invalid_request_error",
-                             "code": exc.code}
-            return self._json(exc.status, body)
-        if app._as_text(payload.get("return")) == "meta":
-            return self._json(200, result)
-        body = dict(result)
-        mime = "image/png" if result["format"] == "png" else "image/jpeg"
-        body["data_url"] = "data:%s;base64,%s" % (
-            mime, base64.b64encode(output).decode("ascii"))
-        return self._json(200, body)
+            raw = payload.get("image")
+            try:
+                kind, value = wb_watermark.classify_input(raw)
+                if kind == "url":
+                    data = self._watermark_fetch(value)
+                elif kind == "data":
+                    try:
+                        data = base64.b64decode(value, validate=True)
+                    except Exception:
+                        raise wb_watermark.NotImageError("data URL 的 base64 解不开")
+                else:
+                    try:
+                        data = base64.b64decode(value, validate=True)
+                    except Exception:
+                        raise wb_watermark.NotImageError("image 既不是 URL 也不是合法 base64")
+                if len(data) > wb_watermark.MAX_BYTES:
+                    raise wb_watermark.TooLargeError(
+                        "图片超过 %d 字节上限" % wb_watermark.MAX_BYTES)
+                result, output = wb_watermark.strip(
+                    data,
+                    min_blank_px=payload.get("min_blank_px"),
+                    keep_blank=payload.get("keep_blank"),
+                    fmt=payload.get("format") or "",
+                    quality=payload.get("quality"),
+                    white_lum=config["white_lum"])
+            except wb_watermark.StripError as exc:
+                body = dict(exc.result or {})
+                body["error"] = {"message": exc.message, "type": "invalid_request_error",
+                                 "code": exc.code}
+                return self._json(exc.status, body)
+            if app._as_text(payload.get("return")) == "meta":
+                return self._json(200, result)
+            body = dict(result)
+            mime = "image/png" if result["format"] == "png" else "image/jpeg"
+            body["data_url"] = "data:%s;base64,%s" % (
+                mime, base64.b64encode(output).decode("ascii"))
+            return self._json(200, body)
+        finally:
+            _WATERMARK_STRIP_SEMAPHORE.release()
 
     def _watermark_fetch(self, url):
         """取 URL 上的图。**只允许上游产物域，且不跟随重定向。**

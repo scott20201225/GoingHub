@@ -5,9 +5,9 @@
 > [!IMPORTANT]
 > **Project Note**: This repository is the official continuation actively developed and maintained by the original author of `ardeyouxipianyi/workbuddy2api-hub`.
 >
-> **Official Telegram Group**: [https://t.me/wb2apihub](https://t.me/wb2apihub)
+> **Official Telegram Group**: [https://t.me/wb2api_hub](https://t.me/wb2api_hub)
 >
-> **Sponsorship**: Sponsorships to support ongoing development are warmly welcome — contact [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com) or reach out via the official Telegram group [https://t.me/wb2apihub](https://t.me/wb2apihub).
+> **Sponsorship**: Sponsorships to support ongoing development are warmly welcome — contact [ardeyouxipianyi@gmail.com](mailto:ardeyouxipianyi@gmail.com) or reach out via the official Telegram group [https://t.me/wb2api_hub](https://t.me/wb2api_hub).
 >
 > **Credential Security**: This gateway runs locally and only reads credentials you import from your local account directory (`data/accounts/` in source checkouts or `accounts/` in portable/Docker packages). It contains no third-party upload or hidden collection logic. If your instance was ever exposed to the public internet, shut down public access immediately and revoke all OAuth/device authorizations upstream.
 
@@ -15,7 +15,7 @@
 > **Risk Notice**: Since 2026-10-23, upstream has significantly tightened detection and blocking of unofficial clients. This project is strictly for protocol research and personal use. Prefer the official client, do not use your primary account, and do not share or resell access; all rate-limit or ban risks rest with the user.
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.7-2496ED?style=flat-square" alt="Version 2.8.7"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8-2496ED?style=flat-square" alt="Version 2.8.8"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -191,7 +191,7 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- **400 test suites**: 304 Python + 96 JS (`node` required on `PATH`).
+- **402 test suites**: 305 Python + 97 JS (`node` required on `PATH`).
 - Full release history: [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md).
 
 ---

@@ -7,6 +7,7 @@ import socket
 import ssl
 import struct
 import subprocess
+import types
 import sys
 import threading
 import time
@@ -847,6 +848,76 @@ class TLSFingerprintTests(unittest.TestCase):
         self.assertEqual(ja4, OFFICIAL_JA4)
         self.assertEqual(fields["session_id_length"], 32)
         self.assertEqual(len(raw), 255)
+
+
+class BridgePublishToGoTests(unittest.TestCase):
+    def setUp(self):
+        self.old_pub = dict(pool._GO_BRIDGE_PUB)
+        pool._GO_BRIDGE_PUB.update(key=None, at=0.0)
+        self.fake_proxy = types.ModuleType("wb_proxy_fake")
+        self.fake_ctl = mock.Mock()
+        self.fake_ctl.managed_panel = True
+        self.fake_ctl.ready_event = threading.Event()
+        self.fake_ctl.ready_event.set()
+        self.fake_ctl.publish_tls_bridge = mock.Mock(return_value=True)
+        self.fake_proxy._HYBRID_CONTROL = self.fake_ctl
+        self.patcher = mock.patch.dict(sys.modules, {"wb_proxy": self.fake_proxy})
+        self.patcher.start()
+
+    def tearDown(self):
+        self.patcher.stop()
+        pool._GO_BRIDGE_PUB.update(self.old_pub)
+
+    def test_publish_dedup_loopback_and_failure_isolation(self):
+        self.fake_ctl.managed_panel = False
+        pool._bridge_route("node", ("127.0.0.1", 34567), "sec-a")
+        self.fake_ctl.publish_tls_bridge.assert_not_called()
+
+        self.fake_ctl.managed_panel = True
+        pool._bridge_route("node", ("10.1.2.3", 34567), "sec-a")
+        self.fake_ctl.publish_tls_bridge.assert_not_called()
+
+        d = pool._bridge_route("node", ("127.0.0.1", 34567), "sec-a")
+        self.assertEqual(d["route"], "bridge")
+        self.fake_ctl.publish_tls_bridge.assert_called_once_with("127.0.0.1:34567", "sec-a")
+        pool._bridge_route("node", ("127.0.0.1", 34567), "sec-a")
+        self.assertEqual(self.fake_ctl.publish_tls_bridge.call_count, 1)
+
+        pool._bridge_route("node", ("127.0.0.1", 34567), "sec-b")
+        self.assertEqual(self.fake_ctl.publish_tls_bridge.call_count, 2)
+
+        self.fake_ctl.publish_tls_bridge.side_effect = RuntimeError("go restarting")
+        d2 = pool._bridge_route("node", ("127.0.0.1", 34567), "sec-c")
+        self.assertEqual(d2["route"], "bridge")
+        self.fake_ctl.publish_tls_bridge.side_effect = None
+        pool._bridge_route("node", ("127.0.0.1", 34567), "sec-c")
+        self.assertEqual(self.fake_ctl.publish_tls_bridge.call_count, 4)
+
+    def test_warm_tls_bridge_for_go_retries_until_published(self):
+        pool._GO_BRIDGE_PUB.update(key=None, at=0.0)
+        state = {"n": 0}
+        real_route = pool._resolve_tls_route
+
+        def fake_resolve(scheme, host):
+            state["n"] += 1
+            if state["n"] < 3:
+                # First two calls fail to publish (simulate Go admin not yet reachable)
+                with mock.patch.object(pool, "publish_fail", True):
+                    pass
+                pool._GO_BRIDGE_PUB.update(key=None, at=0.0)
+                return {"route": "bridge"}
+            pool._GO_BRIDGE_PUB.update(key=("127.0.0.1:34567", "h"), at=time.monotonic())
+            return {"route": "bridge"}
+
+        with mock.patch.object(pool, "tls_bridge_required", return_value=True), \
+                mock.patch.object(pool, "_resolve_tls_route", side_effect=fake_resolve), \
+                mock.patch.object(pool.time, "sleep", return_value=None):
+            self.assertTrue(pool.warm_tls_bridge_for_go(attempts=5))
+        self.assertEqual(state["n"], 3)
+
+        # Not required in non-node mode: returns False without starting anything.
+        with mock.patch.object(pool, "tls_bridge_required", return_value=False):
+            self.assertFalse(pool.warm_tls_bridge_for_go(attempts=2))
 
 
 if __name__ == "__main__":

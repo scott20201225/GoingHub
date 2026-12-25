@@ -63,6 +63,7 @@ func TestDiskRefreshRotation(t *testing.T) {
 				doc["proxy"] = "http://wrong.invalid:1234"
 				refreshSave(t, filepath.Join(dir, "settings.json"), map[string]any{"proxy_slots": []any{map[string]any{"id": "s", "url": "socks5h://proxy.invalid:1080", "enabled": true}}})
 			}
+			doc["deviceToken"] = "mock-dev-tok"
 			refreshSave(t, path, doc)
 			before, err := refreshIdentity(path)
 			if err != nil {
@@ -74,17 +75,20 @@ func TestDiskRefreshRotation(t *testing.T) {
 			tr := refreshMock(func(r *http.Request) (*http.Response, error) {
 				calls++
 				raw, _ := io.ReadAll(r.Body)
-				host, source, lang, origin := "copilot.tencent.com", "workbuddy", "zh-CN", "https://www.codebuddy.cn"
+				host, source, lang, origin, clientVer, clientProduct := "copilot.tencent.com", "workbuddy", "zh-CN", "https://www.codebuddy.cn", "5.13.2", "WorkBuddy"
 				if realm == "intl" {
-					host, source, lang, origin = "www.workbuddy.ai", "plugin", "en-US", "https://www.workbuddy.ai"
+					host, source, lang, origin, clientVer, clientProduct = "www.workbuddy.ai", "plugin", "en-US", "https://www.workbuddy.ai", "5.13.4", "workbuddy-ai"
 				}
 				if r.Method != "POST" || r.URL.String() != "https://"+host+"/v2/plugin/auth/token/refresh" || string(raw) != "{}" || r.GetBody != nil {
 					t.Fatal("wrong request")
 				}
-				for k, v := range map[string]string{"X-User-Id": "acct", "X-Refresh-Token": "mock-old", "X-Domain": host, "X-Enterprise-Id": "unit", "Origin": origin, "Referer": origin + "/", "X-Auth-Refresh-Source": source, "Accept-Language": lang, "Authorization": "", "X-CodeBuddy-Request": "1"} {
+				for k, v := range map[string]string{"X-User-Id": "acct", "X-Refresh-Token": "mock-old", "X-Domain": host, "X-Enterprise-Id": "unit", "Origin": origin, "Referer": origin + "/", "X-Auth-Refresh-Source": source, "Accept-Language": lang, "Authorization": "", "X-CodeBuddy-Request": "1", "User-Agent": "WorkBuddy/" + clientVer, "X-Client-Version": clientVer, "X-Client-Product": clientProduct, "X-Device-Token": "mock-dev-tok"} {
 					if r.Header.Get(k) != v {
 						t.Fatal("wrong header", k)
 					}
+				}
+				if r.Header.Get("X-Client-Platform") == "" || r.Header.Get("X-Trace-ID") == "" || r.Header.Get("X-B3-TraceId") != r.Header.Get("X-Trace-ID") || r.Header.Get("b3") == "" {
+					t.Fatal("missing client platform or trace headers")
 				}
 				proxy, err := newUpstreamTransport().Proxy(r)
 				if err != nil || realm == "cn" && proxy != nil || realm == "intl" && (proxy == nil || proxy.String() != "socks5h://proxy.invalid:1080") {
@@ -281,7 +285,7 @@ func TestDiskRefreshRevoked(t *testing.T) {
 			}
 			when, _ := saved["lastAuthErrorAt"].(float64)
 			if saved["refreshRevoked"] != true || saved["tokenExpired"] != true ||
-				saved["authFailed401"] != true || saved["lastAuthError"] != tc.want || when < float64(now) ||
+				saved["authFailed401"] != true || saved["enabled"] != false || saved["lastAuthError"] != tc.want || when < float64(now) ||
 				saved["accessToken"] != doc["accessToken"] || saved["refreshToken"] != doc["refreshToken"] || bytes.Contains(raw, []byte("private-detail")) {
 				t.Fatal("missing revocation, changed credentials or unredacted error")
 			}
@@ -299,6 +303,7 @@ func TestDiskRefreshRevoked(t *testing.T) {
 				}
 			}
 			saved["refreshRevoked"], saved["lastAuthError"] = false, ""
+			saved["enabled"] = true
 			saved["refreshToken"], saved["accessToken"] = "new-login", refreshJWT("acct", now+600)
 			refreshSave(t, path, saved)
 			if err := diskAccounts(dir, []byte("{}"), p); err != nil || len(p.Accounts) != 1 || len(p.Renew) != 1 {

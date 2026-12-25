@@ -104,7 +104,7 @@ func diskSupportedGuards(m diskFields) bool {
 		case "launcher_key", "auth_disabled", "api_keys", "api_key_set", "api_key", "ip_blacklist", "account_max_concurrent", "chat_concurrency", "limits",
 			"daily_token_limit", "daily_credit_limit", "model_daily_token_limit", "reserve_credits",
 			"enable_anthropic_messages", "model_aliases_enabled", "model_aliases", "default_realm", "prompt", "upstream",
-			"expiring_today_first", "prompt_redact", "strict_settlement":
+			"expiring_today_first", "prompt_redact", "strict_settlement", "identity_versions":
 			continue
 		}
 		n := strings.ToLower(strings.TrimSpace(name))

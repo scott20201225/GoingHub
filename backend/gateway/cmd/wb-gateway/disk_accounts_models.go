@@ -128,7 +128,14 @@ type diskCatalogItem struct {
 	Tags            []string `json:"tags"`
 	VideoGeneration any      `json:"videoGeneration"`
 	ImageGeneration any      `json:"imageGeneration"`
+	IsDefault       bool     `json:"isDefault"`
 }
+
+// diskConfirmedFreeModels mirrors wb_accounts.CONFIRMED_FREE_MODEL_IDS: models
+// the gateway keeps available even when the live agents[].models list does not
+// name them (the upstream answers them, it just does not list them as picker
+// defaults).
+var diskConfirmedFreeModels = map[string]bool{"hy4flash-free": true, "hy4free": true}
 
 type diskProductCatalog struct {
 	Agents any               `json:"agents"`
@@ -258,6 +265,29 @@ func diskRealmChatModels(dir, realm string) []string {
 				hasMedia = item.VideoGeneration != nil || item.ImageGeneration != nil
 			}
 			if !isDiskChatModel(id, tags, hasMedia) {
+				continue
+			}
+			seen[key] = true
+			out = append(out, id)
+		}
+		// A few live models (hy4flash-free / hy4flash) appear in the models[]
+		// metadata as current defaults or confirmed-free entries but not in
+		// agents[].models. They are still live, so keep them alongside the
+		// active membership instead of dropping them like legacy ids.
+		for _, id := range static {
+			key := strings.ToLower(strings.TrimSpace(id))
+			if id == "" || seen[key] {
+				continue
+			}
+			item, ok := meta[key]
+			if !ok {
+				continue
+			}
+			if !item.IsDefault && !diskConfirmedFreeModels[key] {
+				continue
+			}
+			hasMedia := item.VideoGeneration != nil || item.ImageGeneration != nil
+			if !isDiskChatModel(id, item.Tags, hasMedia) {
 				continue
 			}
 			seen[key] = true

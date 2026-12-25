@@ -186,6 +186,52 @@ func TestDiskAccountsUsesActiveAgentModels(t *testing.T) {
 	}
 }
 
+func TestDiskAccountsKeepsMetaDefaultAndFreeModels(t *testing.T) {
+	dir := t.TempDir()
+	catDir := t.TempDir()
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "")
+	t.Setenv("WB_PROXY_CATALOG_DIR", catDir)
+	exp := time.Now().Unix() + 300
+	payload, _ := json.Marshal(map[string]any{"sub": "cn-keep", "exp": exp, "iss": "https://www.workbuddy.cn"})
+	token := "header." + base64.RawURLEncoding.EncodeToString(payload) + ".sig"
+	// The live agents[].models list omits hy4flash / hy4flash-free, but the
+	// models[] metadata still defines them (isDefault / confirmed-free). They
+	// must stay in the advertised catalogue instead of being dropped like
+	// legacy ids.
+	saveAuthority(t, filepath.Join(dir, "cn.json"), map[string]any{"accessToken": token, "product": "cli", "realm": "cn"})
+	saveAuthority(t, filepath.Join(catDir, "product-config-cn.json"), map[string]any{
+		"data": map[string]any{
+			"agents": []map[string]any{{
+				"name":   "cli",
+				"models": []string{"deepseek-v4.1-flash", "hy4.1-flash", "auto", "kling-video-v3"},
+			}},
+			"models": []map[string]any{
+				{"id": "deepseek-v4.1-flash"},
+				{"id": "hy4.1-flash"},
+				{"id": "hy4flash", "isDefault": true},
+				{"id": "hy4flash-free"},
+				{"id": "auto"},
+				{"id": "kling-video-v3"},
+			},
+		},
+	})
+	p := &deepPolicy{}
+	if e := diskAccounts(dir, []byte("{}"), p); e != nil || len(p.Accounts) != 1 {
+		t.Fatalf("catalog keep failed: %v", e)
+	}
+	models := p.Accounts[0].Models
+	for _, want := range []string{"deepseek-v4.1-flash", "hy4.1-flash", "hy4flash", "hy4flash-free"} {
+		if !slices.Contains(models, want) {
+			t.Fatalf("expected %q in cn models, got %v", want, models)
+		}
+	}
+	for _, reject := range []string{"auto", "kling-video-v3"} {
+		if slices.Contains(models, reject) {
+			t.Fatalf("rejected %q, got %v", reject, models)
+		}
+	}
+}
+
 func TestDiskAccountsDynamicCatalogAndNewModels(t *testing.T) {
 	dir := t.TempDir()
 	catDir := t.TempDir()

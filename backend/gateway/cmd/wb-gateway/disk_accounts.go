@@ -29,6 +29,7 @@ type diskAccountOptions struct {
 	Identity struct {
 		Private string `json:"private_data"`
 	}
+	IdentityVersions   map[string]string            `json:"identity_versions"`
 	Limits             map[string]map[string]*float64
 	Reserve            float64 `json:"reserve_credits"`
 	ExpiringTodayFirst bool    `json:"expiring_today_first"`

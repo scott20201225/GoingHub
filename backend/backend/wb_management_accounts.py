@@ -250,8 +250,22 @@ def accounts_checkin(app, payload):
     results = []
     if uid:
         for account in targets:
-            res = account.checkin(trigger="manual")
             nick = account.nickname or account.uid[:8]
+            if (getattr(account, "account_banned", False)
+                    or getattr(account, "refresh_revocation_confirmed", False)):
+                msg = "账号已封禁或会话已吊销，已跳过签到"
+                app.add_log_entry(
+                    f"[任务福利] 账号 [{nick}] 每日签到跳过: {msg}",
+                    level="WARN", tag="tasks")
+                results.append({
+                    "uid": account.uid,
+                    "nickname": account.nickname,
+                    "ok": False,
+                    "skipped": True,
+                    "error": msg,
+                })
+                continue
+            res = account.checkin(trigger="manual")
             app.add_log_entry(f"[任务福利] 账号 [{nick}] 每日签到: {res.get('msg') if res.get('ok') else res.get('error')}",
                           level="INFO" if res.get("ok") else "WARN", tag="tasks")
             results.append({"uid": account.uid, "nickname": account.nickname, **res})
@@ -926,6 +940,11 @@ def accounts_import(app, payload):
                            "invalid_request_error")
     dry_run = bool(payload.get("dryRun"))
     overwrite = bool(payload.get("overwrite"))
+    raw_default_disabled = payload.get("defaultDisabled")
+    if raw_default_disabled is not None and not isinstance(raw_default_disabled, bool):
+        raise AccountRequestError(400, "defaultDisabled must be a boolean",
+                                  "invalid_request_error")
+    default_disabled = bool(raw_default_disabled)
     forced_realm = (payload.get("realm") or "").strip().lower() or None
     forced_group = str(payload.get("group") or "").strip()[:64]
     if forced_realm and forced_realm not in ("intl", "cn"):
@@ -946,7 +965,8 @@ def accounts_import(app, payload):
             "result": app.POOL.preview_import_rows(rows, realm=forced_realm, overwrite=overwrite),
             "accounts": app.account_views(),
         }
-    report = app.POOL.import_rows(rows, realm=forced_realm, overwrite=overwrite)
+    report = app.POOL.import_rows(rows, realm=forced_realm, overwrite=overwrite,
+                                  default_disabled=default_disabled)
     app.log("account import: %d added, %d updated, %d skipped, %d invalid"
         % (len(report["added"]), len(report["updated"]),
            len(report["skipped"]), len(report["invalid"])))

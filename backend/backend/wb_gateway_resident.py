@@ -84,6 +84,16 @@ class Peer:
         if (status.get("independent") is not True or status.get("version") != control.go_version
                 or self.managed and status.get("managed_panel") is not True):
             raise RuntimeError("resident version mismatch")
+        if self.managed:
+            # Resident workers attach via stdin bootstrap, not the /ready RPC.
+            # Warm the uTLS bridge now so Go node-mode refresh has its endpoint.
+            def _warm_bridge():
+                try:
+                    import wb_upstream_pool
+                    wb_upstream_pool.warm_tls_bridge_for_go()
+                except Exception:
+                    pass
+            threading.Thread(target=_warm_bridge, name="go-tls-bridge-warm", daemon=True).start()
 
 
 def spawn_worker(args, sock, peer):

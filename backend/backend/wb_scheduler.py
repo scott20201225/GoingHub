@@ -1285,6 +1285,11 @@ class Scheduler:
                    % (mode, checkin_time, travel_time, keepalive, cat))
         mode_intl = ("国际版每日签到 %s · 账号 Token 自动保活与凭证常驻 (每日 %s 集中巡检) "
                      "+ 模型额度窗口探针" % (intl_checkin_label, keepalive))
+        if self._managed:
+            mode_cn = ("托管模式：WorkBuddy Token 由 Go 主动保活接管 (签到 %s · 猫猫旅行 %s)" %
+                       (checkin_time, travel_time))
+            mode_intl = ("托管模式：国际版签到 %s · WorkBuddy Token 由 Go 主动保活接管" %
+                         intl_checkin_label)
         return {
             "enabled": self.enabled,
             "mode": mode_cn,

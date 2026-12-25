@@ -165,6 +165,13 @@ class GatewayControl:
         store = wb_ledger.store(self.proxy.USAGE_LOG)
         return store.clear_hybrid_unresolved() if store is not None else 0
 
+    def publish_tls_bridge(self, address, secret):
+        """Register loopback uTLS bridge endpoint into Go memory (never on disk)."""
+        result = self._admin("/tls-bridge", 4, {
+            "epoch": self.epoch, "address": str(address), "secret": str(secret),
+        })
+        return bool(result.get("ok"))
+
     def refresh_account(self, uid):
         if not self.managed_panel:
             raise ValueError("managed panel required")
@@ -232,6 +239,22 @@ class GatewayControl:
                           unresolved=counts["unresolved"], blocked=self.native.blocked)
         return result
 
+    def token_keepalive_status(self):
+        if not self.managed_panel:
+            raise ValueError("managed panel required")
+        result = self._admin("/keepalive-status", 2)
+        if result.get("epoch") != self.epoch:
+            raise ValueError("gateway epoch mismatch")
+        return result
+
+    def token_keepalive_run(self):
+        if not self.managed_panel:
+            raise ValueError("managed panel required")
+        result = self._admin("/keepalive-run", 5, {"epoch": self.epoch})
+        if result.get("epoch") != self.epoch:
+            raise ValueError("gateway epoch mismatch")
+        return result
+
     def _ready(self, payload, handler):
         major = payload.get("protocol_major")
         minor = payload.get("protocol_minor", 0)
@@ -261,6 +284,14 @@ class GatewayControl:
                 self.ready_event.set()
         if not accepted:
             return handler._error(409, "ready refused", "conflict")
+        if self.managed_panel:
+            def _warm_bridge():
+                try:
+                    import wb_upstream_pool
+                    wb_upstream_pool.warm_tls_bridge_for_go()
+                except Exception:
+                    pass
+            threading.Thread(target=_warm_bridge, name="go-tls-bridge-warm", daemon=True).start()
         return handler._json(200, {"ok": True, "epoch": self.epoch})
 
     def handle(self, method, path, handler):

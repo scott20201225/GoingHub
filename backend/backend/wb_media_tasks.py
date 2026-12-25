@@ -283,6 +283,7 @@ class MediaTaskStore(object):
             task = self._tasks.get(task_id)
             if task is not None and task.get("status") == "submitting":
                 task["account"] = uid
+                self._persist_locked()
 
     def active_count(self):
         """已经在跑（或正在提交占位）的任务数 = 占用并发闸的槽位。"""
@@ -356,8 +357,10 @@ class MediaTaskStore(object):
                                  None)
                 if candidate is None:
                     return
-                # 先占位再提交：否则两个 worker 会同时挑中同一条。
+                # 先占位并落盘再提交：否则两个 worker 会同时挑中同一条，
+                # 提交中途进程重启也会把可能已扣费的任务误判为未提交。
                 self._tasks[candidate]["status"] = "submitting"
+                self._persist_locked()
                 snapshot = dict(self._tasks[candidate])
             payload = self._waiting_bodies.pop(candidate, None)
             if payload is None:
@@ -743,10 +746,13 @@ class MediaTaskStore(object):
         for task in tasks:
             if not isinstance(task, dict) or not task.get("id"):
                 continue
-            if task.get("status") in ("queued", "running"):
+            if task.get("status") in ("queued", "running", "submitting"):
+                was_submitting = task.get("status") == "submitting"
                 task["status"] = "lost"
-                task["error"] = "网关重启时任务仍在进行，上游可能已扣费"
-            elif task.get("status") in ("waiting", "submitting"):
+                task["error"] = ("提交过程中网关重启，上游可能已扣费"
+                                 if was_submitting
+                                 else "网关重启时任务仍在进行，上游可能已扣费")
+            elif task.get("status") == "waiting":
                 # 还没提交到上游 ⇒ **一分没花**，按 failed 报并明说可以重试。
                 # 与 lost 的区别很重要：lost 意味着钱可能已经花了。
                 task["status"] = "failed"

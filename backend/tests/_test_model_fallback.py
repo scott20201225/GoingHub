@@ -101,6 +101,24 @@ class ModelFallbackUnitTests(unittest.TestCase):
             self.assertTrue(saved["auto_chain"])
             self.assertEqual(saved["chains"], {"deepseek-v4.1-flash": ["glm-5.3", "hy4flash-free"]})
 
+    def test_chains_case_variant_duplicate_keys_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wb_settings.set_model_fallback_config(tmp, {
+                "chains": {"deepseek-v4.1-flash": ["glm-5.3"]},
+            })
+            with self.assertRaises(ValueError):
+                wb_settings.set_model_fallback_config(tmp, {
+                    "chains": {"GLM-5.4": ["glm-5.3"], "glm-5.4": ["deepseek-v4.1-flash"]},
+                })
+            # Failed validation must not persist the ambiguous chains to settings.json.
+            saved = wb_settings.load(tmp).get("model_fallback") or {}
+            self.assertEqual(saved.get("chains"), {"deepseek-v4.1-flash": ["glm-5.3"]})
+            # Single uppercase key remains valid and keeps its spelling.
+            ok_cfg = wb_settings.set_model_fallback_config(tmp, {
+                "chains": {"GLM-5.4": ["glm-5.3"]},
+            })
+            self.assertEqual(ok_cfg["chains"], {"GLM-5.4": ["glm-5.3"]})
+
 
 class OpenUpstreamFallbackTests(unittest.TestCase):
     def setUp(self):

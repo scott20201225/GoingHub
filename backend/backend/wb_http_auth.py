@@ -197,7 +197,11 @@ class RequestAuth:
             path = self.path.split("?", 1)[0]
             catalog = (self.command == "GET" and path in (
                 "/models", "/v1/models", "/codex/models", "/v1/media/models", "/v1/media/tasks", "/v1/balance-summary")) or path == "/realm"
-            if (self._is_panel_route(path) or catalog) and self._panel_ok():
+            # 本机免密面板（WB_PANEL_LOOPBACK_OPEN=1）下去水印允许用面板会话调用：
+            # 仍必须过 _panel_ok() 的回环 peer / Host / Origin / Sec-Fetch-Site 严格校验。
+            watermark = (self.command == "POST"
+                         and path in getattr(app, "WATERMARK_POST_PATHS", ()))
+            if (self._is_panel_route(path) or catalog or watermark) and self._panel_ok():
                 return True
         # Say how a key must be presented, so a key that merely looks identical
         # (masked copy, trailing whitespace) is diagnosable straight from the

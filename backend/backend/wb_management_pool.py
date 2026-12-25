@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import secrets
 import threading
 import time
 import urllib.error
@@ -752,30 +753,39 @@ def load_task_progress():
             app._tasks_progress_cache[str(uid)] = {"done": done, "total": total, "at": at}
 
 
+_TASK_PROGRESS_SAVE_LOCK = threading.Lock()
+
+
 def save_task_progress():
     """原子落盘；内容没变就不重写。写失败只丢持久化，不影响请求。"""
-    now = time.time()
-    with app._tasks_progress_lock:
-        items = {}
-        for uid, item in app._tasks_progress_cache.items():
-            if item["total"] <= 0 or item["at"] + app.TASK_PROGRESS_TTL <= now:
-                continue
-            items[uid] = {"done": item["done"], "total": item["total"],
-                          "at": item["at"]}
-    payload = json.dumps({"version": app.TASK_PROGRESS_VERSION, "saved_at": int(now),
-                          "items": items}, ensure_ascii=False, sort_keys=True)
-    if payload == app._tasks_progress_last_payload:
-        return True
-    path = app.task_progress_path()
-    tmp = path + ".tmp"
-    try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with wb_ledger.rewrite(path, tmp) as fh:
-            fh.write(payload)
-        app._tasks_progress_last_payload = payload
-        return True
-    except Exception:
-        return False
+    with _TASK_PROGRESS_SAVE_LOCK:
+        now = time.time()
+        with app._tasks_progress_lock:
+            items = {}
+            for uid, item in app._tasks_progress_cache.items():
+                if item["total"] <= 0 or item["at"] + app.TASK_PROGRESS_TTL <= now:
+                    continue
+                items[uid] = {"done": item["done"], "total": item["total"],
+                              "at": item["at"]}
+        payload = json.dumps({"version": app.TASK_PROGRESS_VERSION, "saved_at": int(now),
+                              "items": items}, ensure_ascii=False, sort_keys=True)
+        if payload == app._tasks_progress_last_payload:
+            return True
+        path = app.task_progress_path()
+        tmp = "%s.%d.%s.tmp" % (path, os.getpid(), secrets.token_hex(4))
+        try:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            with wb_ledger.rewrite(path, tmp) as fh:
+                fh.write(payload)
+            app._tasks_progress_last_payload = payload
+            return True
+        except Exception:
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            return False
 
 
 def growth_snapshot(account):

@@ -106,6 +106,74 @@ func TestDiskSettingsFailClosed(t *testing.T) {
 	}
 }
 
+func TestDiskPromptUnreadableFileFailsOpen(t *testing.T) {
+	diskSettingsEnv(t)
+	dir := t.TempDir()
+	gbk := filepath.Join(dir, "gbk.txt")
+	if err := os.WriteFile(gbk, []byte{0xc4, 0xe3, 0xba, 0xc3}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	valid := filepath.Join(dir, "valid.txt")
+	if err := os.WriteFile(valid, []byte("custom\r\nprompt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		file string
+		ok   bool
+	}{
+		{"missing file fails open", filepath.Join(dir, "missing.txt"), true},
+		{"gbk non-utf8 fails open", gbk, true},
+		{"unc path fails open", `\\server\share\prompt.txt`, true},
+		{"valid utf8 file loads", valid, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := deepPolicy{Prompt: "sentinel", ReplacePrompt: true}
+			pj, _ := json.Marshal(map[string]any{"mode": "append", "text": "", "file": tc.file})
+			raw := []byte(`{"api_keys":[],"prompt":` + string(pj) + `}`)
+			err := diskSettings(raw, &p)
+			if tc.ok {
+				if err != nil {
+					t.Fatalf("unreadable prompt file must fail open like Python, got err=%v", err)
+				}
+				if p.Prompt != "" || p.ReplacePrompt {
+					t.Fatalf("fail-open must not inject prompt or remove system: Prompt=%q Replace=%v", p.Prompt, p.ReplacePrompt)
+				}
+				body := map[string]any{"model": "demo", "messages": []any{
+					map[string]any{"role": "system", "content": "CLIENT-SYS"},
+					map[string]any{"role": "user", "content": "hi"},
+				}}
+				plan, perr := deepProtocolPolicy("chat", body, "demo", &p)
+				if perr != nil {
+					t.Fatalf("protocol plan failed: %v", perr)
+				}
+				var decoded map[string]any
+				if uerr := json.Unmarshal(plan.Upstream.Body, &decoded); uerr != nil {
+					t.Fatal(uerr)
+				}
+				msgs := decoded["messages"].([]any)
+				if len(msgs) != 2 || msgs[0].(map[string]any)["content"] != "CLIENT-SYS" {
+					t.Fatalf("client system altered by fail-open: %v", msgs)
+				}
+			} else if err != nil || p.Prompt != "custom\nprompt" || p.ReplacePrompt {
+				t.Fatalf("valid prompt file not loaded: err=%v Prompt=%q Replace=%v", err, p.Prompt, p.ReplacePrompt)
+			}
+		})
+	}
+	// Invalid mode must still be rejected (pinned by TestDiskSettingsFailClosed).
+	if err := diskSettings([]byte(`{"api_keys":[],"prompt":{"mode":"invalid"}}`), new(deepPolicy)); err == nil {
+		t.Fatal("invalid prompt mode must still fail")
+	}
+	// Single non-duplicate uppercase key in timeout map must pass both unambiguousJSON and diskSettings.
+	singleUpper := []byte(`{"api_keys":[],"upstream":{"body_timeout_by_model":{"GLM-5.4":600}}}`)
+	if !unambiguousJSON(singleUpper) {
+		t.Fatal("single uppercase model key must be unambiguous JSON")
+	}
+	if err := diskSettings(singleUpper, new(deepPolicy)); err != nil {
+		t.Fatalf("single uppercase model key rejected by diskSettings: %v", err)
+	}
+}
+
 func TestDiskSettingsLocalSources(t *testing.T) {
 	diskSettingsEnv(t)
 	dir := t.TempDir()

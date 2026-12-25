@@ -192,6 +192,7 @@ class DesktopChatCompatTests(unittest.TestCase):
 
     def assert_compat_headers(self, headers):
         self.assertEqual(headers["X-Agent-Runtime"], "local-agent")
+        self.assertEqual(headers["X-Agent-Core"], "agent-cli")
         self.assertEqual(
             headers["baggage"],
             "buddyId=,buddyName=,codebuddy.session_id=%s,"
@@ -230,6 +231,33 @@ class DesktopChatCompatTests(unittest.TestCase):
         os.environ["WB_DESKTOP_CHAT_COMPAT"] = "0"
         self.assertNotIn("X-Agent-Runtime", account.headers())
         self.assertNotIn("baggage", account.headers())
+
+    def test_refresh_sends_client_trace_and_device_token_headers(self):
+        captured = {}
+
+        def fake_http_json(url, data=None, method="GET", headers=None, timeout=30, proxy=None):
+            captured["url"] = url
+            captured["headers"] = dict(headers or {})
+            return {"data": {"accessToken": "new-at", "refreshToken": "new-rt"}}
+
+        account = wb_accounts.Account({
+            "uid": "uid-ref",
+            "accessToken": "old-at",
+            "refreshToken": "old-rt",
+            "deviceToken": "dev-tok-123",
+            "realm": "cn",
+            "product": "workbuddy",
+        })
+        with mock.patch.object(wb_accounts, "http_json", side_effect=fake_http_json):
+            self.assertTrue(account.refresh())
+        hdrs = captured["headers"]
+        self.assertEqual(hdrs.get("X-Client-Version"), "5.13.2")
+        self.assertEqual(hdrs.get("X-Client-Product"), "WorkBuddy")
+        self.assertIn(hdrs.get("X-Client-Platform"), ("windows", "macos", "linux"))
+        self.assertTrue(hdrs.get("X-Trace-ID"))
+        self.assertEqual(hdrs.get("X-B3-TraceId"), hdrs.get("X-Trace-ID"))
+        self.assertTrue(hdrs.get("b3"))
+        self.assertEqual(hdrs.get("X-Device-Token"), "dev-tok-123")
 
 
 class ConversationFieldInjectionTests(unittest.TestCase):

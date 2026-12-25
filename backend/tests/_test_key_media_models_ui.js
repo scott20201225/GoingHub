@@ -295,3 +295,114 @@ console.log = realLog;
   console.error(err && err.stack || err);
   process.exit(1);
 });
+
+// 单行启停/编辑只提交目标行，新行回退整表，失败回滚开关。
+(async function(){
+  function grabKeyFn(name){
+    const re = new RegExp('(?:async\\s+)?function\\s+' + name + '\\s*\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}');
+    const m = script.match(re);
+    assert.ok(m, 'missing ' + name);
+    return m[0];
+  }
+  const keyFns = grabKeyFn('saveApiKeys') + '\n' + grabKeyFn('toggleKeyRow') + '\n' + grabKeyFn('saveSingleKey');
+  const payloads = [];
+  let failNext = false;
+  const toasts = [];
+  const domMap = {};
+  let reloadHook = null;
+  const scope = {
+    postJSON: async (url, body) => {
+      payloads.push(body);
+      if(failNext){ failNext = false; throw new Error('rejected by server'); }
+      return {ok: true};
+    },
+    toast: (msg, kind) => { toasts.push({msg, kind}); },
+    loadSettings: async () => { if(reloadHook) await reloadHook(); },
+    renderKeyRows: () => {},
+    DELETED_KEY_IDS: [],
+    document: {getElementById(id){ return domMap[id] || null; }},
+    console, JSON, Math, parseInt, parseFloat, Number, Array, String,
+  };
+  const api = new Function('postJSON', 'toast', 'loadSettings', 'renderKeyRows', 'DELETED_KEY_IDS', 'document',
+    'console', 'JSON', 'Math', 'parseInt', 'parseFloat', 'Number', 'Array', 'String',
+    'let API_KEY_ROWS = [];\n' + keyFns + '\nreturn {setRows(r){API_KEY_ROWS=r;}, getRows(){return API_KEY_ROWS;}, saveApiKeys, toggleKeyRow, saveSingleKey};')(
+    scope.postJSON, scope.toast, scope.loadSettings, scope.renderKeyRows, scope.DELETED_KEY_IDS, scope.document,
+    scope.console, scope.JSON, scope.Math, scope.parseInt, scope.parseFloat, scope.Number, scope.Array, scope.String);
+
+  const mkRows = () => [
+    {id: 'kA', name: 'A', key: '', masked: true, realm: 'cn', models: ['m1'], accounts: ['u1'], enabled: true},
+    {id: 'kB', name: 'B', key: '', masked: true, realm: 'intl', models: [], accounts: [], enabled: true},
+  ];
+  // 1) toggle existing row B -> only B sent, enabled=false
+  api.setRows(mkRows());
+  await api.toggleKeyRow(1);
+  assert.strictEqual(payloads.length, 1);
+  assert.strictEqual(payloads[0].api_keys.length, 1, 'toggle must submit only target row');
+  assert.strictEqual(payloads[0].api_keys[0].id, 'kB');
+  assert.strictEqual(payloads[0].api_keys[0].enabled, false);
+  assert.deepStrictEqual(payloads[0].deleted_api_key_ids, []);
+
+  // 2) failed toggle rolls back row B enabled state
+  failNext = true;
+  await api.toggleKeyRow(1); // currently false -> toggled true -> fail -> rolled back to false
+  assert.strictEqual(api.getRows()[1].enabled, false, 'failed save must roll back switch');
+  assert.strictEqual(api.getRows()[0].realm, 'cn');
+
+  // 3) saveSingleKey on existing row A sends only row A
+  api.setRows(mkRows());
+  domMap['editKeyName_0'] = {value: 'A-new-name'};
+  await api.saveSingleKey(0, null);
+  const lastPayload = payloads[payloads.length - 1];
+  assert.strictEqual(lastPayload.api_keys.length, 1);
+  assert.strictEqual(lastPayload.api_keys[0].id, 'kA');
+  assert.strictEqual(lastPayload.api_keys[0].name, 'A-new-name');
+
+  // 4) unsaved new row without id submits ONLY unsaved rows (never stale stored rows)
+  const rowsWithNew = mkRows();
+  rowsWithNew[0].enabled = false; // stale snapshot: another tab just disabled kB / changed kA
+  rowsWithNew[0].realm = 'intl';
+  rowsWithNew.push({id: '', name: 'new', key: 'sk-new-key-1', masked: false, realm: '', models: [], accounts: [], enabled: true});
+  api.setRows(rowsWithNew);
+  await api.toggleKeyRow(2);
+  const newPayload = payloads[payloads.length - 1];
+  assert.strictEqual(newPayload.api_keys.length, 1, 'unsaved new row must NOT fall back to submitting stored rows');
+  assert.strictEqual(newPayload.api_keys[0].id, '');
+  assert.strictEqual(newPayload.api_keys[0].key, 'sk-new-key-1');
+  assert.deepStrictEqual(newPayload.deleted_api_key_ids, [], 'partial save must not carry global pending deletes');
+
+  // 5) Multiple unsaved rows are all submitted together (so reload does not drop other drafts), still no stored rows
+  api.setRows([
+    ...mkRows(),
+    {id: '', name: 'n1', key: 'sk-new-key-11', masked: false, realm: '', models: [], accounts: [], enabled: true},
+    {id: '', name: 'n2', key: 'sk-new-key-22', masked: false, realm: '', models: [], accounts: [], enabled: true},
+  ]);
+  await api.saveSingleKey(2, null);
+  const multiNew = payloads[payloads.length - 1];
+  assert.strictEqual(multiNew.api_keys.length, 2, 'all unsaved new rows submitted, zero stored rows');
+  assert.ok(multiNew.api_keys.every(r => !r.id), 'no stored row with id in partial new-row save');
+
+  // 6) Partial save on a STORED row must NOT wipe OTHER unsent draft new rows on loadSettings() reload.
+  reloadHook = async () => {
+    // Simulate real server reload returning only stored keys (drafts were not submitted).
+    api.setRows(mkRows());
+  };
+  const draft1 = {id: '', name: '草稿1', key: 'sk-draft-111', masked: false, realm: '', models: [], accounts: [], enabled: true};
+  const draft2 = {id: '', name: '草稿2', key: 'sk-draft-222', masked: false, realm: '', models: [], accounts: [], enabled: true};
+  api.setRows([...mkRows(), draft1, draft2]);
+  await api.toggleKeyRow(0); // toggle stored row kA only
+  const afterToggleRows = api.getRows();
+  const draftNames = afterToggleRows.filter(r => !r.id).map(r => r.name).sort();
+  assert.deepStrictEqual(draftNames, ['草稿1', '草稿2'], 'unsent draft rows must survive loadSettings reload after single stored-row toggle');
+  // And new-row partial save does NOT duplicate submitted drafts: reloadHook returns minted ids
+  reloadHook = async () => {
+    api.setRows([...mkRows(), Object.assign({}, draft1, {id: 'minted-1'})]);
+  };
+  api.setRows([...mkRows(), draft1, draft2]);
+  await api.toggleKeyRow(2); // toggles unsaved draft1 -> submits both !id rows
+  const afterNewToggle = api.getRows().filter(r => r.name === '草稿1');
+  assert.strictEqual(afterNewToggle.length, 1, 'submitted draft must not be duplicated after reload, got ' + afterNewToggle.length);
+  assert.strictEqual(afterNewToggle[0].id, 'minted-1', 'submitted draft replaced by server-minted id version');
+  reloadHook = null;
+
+  console.log('_test_key_media_models_ui.js: partial key save assertions passed');
+})().catch(err => { console.error(err && err.stack || err); process.exit(1); });

@@ -69,6 +69,8 @@ class Lease:
         self.plan = None
         self.retry_fingerprint = None
         self.finish_digest = None
+        self._penalized_attempts = set()
+        self._trial_activated = set()
         self.stream = bool(msg["body"].get("stream"))
         self.requested = msg["body"].get("model")
         options = msg["body"].get("stream_options") or {}
@@ -226,15 +228,192 @@ class Lease:
             if not acquired:
                 p.account_slot_release(account)
 
+    def _note_attempt_failure(self, msg):
+        """Apply account/model penalties once per failed native attempt."""
+        account = self.account
+        if account is None:
+            return None
+        attempt_id = str(msg.get("attempt_id") or self.attempt or "")
+        if attempt_id and attempt_id in self._penalized_attempts:
+            return None
+        status = int(msg.get("http_status") or msg.get("status") or 0)
+        err_kind = str(msg.get("error_kind") or msg.get("error_message") or "")
+        if err_kind == "invalid_plan":
+            return None
+        try:
+            err_code = int(msg.get("error_code") or 0)
+        except (TypeError, ValueError):
+            err_code = 0
+        detail = str(msg.get("error_detail") or "")[:2000]
+        raw_reset = msg.get("reset_at") or 0
+        raw_retry_after = msg.get("retry_after") or 0
+        if attempt_id:
+            self._penalized_attempts.add(attempt_id)
+        p = self.p
+        session_key = getattr(self, "session_key", None)
+
+        def _demote():
+            if session_key and getattr(p, "POOL", None):
+                try:
+                    p.POOL.affinity.demote(session_key, account.uid)
+                except Exception:
+                    pass
+
+        if status == 403 and (err_code == 11140 or (
+                hasattr(p, "restriction_is_account_level")
+                and p.restriction_is_account_level(detail))):
+            account.note_restricted(detail=detail)
+            try:
+                if hasattr(p, "_persist_restriction"):
+                    p._persist_restriction(account)
+                elif getattr(p, "POOL", None):
+                    account.save(p.POOL.dir)
+            except Exception:
+                pass
+            if hasattr(p, "note_account_restriction"):
+                try:
+                    p.note_account_restriction(account.realm, account.uid)
+                except Exception:
+                    pass
+            _demote()
+            return "restricted"
+
+        if status == 429:
+            is_trial = (
+                account.realm == "intl"
+                and (err_code == 14017 or (
+                    hasattr(p, "rate_limit_is_trial_not_activated")
+                    and p.rate_limit_is_trial_not_activated(detail)))
+            )
+            if is_trial:
+                if account.uid not in self._trial_activated:
+                    self._trial_activated.add(account.uid)
+                    try:
+                        import wb_accounts
+                        act = wb_accounts.activate_intl_trial(account)
+                        if act.get("activated"):
+                            p.log("native 429/14017: account %s trial activated"
+                                  % account.uid[:8], tag="accounts")
+                            return "trial_activated"
+                    except Exception as exc:
+                        p.log("native 429/14017: trial activation error (%s)" % exc,
+                              level="WARN", tag="accounts")
+                account.note_soft_rate("HTTP 429 (trial not activated, 14017)")
+                _demote()
+                return "trial_failed"
+
+            is_credit = (
+                err_code == 14018
+                or (hasattr(p, "rate_limit_is_credit_exhausted")
+                    and p.rate_limit_is_credit_exhausted(detail))
+            )
+            if is_credit:
+                until = account.note_balance_cooled(
+                    "HTTP 429 (credits exhausted)", detail=detail)
+                if self.model and account.model_is_free(self.model):
+                    account.note_error(
+                        "HTTP 429 (credits exhausted)",
+                        model=self.model, until=until, detail=detail)
+                _demote()
+                return "balance"
+
+            parsed_reset = None
+            try:
+                rv = float(raw_reset)
+                if rv > time.time():
+                    parsed_reset = rv
+            except (TypeError, ValueError):
+                pass
+            if parsed_reset is None and hasattr(p, "parse_rate_limit_reset"):
+                parsed_reset = p.parse_rate_limit_reset(detail)
+            if parsed_reset is None:
+                try:
+                    ra = float(raw_retry_after)
+                    if ra > 0:
+                        parsed_reset = time.time() + min(ra, 86400.0)
+                except (TypeError, ValueError):
+                    pass
+
+            if (hasattr(p, "rate_limit_is_account_level")
+                    and p.rate_limit_is_account_level(detail, parsed_reset)):
+                if hasattr(p, "note_rate_limited"):
+                    p.note_rate_limited(account.uid)
+                account.note_soft_rate("HTTP 429 (account soft rate)")
+                _demote()
+                return "account_rate"
+
+            if hasattr(p, "note_rate_limited"):
+                p.note_rate_limited(account.uid)
+            if parsed_reset is not None:
+                wait = max(1.0, parsed_reset - time.time())
+            elif hasattr(p, "rate_limit_is_soft_shape") and p.rate_limit_is_soft_shape(detail):
+                wait = account.note_unscoped_rate(self.model)
+            else:
+                wait = 60.0
+            account.note_error("HTTP 429 (model throttled)", model=self.model,
+                               until=parsed_reset, cooldown=wait, detail=detail)
+            is_cap = (err_code == 6004) or (
+                hasattr(p, "rate_limit_is_cap") and p.rate_limit_is_cap(detail))
+            cap_at = time.time() if is_cap else 0.0
+            if is_cap and self.model:
+                account.model_cap_marks[self.model] = cap_at
+            if hasattr(p, "schedule_window_probe"):
+                try:
+                    p.schedule_window_probe(account, self.model, parsed_reset,
+                                            cap=is_cap, cap_at=cap_at)
+                except Exception:
+                    pass
+            if parsed_reset:
+                if hasattr(p, "note_limit_event"):
+                    try:
+                        p.note_limit_event(account, self.model, parsed_reset)
+                    except Exception:
+                        pass
+                if is_cap:
+                    try:
+                        if account.note_model_cap(self.model, parsed_reset):
+                            p._save_account_caps(account, self.model, parsed_reset)
+                    except Exception:
+                        pass
+            _demote()
+            return "model_rate"
+
+        if status == 401:
+            account.note_error("HTTP 401", cooldown=60, detail=detail)
+            _demote()
+            return "auth"
+
+        if (500 <= status <= 599) or err_kind in (
+                "dial_error", "header_timeout", "transport_error"):
+            label = ("HTTP %d" % status) if status else err_kind
+            if hasattr(account, "note_failure"):
+                account.note_failure(label)
+            elif hasattr(account, "note_unknown_failure"):
+                account.note_unknown_failure(label)
+            else:
+                account.note_error(label, cooldown=30, detail=detail)
+            _demote()
+            return "transient"
+        return None
+
     def retry(self, msg):
         if (msg.get("first_content_emitted") is not False or
                 msg.get("first_chunk_emitted") is not False or
-                msg.get("http_status") not in (429, 500, 502, 503, 504) or
-                len(self.seen) >= 2):
+                msg.get("http_status") not in (429, 500, 502, 503, 504)):
             return dict(decision="stop")
+        penalty = self._note_attempt_failure(msg)
+        if msg.get("http_status", 0) >= 500 and msg.get("safe_retry") is False:
+            return dict(decision="stop")
+        if penalty == "trial_activated":
+            self.seen.discard(self.account.uid)
+            exclude = set(self.seen)
+        elif len(self.seen) >= 2:
+            return dict(decision="stop")
+        else:
+            exclude = self.seen
         try:
             self.p.open_upstream(self.payload, target_realm=self.account.realm,
-                                 session_key=self.session_key, extra_exclude=self.seen,
+                                 session_key=self.session_key, extra_exclude=exclude,
                                  native_prepare=self.capture,
                                  **self.p.key_open_kwargs(self.handler.key_entry))
         except _Decision as result:
@@ -242,6 +421,8 @@ class Lease:
                 return result.result
         except Exception:
             pass
+        if penalty == "trial_activated":
+            self.seen.add(self.account.uid)
         return dict(decision="stop")
 
     def release(self):
@@ -322,6 +503,8 @@ class Lease:
                     if outcome == "completed":
                         self.account.note_success(model=self.model)
                         p.reset_switch_counter(self.account, self.model)
+                    elif outcome in ("failed", "upstream_aborted"):
+                        self._note_attempt_failure(msg)
             except Exception:
                 if self.owner.is_strict_settlement():
                     self.owner.blocked = True

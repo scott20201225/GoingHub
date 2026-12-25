@@ -172,6 +172,8 @@ class UsageObserver:
             raise RuntimeError("WB_GATEWAY_DEEP requires SQLite primary storage")
         with closing(self.db.connection()) as cx:
             self.cursor = cx.execute("SELECT coalesce(max(id),0) FROM events").fetchone()[0]
+        self._cooldown_state = None
+        self._go_synced_cooldowns = {}
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.run, name="go-usage", daemon=True)
 
@@ -195,6 +197,149 @@ class UsageObserver:
                             and getattr(a, "_go_credit_base", (None,))[0] is not balance):
                         a._go_credit_base = (balance, balance.get("remain"))
                     self.p.apply_credit_to_account(a, row)
+        self._sync_go_cooldowns(accounts)
+
+    def _sync_go_cooldowns(self, accounts):
+        with closing(self.db.connection()) as cx:
+            try:
+                row = cx.execute(
+                    "SELECT stamp, data FROM extra "
+                    "WHERE name LIKE 'hybrid_state_v1:cooldown:%' "
+                    "ORDER BY stamp DESC, id DESC LIMIT 1"
+                ).fetchone()
+            except Exception:
+                return
+            if not row:
+                return
+            stamp, raw_data = row[0], row[1]
+            if isinstance(raw_data, (bytes, bytearray, memoryview)):
+                raw_bytes = bytes(raw_data)
+            else:
+                raw_bytes = str(raw_data).encode("utf-8", "replace")
+            state_key = (stamp, raw_bytes)
+            if state_key == getattr(self, "_cooldown_state", None):
+                return
+            hit_at = {}
+            cap_hits = {}
+            try:
+                limit_rows = cx.execute(
+                    "SELECT data FROM extra WHERE name='limit-events.jsonl' "
+                    "ORDER BY id DESC LIMIT 64"
+                ).fetchall()
+            except Exception:
+                limit_rows = ()
+            for (lr,) in limit_rows:
+                text = (bytes(lr).decode("utf-8", "replace")
+                        if isinstance(lr, (bytes, bytearray, memoryview)) else str(lr))
+                for line in reversed(text.splitlines()):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except Exception:
+                        continue
+                    if not isinstance(ev, dict):
+                        continue
+                    ev_uid = ev.get("account")
+                    ev_model = ev.get("model")
+                    if not ev_uid or not ev_model:
+                        continue
+                    key = (ev_uid, ev_model)
+                    try:
+                        ev_at = float(ev.get("at") or 0)
+                    except (TypeError, ValueError):
+                        ev_at = 0.0
+                    try:
+                        ev_reset = float(ev.get("reset") or 0)
+                    except (TypeError, ValueError):
+                        ev_reset = 0.0
+                    if ev_at > 0 and key not in hit_at:
+                        hit_at[key] = ev_at
+                    if ev_at > 0 and ev_reset > 0 and key not in cap_hits:
+                        cap_hits[key] = (ev_at, ev_reset)
+        try:
+            payload = json.loads(raw_bytes.decode("utf-8", "replace"))
+        except Exception:
+            self._cooldown_state = state_key
+            return
+        if not isinstance(payload, dict):
+            self._cooldown_state = state_key
+            return
+        now = time.time()
+        active = {}
+        for entry in payload.get("entries") or ():
+            if not isinstance(entry, dict):
+                continue
+            uid = entry.get("uid")
+            model = entry.get("model") or ""
+            try:
+                until_ms = float(entry.get("until_ms") or 0)
+            except (TypeError, ValueError):
+                until_ms = 0.0
+            a = accounts.get(uid) if uid else None
+            if not a or until_ms <= 0:
+                continue
+            until = until_ms / 1000.0
+            if until <= now:
+                continue
+            if model:
+                a.arm_model_cooldown(model, until, started_at=hit_at.get((uid, model)))
+                cap_info = cap_hits.get((uid, model))
+                if cap_info is not None:
+                    ev_at, ev_reset = cap_info
+                    if ev_at > 0 and abs(ev_reset - until) <= 10.0:
+                        lock = getattr(a, "_throttle_lock", None)
+                        if lock is not None:
+                            with lock:
+                                a.model_cap_marks[model] = max(
+                                    float(a.model_cap_marks.get(model, 0.0) or 0.0), ev_at)
+                        else:
+                            a.model_cap_marks[model] = max(
+                                float(a.model_cap_marks.get(model, 0.0) or 0.0), ev_at)
+                active[(uid, model)] = until
+            else:
+                lock = getattr(a, "_throttle_lock", None)
+                if lock is not None:
+                    with lock:
+                        if float(getattr(a, "cooldown_until", 0.0) or 0.0) < until:
+                            a.cooldown_until = until
+                else:
+                    if float(getattr(a, "cooldown_until", 0.0) or 0.0) < until:
+                        a.cooldown_until = until
+                active[(uid, "")] = until
+        prev = getattr(self, "_go_synced_cooldowns", None) or {}
+        for (uid, model), synced_until in prev.items():
+            if (uid, model) in active:
+                continue
+            a = accounts.get(uid)
+            if not a:
+                continue
+            lock = getattr(a, "_throttle_lock", None)
+            if model:
+                if lock is not None:
+                    with lock:
+                        cur = a.model_cooldowns.get(model)
+                        if cur is not None and abs(float(cur) - synced_until) <= 0.01:
+                            a.model_cooldowns.pop(model, None)
+                            a.model_cooldowns_at.pop(model, None)
+                            a.model_cap_marks.pop(model, None)
+                else:
+                    cur = a.model_cooldowns.get(model)
+                    if cur is not None and abs(float(cur) - synced_until) <= 0.01:
+                        a.model_cooldowns.pop(model, None)
+                        a.model_cooldowns_at.pop(model, None)
+                        a.model_cap_marks.pop(model, None)
+            else:
+                if lock is not None:
+                    with lock:
+                        if abs(float(getattr(a, "cooldown_until", 0.0) or 0.0) - synced_until) <= 0.01:
+                            a.cooldown_until = 0.0
+                else:
+                    if abs(float(getattr(a, "cooldown_until", 0.0) or 0.0) - synced_until) <= 0.01:
+                        a.cooldown_until = 0.0
+        self._cooldown_state = state_key
+        self._go_synced_cooldowns = active
 
     def tick(self):
         self.observe()

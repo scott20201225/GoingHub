@@ -97,6 +97,7 @@ def validate_config_patch(raw):
                 "model_fallback.chains cannot define more than %d entries" % MAX_CHAINS
             )
         cleaned = {}
+        seen_lower = set()
         for src_raw, targets_raw in chains_raw.items():
             if not isinstance(src_raw, str) or not src_raw.strip():
                 raise ValueError("model_fallback.chains keys must be non-empty strings")
@@ -121,6 +122,11 @@ def validate_config_patch(raw):
                     )
             targets = _normalize_target_list(src, targets_raw)
             if targets:
+                if src.lower() in seen_lower:
+                    raise ValueError(
+                        "model_fallback.chains keys must be unique ignoring case: '%s'" % src
+                    )
+                seen_lower.add(src.lower())
                 cleaned[src] = targets
         patch["chains"] = cleaned
     return patch

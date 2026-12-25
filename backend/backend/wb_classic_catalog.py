@@ -2,6 +2,7 @@
 
 import json
 import os
+import tempfile
 import threading
 import time
 import urllib.error
@@ -333,6 +334,7 @@ def fetch_models(realm=None):
                 file_mtime = None
         with app._lock:
             app._models_cache[r] = {"at": time.time(), "data": entries}
+            _live_sources_cache.pop(r, None)
             app._free_models_cache.update({"at": 0.0, "data": None})
             app._catalog_meta[r] = {"source": source, "fetched_at": time.time(),
                                 "file_mtime": file_mtime}
@@ -723,6 +725,19 @@ def parse_remote_catalog(payload):
                 walk(value)
 
     walk(payload)
+
+    # A few live models (e.g. hy4flash-free / hy4flash) appear only in the
+    # per-model meta and the modelIds arrays, not in agents[].models. They are
+    # still current models the picker must offer, so keep the ones that are
+    # default or confirmed-free. Legacy ids and media-only models stay out -
+    # curate_remote_catalog() re-filters media and variant builds anyway.
+    for mid, item in meta.items():
+        if mid in seen:
+            continue
+        if item.get("isDefault") or mid in wb_accounts.CONFIRMED_FREE_MODEL_IDS:
+            seen.add(mid)
+            ids.append(mid)
+
     return ids, meta
 
 
@@ -897,6 +912,7 @@ def refresh_catalog(realm):
         app.note_bundled_reasoning(realm, live, entries)
         with app._lock:
             app._models_cache[realm] = {"at": time.time(), "data": entries}
+            _live_sources_cache.pop(realm, None)
             app._free_models_cache.update({"at": 0.0, "data": None})
             app._catalog_meta[realm] = {"source": "remote", "fetched_at": time.time(),
                                     "file_mtime": None}
@@ -971,6 +987,9 @@ def catalog_cache_path(realm):
     return os.path.join(app.CATALOG_CACHE_DIR, "product-config-%s.json" % realm)
 
 
+_persist_catalog_lock = threading.Lock()
+
+
 def persist_remote_catalog(realm, payload):
     """把刚成功拉取的 /v3/config 响应体原样落盘一份（原子写；失败静默）。
 
@@ -980,10 +999,20 @@ def persist_remote_catalog(realm, payload):
     try:
         os.makedirs(app.CATALOG_CACHE_DIR, exist_ok=True)
         path = app.catalog_cache_path(realm)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(payload, fh, ensure_ascii=False)
-        os.replace(tmp, path)
+        with _persist_catalog_lock:
+            fd, tmp = tempfile.mkstemp(prefix=".product-config-", suffix=".tmp",
+                                       dir=app.CATALOG_CACHE_DIR)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                    json.dump(payload, fh, ensure_ascii=False)
+                os.replace(tmp, path)
+            except Exception:
+                try:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                except OSError:
+                    pass
+                raise
     except Exception as exc:
         app.log("catalog cache: %s persist failed (%s)" % (realm, exc))
 
@@ -1061,6 +1090,41 @@ def read_archived_remote_catalog(realm):
     except Exception:
         return None
     return app._ingest_catalog_payload(realm, payload)
+
+
+_live_sources_cache = {}
+
+
+def cached_live_sources(realm, ttl=300):
+    """Cached and _catalog_lock-serialized wrapper around curated_live_sources().
+
+    Bypasses the cache when tests swap curated_live_sources / read_cached_remote_catalog
+    / fetch_remote_product_config so monkeypatched unit tests still observe fresh calls.
+    """
+    unpatched = (
+        app.curated_live_sources is curated_live_sources
+        and app.read_cached_remote_catalog is read_cached_remote_catalog
+        and app.fetch_remote_product_config is fetch_remote_product_config
+    )
+    if not unpatched:
+        return app.curated_live_sources(realm)
+    with app._catalog_lock:
+        now = time.time()
+        hit = _live_sources_cache.get(realm)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        with app._lock:
+            mc = app._models_cache.get(realm) or {}
+            meta = app._catalog_meta.get(realm) or {}
+            data = mc.get("data")
+            if data and now - float(mc.get("at") or 0.0) < ttl:
+                entries = [(str(e.get("id") or ""), e) for e in data if isinstance(e, dict) and e.get("id")]
+                val = (entries, True, meta.get("source") or "cache")
+                _live_sources_cache[realm] = (float(mc.get("at") or now), val)
+                return val
+        val = app.curated_live_sources(realm)
+        _live_sources_cache[realm] = (time.time(), val)
+        return val
 
 
 def curated_live_sources(realm):

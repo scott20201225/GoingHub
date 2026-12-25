@@ -88,6 +88,28 @@ class KeySaveMergeTests(unittest.TestCase):
         self.assertEqual(self._all()["k2"]["deleted_at"] != "", True)
         self.assertEqual(self._all()["k2"]["key"], "")
 
+    def test_single_row_upsert_preserves_other_rows_fields(self):
+        """Partial single-row payload from toggle/save must not roll back other rows."""
+        S.set_api_keys(self.dir, [
+            {"id": "kA", "name": "a", "key": "key-aaaa1111", "realm": "intl",
+             "models": ["m1"], "accounts": ["u1"]},
+            {"id": "kB", "name": "b", "key": "key-bbbb2222", "realm": "cn", "enabled": True},
+        ])
+        # Tab B changes kA exit binding and model whitelist.
+        self._save({"api_keys": [
+            {"id": "kA", "realm": "cn", "models": ["glm-5.4"]},
+        ], "deleted_api_key_ids": []})
+        self.assertEqual(self._all()["kA"]["realm"], "cn")
+        self.assertEqual(self._all()["kA"]["models"], ["glm-5.4"])
+        # Tab A now toggles only kB with partial payload (only id + enabled).
+        self._save({"api_keys": [{"id": "kB", "enabled": False}],
+                    "deleted_api_key_ids": []})
+        after = self._all()
+        self.assertFalse(after["kB"]["enabled"])
+        self.assertEqual(after["kA"]["realm"], "cn", "other key realm must not roll back")
+        self.assertEqual(after["kA"]["models"], ["glm-5.4"], "other key model whitelist must not be cleared")
+        self.assertEqual(after["kB"]["key"], "key-bbbb2222", "blank key field keeps stored key")
+
     def test_upsert_mode_keeps_an_omitted_key(self):
         """A delete list turns the save into an upsert: omission is not deletion."""
         S.set_api_keys(self.dir, [
@@ -215,6 +237,59 @@ class KeySaveMergeTests(unittest.TestCase):
         retired = next(e for e in all_rows if e["id"] == drop["id"])
         self.assertNotEqual(retired["deleted_at"], "")
         self.assertEqual(retired["key"], "")
+
+    def test_upsert_cannot_revive_tombstone_id_and_delete_wins(self):
+        self._save({"api_keys": [
+            {"id": "", "name": "将被删除", "realm": "cn", "models": ["m1"], "enabled": True,
+             "key": "sk-test-pr6-tomb-old-001"},
+            {"id": "", "name": "保留", "realm": "cn", "models": [], "enabled": True,
+             "key": "sk-test-pr6-keep-000003"},
+        ], "deleted_api_key_ids": []})
+        live = self._live()
+        victim = next(e for e in live.values() if e["name"] == "将被删除")
+        self._save({"api_keys": [], "deleted_api_key_ids": [victim["id"]]})
+
+        # Upsert attempts to reuse tombstone id with a NEW non-empty secret -> ignored.
+        self._save({"api_keys": [
+            {"id": victim["id"], "name": "冒用墓碑id", "realm": "intl", "models": [], "enabled": True,
+             "key": "sk-test-pr6-tomb-new-002"},
+        ], "deleted_api_key_ids": []})
+        all_rows = S.api_keys(self.dir, include_deleted=True)
+        tomb = next(e for e in all_rows if e["id"] == victim["id"])
+        self.assertNotEqual(tomb["deleted_at"], "", tomb)
+        self.assertTrue(tomb.get("deleted_at"))
+        self.assertIsNone(S.match_api_key(self.dir, "sk-test-pr6-tomb-old-001"))
+        self.assertIsNone(S.match_api_key(self.dir, "sk-test-pr6-tomb-new-002"))
+
+        # Same id in both api_keys and deleted_api_key_ids -> deletion wins.
+        keep = next(e for e in self._live().values() if e["name"] == "保留")
+        self._save({"api_keys": [
+            {"id": keep["id"], "name": "保留", "realm": "cn", "models": [], "enabled": True, "key": ""},
+        ], "deleted_api_key_ids": [keep["id"]]})
+        self.assertIsNone(S.match_api_key(self.dir, "sk-test-pr6-keep-000003"))
+
+    # Note: helper for partial new-rows upsert preserving cross-tab disables.
+    def test_partial_new_rows_upsert_preserves_other_tab_disable(self):
+        self._save({"api_keys": [
+            {"id": "", "name": "他页禁用的Key", "realm": "cn", "models": [], "enabled": True,
+             "key": "key-aaaa1111"},
+        ], "deleted_api_key_ids": []})
+        row_a = next(iter(self._live().values()))
+        # Tab B disables and changes realm.
+        self._save({"api_keys": [
+            {"id": row_a["id"], "name": row_a["name"], "realm": "cn", "models": [], "enabled": False, "key": ""},
+        ], "deleted_api_key_ids": []})
+        # Tab A saves ONLY unsaved new rows (the corrected frontend behavior).
+        self._save({"api_keys": [
+            {"id": "", "name": "新草稿Key", "realm": "", "models": [], "enabled": True,
+             "key": "sk-test-pr6-draft-00004"},
+        ], "deleted_api_key_ids": []})
+        live = self._live()
+        self.assertEqual(len(live), 2)
+        still_a = next(e for e in live.values() if e["id"] == row_a["id"])
+        self.assertFalse(still_a["enabled"], "other tab disable must NOT be reverted")
+        new_a = next(e for e in live.values() if e["id"] != row_a["id"])
+        self.assertTrue(new_a["id"], "new row must be minted an id")
 
 
 if __name__ == "__main__":

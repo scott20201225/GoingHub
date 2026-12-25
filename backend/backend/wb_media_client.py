@@ -243,13 +243,30 @@ def poll_video_task(account, task_id, interval=VIDEO_POLL_INTERVAL_SECONDS,
     """
     waiter = sleep or time.sleep
     started = time.time()
+    last_transient = None
     while True:
         if time.time() - started > timeout:
-            raise wb_media.MediaError(
-                "UPSTREAM", "轮询超过 %d 秒仍未完成（task %s）" % (timeout, task_id))
-        outcome = wb_media.parse_video_task(
-            _post(account, VIDEO_TASKS_PATH, {"task_id": task_id},
-                  VIDEO_POLL_REQUEST_TIMEOUT_SECONDS, "poll"))
+            msg = "轮询超过 %d 秒仍未完成（task %s）" % (timeout, task_id)
+            if last_transient is not None:
+                msg += "；最后一次错误：%s" % last_transient.message
+            raise wb_media.MediaError("UPSTREAM", msg)
+        try:
+            raw = _post(account, VIDEO_TASKS_PATH, {"task_id": task_id},
+                        VIDEO_POLL_REQUEST_TIMEOUT_SECONDS, "poll")
+        except wb_media.MediaError as exc:
+            code = str(getattr(exc, "code", "") or "").upper()
+            status_code = getattr(exc, "status", None)
+            transient = (
+                code == "RATE_LIMIT"
+                or status_code == 429
+                or (code == "UPSTREAM" and (status_code is None or status_code >= 500))
+            )
+            if not transient:
+                raise
+            last_transient = exc
+            waiter(interval)
+            continue
+        outcome = wb_media.parse_video_task(raw)
         status = outcome["status"]
         if status == "completed" and outcome["videos"]:
             return outcome

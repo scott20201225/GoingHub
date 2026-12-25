@@ -4715,6 +4715,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '补算：这条请求发生在该策略取到之前，用之后第一次取到的价补算': 'back-filled: this request happened before the policy was fetched, so it is priced with the first price fetched afterwards',
     '覆盖': 'Overwrite',
     '覆盖同 UID 账号': 'Overwrite same-UID accounts',
+    '导入后默认停用': 'Disable after import',
     '视觉': 'Vision',
     '解码密钥已就绪（keyId': 'Decryption key ready (keyId',
     '触发失败:': 'Trigger failed:',
@@ -4800,6 +4801,15 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
       'Click to edit the models disabled for this account (comma separated; empty = no restriction)',
     // 禁用总览的「开始时间」列：模型级限流两类都有真实起始时刻（6004 撞线 /
     // 临时 429 限流），列头用中性措辞，两类性质由「原因」列区分。
+    'Token 主动保活:': 'Active token keep-alive:',
+    '自动保活': 'Auto keep-alive',
+    '到期提前(小时)': 'Renew before expiry (hours)',
+    '滚动轮换(小时)': 'Rolling rotation interval (hours)',
+    '保存保活': 'Save keep-alive',
+    '保活设置已保存并生效': 'Keep-alive settings saved and applied',
+    '保存保活设置失败:': 'Failed to save keep-alive settings:',
+    '到期提前量必须在 1~336 小时之间': 'Renew-before-expiry must be between 1 and 336 hours',
+    '滚动轮换间隔必须在 1~168 小时之间': 'Rolling interval must be between 1 and 168 hours',
     '开始时间': 'Started',
     '该账号属于': 'This account belongs to the',
     '说明': 'Description',
@@ -6657,6 +6667,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "若要覆盖已存在的账号，请勾选下方「覆盖同 UID 账号」。": "若要覆蓋已存在的帳號，請勾選下方「覆蓋同 UID 帳號」。",
     "行日志": "行日誌",
     "覆盖同 UID 账号": "覆蓋同 UID 帳號",
+    "导入后默认停用": "匯入後預設停用",
     "解码密钥已就绪（keyId": "解碼金鑰已就緒（keyId",
     "计，默认 5 分钟；填 0 表示不自动刷新（仍可用「立即取价」手动取一次）。": "計，預設 5 分鐘；填 0 表示不自動重新整理（仍可用「立即取價」手動取一次）。",
     "设备码:": "裝置碼:",
@@ -11451,13 +11462,20 @@ html:not([data-ui="next"]) table.account-cards .acct-actions-row{flex-wrap:wrap 
 .rc-v2 .credit-exp7-unit{font-size:12px;font-weight:600;color:#b45309}
 [data-theme="dark"] .rc-v2 .credit-exp7-unit{color:#fbbf24}
 .rc-foot{margin-top:auto;padding-top:14px}
-.rc-foot-inner{display:grid;grid-template-columns:1fr 1fr;padding-top:12px;border-top:1px solid var(--line)}
+.rc-foot-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;padding-top:12px;border-top:1px solid var(--line)}
 .rc-stat{display:flex;flex-direction:column;gap:4px;min-width:0}
 .rc-stat-sep{padding-left:16px;border-left:1px solid var(--line)}
 .rc-stat-label{font-size:12px;color:var(--dim);line-height:1.2}
 .rc-stat-val{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;line-height:1.3}
 .rc-stat-val b{font-weight:700;color:var(--fg)}
 .rc-stat-dot{width:7px;height:7px;border-radius:50%;background:#10b981;flex:0 0 7px}
+.rc-stat-sub{display:flex;flex-wrap:wrap;align-items:center;gap:2px 5px;font-size:11px;line-height:1.35;color:var(--dim);font-variant-numeric:tabular-nums}
+.rc-sub-ok{color:#059669;font-weight:600}
+[data-theme="dark"] .rc-sub-ok{color:#34d399}
+.rc-sub-bad{color:var(--bad);font-weight:600}
+.rc-sub-zero{color:var(--dim)}
+.rc-sub-off{color:var(--dim)}
+.rc-sub-sep{opacity:.45}
 #recentCompact[aria-pressed="true"]{background:var(--accent)!important;color:white!important;border-color:transparent!important}
 #recentTimings:not([hidden]){padding:9px 12px;border-radius:8px;background:var(--accent-soft);display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;margin:12px 0;font-size:12px;color:var(--dim)}
 #recentTimings b{font-variant-numeric:tabular-nums;color:var(--fg);margin-left:4px}
@@ -12005,6 +12023,7 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
     background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 }
 .acct-col-grip{display:none}
+.acct-col-grip[hidden]{display:none!important}
 @media (min-width:641px){
   :is(#accounts,#raccoonAccounts) table.account-cards thead th:not(:first-child),
   #codeartsAccounts table.codearts-table thead th:not(:first-child),
@@ -12785,6 +12804,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="rc-stat">
             <span class="rc-stat-label">账号</span>
             <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabIntlAccts"><b>0</b>/0</span></span>
+            <div id="tabIntlAcctsDetail" class="rc-stat-sub"></div>
           </div>
           <div class="rc-stat rc-stat-sep">
             <span class="rc-stat-label">Key</span>
@@ -12822,6 +12842,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="rc-stat">
             <span class="rc-stat-label">账号</span>
             <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabCnAccts"><b>0</b>/0</span></span>
+            <div id="tabCnAcctsDetail" class="rc-stat-sub"></div>
           </div>
           <div class="rc-stat rc-stat-sep">
             <span class="rc-stat-label">Key</span>
@@ -12856,6 +12877,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="rc-stat">
             <span class="rc-stat-label">账号</span>
             <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabCodeartsAccts"><b><span id="tabCodeartsHealthy">—</span></b>/<span id="tabCodeartsTotal">0</span></span><span id="tabCodeartsModels" hidden>0</span></span>
+            <div id="tabCodeartsAcctsDetail" class="rc-stat-sub"></div>
           </div>
           <div class="rc-stat rc-stat-sep">
             <span class="rc-stat-label">Key</span>
@@ -12890,6 +12912,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="rc-stat">
             <span class="rc-stat-label">账号</span>
             <span class="rc-stat-val"><span class="rc-stat-dot" aria-hidden="true"></span><span id="tabRaccoonAccts"><b><span id="tabRaccoonHealthy">—</span></b>/<span id="tabRaccoonTotal">0</span></span><span id="tabRaccoonModels" hidden>0</span></span>
+            <div id="tabRaccoonAcctsDetail" class="rc-stat-sub"></div>
           </div>
           <div class="rc-stat rc-stat-sep">
             <span class="rc-stat-label">Key</span>
@@ -12940,6 +12963,16 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <button class="sec mini" id="btnTriggerSched" onclick="triggerSchedulerNow(this)">立即巡检保活</button>
         <button class="sec mini" id="btnToggleSched" onclick="toggleScheduler(this)">暂停调度</button>
       </div>
+    </div>
+    <div id="tokenKeepaliveBar" style="display:none;padding:10px 20px;font-size:12px">
+      <div class="tw-inline-actions" style="flex-wrap:wrap;gap:10px">
+        <span>Token 主动保活: <b id="tkStatusText">-</b></span>
+        <label class="tw-meta" style="display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="tkEnabled" onchange="markTokenKeepaliveDirty()"> 自动保活</label>
+        <label class="tw-meta" style="display:inline-flex;align-items:center;gap:4px">到期提前(小时) <input type="number" id="tkLeadHours" min="1" max="336" step="1" class="tw-control-compact" style="width:64px" oninput="markTokenKeepaliveDirty()"></label>
+        <label class="tw-meta" style="display:inline-flex;align-items:center;gap:4px">滚动轮换(小时) <input type="number" id="tkIdleHours" min="1" max="168" step="1" class="tw-control-compact" style="width:64px" oninput="markTokenKeepaliveDirty()"></label>
+        <button class="sec mini" id="btnSaveTokenKeepalive" onclick="saveTokenKeepalive(this)">保存保活</button>
+      </div>
+      <div class="tw-meta" id="tkRuntimeText" style="margin-top:6px"></div>
     </div>
   </div>
   <!-- CodeArts 视图的统计条：WorkBuddy 的积分/调度口径不适用，单独一块。 -->
@@ -16483,6 +16516,10 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <input type="checkbox" id="importOverwrite" style="margin:0">
         覆盖同 UID 账号
       </label>
+      <label class="sec" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="importDefaultDisabled" style="margin:0">
+        导入后默认停用
+      </label>
       <span style="flex:1"></span>
       <button class="sec" onclick="closeImport()">取消</button>
       <button id="btnImportCommit" class="primary" onclick="commitImport(this)" disabled>确认导入</button>
@@ -16996,9 +17033,9 @@ function updateUI(){
   const elRacKey = document.getElementById("tabRaccoonKeyBadge");
   if(elRacKey) elRacKey.textContent = racKeys + ' 个';
 
-  // 左侧卡片账号数与积分统计：大数字是「总剩余」（含停用账号），副行的
-  // 「可用」只算 isAcctActive（启用且未触发保留/限额护栏）的账号——与旁边
-  // 的 N/M 账号计数同一个口径，两个数字才有可比性。
+  // 左侧卡片账号数与积分统计：总积分含全部账号（含停用）；「可用积分」用
+  // isAcctCreditUsable（排除护栏/死号/封禁/吊销/余额保护，但不因几十秒瞬时冷却扣掉积分），
+  // N/M 账号数用 isAcctUsable（与右侧「账号概况·可用」精确一致，均为启用且健康未余额保护）。
   const allAccts = window.ACCOUNTS || [];
   const intlAccts = allAccts.filter(a => a.realm === 'intl' || !a.realm);
   const cnAccts = allAccts.filter(a => a.realm === 'cn');
@@ -17007,41 +17044,80 @@ function updateUI(){
   intlAccts.forEach(a => {
     if(a.credits && a.credits.remain != null){
       intlCred += a.credits.remain; hasIntlCred = true;
-      if(isAcctActive(a)){ intlAvailCred += a.credits.remain; hasIntlAvail = true; }
+      if(isAcctCreditUsable(a)){ intlAvailCred += a.credits.remain; hasIntlAvail = true; }
     }
   });
   let cnCred = 0, hasCnCred = false, cnAvailCred = 0, hasCnAvail = false;
   cnAccts.forEach(a => {
     if(a.credits && a.credits.remain != null){
       cnCred += a.credits.remain; hasCnCred = true;
-      if(isAcctActive(a)){ cnAvailCred += a.credits.remain; hasCnAvail = true; }
+      if(isAcctCreditUsable(a)){ cnAvailCred += a.credits.remain; hasCnAvail = true; }
     }
   });
 
-  const intlActive = intlAccts.filter(isAcctActive).length;
-  const cnActive = cnAccts.filter(isAcctActive).length;
+  const intlSum = summarizeRealmAccounts(intlAccts);
+  const cnSum = summarizeRealmAccounts(cnAccts);
+  const intlActive = intlSum.ok;
+  const cnActive = cnSum.ok;
 
-  // 「7 天内到期」副行：把每个账号积分包里**会真正作废**的那部分加总，挂在
-  // 「可用积分」下面一行。账号范围与「可用积分」同口径（isAcctActive），
-  // 否则副行会大于主行。
+  function renderRealmAcctDetail(el, sum, placeholder){
+    if(!el) return;
+    if(placeholder){
+      el.innerHTML = '';
+      el.title = '';
+      return;
+    }
+    const tip = '正常 ' + sum.ok + ' · 异常 ' + sum.abnormal + ' · 停用 ' + sum.disabled + ' · 共 ' + sum.total;
+    const parts = [
+      '<span class="rc-sub-ok">正常 ' + sum.ok + '</span>',
+      '<span class="' + (sum.abnormal > 0 ? 'rc-sub-bad' : 'rc-sub-zero') + '">异常 ' + sum.abnormal + '</span>',
+    ];
+    if(sum.disabled > 0){
+      parts.push('<span class="rc-sub-off">停用 ' + sum.disabled + '</span>');
+    }
+    parts.push('<span class="rc-sub-off">共 ' + sum.total + '</span>');
+    el.innerHTML = parts.join('<span class="rc-sub-sep">·</span>');
+    el.title = tip;
+  }
+
+  function summarizeExternalAccounts(ov, healthy, total){
+    const list = Array.isArray(ov && ov.accounts) ? ov.accounts : null;
+    if(list){
+      let ok = 0, abnormal = 0, disabled = 0;
+      list.forEach(function(a){
+        if(!a) return;
+        const bad = !!(a.needs_relogin || a.cooling || a.reserve_blocked || a.session_capped);
+        if(bad) abnormal++;
+        else if(a.disabled) disabled++;
+        else ok++;
+      });
+      return {total: list.length, ok: ok, abnormal: abnormal, disabled: disabled};
+    }
+    if(healthy === '—' || !Number.isFinite(Number(healthy))) return null;
+    const ok = Math.max(0, Number(healthy));
+    const tot = Math.max(ok, Number(total) || 0);
+    return {total: tot, ok: ok, abnormal: Math.max(0, tot - ok), disabled: 0};
+  }
+
+  // 「7 天内到期」副行：与「可用积分」同一范围（isAcctCreditUsable），既不算死号用不掉的
+  // 临期包，也不因账号几十秒冷却临时漏报真正临期的积分。
   const elIntlExp7 = document.getElementById("tabIntlExpiring7");
   if(elIntlExp7){
-    const v = creditExpiringWithinDays(intlAccts.filter(isAcctActive), 7);
+    const v = creditExpiringWithinDays(intlAccts.filter(isAcctCreditUsable), 7);
     const num = elIntlExp7.querySelector(".credit-exp7-num");
     if(num) num.textContent = (v == null) ? "—" : fmtCredits(v);
     elIntlExp7.dataset.empty = (v == null) ? "1" : "0";
   }
   const elCnExp7 = document.getElementById("tabCnExpiring7");
   if(elCnExp7){
-    const v = creditExpiringWithinDays(cnAccts.filter(isAcctActive), 7);
+    const v = creditExpiringWithinDays(cnAccts.filter(isAcctCreditUsable), 7);
     const num = elCnExp7.querySelector(".credit-exp7-num");
     if(num) num.textContent = (v == null) ? "—" : fmtCredits(v);
     elCnExp7.dataset.empty = (v == null) ? "1" : "0";
   }
 
-  // 区域卡片：大字 = 可用积分（只算 isAcctActive——启用且未触发保留/限额
-  // 护栏的账号，与旁边的 N/M 账号计数同一口径）；小字 = 总积分（全部账号
-  // 含停用）。数字各挂各的节点，样式（大字/小字）由 HTML 决定。
+  // 区域卡片：大字 = 可用积分（isAcctCreditUsable），小字 = 总积分（全部账号含停用）；
+  // 底部账号 N/M 的 N 为健康可用账号数（isAcctUsable）。
   // Available share of known total credits, not a remaining quota percentage.
   function setCreditShare(id, pctId, available, total){
     const fill = document.getElementById(id);
@@ -17075,14 +17151,22 @@ function updateUI(){
   const elIntlAvail = document.getElementById("tabIntlAvailCred");
   if(elIntlAvail) elIntlAvail.textContent = hasIntlAvail ? fmt(intlAvailCred) : "—";
   const elIntlAcct = document.getElementById("tabIntlAccts");
-  if(elIntlAcct) elIntlAcct.innerHTML = '<b>' + intlActive + '</b>/' + intlAccts.length;
+  if(elIntlAcct){
+    elIntlAcct.innerHTML = '<b>' + intlActive + '</b>/' + intlAccts.length;
+    elIntlAcct.title = '正常 ' + intlSum.ok + ' · 异常 ' + intlSum.abnormal + ' · 停用 ' + intlSum.disabled + ' · 共 ' + intlSum.total;
+  }
+  renderRealmAcctDetail(document.getElementById("tabIntlAcctsDetail"), intlSum, false);
 
   const elCnCred = document.getElementById("tabCnCredits");
   if(elCnCred) elCnCred.textContent = hasCnCred ? fmt(cnCred) : "—";
   const elCnAvail = document.getElementById("tabCnAvailCred");
   if(elCnAvail) elCnAvail.textContent = hasCnAvail ? fmt(cnAvailCred) : "—";
   const elCnAcct = document.getElementById("tabCnAccts");
-  if(elCnAcct) elCnAcct.innerHTML = '<b>' + cnActive + '</b>/' + cnAccts.length;
+  if(elCnAcct){
+    elCnAcct.innerHTML = '<b>' + cnActive + '</b>/' + cnAccts.length;
+    elCnAcct.title = '正常 ' + cnSum.ok + ' · 异常 ' + cnSum.abnormal + ' · 停用 ' + cnSum.disabled + ' · 共 ' + cnSum.total;
+  }
+  renderRealmAcctDetail(document.getElementById("tabCnAcctsDetail"), cnSum, false);
 
   function summarizeExternalCredits(ov){
     const list = Array.isArray(ov && ov.accounts) ? ov.accounts : [];
@@ -17118,6 +17202,8 @@ function updateUI(){
   if(elCaHealthy) elCaHealthy.textContent = caHealthy;
   const elCaTotal = document.getElementById("tabCodeartsTotal");
   if(elCaTotal) elCaTotal.textContent = caTotal;
+  const caSum = summarizeExternalAccounts(ca, caHealthy, caTotal);
+  renderRealmAcctDetail(document.getElementById("tabCodeartsAcctsDetail"), caSum, !caSum);
   const elCaModels = document.getElementById("tabCodeartsModels");
   if(elCaModels) elCaModels.textContent = caModels;
   const elCaCredits = document.getElementById("tabCodeartsCredits");
@@ -17139,6 +17225,8 @@ function updateUI(){
   if(elRacHealthy) elRacHealthy.textContent = racHealthy;
   const elRacTotal = document.getElementById("tabRaccoonTotal");
   if(elRacTotal) elRacTotal.textContent = racTotal;
+  const racSum = summarizeExternalAccounts(rac, racHealthy, racTotal);
+  renderRealmAcctDetail(document.getElementById("tabRaccoonAcctsDetail"), racSum, !racSum);
   const elRacModels = document.getElementById("tabRaccoonModels");
   if(elRacModels) elRacModels.textContent = racModels;
   const elRacCredits = document.getElementById("tabRaccoonCredits");
@@ -19612,7 +19700,8 @@ async function saveRaccoonSettings(btn){
   if(btn) btn.disabled = true;
   try{
     const r = await postJSON("/settings/save", {raccoon: payload});
-    if(r && r.warning) toast(r.warning, "warn");
+    if(r && r.policy_pending === true) toast("小浣熊设置已保存，但 Go 推理策略重载未完成，请检查配置项", "warn");
+    else if(r && r.warning) toast(r.warning, "warn");
     else toast("小浣熊设置已保存", "ok");
     if(r && r.raccoon) renderRaccoonSettings(r.raccoon);
     await refreshActiveRealm();
@@ -19727,9 +19816,15 @@ async function refreshModelCatalog(btn){
   }
 }
 
+let _loadModelsSeq = 0;
+let _modelsLoadedRealm = '';
 async function loadModels(){
+  const reqRealm = window.VIEW_REALM;
+  const seq = ++_loadModelsSeq;
   try{
-    const r = await getJSON('/v1/models?realm=' + encodeURIComponent(window.VIEW_REALM));
+    const r = await getJSON('/v1/models?realm=' + encodeURIComponent(reqRealm));
+    if(seq !== _loadModelsSeq || reqRealm !== window.VIEW_REALM) return;
+    _modelsLoadedRealm = reqRealm;
     const list = r.data || [];
     window.MODELS_DATA = list;
     if(typeof refreshModelFallbackOptions === 'function') refreshModelFallbackOptions();
@@ -21454,6 +21549,90 @@ async function triggerNightTask(btn, uidOverride){
   }
 }
 
+window.__tkDirty = false;
+function markTokenKeepaliveDirty(){
+  window.__tkDirty = true;
+}
+function fmtKeepaliveTs(sec){
+  const n = Number(sec) || 0;
+  if(n <= 0) return '-';
+  const d = new Date(n * 1000);
+  const pad = (x) => (x < 10 ? '0' + x : '' + x);
+  return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function renderTokenKeepalive(s){
+  const tkBar = document.getElementById('tokenKeepaliveBar');
+  if(!tkBar) return;
+  const schedBar = document.getElementById('schedulerBar');
+  if(schedBar && schedBar.parentNode && schedBar.nextSibling !== tkBar){
+    schedBar.parentNode.insertBefore(tkBar, schedBar.nextSibling);
+  }
+  const tk = (s && s.token_keepalive && typeof s.token_keepalive === 'object') ? s.token_keepalive : null;
+  const show = !!(tk && tk.managed && (!schedBar || schedBar.style.display !== 'none'));
+  tkBar.style.display = show ? 'block' : 'none';
+  if(!show) return;
+  if(!window.__tkDirty){
+    const cb = document.getElementById('tkEnabled');
+    const lead = document.getElementById('tkLeadHours');
+    const idle = document.getElementById('tkIdleHours');
+    if(cb) cb.checked = !!tk.enabled;
+    if(lead) lead.value = String(tk.lead_hours);
+    if(idle) idle.value = String(tk.idle_hours);
+  }
+  const rt = tk.runtime || {};
+  const st = document.getElementById('tkStatusText');
+  const rtText = document.getElementById('tkRuntimeText');
+  if(st){
+    st.textContent = !tk.enabled ? '已关闭'
+      : (rt.ok === false ? '网关状态暂不可用' : (rt.running ? '运行中' : '已启用（循环启动中）'));
+  }
+  if(rtText){
+    rtText.title = '主动保活按提前量与滚动周期轮换有效会话，网络或代理临时失败只会退避重试、不误标掉线；只有上游确认吊销会话（refresh token revoked）才标记需重登，此类账号无法靠刷新恢复，需重新扫码授权。';
+    if(rt.ok === false){
+      rtText.textContent = (rt.error || '网关保活状态暂不可用') + ' · 规则：剩余寿命 < ' + tk.lead_hours + 'h 或签发满 ' + tk.idle_hours + 'h 自动轮换';
+    }else{
+      let line = '规则：剩余寿命 < ' + (rt.lead_hours != null ? rt.lead_hours : tk.lead_hours)
+        + 'h 或签发满 ' + (rt.idle_hours != null ? rt.idle_hours : tk.idle_hours) + 'h 自动轮换（间隔 ≥ '
+        + (rt.spacing_seconds != null ? rt.spacing_seconds : (tk.spacing_seconds || 15)) + 's 错峰）'
+        + ' · 累计自动续期 ' + (rt.total_refreshed || 0) + ' 次'
+        + ' · 上次成功 ' + fmtKeepaliveTs(rt.last_success_at);
+      if(rt.next_due_in_sec > 0) line += ' · 最近到期检查约 ' + Math.ceil(rt.next_due_in_sec / 60) + ' 分钟后';
+      if(rt.last_error) line += ' · 最近延后(' + (rt.last_error_uid8 || '') + '): ' + rt.last_error;
+      rtText.textContent = line;
+    }
+  }
+}
+async function saveTokenKeepalive(btn){
+  const leadRaw = Number(document.getElementById('tkLeadHours').value);
+  const idleRaw = Number(document.getElementById('tkIdleHours').value);
+  if(!Number.isFinite(leadRaw) || leadRaw < 1 || leadRaw > 336){
+    toast('到期提前量必须在 1~336 小时之间', 'bad');
+    return;
+  }
+  if(!Number.isFinite(idleRaw) || idleRaw < 1 || idleRaw > 168){
+    toast('滚动轮换间隔必须在 1~168 小时之间', 'bad');
+    return;
+  }
+  const payload = {
+    token_keepalive: {
+      enabled: !!document.getElementById('tkEnabled').checked,
+      lead_hours: leadRaw,
+      idle_hours: idleRaw,
+    },
+  };
+  if(btn) btn.disabled = true;
+  try{
+    await postJSON('/settings', payload);
+    window.__tkDirty = false;
+    toast('保活设置已保存并生效', 'ok');
+    await loadSchedulerStatus();
+  }catch(e){
+    toast('保存保活设置失败: ' + e.message, 'bad');
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
 async function loadSchedulerStatus(){
   try{
     const s = await getJSON("/scheduler");
@@ -21493,6 +21672,7 @@ async function loadSchedulerStatus(){
     }
     if(btn) btn.textContent = s.enabled ? '暂停调度' : '启用调度';
     if(btnTrig) btnTrig.textContent = '立即巡检保活';
+    renderTokenKeepalive(s);
   }catch(e){}
 }
 
@@ -21696,8 +21876,8 @@ const SORT_DENY_TABLES = new Set(['recent', 'desktopScanBody', 'creditsModalCont
    下标 = 表头列序号。'num' 取单元格里的数字，'text' 按文本比，null = 该列不排
    （下拉框、按钮、拼给人看的标签串）。 */
 const SORT_COL_KINDS = {
-  // 末列「对外名称」是输入框（控件列不参与排序），登记成 null。
-  modelsTable:      ['text', 'text', 'text', 'num', 'text', 'num', 'num', 'text', 'text', 'text', null],
+  // 列顺序与 #modelsTable <thead> 12 列严格一致；思考控制 / 连通性 / 对外名称为控件列（null）。
+  modelsTable:      ['text', 'text', 'text', 'num', 'text', 'num', 'num', 'text', null, 'text', null, null],
   growthTable:      ['text', 'text', 'num', 'num', 'text'],
   // 时间列是 ISO 串，字典序就是时间序，不必另给排序值。
   creditHistoryTable: ['text', 'text', 'text', 'num', 'num'],
@@ -22466,7 +22646,11 @@ function renderPythonWorkers(pool){
 async function postJSON(url, body, opts){
   if(GATEWAY_DOWN) throw new Error('服务已关闭');
   const sentToken = PANEL_TOKEN;
-  const r = await fetch(url, {method:'POST', headers: authHeaders({'Content-Type':'application/json'}),
+  const hdrs = authHeaders({'Content-Type':'application/json'});
+  // 去水印等面板会话接口用 omitApiKey：避免 authHeaders 自动带上 localStorage 里过期/无效的
+  // 旧 API_KEY 干扰鉴权（Go 在 deepSecret 非空时不委托 Python，反而走 serveAux 401 误退登）。
+  if(opts && opts.omitApiKey) delete hdrs['Authorization'];
+  const r = await fetch(url, {method:'POST', headers: hdrs,
                               body: JSON.stringify(body || {})});
   const t = await r.text();
   let parsed = {};
@@ -22474,6 +22658,9 @@ async function postJSON(url, body, opts){
   const errMsg = (parsed && parsed.error && parsed.error.message) || '';
   if(opts && opts.keepSessionOn401 && r.status === 401 && errMsg && errMsg !== 'panel password required'){
     throw new Error(errMsg);
+  }
+  if(opts && opts.keepSessionOn403 && r.status === 403 && errMsg !== 'same_origin_required'){
+    throw new Error(errMsg || '请求被拒绝 (HTTP 403)');
   }
   if(r.status === 401 || (r.status === 403 && errMsg !== 'same_origin_required')){
     if(sentToken === PANEL_TOKEN) panelSessionLost();
@@ -23022,8 +23209,18 @@ function accountRow(a){
   const isTokenBad = revoked || !!(a.tokenExpired || a.expiresIn === 'expired');
   const guardBadge = creditGuardBadge(a);
   const held = Number(a.creditHeld);
-  const callState = a.enabled
+  const credUsable = isAcctCredentialed(a);
+  const credTip = a.accountBanned
+    ? '上游已封禁该账号，重新登录不会恢复；请官方申诉解封后在面板手动启用'
+    : (hasConfirmedRevocation(a)
+      ? '登录会话已被上游吊销，已暂停 API 派发；请重新登录授权后恢复'
+      : ((a.authFailed401 || a.refreshRevoked || (!a.apiKey && !a.hasRefreshToken))
+        ? '登录凭证已失效或续期被拒，已暂停 API 派发；请重新登录授权后恢复'
+        : 'access token 已过期，后台正在自动续期或重试；Refresh Token 正常时会自动恢复，无需重新登录'));
+  const callState = (a.enabled && credUsable)
     ? '<span class="badge ok">可用</span>'
+    : (a.enabled && !credUsable)
+    ? '<span class="badge warn" style="cursor:help;white-space:nowrap" data-tip="' + esc(credTip) + '">不可用</span>'
     : '<span class="badge off"' + (a.tasksEnabled ? ' data-tip="不接 API 流量，但仍参与签到 / 任务"' : '') + '>停用</span>';
   // 先读取原始报错详情，供「状态」列徽章悬停提示复用（revoked 除外）。
   const errFull = a.lastErrorDetail || a.lastError || '';
@@ -23322,7 +23519,7 @@ function accountRow(a){
           : '')
     +   '</div>'
     + '</td>'
-    + '<td style="text-align:center" data-label="调用" data-sort="' + (a.enabled ? 1 : 0) + '">' + callState + '</td>'
+    + '<td style="text-align:center" data-label="调用" data-sort="' + ((a.enabled && credUsable) ? 1 : 0) + '">' + callState + '</td>'
     + '<td style="text-align:center" data-label="状态">' + state + '</td>'
     + '<td style="text-align:center;white-space:nowrap" data-label="恢复时间"' + (recoverEpoch ? ' data-sort="' + recoverEpoch + '"' : '') + '>' + recoverCellHtml + '</td>'
     + '<td style="text-align:center;white-space:nowrap" data-label="任务">' + taskChip + '</td>'
@@ -23466,10 +23663,41 @@ function isAcctActive(a){
     && a.creditGuardState !== 'blocked' && a.creditGuardState !== 'stale';
 }
 
+// 凭证本身是否仍可用于派发：未封禁、未确认吊销、access token 未过期/未标失效。
+function isAcctCredentialed(a){
+  return !!a && !a.accountBanned && !hasConfirmedRevocation(a) && !(a.tokenExpired || a.expiresIn === 'expired');
+}
+
 // 纯展示筛选：账号池、禁用汇总和批量操作的输入仍使用 accountsInView()。
 function accountIsHealthy(a){
-  return !!isAcctActive(a) && !a.accountBanned && !hasConfirmedRevocation(a) && !(a.tokenExpired || a.expiresIn === 'expired')
+  return !!isAcctActive(a) && isAcctCredentialed(a)
     && !a.inCooldown && !a.breakerFor && !a.degradeFor;
+}
+
+// 卡片 N/M 与列表「可用」的账号数口径：与右侧「账号概况·可用」（status(a)===0）完全一致。
+function isAcctUsable(a){
+  return !!(a && accountIsHealthy(a) && !a.balanceProtected);
+}
+
+// 区域账号分类口径（严格满足 ok + abnormal + disabled === total）：
+// - ok：isAcctUsable（启用且凭证有效、无冷却/熔断/降权/护栏/余额保护）
+// - abnormal：凭证异常（封禁/确认吊销/凭证失效，即使已自动停用仍归异常）或启用但运行受阻
+// - disabled：仅人工停用且凭证本身无异常
+function summarizeRealmAccounts(list){
+  const arr = Array.isArray(list) ? list : [];
+  let ok = 0, abnormal = 0, disabled = 0;
+  arr.forEach(a => {
+    if(isAcctUsable(a)) ok++;
+    else if(!isAcctCredentialed(a) || a.enabled) abnormal++;
+    else disabled++;
+  });
+  return {total: arr.length, ok, abnormal, disabled};
+}
+
+// 卡片「可用积分」与「7 天临期包」金额口径：排除护栏、死号/封禁/吊销与余额保护，
+// 但保留短暂冷却（inCooldown/breakerFor/degradeFor）中的账号积分，避免金额随瞬时 429 大幅跳动。
+function isAcctCreditUsable(a){
+  return !!(a && isAcctActive(a) && isAcctCredentialed(a) && !a.balanceProtected);
 }
 const ACCT_GROUP_NONE = '__wb_ungrouped__';
 const ACCT_GROUP_EXCLUDE_PREFIX = '__wb_exclude__:';
@@ -24145,7 +24373,7 @@ function accountGroupHeaderRow(name, rows){
       + '<button class="sec mini" onclick="a2AccountGroupAction(this, \'disable\')">本组停用</button>'
       + '<button class="sec mini" onclick="a2AccountGroupAction(this, \'focus\')">只看此组</button>'
     : '<span class="acct-group-count">未归组的账号没有服务端分组，先给它们设一个分组</span>';
-  return '<tr class="acct-group-row" data-group="' + key + '"><td colspan="15">'
+  return '<tr class="acct-group-row" data-group="' + key + '"><td colspan="17">'
     + '<div class="acct-group-head">'
     +   '<button type="button" class="acct-group-toggle" aria-expanded="' + (collapsed ? 'false' : 'true') + '"'
     +     ' onclick="a2AccountGroupAction(this, \'toggle\')">'
@@ -24217,6 +24445,11 @@ function renderAccounts(){
   }
   if(ACCT_PAGE_FILTER !== filterKey){ ACCT_PAGE_FILTER = filterKey; ACCT_PAGE = 1; }
   const unfilteredCount = list.length;
+  // 标题的「启用 X/Y · 可用 Z」始终对当前区域（应用筛选前）统计，避免选中
+  // 「需关注」筛选后显示成「启用 8/8」让人误以为全部健康；筛选命中数由
+  // accountFilterCount 单独展示「显示 N / M 个账号」。
+  const scopeEnabled = list.filter(a => a.enabled).length;
+  const scopeUsable = list.filter(isAcctUsable).length;
   list = list.filter(accountMatchesFilters);
   const filterCount = document.getElementById('accountFilterCount');
   if(filterCount) filterCount.textContent = '显示 ' + list.length + ' / ' + unfilteredCount + ' 个账号';
@@ -24232,7 +24465,6 @@ function renderAccounts(){
       return x[1] - y[1];
     })
     .map(pair => pair[0]);
-  const usable = list.filter(a => a.enabled).length;
   const viewName = currentView === 'cn' ? '国内版' : '国际版';
   const pageSizeSel = document.getElementById('accountPageSize');
   if(pageSizeSel) pageSizeSel.value = String(ACCT_PAGE_SIZE);
@@ -24272,7 +24504,7 @@ function renderAccounts(){
   const prevHeight = (!resetScroll && box.offsetHeight) ? box.offsetHeight : 0;
   if(prevHeight > 0 && box.style) box.style.minHeight = prevHeight + 'px';
   document.getElementById('acctCount').textContent =
-    list.length ? (viewName + ' · 启用 ' + usable + '/' + list.length) : '';
+    unfilteredCount ? (viewName + ' · 启用 ' + scopeEnabled + '/' + unfilteredCount + ' · 可用 ' + scopeUsable) : '';
   ACCT_FIXED_KINDS = null;
   if(!list.length){
     if(box.style) box.style.minHeight = '';
@@ -25299,13 +25531,20 @@ function setImportMode(mode){
   }
 }
 
+function isSyntheticGroupValue(v){
+  const s = String(v || '');
+  return s === ACCT_GROUP_NONE || s.indexOf(ACCT_GROUP_EXCLUDE_PREFIX) === 0;
+}
 function openImport(){
   const m = document.getElementById('importModal');
   const ow = document.getElementById('importOverwrite');
+  const dis = document.getElementById('importDefaultDisabled');
   const group = document.getElementById('importGroup');
   const paste = document.getElementById('importPasteInput');
   if(ow) ow.checked = false;
-  if(group) group.value = String(ACCOUNT_FILTERS.group || '');
+  if(dis) dis.checked = false;
+  const curGroup = String(ACCOUNT_FILTERS.group || '');
+  if(group) group.value = isSyntheticGroupValue(curGroup) ? '' : curGroup;
   // 粘贴框里是账号本身，等同于凭证：每次开关都清空，不留在 DOM 里。
   if(paste) paste.value = '';
   if(m) m.classList.add('show');
@@ -25553,15 +25792,18 @@ function renderImportPreview(filename, res, total){
 async function commitImport(btn){
   if(!importRows) return;
   const ow = document.getElementById('importOverwrite');
+  const dis = document.getElementById('importDefaultDisabled');
   const overwrite = !!(ow && ow.checked);
+  const defaultDisabled = !!(dis && dis.checked);
   const group = String((document.getElementById('importGroup') || {}).value || '').trim();
   const rows = importRows.slice();
   if(overwrite && !(await (typeof wbConfirm === 'function' ? wbConfirm('将覆盖同 UID 的现有账号（含其凭证），确定继续？') : confirm('将覆盖同 UID 的现有账号（含其凭证），确定继续？')))) return;
 
   if(btn){ btn.disabled = true; btn.textContent = '导入中...'; }
   try{
-    const r = await postJSON('/accounts/import',
-      {data: rows, overwrite: overwrite, group: group});
+    const reqBody = {data: rows, overwrite: overwrite, group: group};
+    if(defaultDisabled) reqBody.defaultDisabled = true;
+    const r = await postJSON('/accounts/import', reqBody);
     const res = r.result || {};
     const n = (res.added || []).length + (res.updated || []).length;
     toast('导入完成：新增 ' + (res.added || []).length
@@ -28355,7 +28597,7 @@ async function runWatermarkStrip(btn){
     if(Number.isFinite(minBlank) && minBlank > 0) payload.min_blank_px = minBlank;
     const keep = Number((document.getElementById('wmKeepBlank') || {}).value);
     if(Number.isFinite(keep) && keep > 0) payload.keep_blank = keep;
-    const res = await postJSON('/v1/images/strip-watermark', payload);
+    const res = await postJSON('/v1/images/strip-watermark', payload, {omitApiKey: true, keepSessionOn403: true});
     renderWatermarkResult(res, dataUrl);
     toast('裁掉 ' + (res.blank_px || 0) + ' px 留白');
   }catch(e){
@@ -30802,8 +31044,9 @@ async function saveGlobalPrompt(btn){
   const text = (textEl && textEl.value) || '';
   if(btn) btn.disabled = true;
   try {
-    await postJSON('/settings/save', {prompt: {mode: mode, text: text}});
-    toast(mode === 'passthrough' ? '已保存：全局提示词透传'
+    const r = await postJSON('/settings/save', {prompt: {mode: mode, text: text}});
+    if(r && r.policy_pending === true) toast('已保存，等待 Go 同步', 'warn');
+    else toast(mode === 'passthrough' ? '已保存：全局提示词透传'
         : ('已保存：全局提示词' + (mode === 'append' ? '追加到 system' : '替换 system')), 'ok');
     loadSettings();
   } catch(e) {
@@ -31224,8 +31467,9 @@ async function saveModelFallback(btn){
   }
   if(btn) btn.disabled = true;
   try {
-    await postJSON('/settings/save', {model_fallback: {enabled, auto_chain, chains}});
-    toast(enabled ? '已保存并启用模型 6004 降级链' : '已保存模型降级链配置（当前未启用）', 'ok');
+    const r = await postJSON('/settings/save', {model_fallback: {enabled, auto_chain, chains}});
+    if(r && r.policy_pending === true) toast('已保存，等待 Go 同步', 'warn');
+    else toast(enabled ? '已保存并启用模型 6004 降级链' : '已保存模型降级链配置（当前未启用）', 'ok');
     loadSettings();
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');
@@ -31517,13 +31761,14 @@ async function saveBodyTimeout(btn){
   }
   if(btn) btn.disabled = true;
   try{
-    await postJSON('/settings/save', {upstream: {
+    const r = await postJSON('/settings/save', {upstream: {
       body_timeout_seconds: globalValue,
       body_timeout_by_effort: byEffort,
       body_timeout_by_model: byModel,
       body_timeout_by_model_effort: byCross,
     }});
-    toast('已保存：上游正文响应超时 ' + globalValue + ' 秒', 'ok');
+    if(r && r.policy_pending === true) toast('已保存，但 Go 推理策略重载未完成，请检查超时配置', 'warn');
+    else toast('已保存：上游正文响应超时 ' + globalValue + ' 秒', 'ok');
     loadSettings();
   }catch(e){
     toast('保存失败: ' + e.message, 'bad');
@@ -33294,6 +33539,19 @@ async function saveSingleKey(index, btn){
     return;
   }
 
+  const snapshot = {
+    name: row.name,
+    realm: row.realm,
+    models: Array.isArray(row.models) ? row.models.slice() : row.models,
+    accounts: Array.isArray(row.accounts) ? row.accounts.slice() : row.accounts,
+    concurrency_limit: row.concurrency_limit,
+    daily_token_limit: row.daily_token_limit,
+    credit_limit: row.credit_limit,
+    enabled: row.enabled,
+    _creditRemain: row._creditRemain,
+    key: row.key,
+    _editing: row._editing,
+  };
   row.name = name || '未命名';
   row.realm = realm;
   row.models = Array.isArray(row.models) ? row.models.slice() : [];
@@ -33317,14 +33575,21 @@ async function saveSingleKey(index, btn){
   }
   row._creditRemain = !!(creditRemain && creditRemain.checked);
   if(keyVal) row.key = keyVal;
-  row._editing = false;
 
   if(btn) btn.disabled = true;
+  let ok = false;
   try {
-    if(!await saveApiKeys()) return;
-    toast('API Key [' + row.name + '] 已保存', 'ok');
+    ok = !!(await saveApiKeys(btn, row.id ? [row] : API_KEY_ROWS.filter(r => !r.id)));
+    if(ok){
+      row._editing = false;
+      if(typeof renderKeyRows === 'function') renderKeyRows();
+      toast('API Key [' + row.name + '] 已保存', 'ok');
+    }
   } catch(e){
     toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    if(!ok) Object.assign(row, snapshot);
+    if(btn) btn.disabled = false;
   }
 }
 
@@ -33333,7 +33598,7 @@ async function toggleKeyRow(index){
   if(!row) return;
   row.enabled = !row.enabled;
   try {
-    if(!await saveApiKeys()){
+    if(!await saveApiKeys(null, row.id ? [row] : API_KEY_ROWS.filter(r => !r.id))){
       // The save was rejected; put the switch back so the row does not lie.
       row.enabled = !row.enabled;
       renderKeyRows();
@@ -33475,8 +33740,18 @@ async function writeClipboard(text){
    `deleted_api_key_ids` and leaves every other stored key alone. That is what
    keeps a stale or incomplete list from wiping keys the user never removed,
    which is how "adding a new key" used to lose the old ones. */
-async function saveApiKeys(btn){
-  const payload = API_KEY_ROWS
+async function saveApiKeys(btn, onlyRows){
+  // 单行开关/单行编辑只提交目标行（后端 upsert 保留未提交的存量行），
+  // 避免旧标签页内存快照把其他 Key 刚改过的出口、模型白名单或启停静默回滚。
+  // 未落库的新行没有 id：只提交全部未落库新行（后端会铸造 id，reload 后不丢草稿），
+  // 绝不能回退整表提交存量行快照，否则会把他页刚禁用/改配的 Key 重新启用或改回旧值。
+  const partial = Array.isArray(onlyRows);
+  const srcRows = partial ? onlyRows : API_KEY_ROWS;
+  // 局部保存存量行时，未包含在本次提交里的其他未落库新草稿（id:''）不会被提交，
+  // 随后的 loadSettings() 会用服务端列表重建 API_KEY_ROWS——先把这些草稿快照下来，
+  // reload 后拼回去，避免「保存/开关一行就把同页其它新草稿抹掉」的回退。
+  const unsentDrafts = partial ? API_KEY_ROWS.filter(r => !r.id && srcRows.indexOf(r) === -1) : [];
+  const payload = srcRows
     .filter(row => !row.id || DELETED_KEY_IDS.indexOf(row.id) === -1)
     .map(row => ({
       id: row.id || '',
@@ -33491,31 +33766,43 @@ async function saveApiKeys(btn){
       // Blank means "keep the stored key", which the server honours per row.
       key: (row.key || '').trim(),
     }));
-  if(API_KEY_ROWS.some(row => !row.masked && !row.id && !(row.key || '').trim())){
+  if(srcRows.some(row => !row.masked && !row.id && !(row.key || '').trim())){
     toast('新增的行还没有填写 Key', 'warn');
     return false;
   }
   // Several callers save without going through a button (saveSingleKey,
   // toggleKeyRow, removeKeyRow), so a missing button must not abort the save.
   if(btn) btn.disabled = true;
+  let saved = false;
   try {
     await postJSON('/settings/save', {
       api_keys: payload,
-      deleted_api_key_ids: DELETED_KEY_IDS.slice(),
+      deleted_api_key_ids: partial ? [] : DELETED_KEY_IDS.slice(),
     });
-    DELETED_KEY_IDS = [];
+    if(!partial) DELETED_KEY_IDS = [];
+    saved = true;
     toast('已保存 ' + payload.length + ' 个 Key', 'ok');
-    // Reload before returning: the next edit must start from the ids the
-    // server just minted, or a quick second save would resubmit the rows with
-    // empty ids and duplicate them.
-    await loadSettings();
-    return true;
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');
     return false;
   } finally {
     if(btn) btn.disabled = false;
   }
+  if(saved){
+    // Reload before returning so subsequent edits see server-minted IDs, but
+    // never report a completed save as failed when only the refresh errors.
+    try {
+      await loadSettings();
+      if(unsentDrafts.length){
+        API_KEY_ROWS = API_KEY_ROWS.concat(unsentDrafts);
+        if(typeof renderKeyRows === 'function') renderKeyRows();
+      }
+    } catch(e) {
+      console.warn('saveApiKeys reload failed:', e);
+      toast('已保存，但刷新列表失败，请手动刷新页面以免重复提交', 'warn');
+    }
+  }
+  return true;
 }
 
 let PROXY_SLOTS = [];
@@ -34045,10 +34332,15 @@ function switchMainTab(tab){
       else runResize();
     }
   }
-  if(tab === 'gateway' && typeof initAcctColResize === 'function'){
-    var runModelResize = function(){ initAcctColResize('models'); };
-    if(typeof requestAnimationFrame === 'function') requestAnimationFrame(runModelResize);
-    else runModelResize();
+  if(tab === 'gateway'){
+    if(PANEL_READY && _modelsLoadedRealm !== window.VIEW_REALM && typeof loadModels === 'function'){
+      loadModels();
+    }
+    if(typeof initAcctColResize === 'function'){
+      var runModelResize = function(){ initAcctColResize('models'); };
+      if(typeof requestAnimationFrame === 'function') requestAnimationFrame(runModelResize);
+      else runModelResize();
+    }
   }
   // Remember the page across reloads. The URL is updated so the address bar
   // matches what is on screen and a copied link reopens the same page;
@@ -42653,8 +42945,9 @@ function quickMatches(items, query){
     var srcGrp = document.getElementById('accountGroupFilter');
     var dl = document.getElementById('a2EditGroupList');
     if(dl && srcGrp){
-      dl.innerHTML = Array.from(srcGrp.options).filter(function(o){ return !!o.value; })
-        .map(function(o){ return '<option value="' + o.value.replace(/"/g, '&quot;') + '">'; }).join('');
+      dl.innerHTML = Array.from(srcGrp.options)
+        .filter(function(o){ return !!o.value && !isSyntheticGroupValue(o.value); })
+        .map(function(o){ return '<option value="' + esc(o.value) + '">'; }).join('');
     }
     var slotSel = document.getElementById('a2EditProxySlot');
     if(slotSel){

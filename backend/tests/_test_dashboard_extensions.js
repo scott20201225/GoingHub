@@ -285,4 +285,79 @@ assert.ok(mcpDocSource, '应能取到 MCP 工具清单常量');
     '状态位应带上端点地址');
 }
 
-console.log('_test_dashboard_extensions.js: all assertions passed');
+// 去水印面板会话鉴权：业务 403（如开关关闭）不误踢登录，真会话失效 401 仍按原逻辑处理。
+(async () => {
+  let lost = 0;
+  let fetchStatus = 403;
+  let fetchBody = {error: {message: 'watermark strip is disabled (settings.watermark.enabled = false)'}};
+  const doc = fakeDoc({wmResult: {}, wmMinBlank: {value: ''}, wmKeepBlank: {value: ''}});
+  const scope = {
+    GATEWAY_DOWN: false, PANEL_TOKEN: 'session-tok',
+    fetch: async () => ({status: fetchStatus, ok: fetchStatus >= 200 && fetchStatus < 300,
+                         text: async () => JSON.stringify(fetchBody)}),
+    authHeaders: h => Object.assign({}, h),
+    panelSessionLost: () => { lost++; },
+    WM_PICKED: {name: 'a.png'},
+    wmReadDataURL: async () => 'data:image/png;base64,AAAA',
+    document: doc, toast() {}, renderWatermarkResult() {},
+    esc: s => String(s),
+  };
+  const runWm = run(grab('postJSON') + '\n' + grab('runWatermarkStrip'), scope, 'runWatermarkStrip');
+
+  // 1) Watermark disabled 403 via panel session: no logout, error shown in result box.
+  await runWm(null);
+  assert.strictEqual(lost, 0, 'watermark disabled 403 must not log out panel session');
+  assert.ok(doc.nodes.wmResult.innerHTML.includes('watermark strip is disabled'),
+    'result box should show backend 403 message');
+
+  // 2) Raw postJSON without keepSessionOn403 still logs out on 403 (unchanged default).
+  const postRaw = run(grab('postJSON'), scope, 'postJSON');
+  await postRaw('/v1/images/strip-watermark', {}).catch(() => {});
+  assert.strictEqual(lost, 1, 'default postJSON 403 behavior unchanged');
+
+  // 3) Genuine session expiry (401 panel password required) still triggers session gate.
+  fetchStatus = 401;
+  fetchBody = {error: {message: 'panel password required'}};
+  await runWm(null);
+  assert.strictEqual(lost, 2, 'genuine session invalid 401 should still trigger panelSessionLost');
+
+  // 4) Proxy/WAF 403 with empty/non-standard error message must NOT log out session.
+  fetchStatus = 403;
+  fetchBody = {raw: '<html>Forbidden</html>'};
+  await runWm(null);
+  assert.strictEqual(lost, 2, '403 with empty message must not log out panel session when keepSessionOn403');
+  assert.ok(doc.nodes.wmResult.innerHTML.includes('403'), 'fallback error message shown for empty 403');
+
+  // 5) Browser localStorage still has stale API_KEY: watermark via panel session must OMIT Authorization,
+  //    while other postJSON calls keep sending Authorization as before.
+  const sentHeaders = [];
+  const scope2 = {
+    GATEWAY_DOWN: false, PANEL_TOKEN: 'valid-panel-token', API_KEY: 'stale-old-local-key',
+    fetch: async (url, opts) => {
+      sentHeaders.push({url, headers: Object.assign({}, opts.headers)});
+      return {status: 403, ok: false,
+              text: async () => JSON.stringify({error: {message: 'watermark strip is disabled'}})};
+    },
+    authHeaders: h => {
+      const o = Object.assign({}, h);
+      if(scope2.API_KEY) o['Authorization'] = 'Bearer ' + scope2.API_KEY;
+      if(scope2.PANEL_TOKEN) o['X-Panel-Token'] = scope2.PANEL_TOKEN;
+      return o;
+    },
+    panelSessionLost() {}, WM_PICKED: {name: 'a.png'},
+    wmReadDataURL: async () => 'data:image/png;base64,AAAA',
+    document: fakeDoc({wmResult: {}, wmMinBlank: {value: ''}, wmKeepBlank: {value: ''}}),
+    toast() {}, renderWatermarkResult() {}, esc: s => String(s),
+  };
+  const runWm2 = run(grab('postJSON') + '\n' + grab('runWatermarkStrip'), scope2, 'runWatermarkStrip');
+  await runWm2(null);
+  const wmHdrs = sentHeaders[sentHeaders.length - 1].headers;
+  assert.strictEqual('Authorization' in wmHdrs, false, 'watermark request must omit Authorization even when localStorage API_KEY exists');
+  assert.strictEqual(wmHdrs['X-Panel-Token'], 'valid-panel-token', 'watermark request still carries X-Panel-Token');
+  const postPlain2 = run(grab('postJSON'), scope2, 'postJSON');
+  await postPlain2('/settings/save', {}).catch(() => {});
+  assert.strictEqual(sentHeaders[sentHeaders.length - 1].headers['Authorization'], 'Bearer stale-old-local-key',
+    'default postJSON Authorization behavior unchanged');
+
+  console.log('_test_dashboard_extensions.js: all assertions passed');
+})().catch(e => { console.error(e); process.exit(1); });

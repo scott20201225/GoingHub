@@ -3,7 +3,10 @@
 The proxy supplies live application state explicitly; this module never imports the launcher.
 """
 
+import os
 import time
+
+import wb_settings
 
 
 def get_tasks(app, query):
@@ -296,8 +299,71 @@ def tasks_travel(app, payload):
 
 def scheduler_trigger(app, handler, payload):
     if app.SCHEDULER:
-        return handler._json_panel(200, app.SCHEDULER.trigger_now())
+        result = app.SCHEDULER.trigger_now()
+        if getattr(app.SCHEDULER, "_managed", False) and isinstance(result, dict):
+            result = dict(result)
+            ctl = getattr(app, "_HYBRID_CONTROL", None)
+            triggered = False
+            if ctl is not None and getattr(ctl, "managed_panel", False):
+                try:
+                    ctl.token_keepalive_run()
+                    triggered = True
+                except Exception:
+                    triggered = False
+            result["token_keepalive_triggered"] = triggered
+            if triggered:
+                result["msg"] = "已触发巡检保活（含托管 Token 主动保活到点检查）"
+        return handler._json_panel(200, result)
     return handler._json(200, {"ok": False, "msg": "调度器未初始化"})
+
+
+def scheduler_keepalive_view(app):
+    """Panel snapshot of token keepalive config plus live Go keepalive status.
+
+    Reads are bounded (loopback admin timeout) and never raise: the scheduler bar
+    polls this alongside the legacy scheduler status on every dashboard refresh.
+    """
+    pool = getattr(app, "POOL", None)
+    directory = (getattr(pool, "dir", "") if pool is not None else "") or getattr(app, "ACCOUNTS_DIR", "") or ""
+    cfg = wb_settings.token_keepalive(directory)
+    managed = bool(getattr(getattr(app, "SCHEDULER", None), "_managed", False))
+    if not managed:
+        managed = os.environ.get("WB_GO_PARENT") == "1"
+    out = dict(cfg, managed=managed, runtime=None)
+    if not managed:
+        return out
+    ctl = getattr(app, "_HYBRID_CONTROL", None)
+    if ctl is None or not getattr(ctl, "managed_panel", False):
+        out["runtime"] = {"ok": False, "error": "网关控制通道未就绪"}
+        return out
+    try:
+        raw = ctl.token_keepalive_status()
+    except Exception:
+        out["runtime"] = {"ok": False, "error": "网关保活状态暂不可用"}
+        return out
+    if not isinstance(raw, dict):
+        out["runtime"] = {"ok": False, "error": "网关保活状态格式异常"}
+        return out
+    clean = {}
+    for key in ("ok", "managed", "running", "enabled", "inflight"):
+        if type(raw.get(key)) is bool:
+            clean[key] = raw[key]
+    for key in ("lead_hours", "idle_hours"):
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            clean[key] = value
+    for key in ("spacing_seconds", "last_check_at", "last_success_at",
+                "last_refresh_started_at", "total_refreshed",
+                "total_revoked_detected", "next_due_in_sec", "last_error_at"):
+        value = raw.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            clean[key] = value
+    for key in ("last_error", "last_error_uid8"):
+        value = raw.get(key)
+        if isinstance(value, str) and len(value) <= 120:
+            clean[key] = value
+    out["runtime"] = clean
+    return out
 
 
 def quota_scan_run(app, handler):

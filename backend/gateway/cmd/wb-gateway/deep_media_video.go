@@ -36,11 +36,22 @@ func mediaJobFor(d *deepEngine, r *http.Request) *mediaJob {
 }
 
 // Resolve before admission. The same restrictions are checked again before I/O.
-func deepMediaVideoTarget(d *deepEngine, r *http.Request) (uid, model string) {
+func deepMediaVideoTarget(d *deepEngine, r *http.Request) (uid, model, realm string) {
 	if j := mediaJobFor(d, r); j != nil {
-		return j.UID, j.Model
+		realm = j.Realm
+		if realm == "" {
+			if p := d.policy.Load(); p != nil {
+				for _, a := range p.Accounts {
+					if a.UID == j.UID && a.Realm != "" && a.Realm != "embeddings" {
+						realm = a.Realm
+						break
+					}
+				}
+			}
+		}
+		return j.UID, j.Model, realm
 	}
-	return "", ""
+	return "", "", ""
 }
 
 func (m mediaCall) videoStatus(r *http.Request, path string) (mediaResult, error) {
@@ -293,7 +304,7 @@ func (m mediaCall) video(model string, p map[string]any, r *http.Request) (media
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return mediaResult{}, err
 	}
-	job := &mediaJob{KeyID: key, Estimate: cost, Owner: sha256.Sum256([]byte(deepSecret(r))), UID: m.account.UID, Model: model, Origin: m.origin,
+	job := &mediaJob{KeyID: key, Estimate: cost, Owner: sha256.Sum256([]byte(deepSecret(r))), UID: m.account.UID, Model: model, Realm: m.account.Realm, Origin: m.origin,
 		ID: "video_" + hex.EncodeToString(nonce[:]), Created: time.Now(), gate: make(chan struct{}, 1)}
 	if price != nil {
 		job.Revision = price.Revision

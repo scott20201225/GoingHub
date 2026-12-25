@@ -353,13 +353,13 @@ print()
 print("[8] the desktop / CLI identities are untouched")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok",
                                        model="ignored")
-check("desktop UA is the 5.12.5 capture",
-      d.get("User-Agent") == "WorkBuddy/5.12.5 workbuddy-ai/5.12.5 CLI/2.181.0",
+check("desktop UA is the 5.13.4 capture",
+      d.get("User-Agent") == "WorkBuddy/5.13.4 workbuddy-ai/5.13.4 CLI/2.185.0",
       d.get("User-Agent"))
 check("desktop carries X-Client-* headers",
-      d.get("X-Client-Version") == "5.12.5"
+      d.get("X-Client-Version") == "5.13.4"
       and d.get("X-Client-Product") == "workbuddy-ai"
-      and d.get("X-Client-Platform") in ("windows", "darwin", "linux"),
+      and d.get("X-Client-Platform") in ("windows", "macos", "linux"),
       d.get("X-Client-Product"))
 check("desktop keeps Request-ID = Message-ID",
       d.get("X-Request-ID") == d.get("X-Conversation-Message-ID"))
@@ -370,8 +370,8 @@ check("desktop does not get X-Model-ID / X-Product-Version / X-Request-Trace-Id"
       "X-Model-ID" not in d and "X-Product-Version" not in d
       and "X-Request-Trace-Id" not in d)
 c = wb_identity.build_identity_headers("cli", "intl", "u1", "tok", model="ignored")
-check("CLI UA stays CLI/2.191.3 CodeBuddy/2.191.3",
-      c.get("User-Agent") == "CLI/2.191.3 CodeBuddy/2.191.3", c.get("User-Agent"))
+check("CLI UA stays CLI/2.191.9 CodeBuddy/2.191.9",
+      c.get("User-Agent") == "CLI/2.191.9 CodeBuddy/2.191.9", c.get("User-Agent"))
 check("CLI keeps Request-ID = Message-ID",
       c.get("X-Request-ID") == c.get("X-Conversation-Message-ID"))
 check("CLI does not get X-Model-ID / X-Request-Trace-Id",

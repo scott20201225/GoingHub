@@ -15,7 +15,7 @@ import (
 type mediaJob struct {
 	Owner                          [32]byte
 	KeyID                          string
-	UID, Model, Origin, ID, Remote string
+	UID, Model, Realm, Origin, ID, Remote string
 	Created                        time.Time
 	Public                         map[string]any
 	Link                           string

@@ -635,7 +635,7 @@ func (g *gateway) mcpCallTool(r *http.Request, p *deepPolicy, key dispatch.Key, 
 		timeoutSec = max(5.0, min(timeoutSec, 900.0))
 		deadline := time.Now().Add(time.Duration(timeoutSec * float64(time.Second)))
 		for time.Now().Before(deadline) {
-			polled, pollErr := g.mcpDeepJSON(r, p, secret, http.MethodGet, "/v1/videos/"+url.PathEscape(taskID), nil)
+			polled, pollErr := g.mcpDeepJSONWithRealm(r, p, secret, realm, http.MethodGet, "/v1/videos/"+url.PathEscape(taskID), nil)
 			if pollErr != nil {
 				msg := pollErr.Error()
 				if strings.HasPrefix(msg, "HTTP 401") || strings.HasPrefix(msg, "HTTP 403") || strings.HasPrefix(msg, "HTTP 404") || strings.HasPrefix(msg, "HTTP 410") {

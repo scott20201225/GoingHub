@@ -1,3 +1,13 @@
+## v2.8.8
+
+- **会话已吊销自动禁用（Python + Go）**：上游确认吊销会话（如 `12153` / `externalRevocation` / `refresh token revoked`）时，Python 与 Go 端同步自动置 `enabled=false`（启动加载时也会把存量已确认吊销账号归一化为停用，防止面板绿开关误导），点「重登」重新授权成功后自动恢复启用。
+- **总览区域卡片账号明细拆分**：国际版 / 国内版 / CodeArts / 小浣熊 4 张卡片底部在 `N/M` 下新增「正常 / 异常 / 停用 / 共」直观拆分（已吊销或封禁账号即便自动停用仍归入「异常」，严格满足 `正常 + 异常 + 停用 = 共`；悬停可查看完整明细）。
+- **修复 Go 限流冷却未同步到面板及限流日志缺 `realm`（关闭 #241）**：Go `deep_engine.go` 写入 `plan.Realm`，Python `UsageObserver` 增量同步 Go 模型级 / 账号级冷却与撞线事件至面板「状态」与「恢复时间」列，且不覆盖更新的 Python 冷却记录。
+- **对齐最新官方客户端与协议指纹（Python + Go）**：CLI 对齐 `2.191.9` / SDK `7.39.0`，桌面端对齐国际版 `5.13.4` / 国内版 `5.13.2`，macOS `X-Client-Platform` 统一为 `macos`；Go 端补齐 `x-stainless-os/arch/runtime-version` 与 `trace/b3` 报头，`desktop_chat_compat` 补齐 `X-Agent-Core` / `cache_retention: "long"` / `gzip`；`/v2/plugin/auth/token/refresh` 补齐 `X-Client-*` / `trace/b3` 与 `X-Device-Token` 透传。
+- **生产稳定性与安全修复（P2 批量热修）**：修复 Go native 路径失败记账（`403/11140` 禁号、`429/6004` 模型冷却、`429/14017` 试用激活）、价格刷新缓存绕锁与目录 `.tmp` 竞态、临期优先调度并发安全与 `SessionAffinity` 内存上限、`wb_classic_probe.py` 429 冷却改按 `upstream_model` 并补 `Retry-After` 兜底、媒体视频防重复扣费与 Go `X-Realm`、单号签到绕过封禁号与任务进度原子落盘，以及前端模型表排序/列合并/切出口竞态等 5 项退化修复；导入导出移除代理字段并新增「导入后默认停用」选项；更新官方交流群链接为 `https://t.me/wb2api_hub`。
+- **合入社区 PR #227–#235、#237（感谢 @YFloret、@daviesjoin-afk）**：默认保留免费/基础模型、CodeArts 一次性 `refresh_token` 竞态防护、Go 会话亲和成功后绑定、全局设置 Go 策略校验与 fail-open、node 指纹刷新改走本地 uTLS 桥并增加 401 后台自救、托管模式去水印鉴权与外部入池接口、API Key 单行增量保存、托管文件锁有限重试与原子回滚、总览卡片与账号列表可用口径统一排除失效凭证、托管模式主动保活滚动续期（默认关闭，按需在面板开启）。
+- **测试**：全套 402 个套件（305 Python + 97 JS）与 Go 全量测试全部通过。
+
 ## v2.8.7
 
 - **修复 CodeArts 定时保活误报成功（关闭 #222）**：`keepalive()` 在提前续期遇到临时网络错误、HTTP 5xx 或拒签时返回 `ok=false` 并给出 `failed/auth_rejected/uncertain` 摘要，不再把 `refreshed=0` 计为成功；普通对话保留临时错误回退，新增 `tests/_test_codearts_keepalive.py`。

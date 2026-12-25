@@ -211,6 +211,9 @@ try {
       clearAccountSelection: clearAccountSelection,
       ACCOUNT_FILTERS: ACCOUNT_FILTERS,
       ACCOUNT_SELECTED: ACCOUNT_SELECTED,
+      renderAccounts: renderAccounts,
+      accountRow: accountRow,
+      clearAccountFilters: clearAccountFilters,
     };`)();
 } catch(e) {
   console.log = realLog;
@@ -658,6 +661,81 @@ function check(label, ok, detail){
     html.slice(html.indexOf('id="setAutoSwitchState"'), html.indexOf('id="setAutoSwitch"')).includes(notice));
   check('编辑弹窗保留风险说明',
     html.slice(html.indexOf('id="a2EditCliWarning"'), html.indexOf('id="a2EditTasksRow"')).includes(notice));
+
+  /* 凭证失效账号在「调用」列与列表标题中的口径必须与实际可派发性一致：
+     enabled=true 但 tokenExpired/确认吊销/封禁时不再显示绿色「可用」；
+     标题的「启用 X/Y · 可用 Z」不随「需关注」筛选器缩成分子分母相等的假绿。 */
+  const healthyRows = Array.from({length: 17}, (_, i) => ({
+    uid: 'ok-' + i, nickname: '健康' + i, realm: 'cn', enabled: true, expiresIn: '20 days',
+  }));
+  const reserveRows = Array.from({length: 3}, (_, i) => ({
+    uid: 'rsv-' + i, nickname: '保留' + i, realm: 'cn', enabled: true, expiresIn: '20 days', reserveBlocked: true,
+  }));
+  const deadRows = Array.from({length: 5}, (_, i) => ({
+    uid: 'dead-' + i, nickname: '失效' + i, realm: 'cn', enabled: true, expiresIn: 'expired',
+    tokenExpired: true, refreshRevoked: true, refreshRevocationConfirmed: true, authFailed401: true,
+  }));
+  window.VIEW_REALM = 'cn';
+  window.ACCOUNTS = healthyRows.concat(reserveRows, deadRows);
+  api.clearAccountFilters();
+
+  const deadRowHtml = api.accountRow(deadRows[0]);
+  const deadCallTd = deadRowHtml.slice(deadRowHtml.indexOf('data-label="调用"'), deadRowHtml.indexOf('data-label="状态"'));
+  check('凭证失效但 enabled 的账号「调用」列显示不可用而非绿色可用',
+    deadCallTd.includes('>不可用</span>') && !deadCallTd.includes('badge ok">可用') && deadCallTd.includes('data-sort="0"'),
+    deadCallTd);
+  check('确认吊销账号「状态」列显示红色会话已吊销',
+    deadRowHtml.slice(deadRowHtml.indexOf('data-label="状态"')).includes('会话已吊销'));
+
+  const tokenOnly = api.accountRow({uid: 'tok-only', nickname: 'token过期', realm: 'cn', enabled: true,
+    tokenExpired: true, expiresIn: 'expired'});
+  const tokenOnlyCall = tokenOnly.slice(tokenOnly.indexOf('data-label="调用"'), tokenOnly.indexOf('data-label="状态"'));
+  check('tokenExpired 但未标确认吊销时「状态」显示凭证失效且「调用」显示不可用',
+    tokenOnly.slice(tokenOnly.indexOf('data-label="状态"')).includes('凭证失效') && tokenOnlyCall.includes('>不可用</span>'));
+
+  // Tooltip 按原因分流：不误导用户无谓重登或错误承诺封禁重登可恢复
+  const tipOf = htmlRow => {
+    const m = htmlRow.match(/data-label="调用"[^>]*>.*?data-tip="([^"]*)"/);
+    return m ? m[1] : '';
+  };
+  const naturalTip = tipOf(api.accountRow({uid: 'nat', nickname: '自然过期', realm: 'cn', enabled: true,
+    tokenExpired: true, expiresIn: 'expired', hasRefreshToken: true}));
+  check('AT 自然到期且 RT 正常的「不可用」提示自动续期、不要求重新登录',
+    naturalTip.includes('自动续期') && naturalTip.includes('无需重新登录'), naturalTip);
+  const revokedTip = tipOf(deadRowHtml);
+  check('已确认吊销/token 401 失效提示重新登录授权后恢复',
+    revokedTip.includes('请重新登录授权后恢复'), revokedTip);
+  const bannedTip = tipOf(api.accountRow({uid: 'ban1', nickname: '封禁', realm: 'cn', enabled: true,
+    accountBanned: true, tokenExpired: true, expiresIn: 'expired'}));
+  check('封禁账号提示重登不恢复、需申诉后手动启用（与状态列规则一致）',
+    bannedTip.includes('申诉解封') && bannedTip.includes('手动启用') && !bannedTip.includes('重新登录授权后恢复'), bannedTip);
+
+  const healthyRowHtml = api.accountRow(healthyRows[0]);
+  const healthyCallTd = healthyRowHtml.slice(healthyRowHtml.indexOf('data-label="调用"'), healthyRowHtml.indexOf('data-label="状态"'));
+  check('健康账号「调用」列仍为绿色可用',
+    healthyCallTd.includes('badge ok">可用') && healthyCallTd.includes('data-sort="1"'));
+
+  const coolOnly = api.accountRow(Object.assign({}, healthyRows[0], {inCooldown: true, cooldownFor: 30}));
+  const coolCallTd = coolOnly.slice(coolOnly.indexOf('data-label="调用"'), coolOnly.indexOf('data-label="状态"'));
+  check('仅冷却中的账号「调用」列仍保持可用（不误伤冷却场景）', coolCallTd.includes('badge ok">可用'));
+
+  const bannedCall = api.accountRow(Object.assign({}, healthyRows[0], {accountBanned: true}));
+  check('已封禁账号即使 enabled=true「调用」列也不显示可用',
+    !bannedCall.slice(bannedCall.indexOf('data-label="调用"'), bannedCall.indexOf('data-label="状态"')).includes('badge ok">可用'));
+
+  api.renderAccounts();
+  check('未筛选时列表标题显示真实启用与可用计数',
+    el('acctCount').textContent === '国内版 · 启用 25/25 · 可用 17', el('acctCount').textContent);
+
+  api.ACCOUNT_FILTERS.status = 'attention';
+  api.renderAccounts();
+  check('筛选「需关注」时标题仍显示全区域 25 账号口径而不塌成 8/8',
+    el('acctCount').textContent === '国内版 · 启用 25/25 · 可用 17', el('acctCount').textContent);
+  check('筛选「需关注」时命中 8 个账号由 accountFilterCount 单独展示',
+    el('accountFilterCount').textContent === '显示 8 / 25 个账号', el('accountFilterCount').textContent);
+
+  api.clearAccountFilters();
+  window.ACCOUNTS = [];
 
   console.log = realLog;
   console.log('ok - accounts page & activity history (structure + behaviour)');

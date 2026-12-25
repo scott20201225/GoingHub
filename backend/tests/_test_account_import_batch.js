@@ -231,6 +231,9 @@ const byId = id => document.getElementById(id);
   check('桌面客户端导入国内账号后复用同一确认流程',
     /a\.realm === 'cn' && taskActive\(a\)/.test(script) &&
     /await offerCnTasksAfterImport\(\[a\.uid\]\)/.test(script));
+  check('导入弹窗包含「导入后默认停用」选项',
+    /id="importDefaultDisabled"/.test(html) &&
+    /reqBody\.defaultDisabled = true/.test(script));
 
   console.log('account import batch assertions passed (' + checks + ' checks)');
 })().catch(e => {

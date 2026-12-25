@@ -98,12 +98,15 @@ func diskPrompt(m diskFields) (string, bool, bool) {
 	if strings.TrimSpace(text) == "" {
 		text = diskBuiltinPrompt
 		if file = strings.TrimSpace(file); file != "" {
+			// 与 Python apply_prompt_mode 一致：提示词文件不可读/非 UTF-8 时
+			// fail-open 透传客户端原提示词（Prompt="" 时不注入也不删 system），
+			// 不能返回 ok=false 拖垮整份 Go 策略导致全站 503。
 			if strings.HasPrefix(strings.ReplaceAll(file, "\\", "/"), "//") {
-				return "", false, false
+				return "", false, true
 			}
 			raw, ok := localRead(file)
 			if !ok || !utf8.Valid(raw) {
-				return "", false, false
+				return "", false, true
 			}
 			text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(string(raw))
 		}

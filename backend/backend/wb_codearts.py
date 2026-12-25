@@ -125,6 +125,10 @@ AUTH_ERR_CAP = 6
 BUSY_WAIT_SECONDS = 10.0
 #: token 提前刷新窗口。
 REFRESH_SKEW = 1800.0
+#: 一次性 refresh_token 刷新出现网络/解析等「结果不确定」失败后的非严格重试退避。
+#: 窗口内普通入口不再盲目重发同一个 rt（避免上游已轮换而响应丢失时二次出示把 rt 撞成
+#: 'has been used' 并立刻标 needs_relogin），先给磁盘新凭证和原 STS 剩余有效期让路。
+REFRESH_UNCERTAIN_BACKOFF = 120.0
 #: OAuth 会话 TTL。
 OAUTH_TTL = 600.0
 #: 错误体读取上限。
@@ -214,6 +218,15 @@ class CodeArtsError(Exception):
 class CodeArtsUnavailable(CodeArtsError):
     pass
 
+
+class CodeArtsDPoPError(CodeArtsUnavailable):
+    """DPoP key/proof/header failure — neither RT revocation nor RT consumption uncertainty.
+
+    Kept as a CodeArtsError subtype (via CodeArtsUnavailable) so generic callers catch
+    it safely. _ensure_token and _classify_keepalive_error handle it BEFORE generic
+    branches: never marks needs_relogin, never records RT-uncertainty backoff, and
+    keepalive reports kind='error', token_state_uncertain=False.
+    """
 
 class CodeArtsBusy(CodeArtsUnavailable):
     """池里还有健康账号，只是并发名额暂时被别的请求占满。
@@ -478,12 +491,51 @@ def _auth_filename(uid):
     return "codearts-%s.json" % (safe or "unknown")
 
 
+_ATOMIC_PATH_LOCKS = {}
+_ATOMIC_PATH_LOCKS_LOCK = threading.Lock()
+
+
+def _atomic_path_lock(path):
+    key = os.path.abspath(path)
+    with _ATOMIC_PATH_LOCKS_LOCK:
+        lock = _ATOMIC_PATH_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _ATOMIC_PATH_LOCKS[key] = lock
+    return lock
+
+
 def _atomic_write(path, payload):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    # 按目标路径串行化（对齐 wb_accounts 的 _account_path_lock）+ 唯一临时文件名：
+    # 固定 "<path>.tmp" 会让并发写者互截文件并导致 os.replace 抛 ENOENT；而仅换唯一名
+    # 不加锁时，多线程同时 MoveFileEx 同一目标在 Windows 上仍会抛 PermissionError。
+    lock = _atomic_path_lock(path)
+    with lock:
+        tmp = "%s.%d.%s.tmp" % (path, os.getpid(), secrets.token_hex(4))
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, indent=2)
+            # Windows 下并发读者短暂持有目标文件句柄会让 os.replace 抛 PermissionError。
+            # tmp 已完整落盘，只需毫秒级短重试 replace 本身（最多约 125ms）。
+            last_err = None
+            for attempt in range(6):
+                try:
+                    os.replace(tmp, path)
+                    last_err = None
+                    break
+                except PermissionError as exc:
+                    last_err = exc
+                    if attempt < 5:
+                        time.sleep(0.025)
+            if last_err is not None:
+                raise last_err
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
 
 def load_auths(accounts_dir):
@@ -609,6 +661,10 @@ class CodeArtsAccount(object):
         self.info_fetched_at = 0.0
         self._lock = threading.RLock()
         self._refresh_lock = threading.Lock()
+        # 仅内存记录：最近一次刷新结果不确定的 refresh_token 及退避截止。
+        # 绝不写进账号 JSON（Go 侧严格校验磁盘字段），也不改变 auth 结构。
+        self._refresh_uncertain_rt = ""
+        self._refresh_uncertain_until = 0.0
         self._models_lock = threading.Lock()
         self._info_lock = threading.Lock()
         # Credit accounting samples the account's cumulative "used" counter
@@ -658,7 +714,10 @@ class CodeArtsAccount(object):
 
     def update_auth(self, token):
         creds = token.get("credentials") or {}
-        self.auth.update({
+        # STS 已成功轮换一次性 refresh_token：新 rt2 必须立即进入内存（原子替换引用）。
+        # 若因本地写盘失败就把 rt2 丢弃，内存只剩已被消费的 rt1，下次必撞 has been used。
+        new_auth = dict(self.auth)
+        new_auth.update({
             "user_id": token.get("user_id") or self.uid,
             "user_name": token.get("user_name") or self.nickname,
             "domain_id": token.get("domain_id") or self.auth.get("domain_id") or "",
@@ -669,10 +728,23 @@ class CodeArtsAccount(object):
             "refresh_token": token.get("refresh_token") or self.auth.get("refresh_token") or "",
             "updated_at": int(time.time()),
         })
-        self.auth = save_auth(self.pool.accounts_dir, self.auth)
+        self.auth = new_auth
+        try:
+            self.auth = save_auth(self.pool.accounts_dir, new_auth)
+        except OSError as exc:
+            # 内存里已有可用的新凭证，本次刷新与后续聊天仍可正常进行；下次成功
+            # save_auth 时自然写回磁盘。绝不抛裸 OSError 打断整轮 keepalive。
+            try:
+                import sys
+                sys.stderr.write("CodeArts auth persist failed (kept new tokens in memory): %s\n"
+                                 % str(exc)[:160])
+            except Exception:
+                pass
         # 换到新凭证即证明认证链路可用：认证类标记一律清除（与手动停用无关）。
         self.needs_relogin = False
         self.auth_err_count = 0
+        self._refresh_uncertain_rt = ""
+        self._refresh_uncertain_until = 0.0
         if not self.manual_disabled:
             self.disabled = False
             self.disabled_reason = ""
@@ -810,6 +882,12 @@ class CodeArtsPool(object):
         self.config = dict(config)
         self.accounts = []
         self._lock = threading.RLock()
+        # 串行化 add/remove 的整个「池列表变更 + 凭证文件落盘/删除」生命周期，
+        # 防止 add 分段锁与 remove 并发交错把已删除账号重新塞回池列表。
+        # 锁序在最外层：_lifecycle_lock -> (短持 _lock / _refresh_lock / _state_io_lock)，无反向边。
+        self._lifecycle_lock = threading.RLock()
+        # 串行化 save_state 的「快照构造 + 落盘」全过程；独立于 _lock，避免与 pool._lock 交叉死锁。
+        self._state_io_lock = threading.Lock()
         # 并发名额归还时唤醒等待中的请求。用独立的 Condition（不挂在
         # `_lock` 上）避免 `release()` 在持有账号锁时再去抢池锁。
         self._release_cond = threading.Condition()
@@ -878,30 +956,38 @@ class CodeArtsPool(object):
         return out
 
     def save_state(self):
-        items = []
         with self._lock:
             accounts = list(self.accounts)
-        for acct in accounts:
-            items.append({
-                "name": acct.uid,
-                "err_count": acct.err_count,
-                "cool_until": acct.cool_until,
-                "disabled": acct.disabled,
-                "manual_disabled": bool(acct.manual_disabled),
-                "needs_relogin": bool(acct.needs_relogin),
-                "auth_err_count": acct.auth_err_count,
-                "reason": acct.disabled_reason,
-                "last_error": acct.last_error,
-                "checkin": acct.checkin,
-                "note": acct.note,
-                "tasks_enabled": bool(acct.tasks_enabled),
-                "model_unusable": {mid: [reason, at]
-                                   for mid, (reason, at) in acct.model_unusable.items()},
-            })
-        try:
-            _atomic_write(self.state_file, items)
-        except Exception:
-            pass
+        # 快照构造与文件写入必须放在同一把 _state_io_lock 内：后拿到锁的调用者
+        # 读取的字段值不会早于前一个写盘者，杜绝旧快照晚落盘覆盖刚完成的重登。
+        # _state_io_lock 内绝不获取 pool._lock（上面已复制好 accounts 列表）。
+        with self._state_io_lock:
+            items = []
+            for acct in accounts:
+                items.append({
+                    "name": acct.uid,
+                    "err_count": acct.err_count,
+                    "cool_until": acct.cool_until,
+                    "disabled": acct.disabled,
+                    "manual_disabled": bool(acct.manual_disabled),
+                    "needs_relogin": bool(acct.needs_relogin),
+                    "auth_err_count": acct.auth_err_count,
+                    "reason": acct.disabled_reason,
+                    "last_error": acct.last_error,
+                    "checkin": acct.checkin,
+                    "note": acct.note,
+                    "tasks_enabled": bool(acct.tasks_enabled),
+                    "model_unusable": {mid: [reason, at]
+                                       for mid, (reason, at) in acct.model_unusable.items()},
+                })
+            try:
+                _atomic_write(self.state_file, items)
+            except Exception as exc:
+                try:
+                    import sys
+                    sys.stderr.write("CodeArts state.json write failed: %s\n" % str(exc)[:200])
+                except Exception:
+                    pass
 
     # ---- 查询 ----
     def get(self, uid):
@@ -952,49 +1038,68 @@ class CodeArtsPool(object):
 
     # ---- 增删启停 ----
     def add(self, auth):
-        acct = CodeArtsAccount(auth, self)
-        with self._lock:
-            for index, existing in enumerate(self.accounts):
-                if existing.uid == acct.uid:
-                    # Re-login returns a fresh auth document without the
-                    # panel-side binding. Keep the slot the operator chose.
-                    if not acct.proxy_slot and existing.proxy_slot:
-                        acct.proxy_slot = existing.proxy_slot
-                    if acct.proxy_slot:
-                        acct.auth["proxySlot"] = acct.proxy_slot
-                    # _save_login() wrote the fresh token document before the
-                    # pool saw it; persist the preserved binding here too.
-                    acct.auth = save_auth(self.accounts_dir, acct.auth)
-                    existing.auth = acct.auth
-                    existing.proxy_slot = acct.proxy_slot
-                    existing.nickname = acct.nickname
-                    existing.needs_relogin = False
-                    existing.auth_err_count = 0
-                    if not existing.manual_disabled:
-                        existing.disabled = False
-                        existing.disabled_reason = ""
-                        existing.last_error = ""
-                        existing.err_count = 0
-                        existing.cool_until = 0
-                    existing.models_fetched_at = 0
-                    self.accounts[index] = existing
-                    self.save_state()
-                    self.apply_proxy_slots()
-                    return existing
-            self.accounts.append(acct)
-        self.save_state()
-        self.apply_proxy_slots()
-        return acct
+        with self._lifecycle_lock:
+            acct = CodeArtsAccount(auth, self)
+            # Phase 1: brief pool._lock only to find/append account slot. Never acquire
+            # _refresh_lock inside pool._lock (avoids AB-BA with refresh error handlers).
+            with self._lock:
+                existing = None
+                for item in self.accounts:
+                    if item.uid == acct.uid:
+                        existing = item
+                        break
+                if existing is None:
+                    self.accounts.append(acct)
+            if existing is None:
+                self.save_state()
+                self.apply_proxy_slots()
+                return acct
+    
+            # Re-login returns a fresh auth document without the panel-side binding.
+            # Keep the slot the operator chose (read on immutable/frozen fields or under lock).
+            if not acct.proxy_slot and existing.proxy_slot:
+                acct.proxy_slot = existing.proxy_slot
+            if acct.proxy_slot:
+                acct.auth["proxySlot"] = acct.proxy_slot
+    
+            # Phase 2: serialize with in-flight _ensure_token via _refresh_lock, WITHOUT pool._lock.
+            with existing._refresh_lock:
+                # _save_login() wrote the fresh token document before the pool saw it;
+                # persist the preserved binding here too.
+                saved_auth = save_auth(self.accounts_dir, acct.auth)
+                existing.auth = saved_auth
+                existing.proxy_slot = acct.proxy_slot
+                existing.nickname = acct.nickname
+                existing.needs_relogin = False
+                existing.auth_err_count = 0
+                existing._refresh_uncertain_rt = ""
+                existing._refresh_uncertain_until = 0.0
+                if not existing.manual_disabled:
+                    existing.disabled = False
+                    existing.disabled_reason = ""
+                    existing.last_error = ""
+                    existing.err_count = 0
+                    existing.cool_until = 0
+                existing.models_fetched_at = 0
+    
+            # Phase 3: brief pool._lock to ensure existing is still in the slot.
+            with self._lock:
+                if existing not in self.accounts:
+                    self.accounts.append(existing)
+            self.save_state()
+            self.apply_proxy_slots()
+            return existing
 
     def remove(self, uid):
-        acct = self.get(uid)
-        if acct is None:
-            return False
-        with self._lock:
-            self.accounts = [a for a in self.accounts if a.uid != uid]
-        delete_auth(self.accounts_dir, uid)
-        self.save_state()
-        return True
+        with self._lifecycle_lock:
+            acct = self.get(uid)
+            if acct is None:
+                return False
+            with self._lock:
+                self.accounts = [a for a in self.accounts if a.uid != uid]
+            delete_auth(self.accounts_dir, uid)
+            self.save_state()
+            return True
 
     def enable(self, uid):
         acct = self.get(uid)
@@ -1285,6 +1390,11 @@ def _http(method, url, headers=None, body=None, timeout=30.0, proxy=""):
             raw = exc.read(ERROR_BODY_MAX)
         except Exception:
             raw = b""
+        finally:
+            try:
+                exc.close()
+            except Exception:
+                pass
         return exc.code, raw
     except (urllib.error.URLError, socket.timeout, TimeoutError,
             ConnectionError, OSError) as exc:
@@ -1366,10 +1476,26 @@ def exchange_code(code, verifier, port, dpop_jwk):
     return request_token(form, dpop_jwk)
 
 
+def _is_dpop_error_text(lowered):
+    if ("invaliddpopheader" in lowered or "use_dpop_nonce" in lowered
+            or "invalid_dpop_proof" in lowered):
+        return True
+    return "dpop" in lowered and any(
+        word in lowered for word in ("nonce", "signature", "thumbprint", "invalid", "proof"))
+
+
 def refresh_token_for(auth, timeout=30.0, proxy=""):
     jwk = auth.get("dpop_private_key")
     if not isinstance(jwk, dict) or not jwk.get("d"):
+        # 历史凭证缺 DPoP 私钥时保留原有的临时 keypair 回退：若上游不强制绑定 thumbprint
+        # 即可正常刷新；若强制绑定，上游 DPoP 拒绝会归为 CodeArtsDPoPError（不误标重登）。
         jwk = crypto.jwk_from_keypair(*crypto.generate_keypair())
+    try:
+        # 预先校验 JWK 结构/曲线/私钥标量合法性，避免裸 ValueError 穿透 _ensure_token
+        # 打断选号或整轮 keepalive（此处不发起任何网络请求）。
+        crypto.keypair_from_jwk(jwk)
+    except Exception as exc:
+        raise CodeArtsDPoPError("DPoP 私钥格式无效：%s" % str(exc)[:160]) from exc
     form = {
         "client_id": str(auth.get("client_id") or CLIENT_ID),
         "code_verifier": str(auth.get("code_verifier") or ""),
@@ -1378,11 +1504,36 @@ def refresh_token_for(auth, timeout=30.0, proxy=""):
     }
     try:
         return request_token(form, jwk, timeout, proxy)
+    except CodeArtsAuthError as exc:
+        # _json_http 对 token 端点的任意 HTTP 401/403 都抛 CodeArtsAuthError。
+        # WAF/HTML 网关拦截、DPoP 校验、语义不明的 401/403 都不代表 RT 已失效。
+        message = str(exc or "")
+        lowered = message.lower()
+        if _is_dpop_error_text(lowered):
+            raise CodeArtsDPoPError("DPoP 校验失败（非 refresh_token 失效）：%s" % message[:200]) from exc
+        stripped = lowered.lstrip()
+        if (stripped.startswith("<") or "<html" in lowered or "cloudwaf" in lowered
+                or "openresty" in lowered):
+            raise CodeArtsUnavailable(
+                "token 端点被网关/WAF 拦截（非明确 refresh_token 失效），按临时失败处理：%s"
+                % message[:160]) from exc
+        # 只认明确的凭证失效短语；不裸匹配 "refresh token" 子串（避免把提到 refresh token
+        # 的限流/权限/DPoP 错误误杀成 needs_relogin）。HTTP 403 若带明确 invalid_grant 也会在此命中。
+        if ("invalid_grant" in lowered or "expiredrefreshtoken" in lowered
+                or "has been used" in lowered or "refresh token revoked" in lowered
+                or "refresh token expired" in lowered or "refresh_token revoked" in lowered):
+            raise CodeArtsAuthError(
+                "refresh_token 已失效或被拒，需要重新登录：%s" % message,
+                status=getattr(exc, "status", None)) from exc
+        raise CodeArtsUnavailable(
+            "token 端点返回未明确的 HTTP %s 认证响应，按临时失败处理：%s"
+            % (getattr(exc, "status", None), message[:160])) from exc
     except CodeArtsBadRequest as exc:
         message = str(exc)
         lowered = message.lower()
+        if _is_dpop_error_text(lowered):
+            raise CodeArtsDPoPError("DPoP 校验失败（非 refresh_token 失效）：%s" % message) from exc
         if ("invalid_grant" in lowered or "expiredrefreshtoken" in lowered
-                or "invaliddpopheader" in lowered
                 or "invalid client id" in lowered
                 or "has been used" in lowered):
             raise CodeArtsAuthError(
@@ -2453,6 +2604,43 @@ class CodeArtsStream(object):
         yield b"data: [DONE]\n\n"
 
 
+def _adopt_newer_disk_auth(acct, failed_token=""):
+    """若磁盘上已有其他写者轮换并落盘的更新且未过期凭证，原子采纳到内存并返回 True。
+
+    只在退避跳过与 'has been used' 恢复分支调用，正常路径零额外磁盘 I/O。
+    要求凭证关键字段齐全且 STS 未过期，绝不拼装「新 AK + 旧 SK」混代三元组；
+    整份 dict 拷贝后一次换引用，避免并发读者读到逐键覆盖中的撕裂状态。
+    """
+    try:
+        path = os.path.join(accounts_path(acct.pool.accounts_dir),
+                           _auth_filename(acct.uid))
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return False
+    if not isinstance(data, dict) or data.get("user_id") != acct.uid:
+        return False
+    required = ("cloud_dragon_token", "access_key_id", "secret_access_key",
+                "expiration", "refresh_token")
+    if any(not data.get(k) for k in required):
+        return False
+    disk_rt = str(data.get("refresh_token") or "")
+    cur_rt = str(acct.auth.get("refresh_token") or "")
+    if disk_rt == cur_rt:
+        return False
+    if failed_token and data.get("cloud_dragon_token") == failed_token:
+        return False
+    exp_ts = _parse_expiration(data.get("expiration"))
+    if not exp_ts or exp_ts <= time.time():
+        return False
+    new_auth = dict(acct.auth)
+    for key in required + ("updated_at", "dpop_private_key", "code_verifier", "client_id"):
+        if key in data and data[key] is not None:
+            new_auth[key] = data[key]
+    acct.auth = new_auth
+    return True
+
+
 def _ensure_token(acct, force=False, failed_token=None, strict_refresh=False):
     """保证账号手上有一张当前可用的访问凭证。
 
@@ -2465,27 +2653,61 @@ def _ensure_token(acct, force=False, failed_token=None, strict_refresh=False):
         return False
     # refresh_token 是一次性的：同一账号并发刷新会让后一个请求拿到已消费的
     # token。串行化，并在拿到锁后重新判断（前一个请求可能已经刷好了）。
+    auth_error = None
+    token = None
     with acct._refresh_lock:
         if force:
             if failed_token and acct.auth.get("cloud_dragon_token") != failed_token:
                 return False
         elif not acct.expiring_soon() and not acct.expired():
             return False
+        current_rt = str(acct.auth.get("refresh_token") or "")
+        uncertain_rt = getattr(acct, "_refresh_uncertain_rt", "")
+        # 非严格路径在上次刷新结果不确定后的退避期内，不盲目重放同一个 rt——
+        # 但仅当旧 STS 凭证尚未过期时成立；若旧凭证已过期，必须照常尝试刷新。
+        if (not force and not strict_refresh and not acct.expired()
+                and isinstance(uncertain_rt, str)
+                and uncertain_rt and current_rt == uncertain_rt
+                and time.time() < float(getattr(acct, "_refresh_uncertain_until", 0.0) or 0.0)):
+            if _adopt_newer_disk_auth(acct):
+                acct._refresh_uncertain_rt = ""
+                acct._refresh_uncertain_until = 0.0
+            return False
         try:
             token = refresh_token_for(acct.auth, proxy=acct.proxy)
         except CodeArtsAuthError as exc:
-            # refresh_token 本身被上游拒绝：这张凭证只能靠重新走一次浏览器
-            # OAuth 才能救。标记成 needs_relogin 而不是 disabled——后者表示
-            # 操作员「手动停用」的意图，两者不能混。
+            # 'has been used' 若只是「上次不确定请求其实已被上游轮换」造成，而磁盘已有
+            # 新凭证（且非刚失败的那张 token），直接采纳新凭证恢复，不误判整号死亡。
+            if ("has been used" in str(exc).lower()
+                    and _adopt_newer_disk_auth(acct, failed_token=failed_token)):
+                acct._refresh_uncertain_rt = ""
+                acct._refresh_uncertain_until = 0.0
+                return False
+            # refresh_token 本身被上游拒绝：标 needs_relogin 而不是 disabled。
+            # note_auth_failure 挪到 _refresh_lock 外执行（它会经 save_state 取 pool._lock）。
             acct.needs_relogin = True
-            acct.pool.note_auth_failure(acct, str(exc))
-            raise
-        except CodeArtsError:
+            auth_error = exc
+        except CodeArtsDPoPError:
+            # DPoP 协议/密钥问题：RT 未被证明被消费，也不记 RT 不确定退避。
             if force or strict_refresh or acct.expired():
                 raise
             return False
-        acct.update_auth(token)
-        return True
+        except CodeArtsError as exc:
+            # 网络异常或 token 端点 5xx（_json_http 对 5xx 抛基类 CodeArtsError 带 status）
+            # 结果同样可能已被上游消费，必须与 keepalive 口径一致记不确定退避。
+            if (isinstance(exc, CodeArtsUnavailable) or getattr(exc, "status", None) is None
+                    or getattr(exc, "status", None) >= 500):
+                acct._refresh_uncertain_rt = current_rt
+                acct._refresh_uncertain_until = time.time() + REFRESH_UNCERTAIN_BACKOFF
+            if force or strict_refresh or acct.expired():
+                raise
+            return False
+        if auth_error is None:
+            acct.update_auth(token)
+            return True
+    # 走出 _refresh_lock 后才调用 note_auth_failure（锁序无 _refresh_lock -> pool._lock）。
+    acct.pool.note_auth_failure(acct, str(auth_error))
+    raise auth_error
 
 
 def _model_unavailable_reason(message):
@@ -4026,6 +4248,8 @@ def drop_missing_bindings(accounts_dir, slots):
 
 
 def _classify_keepalive_error(exc):
+    if isinstance(exc, CodeArtsDPoPError):
+        return "error", False
     if isinstance(exc, CodeArtsAuthError):
         return "auth_rejected", False
     status = getattr(exc, "status", None)

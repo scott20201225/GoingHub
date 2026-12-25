@@ -210,10 +210,11 @@ func New() *Pool {
 }
 
 type Lease struct {
-	credit  *creditHold
-	Key     Key     `json:"key"`
-	Account Account `json:"account"`
-	release func(int)
+	credit      *creditHold
+	Key         Key     `json:"key"`
+	Account     Account `json:"account"`
+	release     func(int)
+	bindSession func()
 }
 
 // Release returns all three permits together. Copies of the lease share the
@@ -221,6 +222,14 @@ type Lease struct {
 func (l *Lease) Release(status int) {
 	if l != nil && l.release != nil {
 		l.release(status)
+	}
+}
+
+// BindSession records session affinity once upstream has produced a successful
+// response frame, without waiting for a streaming body to finish. Idempotent.
+func (l *Lease) BindSession() {
+	if l != nil && l.bindSession != nil {
+		l.bindSession()
 	}
 }
 
@@ -482,6 +491,40 @@ func (p *Pool) bind(id sessionID, uid string, now time.Time) {
 		}
 	}
 	h.entries = entries
+}
+
+// demoteSession drops only a failed account from a conversation's warm history,
+// keeping peers that may still hold the prefix cache. Caller holds mu.
+func (p *Pool) demoteSession(id sessionID, uid string) {
+	e := p.sessions[id]
+	if e == nil {
+		return
+	}
+	now := p.now()
+	h := e.Value.(*history)
+	entries := make([]binding, 0, len(h.entries))
+	for _, b := range h.entries {
+		if b.uid != uid && b.until.After(now) {
+			entries = append(entries, b)
+		}
+	}
+	if len(entries) == 0 {
+		delete(p.sessions, id)
+		p.recent.Remove(e)
+		return
+	}
+	h.entries = entries
+}
+
+// sessionFailureStatus reports statuses that represent an account or upstream
+// fault (mirrors the health penalty set in release: 401/402/403, 429, 5xx).
+// Client aborts (reported as 499), request-level 400 and neutral releases (0)
+// must never evict warm session history or revoke bound credit-floor exemptions.
+func sessionFailureStatus(status int) bool {
+	if status == 401 || status == 402 || status == 403 || status == 429 {
+		return true
+	}
+	return status >= 500 && status < 600
 }
 
 // Caller holds mu. Session history is only a ranking hint over the current
@@ -860,10 +903,9 @@ func (p *Pool) admit(ctx context.Context, k Key, a Account, in Input, id session
 	expired := a.Expires != 0 && a.Expires <= now.Unix()
 	cooling := p.holdUntil(a.UID, in.Model).After(now)
 	todayHard := a.Schedule.TodayFirst && a.Schedule.TodayUntil > now.Unix()
-	if !expired && !cooling && !todayHard && in.Session != "" && !in.SkipSessionGuard && !in.SkipCreditGuard {
-		p.bind(id, a.UID, now)
-	}
 	p.mu.Unlock()
+	// Today-first borrow accounts are never written into session affinity.
+	trackSession := in.Session != "" && !in.SkipSessionGuard && !in.SkipCreditGuard && !todayHard
 	if expired {
 		return nil, http.StatusServiceUnavailable, errors.New("account expired")
 	}
@@ -877,11 +919,35 @@ func (p *Pool) admit(ctx context.Context, k Key, a Account, in Input, id session
 	a.Models = slices.Clone(a.Models)
 	k.Accounts = slices.Clone(k.Accounts)
 	k.Models = slices.Clone(k.Models)
-	// Keep only the release identity alive, not the config or client input.
+	// Keep only the release identity and session key alive, not the client input.
+	// Bind only on confirmed upstream 2xx (first response frame via BindSession,
+	// or Release(2xx) fallback) and demote only on account-fault statuses, so
+	// failed cold retries never displace warm history and client aborts (499) or
+	// request-level 400s never evict it. Matches Python's affinity semantics.
 	keyID, uid, model := k.ID, a.UID, in.Model
-	var once sync.Once
-	l := &Lease{Key: k, Account: a, credit: hold, release: func(status int) {
-		once.Do(func() { p.release(keyID, uid, model, status, hold) })
+	var once, bindOnce sync.Once
+	bindSession := func() {
+		if trackSession {
+			bindOnce.Do(func() {
+				p.mu.Lock()
+				p.bind(id, uid, p.now())
+				p.mu.Unlock()
+			})
+		}
+	}
+	l := &Lease{Key: k, Account: a, credit: hold, bindSession: bindSession, release: func(status int) {
+		once.Do(func() {
+			p.release(keyID, uid, model, status, hold)
+			if trackSession {
+				if status >= 200 && status < 300 {
+					bindSession()
+				} else if sessionFailureStatus(status) {
+					p.mu.Lock()
+					p.demoteSession(id, uid)
+					p.mu.Unlock()
+				}
+			}
+		})
 	}}
 	granted = true
 	return l, http.StatusOK, nil

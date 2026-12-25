@@ -565,7 +565,7 @@ class GatewayDispatch:
             return self._error(
                 403, "这个入口只服务文本模型；图片 / 视频请走媒体号池的入口",
                 "pool_boundary")
-        if (not is_media_route and not is_account_route
+        if (not is_media_route and not is_watermark_route and not is_account_route
                 and not wb_pool_scope.entry_allows(wb_pool_scope.SCOPE_TEXT)):
             return self._error(
                 503, "这个入口只服务图片 / 视频生成；文本模型请走文本号池的入口",

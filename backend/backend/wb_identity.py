@@ -27,14 +27,14 @@
        hub 没有宿主，默认 1.151.1，可用 WB_VSCODE_IDE_VERSION 覆盖。
 
   3. 官方 CodeBuddy CLI (cli):
-     - X-IDE-Type / X-IDE-Name: CLI、X-IDE-Version: 2.191.3
+     - X-IDE-Type / X-IDE-Name: CLI、X-IDE-Version: 2.191.9
      - X-Product: SaaS
      - X-Agent-Intent: craft、X-Agent-Purpose: conversation、X-Agent-Type: main、
        X-Agent-Runtime: other、X-Agent-Core: agent-cli
-     - UA: CLI/2.191.3 CodeBuddy/2.191.3（官方 buildUserAgent：platform 段 +
+     - UA: CLI/2.191.9 CodeBuddy/2.191.9（官方 buildUserAgent：platform 段 +
        productName 段；adapter 先删掉 SDK 的 user-agent，CLI 也没有
        userAgentExtension，所以没有第三段）
-     - OpenAI Node SDK 7.2.0 的 x-stainless-* 指纹头（见
+     - OpenAI Node SDK 7.39.0 的 x-stainless-* 指纹头（见
        cli_stainless_headers()；OS/arch/node 版本默认取宿主，可用
        WB_IDENTITY_OS / WB_IDENTITY_ARCH / WB_IDENTITY_NODE_VERSION 覆盖）
      - X-Private-Data：个人号 false、企业号 true（官方 getCustomHeaders 默认值）
@@ -45,9 +45,9 @@
      - 国际版端点: www.workbuddy.ai（官方 product.json 是 www.codebuddy.ai；本网关
        因解析不了 codebuddy.ai 走 workbuddy.ai，属已知 endpoint 差异），国内版
        端点: copilot.tencent.com
-     取值来源：官方 npm 包 @tencent-ai/codebuddy-code 2.191.3 解包核对
+     取值来源：官方 npm 包 @tencent-ai/codebuddy-code 2.191.9 解包核对
      （product.json 的产品常量、dist 里的 header 常量 / buildUserAgent /
-     请求头组装 / 请求体处理器；依赖 @openai/agents-core@0.20.0 → openai ^7.2.0）。
+     请求头组装 / 请求体处理器；openai ^7.39.0）。
 
 三套身分都带官方客户端的会话头族（X-Conversation-ID / -Request-ID /
 -Message-ID / -Root-Request-ID）：缺了它会触发上游的渠道校验，回 400 /
@@ -67,11 +67,11 @@ import uuid
 
 import wb_settings
 
-# 5.12.5 实测（国际版桌面客户端 5.12.5 真机抓包）: 对话请求的版本号与 UA。
-# UA 末段 CLI/2.181.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
+# 5.13.4 实测（本机国际版桌面客户端 5.13.4 app.asar 解包）: 对话请求的版本号与 UA。
+# UA 末段 CLI/2.185.0 是客户端内置 CLI 的版本（cli/package.json），不是桌面端
 # 自己的版本。
-DESKTOP_VERSION_INTL = "5.12.5"
-DESKTOP_CLI_INTL = "2.181.0"
+DESKTOP_VERSION_INTL = "5.13.4"
+DESKTOP_CLI_INTL = "2.185.0"
 # 对话请求由客户端内置 CLI 子进程发出，该进程带 CLIENT_INFO_IDE_TYPE=WorkBuddy
 # （sidecar-manager.js 硬编码），buildUserAgent 里 platform 段取它、application
 # 段取 product.json 的 applicationName（国际版为 workbuddy-ai），所以首段是大写
@@ -81,8 +81,8 @@ DESKTOP_CLI_INTL = "2.181.0"
 DESKTOP_UA_INTL = (
     f"WorkBuddy/{DESKTOP_VERSION_INTL} workbuddy-ai/{DESKTOP_VERSION_INTL} CLI/{DESKTOP_CLI_INTL}"
 )
-# CN version defaults from workbuddy2api-panel 2026-12-16 5.13.1 capture.
-DESKTOP_VERSION_CN = "5.13.1"
+# CN version defaults from official 5.13.2 installer package (built 2026-12-16).
+DESKTOP_VERSION_CN = "5.13.2"
 DESKTOP_CLI_CN = "2.185.0"
 DESKTOP_UA_CN = (
     f"WorkBuddy/{DESKTOP_VERSION_CN} WorkBuddy/{DESKTOP_VERSION_CN} CLI/{DESKTOP_CLI_CN}"
@@ -90,8 +90,8 @@ DESKTOP_UA_CN = (
 
 #: 官方 CodeBuddy CLI 的版本号：npm 包 @tencent-ai/codebuddy-code 的 package
 #: version。product.json 没有覆盖 platformVersion / productVersion，所以
-#: buildUserAgent 的两段（CLI / CodeBuddy）都用它。2.191.3 为官方包解包核对值。
-DEFAULT_IDE_VERSION = "2.191.3"
+#: buildUserAgent 的两段（CLI / CodeBuddy）都用它。2.191.9 为官方包解包核对值。
+DEFAULT_IDE_VERSION = "2.191.9"
 #: 官方 CLI 的 UA 公式（dist 里的 buildUserAgent）：
 #:   <platform>/<platformVersion> + <applicationName|productName>/<productVersion>
 #:   + 可选 userAgentExtension
@@ -99,7 +99,7 @@ DEFAULT_IDE_VERSION = "2.191.3"
 #: 为空；CLI 没有 CLIENT_INFO_USER_AGENT_EXTENSION，adapter 又会先删掉 SDK
 #: 的 `user-agent` 头（SDK 的 Headers 实例键已小写化），所以 buildUserAgent
 #: 的入参是空串，最终只有两段。
-#: 官方 CLI 的 chat 请求由 OpenAI Node SDK（@openai/agents-core@0.20.0 → openai ^7.2.0）发出，
+#: 官方 CLI 的 chat 请求由 OpenAI Node SDK（openai ^7.39.0）发出，
 #: SDK 自带的一组 X-Stainless-* 指纹头；OS / Arch / Runtime-Version
 #: 本来由 SDK 按宿主机生成，这里默认取网关宿主（与 TLS/网络栈一致），可用
 #: WB_IDENTITY_OS / WB_IDENTITY_ARCH / WB_IDENTITY_NODE_VERSION 覆盖。
@@ -134,7 +134,7 @@ def desktop_chat_compat_enabled(accounts_dir=None):
 
 
 def cli_stainless_headers():
-    """官方 OpenAI Node SDK 7.2.0 的 x-stainless-* 指纹头。"""
+    """官方 OpenAI Node SDK 7.39.0 的 x-stainless-* 指纹头。"""
     return {
         "x-stainless-lang": "js",
         "x-stainless-package-version": sdk_version(),
@@ -212,7 +212,7 @@ _VERSION_DEFAULTS = {
     "vscode_product": VSCODE_PRODUCT_VERSION,
     "vscode_ide": VSCODE_IDE_VERSION,
     "cli": DEFAULT_IDE_VERSION,
-    "sdk": "7.2.0",
+    "sdk": "7.39.0",
     "node": "v22.21.1",
 }
 #: 面板改过的版本号（settings.json 的 identity_versions）。只改发出去的字符串，
@@ -256,7 +256,7 @@ def desktop_ua(realm):
 
 
 def checkin_ua(realm):
-    """Electron full browser UA sent by desktop 5.12.5/5.13.1 on checkin endpoints."""
+    """Electron full browser UA sent by desktop 5.13.4/5.13.2 on checkin endpoints."""
     ver = desktop_version(realm)
     if realm == "cn":
         brand = "WorkBuddy/%s" % ver
@@ -270,10 +270,10 @@ def checkin_ua(realm):
 
 
 def _client_platform():
-    """Lowercase OS platform token matching X-Client-Platform (windows/darwin/linux)."""
+    """Lowercase OS platform token matching X-Client-Platform (windows/macos/linux)."""
     name = _identity_os().strip().lower()
     if name in ("macos", "darwin"):
-        return "darwin"
+        return "macos"
     if name in ("windows", "win32"):
         return "windows"
     return name or "linux"
@@ -589,6 +589,7 @@ def build_identity_headers(product, realm, uid, token,
             sdk_headers.pop("x-stainless-timeout", None)
             headers.update(sdk_headers)
             headers["X-Agent-Runtime"] = "local-agent"
+            headers["X-Agent-Core"] = "agent-cli"
             headers["baggage"] = (
                 "buddyId=,buddyName=,codebuddy.session_id=%s,"
                 "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)

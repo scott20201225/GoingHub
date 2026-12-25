@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import types
 from unittest import mock
 
 _startup_dir = tempfile.TemporaryDirectory(prefix="watermark-")
@@ -216,6 +217,104 @@ class NonPngTests(unittest.TestCase):
     def test_empty_payload_is_rejected(self):
         with self.assertRaises(wm.NotImageError):
             wm.decode_any(b"")
+
+
+class WatermarkPostRouteSafetyTests(unittest.TestCase):
+    """Python 去水印端点的单槽并发保护与路由鉴权补充契约。"""
+
+    def _make_handler(self, directory):
+        import wb_classic_audio as ca
+
+        class FakeApp(object):
+            ACCOUNTS_DIR = directory
+            WATERMARK_POST_PATHS = ("/v1/images/strip-watermark",)
+            WATERMARK_MAX_PAYLOAD_BYTES = 50 * 1024 * 1024
+            MEDIA_POST_PATHS = ("/v1/images/generations",)
+            AUDIO_POST_PATHS = ()
+            EMBEDDINGS_POST_PATHS = ()
+            MCP_PATH = "/mcp"
+            _as_text = staticmethod(lambda v: "" if v is None else str(v))
+            key_credit_exhausted = staticmethod(lambda *a, **k: (False, 0.0, 0.0))
+
+        fake_app = FakeApp()
+        inst = object.__new__(ca.AudioEmbeddingRoutes)
+        inst.calls = []
+
+        def _error(self, status, msg, kind):
+            self.calls.append(("error", status, msg))
+            return ("ERR", status, msg)
+
+        def _json(self, status, body):
+            self.calls.append(("json", status, body))
+            return ("JSON", status, body)
+
+        import types
+        inst._error = types.MethodType(_error, inst)
+        inst._json = types.MethodType(_json, inst)
+        return inst, fake_app
+
+    def test_single_slot_semaphore_returns_503_busy_and_always_releases(self):
+        import wb_classic_audio as ca
+        import wb_settings
+
+        with tempfile.TemporaryDirectory(prefix="wm-sem-") as d:
+            wb_settings.set_watermark_config(d, {"enabled": True})
+            inst, fake_app = self._make_handler(d)
+            b64 = base64.b64encode(png_of(16, 60, 10)).decode("ascii")
+
+            with mock.patch.dict(ca.__dict__, {"app": fake_app}):
+                # Busy slot -> 503 without calling wm.strip.
+                self.assertTrue(ca._WATERMARK_STRIP_SEMAPHORE.acquire(blocking=False))
+                try:
+                    with mock.patch.object(ca.wb_watermark, "strip") as strip_mock:
+                        res = inst._handle_watermark_post({"image": b64, "min_blank_px": 20})
+                        self.assertEqual(res[0], "ERR", res)
+                        self.assertEqual(res[1], 503)
+                        strip_mock.assert_not_called()
+                finally:
+                    ca._WATERMARK_STRIP_SEMAPHORE.release()
+
+                # Slot free -> normal 200 success, semaphore released afterwards.
+                res_ok = inst._handle_watermark_post({"image": b64, "min_blank_px": 20})
+                self.assertEqual(res_ok[0], "JSON", res_ok)
+                self.assertEqual(res_ok[1], 200)
+                self.assertIn("data_url", res_ok[2])
+
+                # Error path (invalid image) must also release semaphore in finally.
+                res_bad = inst._handle_watermark_post({"image": "not-valid-base64!!!"})
+                self.assertEqual(res_bad[0], "JSON")
+                self.assertEqual(res_bad[1], 400)
+                self.assertTrue(ca._WATERMARK_STRIP_SEMAPHORE.acquire(blocking=False))
+                ca._WATERMARK_STRIP_SEMAPHORE.release()
+
+    def test_loopback_open_allows_watermark_only_with_panel_ok(self):
+        import wb_http_auth as ha
+
+        fake_app = types.SimpleNamespace(
+            WATERMARK_POST_PATHS=("/v1/images/strip-watermark",),
+            configured_keys=lambda: [],
+            API_KEY="")
+        fake_self = types.SimpleNamespace(
+            command="POST", path="/v1/images/strip-watermark",
+            _key_ok=lambda: False,
+            _is_panel_route=lambda p: False,
+            _panel_ok=lambda: True,
+            _error=lambda *a: None,
+        )
+        with mock.patch.dict(ha.__dict__, {"app": fake_app}):
+            with mock.patch.dict(os.environ, {"WB_PANEL_LOOPBACK_OPEN": "1"}):
+                self.assertTrue(ha.RequestAuth._authorized(fake_self))
+                # Fails closed when _panel_ok() (loopback/Host/Origin/CSRF checks) is False.
+                fake_self._panel_ok = lambda: False
+                self.assertFalse(ha.RequestAuth._authorized(fake_self))
+                # Non-watermark non-panel POST is still NOT allowed by loopback-open.
+                fake_self._panel_ok = lambda: True
+                fake_self.path = "/v1/images/generations"
+                self.assertFalse(ha.RequestAuth._authorized(fake_self))
+            # Env off -> loopback-open branch inactive.
+            with mock.patch.dict(os.environ, {"WB_PANEL_LOOPBACK_OPEN": ""}):
+                fake_self.path = "/v1/images/strip-watermark"
+                self.assertFalse(ha.RequestAuth._authorized(fake_self))
 
 
 if __name__ == "__main__":

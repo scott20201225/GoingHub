@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
 	"workbuddy2api-hub/wb-gateway/internal/ledger"
 )
 
@@ -706,5 +707,153 @@ func TestNoSocketThroughProxyIsDefinitiveFailure(t *testing.T) {
 	result := g.attempt(context.Background(), plan, nil)
 	if result.kind != "dial_error" || result.status != 502 || calls.Load() != 2 {
 		t.Fatalf("result=%q dials=%d", result.kind, calls.Load())
+	}
+}
+
+func TestUpstreamCapResetParsesJSONResetAt(t *testing.T) {
+	want := time.Unix(1798124706, 0).UTC()
+	for _, body := range []string{
+		`{"code":6004,"resetAt":1798124706}`,
+		`{"code":6004,"reset_at":1798124706000}`,
+		`{"code":6004,"extra":{"resetAt":1798124706}}`,
+	} {
+		got, ok := upstreamCapReset([]byte(body))
+		if !ok || !got.Equal(want) {
+			t.Fatalf("body=%s got=%v ok=%v want=%v", body, got, ok, want)
+		}
+	}
+}
+
+func TestNativeModePassesErrorDetailsAndStopsUnsafeRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		headers   map[string]string
+		body      string
+		wantRetry int32
+		wantCode  float64
+		wantReset float64
+		wantRA    float64
+	}{
+		{
+			name:      "403-11140-no-retry",
+			status:    403,
+			body:      `{"code":11140,"msg":"banned"}`,
+			wantRetry: 0,
+			wantCode:  11140,
+		},
+		{
+			name:      "500-with-choices-no-retry",
+			status:    500,
+			body:      `{"choices":[{"delta":{}}],"error":{"message":"late"}}`,
+			wantRetry: 0,
+		},
+		{
+			name:      "429-6004-forwards-reset-and-retry-after",
+			status:    429,
+			headers:   map[string]string{"Retry-After": "90"},
+			body:      `{"code":6004,"resetAt":1798124706}`,
+			wantRetry: 1,
+			wantCode:  6004,
+			wantReset: 1798124706,
+			wantRA:    90,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "application/json")
+				for k, v := range tc.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tc.status)
+				io.WriteString(w, tc.body)
+			}))
+			defer up.Close()
+			p := transportPlan(up.URL, false)
+			var retries atomic.Int32
+			var finishMsg map[string]any
+			g := mockGateway(t, func(w http.ResponseWriter, op string, m map[string]any) {
+				switch op {
+				case "prepare":
+					json.NewEncoder(w).Encode(p)
+				case "retry_decision":
+					retries.Add(1)
+					io.WriteString(w, `{"decision":"stop"}`)
+				case "finish":
+					finishMsg = m
+					io.WriteString(w, `{"status":"committed"}`)
+				}
+			}, nil)
+			_ = transportRequest(g, "/v1/chat/completions", `{"model":"mock"}`)
+			if retries.Load() != tc.wantRetry {
+				t.Fatalf("retries=%d want=%d", retries.Load(), tc.wantRetry)
+			}
+			if finishMsg == nil {
+				t.Fatal("missing finish")
+			}
+			if tc.wantCode > 0 && finishMsg["error_code"] != tc.wantCode {
+				t.Fatalf("error_code=%v want=%v", finishMsg["error_code"], tc.wantCode)
+			}
+			if tc.wantReset > 0 && finishMsg["reset_at"] != tc.wantReset {
+				t.Fatalf("reset_at=%v want=%v", finishMsg["reset_at"], tc.wantReset)
+			}
+			if tc.wantRA > 0 && finishMsg["retry_after"] != tc.wantRA {
+				t.Fatalf("retry_after=%v want=%v", finishMsg["retry_after"], tc.wantRA)
+			}
+		})
+	}
+}
+
+func TestDeepEngine6004RecordsRealmInLimitEvents(t *testing.T) {
+	reset := time.Now().UTC().Add(90 * time.Minute).Truncate(time.Second)
+	stamp := reset.In(time.FixedZone("UTC+8", 8*60*60)).Format("2006-01-02 15:04:05")
+	body := `{"code":6004,"msg":"usage exceeds frequency limit, but don't worry, your usage will reset at ` + stamp + ` UTC+8, alternatively, you can switch to another model"}`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer upstream.Close()
+
+	g := newGateway(bootstrap{Token: "local", Epoch: "test-realm", Internal: "http://127.0.0.1:1", NativeRoutes: []string{"chat"}})
+	defer g.transport.CloseIdleConnections()
+	defer g.upstream.CloseIdleConnections()
+	d := mediaEngine(t, mediaDB(t), "test-realm")
+	d.standalone = true
+	g.deep = d
+	file := filepath.Join(t.TempDir(), "settings.json")
+	p := &deepPolicy{Settings: file, Default: "intl"}
+	p.Digest = saveAuthority(t, file, map[string]int{"limit": 0, "account": 0})
+	p.WaitMS = 100
+	p.Keys = []dispatch.Key{{Enabled: true, Secret: "synthetic", ID: "key"}}
+	p.Accounts = []dispatch.Account{
+		{Enabled: true, UID: "intl-acct-1", Realm: "intl", Models: []string{"deepseek-v4.1-flash"}, URL: upstream.URL, Headers: map[string]string{"Authorization": "Bearer mock"}},
+	}
+	if !d.install(p) {
+		t.Fatal("install")
+	}
+
+	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"hi"}]}`))
+	r.Header.Set("Authorization", "Bearer synthetic")
+	rec := httptest.NewRecorder()
+	g.deepRequest(rec, r, "chat")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	raw, err := d.store.ReadAuxiliary("limit-events.jsonl")
+	if err != nil {
+		t.Fatalf("ReadAuxiliary: %v", err)
+	}
+	var ev struct {
+		Account string `json:"account"`
+		Realm   string `json:"realm"`
+		Model   string `json:"model"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &ev); err != nil {
+		t.Fatalf("unmarshal %q: %v", raw, err)
+	}
+	if ev.Account != "intl-acct-1" || ev.Realm != "intl" || ev.Model != "deepseek-v4.1-flash" {
+		t.Fatalf("limit-events mismatch: %+v", ev)
 	}
 }

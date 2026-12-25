@@ -51,6 +51,7 @@ def panel_options(app):
                              app.ACCOUNTS_DIR),
                          daily_chat_random=not bool(
                              wb_settings.daily_chat_times(app.ACCOUNTS_DIR))),
+        "token_keepalive": wb_settings.token_keepalive(app.ACCOUNTS_DIR),
         "ui_language": wb_settings.ui_language(app.ACCOUNTS_DIR),
         "pricing_variant_inherit": wb_settings.pricing_variant_inherit(app.ACCOUNTS_DIR),
         "pricing_enabled": wb_settings.pricing_enabled(app.ACCOUNTS_DIR),
@@ -471,6 +472,12 @@ def _limits_and_schedule(app, handler, payload, reply):
         reply["schedule"] = dict(
             wb_settings.schedule_hours(app.ACCOUNTS_DIR),
             daily_chat=wb_settings.daily_chat_times(app.ACCOUNTS_DIR))
+    if "token_keepalive" in payload:
+        try:
+            reply["token_keepalive"] = wb_settings.set_token_keepalive(
+                app.ACCOUNTS_DIR, payload.get("token_keepalive"))
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
     if "ui_language" in payload:
         # Instance-wide default language. The dashboard overrides this per
         # browser with localStorage; this value is the fallback when no
@@ -1085,9 +1092,9 @@ def _upstreams_and_media(app, handler, payload, reply):
                                "invalid_request_error")
         try:
             patch = wb_settings.validate_upstream_patch(raw)
+            wb_settings.set_upstream_config(app.ACCOUNTS_DIR, patch)
         except ValueError as exc:
             return handler._error(400, str(exc), "invalid_request_error")
-        wb_settings.set_upstream_config(app.ACCOUNTS_DIR, patch)
         reply["upstream"] = app._panel_upstream_config(app.ACCOUNTS_DIR)
         reply["device_token_status"] = app._panel_device_token_status(app.ACCOUNTS_DIR)
     if "desktop_chat_compat" in payload:

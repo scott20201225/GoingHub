@@ -971,8 +971,15 @@ def set_api_keys(accounts_dir, keys, delete_ids=None):
         cleaned = []
         seen = set()
         seen_ids = set()
+        old_by_id = {old["id"]: old for old in previous}
         for raw in keys or []:
             raw_id = str((raw or {}).get("id") or "").strip() if isinstance(raw, dict) else ""
+            # Upsert 模式下墓碑 id 永不通过提交变回活跃行（保留删除审计与历史用量
+            # 归属，对齐外部 Key 模块语义）；同一 id 同时提交和删除时删除优先。
+            if upsert and raw_id:
+                prev_row = old_by_id.get(raw_id)
+                if raw_id in drop or (prev_row is not None and prev_row.get("deleted_at")):
+                    continue
             entry = _clean_key_entry(raw)
             if entry is None:
                 continue
@@ -2609,16 +2616,25 @@ def validate_upstream_patch(raw):
             if not isinstance(value, dict):
                 raise ValueError("%s must be an object" % key)
             cleaned = {}
+            seen_lower = set()
             for name, seconds in value.items():
                 if not isinstance(name, str) or not name.strip():
                     raise ValueError("%s keys must be non-empty strings" % key)
+                norm = name.strip()
+                low = norm.lower()
+                # Go unambiguousJSON 对整个 settings.json 的任意层级键按小写查重；
+                # 大小写变体重复键会让 Go 判 settings 歧义并 Store(nil) 触发全站 503。
+                if low in seen_lower:
+                    raise ValueError("%s keys must be unique ignoring case: %r"
+                                     % (key, norm))
+                seen_lower.add(low)
                 if isinstance(seconds, bool) or not isinstance(seconds, int):
                     raise ValueError("%s[%r] must be a whole number of seconds"
                                      % (key, name))
                 if not 1 <= seconds <= 86400:
                     raise ValueError("%s[%r] must be between 1 and 86400"
                                      % (key, name))
-                cleaned[name.strip()] = seconds
+                cleaned[norm] = seconds
             out[key] = cleaned
         elif key in ("device_token", "device_token_file"):
             if not isinstance(value, str):
@@ -5229,3 +5245,87 @@ def save_gateway_mode(accounts_dir, engine, routes, fallback):
         data.update(gateway_engine=engine, gateway_native_routes=list(routes),
                     gateway_fallback_python=fallback)
         save(accounts_dir, data)
+
+
+#: Managed WorkBuddy token keepalive settings, stored under a dedicated key that
+#: Go's strict policy parser ignores (keepalive.go parses it leniently).
+TOKEN_KEEPALIVE_KEY = "token_keepalive"
+TOKEN_KEEPALIVE_DEFAULTS = {
+    "enabled": False,
+    "lead_hours": 72,
+    "idle_hours": 24,
+    "spacing_seconds": 15,
+}
+TOKEN_KEEPALIVE_FIELDS = frozenset(TOKEN_KEEPALIVE_DEFAULTS)
+
+
+def _token_keepalive_hours_ok(value, min_h, max_h):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < min_h or number > max_h:
+        return None
+    return int(number) if number.is_integer() else round(number, 4)
+
+
+def _token_keepalive_spacing_ok(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not number.is_integer() or not 3 <= number <= 300:
+        return None
+    return int(number)
+
+
+def token_keepalive(accounts_dir):
+    """Normalized token_keepalive settings with per-field fallback to defaults."""
+    raw = load(accounts_dir).get(TOKEN_KEEPALIVE_KEY)
+    if not isinstance(raw, dict):
+        raw = {}
+    out = dict(TOKEN_KEEPALIVE_DEFAULTS)
+    if isinstance(raw.get("enabled"), bool):
+        out["enabled"] = raw["enabled"]
+    lead = _token_keepalive_hours_ok(raw.get("lead_hours"), 1, 336)
+    if lead is not None:
+        out["lead_hours"] = lead
+    idle = _token_keepalive_hours_ok(raw.get("idle_hours"), 1, 168)
+    if idle is not None:
+        out["idle_hours"] = idle
+    spacing = _token_keepalive_spacing_ok(raw.get("spacing_seconds"))
+    if spacing is not None:
+        out["spacing_seconds"] = spacing
+    return out
+
+
+def set_token_keepalive(accounts_dir, value):
+    """Validate and atomically merge a token_keepalive patch; raise ValueError on bad input."""
+    if not isinstance(value, dict):
+        raise ValueError("token_keepalive 必须是 JSON 对象")
+    unknown = sorted(str(k) for k in value.keys() if k not in TOKEN_KEEPALIVE_FIELDS)
+    if unknown:
+        raise ValueError("不支持的保活设置项: %s" % ", ".join(unknown))
+    clean = token_keepalive(accounts_dir)
+    if "enabled" in value:
+        if not isinstance(value["enabled"], bool):
+            raise ValueError("保活开关 enabled 必须是 true 或 false")
+        clean["enabled"] = value["enabled"]
+    if "lead_hours" in value:
+        lead = _token_keepalive_hours_ok(value["lead_hours"], 1, 336)
+        if lead is None:
+            raise ValueError("到期提前量 lead_hours 必须是 1~336 之间的数字（小时）")
+        clean["lead_hours"] = lead
+    if "idle_hours" in value:
+        idle = _token_keepalive_hours_ok(value["idle_hours"], 1, 168)
+        if idle is None:
+            raise ValueError("滚动轮换间隔 idle_hours 必须是 1~168 之间的数字（小时）")
+        clean["idle_hours"] = idle
+    if "spacing_seconds" in value:
+        spacing = _token_keepalive_spacing_ok(value["spacing_seconds"])
+        if spacing is None:
+            raise ValueError("最小刷新间隔 spacing_seconds 必须是 3~300 的整数（秒）")
+        clean["spacing_seconds"] = spacing
+    with _lock:
+        data = load(accounts_dir)
+        data[TOKEN_KEEPALIVE_KEY] = dict(clean)
+        save(accounts_dir, data)
+    return clean

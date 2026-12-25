@@ -92,10 +92,12 @@ class TokenRevokedDiagTests(unittest.TestCase):
                                      io.BytesIO(json.dumps(body).encode()))
         with mock.patch.object(wb_accounts, "http_json", side_effect=exc) as send:
             self.assertFalse(acc.refresh())
+            self.assertFalse(acc.enabled)
             acc.note_success()  # an older in-flight reply is not a new login
             self.assertTrue(acc.public()["refreshRevocationConfirmed"])
             acc = pool.load()[0]
             pub = acc.public()
+            self.assertFalse(pub["enabled"])
             self.assertTrue(pub["refreshRevocationConfirmed"])
             self.assertTrue(pub["needRelogin"])
             self.assertGreater(pub["accessTokenLeftSeconds"], 0)
@@ -109,9 +111,29 @@ class TokenRevokedDiagTests(unittest.TestCase):
 
         pool.add(wb_accounts.Account(dict(data, accessToken="at-2", refreshToken="rt-2")))
         fresh = pool.load()[0].public()
+        self.assertTrue(fresh["enabled"])
         self.assertFalse(fresh["refreshRevocationConfirmed"])
         self.assertFalse(fresh["needRelogin"])
         self.assertIsNone(fresh["lastAuthError"])
+
+    def test_legacy_revoked_record_auto_disables_on_load(self):
+        pool = wb_accounts.AccountPool(self.tmp.name)
+        path = os.path.join(self.tmp.name, "legacy-revoked.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({
+                "uid": "legacy-revoked",
+                "realm": "cn",
+                "enabled": True,
+                "accessToken": "at-1",
+                "refreshToken": "rt-1",
+                "expiresAt": time.time() + 3600,
+                "refreshRevoked": True,
+                "lastAuthError": "HTTP 401: 12153 invalid_grant refresh token revoked",
+            }, fh)
+        acc = pool.load()[0]
+        self.assertFalse(acc.enabled)
+        self.assertTrue(acc.refresh_revocation_confirmed)
+        self.assertFalse(acc.public()["enabled"])
 
     def test_only_explicit_revocation_is_confirmed(self):
         for detail in ("HTTP 401", "HTTP 401: 12153", "HTTP 400: invalid_grant",
@@ -140,7 +162,9 @@ class TokenRevokedDiagTests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"WB_GO_PARENT": "1"}):
             update(refreshRevoked=True, lastAuthError="HTTP 401: 12153 externalRevocation", lastAuthErrorAt=123)
-            self.assertTrue(pool.list_public()[0]["refreshRevocationConfirmed"])
+            pub_after = pool.list_public()[0]
+            self.assertTrue(pub_after["refreshRevocationConfirmed"])
+            self.assertFalse(pub_after["enabled"])
             self.assertFalse(acc.sync_managed_credential())
             self.assertIn("吊销", acc.fetch_credits()["error"])
             control = mock.Mock(managed_panel=True)
@@ -153,9 +177,11 @@ class TokenRevokedDiagTests(unittest.TestCase):
             self.assertTrue(handler._json_panel.call_args[0][1]["refreshRevocationConfirmed"])
             acc.save(self.tmp.name)
             with open(acc.path, encoding="utf-8") as fh:
-                self.assertTrue(json.load(fh)["refreshRevoked"])
+                saved = json.load(fh)
+                self.assertTrue(saved["refreshRevoked"])
+                self.assertFalse(saved["enabled"])
             update(accessToken="at-2", refreshToken="rt-2", refreshRevoked=False,
-                   lastAuthError="", lastAuthErrorAt=0)
+                   enabled=True, lastAuthError="", lastAuthErrorAt=0)
             self.assertTrue(acc.sync_managed_credential())
             self.assertFalse(acc.public()["needRelogin"])
 

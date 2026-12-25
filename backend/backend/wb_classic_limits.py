@@ -1289,7 +1289,7 @@ def parse_rate_limit_reset(detail):
         # 「YYYY-MM-DD HH:MM:SS UTC±N」，认这个搭配比认关键词稳。
         m = re.search(r"(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})\s*UTC[+-]\d{1,2}", text)
     if not m:
-        return None
+        return _parse_json_reset_at(text)
     stamp = m.group(1).replace("T", " ")
     tz = re.search(r"UTC([+-]\d{1,2})(?::?(\d{2}))?", text)
     offset = 0
@@ -1302,6 +1302,71 @@ def parse_rate_limit_reset(detail):
         return base - offset
     except Exception:
         return None
+
+
+def _parse_reset_epoch_value(value):
+    try:
+        if isinstance(value, bool) or value is None:
+            return None
+        num = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if num > 1e11:
+        num /= 1000.0
+    if not (0 < num <= app.RATE_LIMIT_RESET_MAX):
+        return None
+    return num
+
+
+def _parse_json_reset_at(detail):
+    if not detail or "{" not in detail:
+        return None
+    start = detail.find("{")
+    end = detail.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(detail[start:end + 1])
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    candidates = [data.get("resetAt"), data.get("reset_at")]
+    extra = data.get("extra")
+    if isinstance(extra, dict):
+        candidates.extend([extra.get("resetAt"), extra.get("reset_at")])
+    for cand in candidates:
+        epoch = _parse_reset_epoch_value(cand)
+        if epoch is not None:
+            return epoch
+    return None
+
+
+def parse_retry_after(headers, now=None):
+    """Parse numeric Retry-After seconds from HTTP headers into an epoch."""
+    if not headers:
+        return None
+    raw = None
+    try:
+        raw = headers.get("Retry-After")
+        if raw is None:
+            raw = headers.get("retry-after")
+    except Exception:
+        raw = None
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    try:
+        delay = float(s)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < delay <= 86400):
+        return None
+    if now is None:
+        now = time.time()
+    return now + delay
 
 
 def rate_limit_reset_at(exc):

@@ -174,11 +174,11 @@ check("429/6004 仍返回失败", row_6004["ok"], False)
 check("429/6004 标记 modelCapped", row_6004.get("modelCapped"), True)
 check("429/6004 返回上游 resetAt", row_6004.get("resetAt"), cap_reset_ts)
 check("429/6004 写入模型级冷却而非整号 60s 冷却",
-      acc_6004.last_error_args[1].get("model"), "deepseek-v4.1-flash")
+      acc_6004.last_error_args[1].get("model"), "deepseek-v4.1-flash-sg")
 check("429/6004 透传 until=resetAt",
       acc_6004.last_error_args[1].get("until"), cap_reset_ts)
 check("429/6004 记录 model_cap_marks",
-      "deepseek-v4.1-flash" in acc_6004.model_cap_marks, True)
+      "deepseek-v4.1-flash-sg" in acc_6004.model_cap_marks, True)
 check("429/6004 调度窗口探针与限额事件", (m_probe.call_count, m_lim.call_count), (1, 1))
 
 # 4b: 429/14017 触发一次激活并自动重测成功

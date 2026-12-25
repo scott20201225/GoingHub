@@ -131,7 +131,7 @@ func TestDeepMediaSQLiteRestart(t *testing.T) {
 	req := httptest.NewRequest("GET", path, nil)
 	req.Header.Set("Authorization", "Bearer synthetic-client")
 	other := mediaEngine(t, mediaDB(t), "other-instance")
-	if uid, _ := deepMediaVideoTarget(other, req); uid != "" {
+	if uid, _, _ := deepMediaVideoTarget(other, req); uid != "" {
 		t.Fatal("task leaked between instances")
 	}
 	if err = g.deep.store.Close(); err != nil {
@@ -139,7 +139,7 @@ func TestDeepMediaSQLiteRestart(t *testing.T) {
 	}
 	g.deep = mediaEngine(t, file, "media-two")
 	g.deep.policy.Store(mediaTestPolicy(t))
-	if uid, model := deepMediaVideoTarget(g.deep, req); uid != a.UID || model != "vid" {
+	if uid, model, _ := deepMediaVideoTarget(g.deep, req); uid != a.UID || model != "vid" {
 		t.Fatal("target lost")
 	}
 	if submits.Load() != 1 || polls.Load() != 0 {

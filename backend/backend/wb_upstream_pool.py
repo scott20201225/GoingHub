@@ -94,6 +94,9 @@ _TLS_BRIDGE_CACHE = None
 _TLS_BRIDGE_PROCESS = None
 _TLS_BRIDGE_SECRET = ""
 _TLS_BRIDGE_LOCK = threading.RLock()
+# 向 Go 注册回环 uTLS 桥端点的去重缓存（仅内存；60 秒续期防 Go 重启丢失内存状态）。
+_GO_BRIDGE_PUB = {"key": None, "at": 0.0}
+_GO_BRIDGE_PUB_LOCK = threading.Lock()
 _TLS_BRIDGE_START_EVENT = threading.Event()
 _TLS_BRIDGE_START_EVENT.set()
 
@@ -609,11 +612,82 @@ def _python_route(mode, reason, fallback=False):
     return decision
 
 
+def _publish_bridge_to_go(address, secret):
+    """Best-effort publish of a local loopback bridge endpoint to Go memory.
+
+    Never raises, never blocks TLS route selection behind a busy publisher,
+    and never sends bridge secrets to non-loopback endpoints or off disk.
+    """
+    try:
+        if isinstance(address, (tuple, list)) and len(address) >= 2:
+            host, port = str(address[0]), int(address[1])
+        else:
+            parsed = _parse_tls_bridge_address(address)
+            if not parsed:
+                return
+            host, port = parsed[0], int(parsed[1])
+        if not (1 <= int(port) <= 65535) or not secret:
+            return
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            return
+        key = ("%s:%d" % (host, int(port)), hashlib.sha256(str(secret).encode("utf-8")).hexdigest())
+        now = time.monotonic()
+        if _GO_BRIDGE_PUB["key"] == key and now - _GO_BRIDGE_PUB["at"] < 60.0:
+            return True
+        if not _GO_BRIDGE_PUB_LOCK.acquire(False):
+            return False
+        try:
+            now = time.monotonic()
+            if _GO_BRIDGE_PUB["key"] == key and now - _GO_BRIDGE_PUB["at"] < 60.0:
+                return True
+            import sys
+            proxy_mod = sys.modules.get("wb_proxy")
+            ctl = getattr(proxy_mod, "_HYBRID_CONTROL", None) if proxy_mod is not None else None
+            if ctl is None or not getattr(ctl, "managed_panel", False):
+                return False
+            if not getattr(ctl, "ready_event", None) or not ctl.ready_event.is_set():
+                return False
+            if ctl.publish_tls_bridge("%s:%d" % (host, int(port)), str(secret)):
+                _GO_BRIDGE_PUB["key"] = key
+                _GO_BRIDGE_PUB["at"] = time.monotonic()
+                return True
+        finally:
+            _GO_BRIDGE_PUB_LOCK.release()
+    except Exception:
+        pass
+    return False
+
+
+def warm_tls_bridge_for_go(attempts=10):
+    """Eagerly start the local uTLS bridge and register its endpoint with Go.
+
+    In WB_TLS_FINGERPRINT=node mode Go refuses direct stdlib refresh and needs
+    this bridge; waiting for incidental background HTTPS traffic leaves a cold
+    window right after container/panel worker startup.
+    """
+    try:
+        if not tls_bridge_required():
+            return False
+        for _ in range(max(1, int(attempts))):
+            try:
+                _resolve_tls_route("https", "copilot.tencent.com")
+            except Exception:
+                pass
+            at = float(_GO_BRIDGE_PUB.get("at") or 0.0)
+            if _GO_BRIDGE_PUB.get("key") and time.monotonic() - at < 10.0:
+                return True
+            time.sleep(0.5)
+    except Exception:
+        pass
+    return False
+
+
 def _bridge_route(mode, address, secret, external=False):
     decision = _tls_route_decision(
         mode, "external" if external else "ready",
         bridge_address=address, bridge_secret=secret, external=external)
     _remember_route("bridge", decision["reason"])
+    _publish_bridge_to_go(address, secret)
     return decision
 
 

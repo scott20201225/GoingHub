@@ -234,13 +234,17 @@ func TestDeepMediaAsyncOwner(t *testing.T) {
 	path := "/videos/" + mediaText(job["id"])
 	req := httptest.NewRequest("GET", path, nil)
 	req.Header.Set("Authorization", "Bearer wrong")
-	if uid, _ := deepMediaVideoTarget(g.deep, req); uid != "" {
+	if uid, _, _ := deepMediaVideoTarget(g.deep, req); uid != "" {
 		t.Fatal("wrong owner")
 	}
 	req.Header.Set("Authorization", "Bearer synthetic-client")
-	if uid, model := deepMediaVideoTarget(g.deep, req); uid != a.UID || model != "vid" {
+	if uid, model, realm := deepMediaVideoTarget(g.deep, req); uid != a.UID || model != "vid" || realm != a.Realm {
 		t.Fatal("wrong video target")
 	}
+	// GET without X-Realm header must still resolve the job's realm even when policy default differs.
+	noRealmPol := mediaTestPolicy(t)
+	noRealmPol.Default = "cn"
+	g.deep.policy.Store(noRealmPol)
 	mediaTestCall(t, g, a, path+"/content", "vid", nil, "", 409)
 	_, u = mediaTestCall(t, g, a, path, "vid", nil, "", 200)
 	if u["credit"] != float64(3) || polls.Load() != 1 {

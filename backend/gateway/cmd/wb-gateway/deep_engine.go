@@ -77,6 +77,7 @@ type deepEngine struct {
 	renewMu      sync.Mutex
 	renewAfter   map[string]int64
 	resident     bool
+	auth401      atomic.Pointer[refresh401Tracker]
 	cooldownMu   sync.Mutex
 	lastCooldown []byte
 
@@ -91,6 +92,7 @@ type deepEngine struct {
 	standalone            bool
 	legacyLimitEventsPath string
 	codeArtsCredit        *codeArtsCreditTracker
+	keepalive             atomic.Pointer[keepaliveState]
 }
 
 func openDeep(file, epoch string) (*deepEngine, error) {
@@ -731,8 +733,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	}
 	videoRead := routeName == "video" && strings.HasPrefix(strings.TrimPrefix(r.URL.Path, "/v1"), "/videos/")
 	owner, _ := r.Context().Value(pinnedAccount{}).(string)
+	videoRealm := ""
 	if videoRead {
-		owner, model = deepMediaVideoTarget(d, r)
+		owner, model, videoRealm = deepMediaVideoTarget(d, r)
 		if owner == "" {
 			reject(404, "video task not found")
 			return
@@ -796,7 +799,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			realm = candidates[candidateIndex]
 			model = routeModel(p, requested, realm)
 		} else if realm == "" {
-			realm = p.Default
+			if videoRead && videoRealm != "" {
+				realm = videoRealm
+			} else {
+				realm = p.Default
+			}
 		}
 		if d.blocked.Load() && !isFreeModelPolicyRealm(p, model, realm) {
 			return dispatch.Config{}, dispatch.Input{}, errors.New("policy changed")
@@ -996,6 +1003,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			plan.EchoModel = requested
 			plan.LogicalModel = model
+			plan.Realm = a.Realm
 			plan.Redact = redact
 			plan.Upstream.URL = a.URL
 			plan.Upstream.Proxy = a.Proxy
@@ -1156,7 +1164,16 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			break
 		}
 		sw := streamWriter{&written}
+		sessionBound := false
 		emitFrame := func(frame []byte) error {
+			// attempt() only emits after upstream returned HTTP 200 and produced a
+			// response frame. Bind right now instead of waiting for stream EOF so
+			// concurrent same-session requests, CarryFrom and the NewSession credit
+			// guard see warm affinity during a live stream (like Python urlopen).
+			if !sessionBound {
+				sessionBound = true
+				lease.BindSession()
+			}
 			if written.status == 0 {
 				w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 				w.Header().Set("Cache-Control", "no-cache")
@@ -1259,6 +1276,14 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			errKind = out.kind
 			outcome = "failed"
 			break
+		}
+		// A chat 401 can mean an upstream-revoked access token whose local exp is
+		// still weeks away. Kick a bounded background credential refresh in
+		// managed mode while keeping this request's retry/rotation unchanged.
+		// Match retryPreEmit's exact status==401 condition: upstream 401 can be
+		// classified as http_error or unexpected_status depending on transport.
+		if chat && status == 401 && r.Context().Err() == nil {
+			g.scheduleRefreshAfter401(a.UID, a.Realm)
 		}
 		retry5xx := p.RetryTransient && out.safeRetry && chat && out.kind == "http_error" && (status == 500 || status == 502 || status == 503 || status == 504) && len(input.Exclude) == 0
 		retryPreEmit := chat && (status == 401 || out.kind == "dial_error" || out.kind == "header_timeout")
