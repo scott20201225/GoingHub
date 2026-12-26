@@ -410,6 +410,20 @@ func isFreeModelPolicyRealm(p *deepPolicy, model, realm string) bool {
 	return false
 }
 
+func deepRetryCap(accountCount int, authOrCredit bool) int {
+	if !authOrCredit {
+		return 2
+	}
+	limit := accountCount - 1
+	if limit < 2 {
+		limit = 2
+	}
+	if limit > 8 {
+		limit = 8
+	}
+	return limit
+}
+
 func requestRealm(r *http.Request) string {
 	if realm := strings.TrimSpace(r.Header.Get("X-Realm")); realm != "" {
 		return realm
@@ -900,6 +914,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	// Local admission failures must not change the shared account health.
 	attempted := false
 	upstreamBadRequest := false
+	truncatedToolCall := ""
 	paramInvalidRetried := false
 	trialActivatedUIDs := map[string]bool{}
 	var localMediaMessage string
@@ -949,7 +964,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		var code int
 		lease, code, err = d.pool.AcquireLive(r.Context(), load, quota)
 		if err != nil {
-			if (code == 503 || code == 429) && (!started || (status == 429 || status >= 500)) && candidateIndex+1 < len(candidates) && r.Context().Err() == nil && p.current() && (!d.blocked.Load() || requestFreeModel(p, r, secret, requested, chat)) {
+			if (code == 503 || code == 429) && (!started || status == 401 || status == 429 || status >= 500) && candidateIndex+1 < len(candidates) && r.Context().Err() == nil && p.current() && (!d.blocked.Load() || requestFreeModel(p, r, secret, requested, chat)) {
 				candidateIndex++
 				continue
 			}
@@ -976,6 +991,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			reject(code, "admission denied")
 			return
 		}
+		providerErr = nil
+		blocked = false
+		localMediaMessage = ""
 		a := lease.Account
 		if chat && a.Guard != nil && a.Guard.Precheck && a.Guard.Cost == 0 && a.Guard.Applies(input.Model, false) {
 			notifyMissingRate()
@@ -1092,6 +1110,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		attempted = true
 		// Keep the last attempted plan if acquiring a retry lease fails.
 		effort = plan.Effort
+		var providerTruncated string
 		if provider || !chat {
 			if !chat && routeName != "embeddings" {
 				if h := p.Headers[a.UID]; len(h) > 0 && (routeName == "image" || routeName == "video") {
@@ -1113,6 +1132,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					// Use the latest CodeArts attempt's timing, not a failed attempt's.
 					first = timing.first
 					providerDone = timing.done
+					if timing.truncatedToolCall != "" {
+						providerTruncated = timing.truncatedToolCall
+					}
 				} else {
 					first = 0
 					providerDone = time.Time{}
@@ -1147,7 +1169,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					status = 502
 				}
 				retry5xx := p.RetryTransient && chat && (status == 500 || status == 502 || status == 503 || status == 504)
-				if provider && !blocked && (status == 429 || retry5xx) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
+				retryAuth := chat && status == 401
+				if provider && !blocked && (status == 429 || retryAuth || retry5xx) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryAuth) && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 					input.Exclude = append(input.Exclude, a.UID)
 					last = lease
 					lease.Release(status)
@@ -1160,6 +1183,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			if status == 0 {
 				status = 200
+			}
+			if providerTruncated != "" && outcome == "completed" {
+				truncatedToolCall = providerTruncated
+				outcome = "upstream_aborted"
+				log.Printf("WARN: 工具调用被剪断（参数 JSON 不完整: %s, model=%s）", truncatedToolCall, model)
 			}
 			break
 		}
@@ -1261,6 +1289,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 		}
 		if out.kind == "" {
+			if out.TruncatedToolCall != "" {
+				truncatedToolCall = out.TruncatedToolCall
+				outcome = "upstream_aborted"
+				log.Printf("WARN: 工具调用被剪断（参数 JSON 不完整: %s, model=%s）", truncatedToolCall, model)
+			}
 			break
 		}
 		// End this request on 11140. Only the managed panel can persist
@@ -1287,7 +1320,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 		retry5xx := p.RetryTransient && out.safeRetry && chat && out.kind == "http_error" && (status == 500 || status == 502 || status == 503 || status == 504) && len(input.Exclude) == 0
 		retryPreEmit := chat && (status == 401 || out.kind == "dial_error" || out.kind == "header_timeout")
-		if (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
+		if (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryPreEmit) && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 			input.Exclude = append(input.Exclude, a.UID)
 			last = lease
 			lease.Release(status)
@@ -1357,10 +1390,17 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 	}
 	failureMessage := "upstream request failed"
-	if outcome == "upstream_aborted" && !hasTokenUsage(usage) {
-		failureMessage = "upstream interrupted; usage pending review"
-		row["review_required"] = true
+	if truncatedToolCall != "" && outcome == "upstream_aborted" {
+		failureMessage = "工具调用被剪断（参数 JSON 不完整: " + truncatedToolCall + "）"
+		row["truncated_tool_call"] = true
 		row["message"] = failureMessage
+	}
+	if outcome == "upstream_aborted" && !hasTokenUsage(usage) {
+		row["review_required"] = true
+		if row["message"] == nil {
+			failureMessage = "upstream interrupted; usage pending review"
+			row["message"] = failureMessage
+		}
 	}
 	if localMediaMessage != "" && outcome == "failed" {
 		failureMessage = localMediaMessage
@@ -1414,7 +1454,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 	}
 	d.settled.Add(1)
-	if outcome != "completed" {
+	if outcome != "completed" && !(truncatedToolCall != "" && outcome == "upstream_aborted") {
 		if outcome != "client_aborted" {
 			nativeError(streamWriter{w}, bucket, status, written.status != 0, failureMessage)
 		}

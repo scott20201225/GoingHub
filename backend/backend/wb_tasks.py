@@ -14,6 +14,7 @@
 """
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -2107,3 +2108,139 @@ def run_streak_bonus(account):
 
     msg = "; ".join(logs) if logs else "连登状态正常（无需兑换/无抽奖次数）"
     return {"ok": True, "logs": logs, "msg": msg}
+
+
+_SWEEP_LOCK_GUARD = threading.Lock()
+_SWEEP_LOCKS = {}
+
+
+def _get_sweep_lock(uid):
+    with _SWEEP_LOCK_GUARD:
+        lock = _SWEEP_LOCKS.get(uid)
+        if lock is None:
+            lock = threading.Lock()
+            _SWEEP_LOCKS[uid] = lock
+        return lock
+
+
+def sweep_growth_tasks(account, *, gap=0.3):
+    """Pure accept+claim sweep for one CN account (ZERO event simulation).
+
+    Only accepts `not_accepted` tasks (so organic usage accumulates progress)
+    and claims tasks that are already `completed` or reached `target`. Daily
+    `black_cat` is always skipped so daily quotas are never touched.
+    """
+    uid = getattr(account, "uid", "") or ""
+    nick = getattr(account, "nickname", "") or uid[:8] or "account"
+    if (getattr(account, "is_api_key", False)
+            or getattr(account, "is_enterprise", lambda: False)()
+            or getattr(account, "account_banned", False)
+            or getattr(account, "refresh_revocation_confirmed", False)
+            or getattr(account, "realm", "cn") != "cn"):
+        return {
+            "ok": True, "uid": uid, "nickname": nick, "skipped": True,
+            "accepted": 0, "claimed": 0, "credit_added": 0, "failed": 0,
+            "logs": [], "msg": "跳过：账号不支持补领清扫",
+        }
+    lock = _get_sweep_lock(uid)
+    if not lock.acquire(blocking=False):
+        return {
+            "ok": True, "uid": uid, "nickname": nick, "busy": True,
+            "accepted": 0, "claimed": 0, "credit_added": 0, "failed": 0,
+            "logs": [], "msg": "该账号任务正在执行中，已跳过",
+        }
+    try:
+        logs = []
+        accepted = 0
+        claimed = 0
+        credit_added = 0
+        failed = 0
+        seen = {}
+        for mp in (False, True):
+            for t in (fetch_growth_tasks(account, mp=mp) or []):
+                code = str(t.get("task_code") or "").strip()
+                if not code or code == "black_cat":
+                    continue
+                if code not in seen:
+                    seen[code] = (t, mp)
+
+        to_accept = {False: [], True: []}
+        to_claim = []
+        for code, (t, mp) in seen.items():
+            status = str(t.get("status") or "").strip().lower()
+            try:
+                cur = float(t.get("current") or 0)
+                tgt = float(t.get("target") or 0)
+            except (TypeError, ValueError):
+                cur, tgt = 0.0, 0.0
+            if status == "claimed":
+                continue
+            if status == "completed" or (tgt > 0 and cur >= tgt):
+                to_claim.append((code, mp))
+            elif status == "not_accepted" and str(t.get("task_type") or "").strip().lower() != "auto":
+                to_accept[mp].append(code)
+
+        for mp in (False, True):
+            codes = to_accept[mp]
+            if not codes:
+                continue
+            try:
+                res = accept_tasks(account, codes, mp=mp)
+                if isinstance(res, dict):
+                    raw_acc = res.get("accepted")
+                    ok_n = len(raw_acc) if isinstance(raw_acc, (list, tuple, set)) else int(raw_acc or 0)
+                    raw_fail = res.get("failed")
+                    fail_n = len(raw_fail) if isinstance(raw_fail, (list, tuple, set)) else int(raw_fail or 0)
+                else:
+                    ok_n, fail_n = 0, len(codes)
+                if ok_n > 0:
+                    accepted += ok_n
+                    logs.append("已接取 %d 项%s任务" % (ok_n, "小程序" if mp else "成长"))
+                if fail_n > 0:
+                    failed += fail_n
+                    logs.append("接取%s任务失败 %d 项" % ("小程序" if mp else "成长", fail_n))
+            except Exception as exc:
+                failed += 1
+                logs.append("接取异常: %s" % exc)
+
+        for idx, (code, mp) in enumerate(to_claim):
+            if idx > 0 and gap > 0:
+                time.sleep(gap)
+            try:
+                res = claim_task(account, code, mp=mp)
+                if isinstance(res, dict) and res.get("ok"):
+                    claimed += 1
+                    c = res.get("credit") or 0
+                    try:
+                        credit_added += int(float(c))
+                    except (TypeError, ValueError):
+                        pass
+                    logs.append("已领取 %s%s" % (code, (" (+%s 积分)" % c) if c else ""))
+                else:
+                    failed += 1
+                    err = (res.get("msg") if isinstance(res, dict) else "") or "领取失败"
+                    logs.append("领取 %s 失败: %s" % (code, err))
+            except Exception as exc:
+                failed += 1
+                logs.append("领取 %s 异常: %s" % (code, exc))
+
+        if accepted or claimed:
+            msg = "清扫完成：接取 %d 项，领取 %d 项%s" % (
+                accepted, claimed, (" (+%d 积分)" % credit_added) if credit_added else "")
+        elif failed:
+            msg = "清扫部分失败（%d 项）" % failed
+        else:
+            msg = "无待接取或待领取任务"
+        return {
+            "ok": failed == 0,
+            "uid": uid,
+            "nickname": nick,
+            "accepted": accepted,
+            "claimed": claimed,
+            "credit_added": credit_added,
+            "failed": failed,
+            "logs": logs,
+            "msg": msg,
+        }
+    finally:
+        lock.release()

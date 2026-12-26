@@ -34,6 +34,26 @@ class HttpErrorBodyTest(unittest.TestCase):
         self.assertTrue(proxy.read_http_error(error, 800))
         self.assertEqual(proxy.read_http_error(error, 600), b'')
 
+    def test_error_without_body_file_does_not_crash(self):
+        # HTTPError(fp=None).read() returns "" (str) instead of bytes; the
+        # 5xx path in open_upstream must not die with AttributeError.
+        error = urllib.error.HTTPError('http://example.invalid', 502,
+                                       'bad gateway', {}, None)
+        self.assertEqual(proxy.http_error_detail(error), '')
+        self.assertEqual(proxy.read_http_error(error), b'')
+        self.assertEqual(proxy.read_http_error(error, 10), b'')
+
+    def test_text_body_is_normalised_to_bytes(self):
+        class TextBody(object):
+            def read(self, limit=None):
+                return '{"code":99999,"msg":"boom"}'
+            def close(self):
+                pass
+        error = urllib.error.HTTPError('http://example.invalid', 500,
+                                       'error', {}, TextBody())
+        self.assertIn('99999', proxy.http_error_detail(error))
+        self.assertIn(b'99999', proxy.read_http_error(error))
+
 
 if __name__ == '__main__':
     unittest.main()

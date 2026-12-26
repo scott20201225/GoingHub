@@ -312,17 +312,29 @@ const check = (label, cond, extra) => {
         modal.includes('<h2>签到记录</h2>'), modal.slice(0, 80));
   check('intl checkin label is distinct from cn checkin',
         api.activityTaskLabel({task: 'checkin', realm: 'intl'}) === '国际版每日签到');
-  check('accounts toolbar check-in buttons are renamed to 快捷签到',
-        /id="btnCheckin"[^>]*>快捷签到<\/button>/.test(page)
-        && /id="btnIntlCheckin"[^>]*>快捷签到<\/button>/.test(page));
+  check('accounts toolbar check-in buttons are renamed to 快捷补签',
+        /id="btnCheckin"[^>]*>快捷补签<\/button>/.test(page)
+        && /id="btnIntlCheckin"[^>]*>快捷补签<\/button>/.test(page));
+  check('the history modal includes a manual retry button',
+        modal.includes('id="btnActivityRetry"'));
   check('the history table is a data-cards table, so it collapses on a phone',
         modal.includes('<table class="data-cards activity-table">'));
   check('every filter control is in the modal',
         ['actRange', 'actUid', 'actTask', 'actResult'].every(id => modal.includes('id="' + id + '"')));
   check('an empty or failed list spans the whole card grid',
-        historyOut().includes('colspan="5"'), historyOut());
+        historyOut().includes('colspan="6"'), historyOut());
   historyReply = () => ({rows: WEEK_ROWS, total: 2, limit: 200, range: '7d', filters: {}});
   await api.loadActivityHistory();
+  check('successful rows render no retry button',
+        !historyOut().includes('retryActivityOne('),
+        historyOut().slice(0, 400));
+  historyReply = () => ({rows: [{ts: TODAY + 'T11:00:00+08:00', uid: 'cn-fail-01', nickname: '戊 · 失败',
+    realm: 'cn', task: 'checkin', trigger: 'scheduler', ok: false, message: 'HTTP 502'}],
+    total: 1, limit: 200, range: '7d', filters: {}});
+  await api.loadActivityHistory();
+  check('failed checkin row renders a manual retry button',
+        historyOut().includes('retryActivityOne(') && historyOut().includes('>重签</button>'),
+        historyOut().slice(0, 500));
   check('every history row cell carries a data-label for the phone layout',
         (historyOut().match(/<td/g) || []).length === (historyOut().match(/data-label=/g) || []).length,
         (historyOut().match(/<td/g) || []).length + ' vs ' + (historyOut().match(/data-label=/g) || []).length);

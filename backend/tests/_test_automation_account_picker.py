@@ -7,6 +7,7 @@
 
 Run with: python tests/_test_automation_account_picker.py
 """
+import calendar
 import json
 import os
 import sys
@@ -22,6 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import wb_accounts
 import wb_proxy
+import wb_time
 
 
 def account(uid="uid-picker", **extra):
@@ -103,6 +105,20 @@ class CheckinTests(unittest.TestCase):
         acc = account()
         acc.uses_enterprise_billing = lambda: True
         self.assertIsNone(wb_proxy.checkin_today_of(acc)["checkin_today"])
+
+    def test_falls_back_to_last_checkin_date_in_statistics_timezone(self):
+        epoch = calendar.timegm((2026, 12, 23, 16, 30, 0, 0, 0, 0))
+        fixed = time.gmtime(epoch + wb_time.BEIJING_OFFSET)
+        orig = wb_time.enabled()
+        try:
+            wb_time.set_enabled(True)
+            with mock.patch.object(wb_time, "localtime", lambda *a: fixed):
+                acc = account(lastCheckin="2026-12-24 00:10:00")
+                self.assertIs(wb_proxy.checkin_today_of(acc)["checkin_today"], True)
+                old = account(lastCheckin="2026-12-23 23:50:00")
+                self.assertIsNone(wb_proxy.checkin_today_of(old)["checkin_today"])
+        finally:
+            wb_time.set_enabled(orig)
 
 
 class EndpointTests(unittest.TestCase):

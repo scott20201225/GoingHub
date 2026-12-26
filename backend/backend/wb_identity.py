@@ -58,6 +58,7 @@ code 11-128（`conversation id missing`）。ID 形态按 5.8.4 实测：会话 
 import gzip
 import hashlib
 import io
+import json
 import os
 import platform
 import secrets
@@ -590,6 +591,8 @@ def build_identity_headers(product, realm, uid, token,
             headers.update(sdk_headers)
             headers["X-Agent-Runtime"] = "local-agent"
             headers["X-Agent-Core"] = "agent-cli"
+            headers["X-Auth-Method"] = "api_key" if str(token or "").startswith(("ck_", "pt_")) else "oauth"
+            headers["X-Feature-Module"] = "chat"
             headers["baggage"] = (
                 "buddyId=,buddyName=,codebuddy.session_id=%s,"
                 "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
@@ -701,6 +704,109 @@ def build_identity_headers(product, realm, uid, token,
         headers["X-Private-Data"] = private_data
 
     return headers
+
+
+_PROC_START_MS = int(time.time() * 1000)
+
+
+def _context_window_id(seed):
+    """Deterministic UUIDv7-shaped ID derived from process start + seed."""
+    ts = _PROC_START_MS & 0xFFFFFFFFFFFF
+    digest = hashlib.sha256(str(seed or "default").encode("utf-8")).digest()
+    b = bytearray(digest[:16])
+    b[0] = (ts >> 40) & 0xFF
+    b[1] = (ts >> 32) & 0xFF
+    b[2] = (ts >> 24) & 0xFF
+    b[3] = (ts >> 16) & 0xFF
+    b[4] = (ts >> 8) & 0xFF
+    b[5] = ts & 0xFF
+    b[6] = (b[6] & 0x0F) | 0x70  # version 7
+    b[8] = (b[8] & 0x3F) | 0x80  # RFC 4122 variant
+    hx = b.hex()
+    return "%s-%s-%s-%s-%s" % (hx[0:8], hx[8:12], hx[12:16], hx[16:20], hx[20:32])
+
+
+def _reasoning_requested(body):
+    if not isinstance(body, dict):
+        return False
+    th = body.get("thinking")
+    if isinstance(th, dict):
+        th_type = str(th.get("type") or "").strip().lower()
+        if th_type == "disabled":
+            return False
+        if th_type == "enabled":
+            return True
+    disabled = ("", "none", "off", "disabled", "disable")
+    for key in ("reasoning_effort", "reasoningEffort"):
+        val = body.get(key)
+        if isinstance(val, str) and val.strip().lower() not in disabled:
+            return True
+    r = body.get("reasoning")
+    if isinstance(r, dict):
+        eff = r.get("effort")
+        if isinstance(eff, str) and eff.strip().lower() not in disabled:
+            return True
+    return False
+
+
+def _message_initiator(body):
+    msgs = body.get("messages") if isinstance(body, dict) else None
+    if isinstance(msgs, list):
+        for msg in reversed(msgs):
+            if not isinstance(msg, dict):
+                continue
+            role = str(msg.get("role") or "").strip().lower()
+            if role == "system":
+                continue
+            if role in ("tool", "assistant"):
+                return "agent"
+            content = msg.get("content")
+            if isinstance(content, list) and any(
+                isinstance(part, dict) and str(part.get("type") or "").strip().lower() == "tool_result"
+                for part in content
+            ):
+                return "agent"
+            return "user"
+    return "user"
+
+
+def inject_client_extras(body, *, cli_version=None, conv_id=None, turn_request_id=None):
+    """Align outbound chat body with 5.13.x captures (fill only when absent).
+
+    Injects cache_retention="long", reasoning_summary="auto" (when reasoning is
+    requested), and extra_vars (initiator, interactionType, harnessMetadata JSON
+    string). Never mutates caller's dict or overwrites existing keys.
+    """
+    if not isinstance(body, dict):
+        return body
+    out = None
+
+    def _mut():
+        nonlocal out
+        if out is None:
+            out = dict(body)
+        return out
+
+    if "cache_retention" not in body:
+        _mut()["cache_retention"] = CLI_CACHE_RETENTION
+    if "reasoning_summary" not in body and _reasoning_requested(body):
+        _mut()["reasoning_summary"] = "auto"
+    if "extra_vars" not in body:
+        ver = str(cli_version or DESKTOP_CLI_CN or "2.185.0")
+        seed = str(conv_id or turn_request_id or "").strip()
+        harness = json.dumps({
+            "schemaVersion": 1,
+            "harnessVersion": ver,
+            "stepIndex": 0,
+            "contextWindowId": _context_window_id(seed),
+            "agent": {"depth": 0},
+        }, separators=(",", ":"))
+        _mut()["extra_vars"] = {
+            "initiator": _message_initiator(body),
+            "interactionType": "chat",
+            "harnessMetadata": harness,
+        }
+    return out if out is not None else body
 
 
 def inject_conversation_fields(body, conv_req_id):

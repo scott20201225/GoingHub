@@ -18,23 +18,31 @@ var (
 )
 
 func providerFailure(obj providerObject) int {
-	for _, key := range []string{"code", "error_code"} {
-		switch obj[key] {
-		case nil, "", "0", float64(0):
+	for _, fields := range []providerObject{chatMap(obj["error"]), obj} {
+		if fields == nil {
 			continue
-		case "11351", float64(11351):
-			return 404
-		case "11140", float64(11140):
-			return 403
-		case "429", float64(429), "TM.00001041", "CREDIT_EXHAUSTED":
-			return 429
-		default:
-			raw := strings.TrimSpace(chatString(obj["error_msg"]) + " " + chatString(obj["message"]))
-			full := strings.TrimSpace(fmt.Sprint(obj[key]) + " " + raw)
-			if isCodeArtsParamErrorMessage(raw) || isCloudWAFMessage(raw) || isCloudWAFMessage(full) {
-				return 400
+		}
+		for _, key := range []string{"code", "error_code"} {
+			switch fields[key] {
+			case nil, "", "0", float64(0):
+				continue
+			case "11351", float64(11351):
+				return 404
+			case "11140", float64(11140):
+				return 403
+			case "429", float64(429), "TM.00001041", "TM.00001050", "CREDIT_EXHAUSTED":
+				return 429
+			default:
+				raw := strings.TrimSpace(chatString(fields["error_msg"]) + " " + chatString(fields["message"]) + " " + chatString(fields["msg"]))
+				full := strings.TrimSpace(fmt.Sprint(fields[key]) + " " + raw)
+				if isCodeArtsCreditExhausted(fmt.Sprint(fields[key]), full) || isCodeArtsConcurrency(fmt.Sprint(fields[key]), full) {
+					return 429
+				}
+				if isCodeArtsParamErrorMessage(raw) || isCloudWAFMessage(raw) || isCloudWAFMessage(full) {
+					return 400
+				}
+				return 502
 			}
-			return 502
 		}
 	}
 	if obj["error"] != nil {
@@ -82,6 +90,7 @@ type providerStream struct {
 	onContent            func()
 	done, finished, seen bool
 	blocked              bool
+	creditExhausted      bool
 	status               int
 }
 
@@ -136,6 +145,22 @@ func (p *providerStream) Read(dst []byte) (int, error) {
 				return 0, errContentBlocked
 			}
 			if status := providerFailure(obj); status != 0 {
+				if p.realm == "codearts" && status == 429 {
+					for _, fields := range []providerObject{chatMap(obj["error"]), obj} {
+						if fields == nil {
+							continue
+						}
+						code := chatString(fields["error_code"])
+						if code == "" {
+							code = chatString(fields["code"])
+						}
+						msg := strings.TrimSpace(chatString(fields["error_msg"]) + " " + chatString(fields["message"]) + " " + chatString(fields["msg"]))
+						if isCodeArtsCreditExhausted(code, code+" "+msg) {
+							p.creditExhausted = true
+							break
+						}
+					}
+				}
 				p.status = status
 				return 0, errProviderReply
 			}
@@ -227,7 +252,7 @@ func (p *providerStream) next() (providerObject, bool, error) {
 		}
 		var obj providerObject
 		if json.Unmarshal(payload, &obj) == nil && obj != nil {
-			if errorEvent && !codeArtsBlocked(obj) {
+			if errorEvent && !codeArtsBlocked(obj) && providerFailure(obj) == 0 {
 				return nil, false, errProviderReply
 			}
 			return obj, false, nil

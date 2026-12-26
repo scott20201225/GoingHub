@@ -101,7 +101,7 @@ func TestDeepProviderRecordsFirstContent(t *testing.T) {
 				io.WriteString(w, "data: {\"text\":\"hello\",\"prompt_tokens\":3,\"completion_tokens\":2}\n")
 				io.WriteString(w, "data: {\"text\":\"[DONE]\",\"error_code\":\"0\"}\n")
 			})
-			timing := &providerTiming{start: time.Now()}
+			timing := &providerTiming{start: time.Now().Add(-time.Millisecond)}
 			body := providerInput(t, providerChatFixture)
 			body["stream"] = stream
 			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}"))

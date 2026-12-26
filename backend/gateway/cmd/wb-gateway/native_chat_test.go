@@ -657,3 +657,48 @@ func TestDeepRequestAbortFinishSettlesWithoutBlocking(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamToolCallTracker(t *testing.T) {
+	var okTracker streamToolCallTracker
+	okTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(0), "function": map[string]any{"name": "read", "arguments": `{"p":`}}},
+	}}}})
+	okTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(0), "function": map[string]any{"arguments": `"a"}`}}},
+	}}}})
+	if bad, name := okTracker.truncated(); bad {
+		t.Fatalf("expected valid tool call, got truncated=%s", name)
+	}
+
+	var badTracker streamToolCallTracker
+	badTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(0), "function": map[string]any{"name": "write", "arguments": `{"p":"a`}}},
+	}}}})
+	if bad, name := badTracker.truncated(); !bad || name != "write" {
+		t.Fatalf("expected truncated write tool call, got bad=%v name=%q", bad, name)
+	}
+
+	// Index-less id + continuation deltas without index/id must stay merged.
+	var idTracker streamToolCallTracker
+	idTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"id": "call_1", "function": map[string]any{"name": "lookup", "arguments": `{"q":`}}},
+	}}}})
+	idTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"function": map[string]any{"arguments": `"hi"}`}}},
+	}}}})
+	if bad, name := idTracker.truncated(); bad {
+		t.Fatalf("expected index-less continuation merged cleanly, got truncated=%s", name)
+	}
+
+	// Starting at index=1 followed by index-less/id-less continuation must not collide with anon keys.
+	var idx1Tracker streamToolCallTracker
+	idx1Tracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(1), "id": "c1", "function": map[string]any{"name": "run", "arguments": `{"a":`}}},
+	}}}})
+	idx1Tracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"function": map[string]any{"arguments": `1}`}}},
+	}}}})
+	if bad, name := idx1Tracker.truncated(); bad {
+		t.Fatalf("expected index=1 continuation merged cleanly, got truncated=%s", name)
+	}
+}

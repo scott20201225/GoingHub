@@ -1355,6 +1355,10 @@ class ManagementRoutes:
         result = wb_management_tasks.tasks_run(app, payload)
         return self._json_panel(200, result)
 
+    def _route_tasks_sweep(self, payload):
+        result = wb_management_tasks.tasks_sweep(app, payload)
+        return self._json_panel(200, result)
+
     def _route_tasks_night(self, payload):
         result = wb_management_tasks.tasks_night(app, payload)
         return self._json_panel(200, result)

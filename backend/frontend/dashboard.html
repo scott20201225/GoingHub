@@ -1499,6 +1499,21 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
   #cards .card .v{font-size:16px}
   table.data-cards tr{padding:10px}
   .log-ts{font-size:11px}
+  /* 账号工具栏：≤400px 视口下「扫描桌面客户端 / 签到记录 / 导入 / 导出」这
+     一排要 289px，而 360px 视口里工具栏只有 284px，导出会被挤到第二行单独占
+     一排；「刷新积分 / 刷新凭证 / 测试 / 批量操作」同理。把分组内按钮的内边距
+     收到 0 9px、分组间距 3px、分组内边距 2px 后，两排各 4 个按钮都能放下，
+     高度仍是 36px，触控尺寸不变；字号保持 11.5px 不动，文字宽度与 390px
+     视口一致。 */
+  #accountsBody #accountToolbar .tb-group{gap:3px;padding:2px}
+  html[data-ui="next"] #accountsBody .toolbar .tb-group button.sec{
+    min-height:36px!important;height:36px;padding:0 9px!important;
+    display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  }
+  html[data-ui="next"] #accountsBody .toolbar > button,
+  html[data-ui="next"] #accountsBody .toolbar .tb-group.tb-checkin button.sec{
+    padding:0 10px!important;
+  }
 }
 @media (max-width: 860px){
   /* 窄屏 4 卡时自然排成 2×2，去掉旧的 3 卡强制重排规则。 */
@@ -1730,7 +1745,9 @@ html[data-ui="next"] #pageAnalytics[data-next-analytics-active="credit-trend"] #
 #pageAnalytics #modelCreditTrend .phead{flex-wrap:wrap;gap:10px}
 #pageAnalytics .credit-trend-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
 #pageAnalytics .credit-trend-controls label{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#pageAnalytics .credit-trend-controls .credit-trend-toggle{font-size:12px;cursor:pointer;user-select:none}
 #pageAnalytics .credit-trend-controls select{max-width:min(240px,64vw)}
+#pageAnalytics .credit-trend-low-badge{display:inline-block;margin-left:6px;padding:1px 5px;font-size:10px;line-height:1.4;border-radius:4px;color:var(--dim);border:1px solid var(--line2);vertical-align:middle}
 #pageAnalytics canvas.credit-trend{width:100%;height:clamp(190px,26vw,280px);display:block}
 #pageAnalytics .credit-trend-table{overflow:auto;max-height:370px;margin-top:14px}
 #pageAnalytics .credit-trend-table th{position:sticky;top:0;z-index:1}
@@ -3578,6 +3595,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '一次性 / 活动福利': 'One-time / event rewards',
     '国际版每日签到': 'Daily check-in (Global)',
     '快捷签到': 'Quick check-in',
+    '快捷补签': 'Quick retry check-in',
+    '一键国际版补签': 'Retry Global check-in',
+    '一键国内版补签': 'Retry China check-in',
+    '全局错峰': 'Global stagger',
     '开启任务': 'Enable tasks',
     '关闭任务': 'Disable tasks',
     '签到记录': 'Check-in log',
@@ -6027,6 +6048,10 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "一次性 / 活动福利": "一次性 / 活動福利",
     "国际版每日签到": "國際版每日簽到",
     "快捷签到": "快捷簽到",
+    "快捷补签": "快捷補簽",
+    "一键国际版补签": "一鍵國際版補簽",
+    "一键国内版补签": "一鍵國內版補簽",
+    "全局错峰": "全域錯峰",
     "开启任务": "開啟任務",
     "关闭任务": "關閉任務",
     "签到记录": "簽到記錄",
@@ -11251,26 +11276,62 @@ html:not([data-ui="next"]) #pageGateway .next-source-badge > b{
 .catalog-model-details{display:none}
 #modelsTable .model-map-cell[hidden]{display:none!important}
 html[data-ui="next"] #pageTasks .task-action-group{max-width:100%}
-.daily-target{margin:6px 0 0}
+.daily-target{margin:0}
 .task-action-group .acct-picker{max-width:min(340px,100%)}
-.cn-welfare-summary{border-top:1px solid var(--line)}
+#pageTasks #sectionDailyTasks{background:transparent!important;border:none!important;box-shadow:none!important;padding:0!important;display:flex;flex-direction:column;gap:14px}
+#pageTasks #sectionDailyTasks > .dt-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;min-width:0}
+.dt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 16px;flex-wrap:wrap}
+.dt-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dt-title-row .tw-section-title,.dt-head .tw-subtitle{margin:0}
+.dt-scope-pill{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12px;line-height:1.35;padding:3px 10px;border-radius:999px;background:var(--panel2);color:var(--dim);border:1px solid var(--line)}
+.dt-scope-pill strong{color:var(--fg);font-weight:600}
+.dt-intl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.dt-subbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.dt-prog-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dt-prog-pct{font-size:13px;font-weight:700;color:#10b981;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dt-prog-track{height:6px;border-radius:999px;background:var(--panel3);overflow:hidden}
+.dt-prog-fill{display:block;height:100%;background:#10b981;border-radius:999px;transition:width .25s ease}
+.dt-switch-row{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;font-size:13px}
+.dt-switch{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;flex:0 0 36px;margin:0;transition:background .18s ease}
+.dt-switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.18);transition:transform .18s ease}
+.dt-switch:checked{background:#10b981}
+.dt-switch:checked::after{transform:translateX(16px)}
+.dt-switch:disabled{opacity:.55;cursor:not-allowed}
+.dt-cn-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-top:14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.dt-cn-single{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dt-cn-single-label{font-size:12px;color:var(--dim)}
+.dt-schedule-strip{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}
+.dt-schedule-lead{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dt-schedule-help{margin:0!important;padding-left:44px}
+.dt-stagger-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.dt-stagger-group input[type="number"]{width:60px!important;min-width:52px}
+.dt-fail-link{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 8px;border-radius:999px;background:rgba(239,68,68,.12);color:var(--bad);font-size:11px;font-weight:600;border:none;cursor:pointer;line-height:1.5;vertical-align:middle}
+.dt-fail-link:hover{background:rgba(239,68,68,.2)}
+.acct-menu-intl .acct-menu-head,.acct-menu-intl .acct-row{grid-template-columns:minmax(140px,1.5fr) 92px 92px}
+.cn-welfare-summary{border-top:none;margin-top:14px}
 .cn-welfare-status,.cn-welfare-metrics{margin:0;min-width:0}
-.cn-welfare-status{display:flex;flex-wrap:wrap;gap:8px 22px;padding:9px 0;border-bottom:1px solid var(--line)}
+.cn-welfare-status{display:flex;flex-wrap:wrap;gap:8px 18px;padding:0;border-bottom:none}
 .cn-welfare-status>div{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;min-width:0}
-.cn-welfare-summary dt{font-size:12px;line-height:1.4;color:var(--dim)}
-.cn-welfare-summary dd{margin:0;font-weight:650;overflow-wrap:anywhere}
-.cn-welfare-status dd{font-size:12px;background:var(--panel2);border-radius:999px;padding:3px 8px}
+.cn-welfare-summary dt,.cn-welfare-status dt{font-size:12px;line-height:1.4;color:var(--dim)}
+.cn-welfare-summary dd,.cn-welfare-status dd{margin:0;font-weight:650;overflow-wrap:anywhere}
+.cn-welfare-status dd{font-size:12px;background:var(--panel2);border-radius:999px;padding:3px 10px}
 .cn-welfare-metrics{
-  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,116px),1fr));
-  gap:9px 18px;padding-top:9px;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:10px 18px;padding-top:2px;
 }
-.cn-welfare-metrics dd{margin-top:3px;font-size:15px;font-variant-numeric:tabular-nums}
+.cn-welfare-metrics dd{margin-top:4px;font-size:16px;font-variant-numeric:tabular-nums}
 #cnTotalGranted{color:var(--accent)}
+@media (max-width:720px){
+  .dt-intl-grid{grid-template-columns:1fr}
+  .dt-schedule-help{padding-left:0}
+}
 @media (max-width:640px){
-  .cn-welfare-status{display:grid;gap:6px}
+  #pageTasks #sectionDailyTasks > .dt-card{padding:14px}
+  .cn-welfare-status{display:grid;gap:6px;width:100%}
   .cn-welfare-status>div{justify-content:space-between}
   .cn-welfare-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
   .cn-welfare-summary dt{overflow-wrap:anywhere}
+  .acct-menu-intl .acct-row{grid-template-columns:1fr auto}
 }
 html[data-ui="next"] .api-page-head{display:none}
 .api-page-tabs{flex-wrap:wrap}
@@ -11602,10 +11663,15 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
 #safeView .safe-stats div{background:var(--panel2);padding:16px;border-radius:12px}
 #safeView b{font-size:24px;margin-top:6px}
 #logGroups{margin:10px 0;padding:10px 14px;border:1px solid var(--line);background:var(--panel);border-radius:10px;font-size:13px}
-#logGroups summary{cursor:pointer;font-weight:600}
+#logGroups summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #logGroupCount{color:var(--warn);margin-left:6px}
-#logGroupList{display:flex;flex-wrap:wrap;gap:8px;max-height:160px;overflow:auto;margin-top:8px}
-#logGroupList button{font-size:12px;overflow-wrap:anywhere;max-width:100%;white-space:normal}
+#logGroupControls{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+#logGroupList{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;margin-top:8px}
+.log-err-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:12px;flex-wrap:wrap}
+.log-err-row.is-ack{opacity:.55}
+.log-err-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap}
+.log-err-sample{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
+.log-err-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
 @media(max-width:760px){
   :is(#pageOverview,#pageGateway) #liveStrip{width:100%;gap:5px 12px;padding:7px 12px}
   :is(#pageOverview,#pageGateway) #liveStrip .live-title{flex:1 1 100%}
@@ -13393,8 +13459,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <button class="sec" onclick="openApiKeyModal()">+ API Key</button>
     <!-- 打卡按钮与「添加」同排：手机端靠右显示，不再单独占一行。 -->
     <div class="tb-group tb-checkin">
-    <button class="sec" id="btnCheckin" onclick="doCheckin(this)" style="display:none" title="有勾选时只签到勾选的账号，没有勾选时签到全部「任务开」的国内版账号">快捷签到</button>
-    <button class="sec" id="btnIntlCheckin" onclick="doIntlCheckin(this)" style="display:none" title="有勾选时只签到勾选的账号，没有勾选时签到全部「任务开」的国际版账号">快捷签到</button>
+    <button class="sec" id="btnCheckin" onclick="doCheckin(this)" style="display:none" title="自动跳过今日已签成功的账号，仅对未签/失败的国内版账号补签；有勾选时只处理勾选的账号">快捷补签</button>
+    <button class="sec" id="btnIntlCheckin" onclick="doIntlCheckin(this)" style="display:none" title="自动跳过今日已签成功的账号，仅对未签/失败的国际版账号补签；有勾选时只处理勾选的账号">快捷补签</button>
     </div>
     <div class="tb-group">
     <!-- 桌面客户端自 2026-09-24 起把 token 改成加密存储（$wbEncrypted 信封）。
@@ -13474,50 +13540,68 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
   <!-- 每日任务：国际版每日签到与国内版每日福利放在同一块，但每个动作仍有独立
        入口；一键执行每日任务只是把它们串起来，不改变单项语义。 -->
   <section id="sectionDailyTasks" style="margin-bottom:24px">
-    <div class="tw-section-head">
-      <div class="tw-section-lead">
-        <h2 class="tw-section-title">每日任务</h2>
-        <div class="tw-help-tight">国际版每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。</div>
-        <p class="layout-muted daily-target"><span>一键执行范围：国际版未完成账号 · 国内版</span> <strong id="dailyTaskTarget">全部国内账号 (批量)</strong></p>
-      </div>
-      <div class="tw-actions-tight">
-        <button class="primary" id="btnRunAllDailyTasks" onclick="runAllDailyTasks(this)">一键执行每日任务</button>
+    <div class="dt-card dt-card-master">
+      <div class="dt-head">
+        <div class="tw-section-lead">
+          <div class="dt-title-row">
+            <h2 class="tw-section-title">每日任务</h2>
+            <span class="dt-scope-pill daily-target">范围：国际版 <strong id="dailyIntlTarget">全部国际账号 (批量)</strong> · 国内版 <strong id="dailyTaskTarget">全部国内账号 (批量)</strong></span>
+          </div>
+          <div class="tw-help-tight">国际版每日签到与国内版每日福利；按天刷新，可单项执行，也可一键跑完。</div>
+        </div>
+        <div class="tw-actions-tight">
+          <button class="primary" id="btnRunAllDailyTasks" onclick="runAllDailyTasks(this)">一键执行每日任务</button>
+        </div>
       </div>
     </div>
 
-    <div class="tw-separator">
-      <div class="tw-section-head">
+    <div class="dt-card dt-card-intl">
+      <div class="dt-head">
         <div>
           <h3 class="tw-subtitle">国际版每日签到</h3>
           <div class="tw-help">每日签到领取官方签到积分（Free 25 / Pro 50 / Pro+ 100 / Ultra 200），每天一次。</div>
         </div>
-        <div class="tw-inline-actions">
-          <button class="primary" id="btnPageIntlCheckin" onclick="doIntlCheckin(this)">一键国际版签到</button>
+        <div class="layout-action-group task-action-group">
+          <div class="acct-picker" id="intlCheckinAcctPicker">
+            <button type="button" class="acct-trigger" id="intlCheckinAcctTrigger" onclick="toggleGrowthPicker('intl', event)" aria-haspopup="listbox" aria-expanded="false">
+              <span class="acct-trigger-label" id="intlCheckinAcctCurrent">全部国际账号 (批量)</span>
+              <span class="acct-caret">▾</span>
+            </button>
+            <div class="acct-menu acct-menu-intl" id="intlCheckinAcctMenu" role="listbox" aria-label="选择国际版账号（每日签到）">
+              <div class="acct-menu-head"><span>账号</span><span>剩余积分</span><span>今日签到</span></div>
+              <div id="intlCheckinAcctList"></div>
+            </div>
+          </div>
+          <button class="primary" id="btnPageIntlCheckin" onclick="doIntlCheckin(this)" title="自动跳过今日已签成功的账号，仅对未签/失败的国际版账号补签">一键国际版补签</button>
         </div>
       </div>
-      <label class="tw-check-row tw-mb-1.5">
-        <input type="checkbox" id="setIntlCheckin" onchange="saveIntlCheckin(this)">
-        <span>定时自动签到</span>
-        <em id="setIntlCheckinState" class="tw-inline-note"></em>
-      </label>
-      <div class="tw-help tw-mb-3">默认开启。调度器在签到时段为国际版账号领取每日签到积分。关闭后仍可手动签到。</div>
-      <div class="cards tw-task-cards">
-        <div class="card accent2" id="cardIntlTodayCheckin">
-          <div class="k">今日签到状态</div>
-          <div class="v" id="intlTodayCheckinState" style="font-size:20px">-</div>
+      <div class="dt-intl-grid">
+        <div class="dt-subbox" id="cardIntlTodayCheckin">
+          <div class="k" style="font-size:12px;color:var(--dim)">今日签到状态</div>
+          <div class="dt-prog-head">
+            <div class="v" id="intlTodayCheckinState" style="font-size:18px;font-weight:700">-</div>
+            <span id="intlTodayCheckinPct" class="dt-prog-pct"></span>
+          </div>
+          <div class="dt-prog-track"><span id="intlTodayCheckinBar" class="dt-prog-fill" style="width:0%"></span></div>
+        </div>
+        <div class="dt-subbox">
+          <label class="dt-switch-row">
+            <input type="checkbox" id="setIntlCheckin" class="dt-switch" onchange="saveIntlCheckin(this)">
+            <span style="font-weight:600">定时自动签到</span>
+            <em id="setIntlCheckinState" class="tw-inline-note"></em>
+          </label>
+          <div class="tw-help" style="margin:0">默认开启。调度器在签到时段自动领取，关闭后仍可手动补签。</div>
         </div>
       </div>
     </div>
 
-    <div class="tw-separator tw-mt-4">
-      <div class="tw-section-head">
+    <div class="dt-card dt-card-cn">
+      <div class="dt-head">
         <div>
           <h3 class="tw-subtitle">国内版每日福利</h3>
           <div class="tw-help">Buddy 加油站签到、猫猫旅行、连登管家与抽奖、夜猫子任务；各项每日额度互不占用。</div>
         </div>
         <div class="layout-action-group task-action-group">
-          <!-- 账号选择器：原生 <select> 的弹层宽度跟输入框走，长标签会被直接截断，
-               这里换成自绘面板，四列对齐（账号 / 剩余积分 / 任务 / 今日签到）。 -->
           <div class="acct-picker" id="cnCheckinAcctPicker">
             <button type="button" class="acct-trigger" id="cnCheckinAcctTrigger" onclick="toggleGrowthPicker('daily', event)" aria-haspopup="listbox" aria-expanded="false">
               <span class="acct-trigger-label" id="cnCheckinAcctCurrent">全部国内账号 (批量)</span>
@@ -13528,61 +13612,71 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <div id="cnCheckinAcctList"></div>
             </div>
           </div>
-          <button class="primary" id="btnPageCheckin" onclick="triggerBuddyCheckin(this)">一键国内版签到</button>
+          <button class="primary" id="btnPageCheckin" onclick="triggerBuddyCheckin(this)" title="自动跳过今日已签成功的账号，仅对未签/失败的国内版账号补签">一键国内版补签</button>
+        </div>
+      </div>
+      <div class="dt-cn-bar">
+        <div class="dt-cn-single">
+          <span class="dt-cn-single-label">单项执行</span>
           <button class="sec" id="btnCatTravel" onclick="triggerCatTravel(this)">猫猫旅行</button>
           <button class="sec" id="btnRunStreakBonus" onclick="triggerStreakBonus(this)">连登管家与抽奖</button>
           <button class="sec" id="btnRunNightTask" onclick="triggerNightTask(this)">夜猫子任务</button>
         </div>
-      </div>
-      <label class="tw-check-row tw-mb-1.5">
-        <input type="checkbox" id="setCnRewardsRandom" onchange="saveCnRewardsRandom(this)">
-        <span>国内版福利随机排程</span>
-      </label>
-      <div class="tw-help tw-mb-3">北京时间 08:00–10:00 随机执行，21:00 仅补领旅行奖励。自定义时段优先。</div>
-      <div class="tw-form-actions tw-mb-3" style="flex-wrap:wrap;gap:10px;align-items:center">
-        <label class="tw-check-row">
-          <span>账号间签到随机延时</span>
-          <input type="number" id="setCheckinDelayMin" min="0" max="300" step="1" class="tw-control-compact tw-input-90" style="width:68px">
-          <span>~</span>
-          <input type="number" id="setCheckinDelayMax" min="0" max="600" step="1" class="tw-control-compact tw-input-90" style="width:68px">
-          <span>s</span>
-        </label>
-        <label class="tw-check-row">
-          <span>定时整点错峰窗口</span>
-          <input type="number" id="setCheckinJitterMinutes" min="0" max="59" step="1" class="tw-control-compact tw-input-90" style="width:68px">
-          <span>m</span>
-        </label>
-        <button class="sec" onclick="saveCheckinStagger(this)">保存错峰设置</button>
-      </div>
-      <div class="cn-welfare-summary">
         <dl class="cn-welfare-status">
           <div title="Buddy 加油站每日签到活动">
-            <dt>Buddy 加油站签到</dt>
+            <dt>Buddy 加油站</dt>
             <dd id="cnTodayCheckinState">-</dd>
           </div>
           <div>
-            <dt>猫猫旅行状态</dt>
+            <dt>猫猫旅行</dt>
             <dd id="catState">-</dd>
           </div>
         </dl>
+      </div>
+      <div class="dt-schedule-strip">
+        <div class="dt-schedule-lead">
+          <label class="dt-switch-row">
+            <input type="checkbox" id="setCnRewardsRandom" class="dt-switch" onchange="saveCnRewardsRandom(this)">
+            <span style="font-weight:600">国内版福利随机排程</span>
+          </label>
+          <div class="tw-help dt-schedule-help">北京时间 08:00–10:00 随机执行，21:00 仅补领旅行奖励。自定义时段优先。</div>
+        </div>
+        <div class="dt-stagger-group" title="全局错峰参数：对国内版和国际版签到同时生效">
+          <span class="badge mini" title="以下随机延时与整点错峰同时作用于国际版和国内版签到">全局错峰</span>
+          <label class="tw-check-row">
+            <span>随机延时</span>
+            <input type="number" id="setCheckinDelayMin" min="0" max="300" step="1" class="tw-control-compact tw-input-90">
+            <span>~</span>
+            <input type="number" id="setCheckinDelayMax" min="0" max="600" step="1" class="tw-control-compact tw-input-90">
+            <span>s</span>
+          </label>
+          <label class="tw-check-row">
+            <span>整点错峰</span>
+            <input type="number" id="setCheckinJitterMinutes" min="0" max="59" step="1" class="tw-control-compact tw-input-90">
+            <span>m</span>
+          </label>
+          <button class="sec mini" onclick="saveCheckinStagger(this)">保存错峰设置</button>
+        </div>
+      </div>
+      <div class="cn-welfare-summary">
         <dl class="cn-welfare-metrics">
           <div>
             <dt>已获取福利总积分</dt>
             <dd id="cnTotalGranted">-</dd>
           </div>
-          <div title="WorkBuddy 成长计划连续登录活跃天数；达到 7/14/28 天可兑换连登奖励">
+          <div title="WorkBuddy 成长计划连续登录活跃天数（选单号可查看明细；达到 7/14/28 天可兑换连登奖励）">
             <dt>当前连续登录天数</dt>
             <dd id="stkDays">-</dd>
           </div>
-          <div>
+          <div title="选单个国内版账号可查看该号明细">
             <dt>补签卡余额</dt>
             <dd id="makeupCards">-</dd>
           </div>
-          <div>
+          <div title="选单个国内版账号可查看该号明细">
             <dt>成长抽奖次数</dt>
             <dd id="lotteryChances">-</dd>
           </div>
-          <div>
+          <div title="选单个国内版账号可查看该号明细">
             <dt>成长能量余额</dt>
             <dd id="nrgBalance">-</dd>
           </div>
@@ -13613,6 +13707,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row tw-help-tight">
           <input type="checkbox" id="growthAutoClaim" checked onchange="saveGrowthAutoClaim(this.checked)"> 自动领取
         </label>
+        <button class="sec" id="btnSweepTasks" onclick="sweepGrowthTasks(this)" title="纯领奖清扫：只接取待接任务、只领取已达标未领奖励，不模拟任何行为事件">补领清扫</button>
         <button class="primary" id="btnRunTasks" onclick="runGrowthTasks(this)">一键完成一次性任务</button>
       </div>
     </div>
@@ -14008,6 +14103,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <div class="phead">
       <h2 id="modelCreditTrendTitle">每日积分换算</h2>
       <div class="credit-trend-controls">
+        <label class="credit-trend-toggle"><input type="checkbox" id="creditTrendHideSmall" checked><span>隐藏小样本尖峰</span></label>
         <label><span>模型</span><select id="creditTrendModel" disabled></select></label>
       </div>
     </div>
@@ -16174,7 +16270,21 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
 
     <details id="logGroups">
       <summary><span>错误与警告汇总</span> <b id="logGroupCount">0</b></summary>
-      <small>按当前缓冲区的级别和模块分组，点击筛选</small>
+      <div id="logGroupControls">
+        <div style="display:inline-flex;gap:3px;background:var(--panel2);padding:2px;border-radius:7px;border:1px solid var(--line)">
+          <button type="button" class="range-btn" data-errwin="1h" onclick="setLogErrorWindow('1h')">近 1 小时</button>
+          <button type="button" class="range-btn active" data-errwin="today" onclick="setLogErrorWindow('today')">今日</button>
+          <button type="button" class="range-btn" data-errwin="all" onclick="setLogErrorWindow('all')">全部缓冲</button>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);cursor:pointer">
+            <input type="checkbox" id="logErrHideAck" onchange="toggleLogErrorHideAck(this.checked)"> 隐藏已读
+          </label>
+          <button type="button" class="sec mini" onclick="ackAllLogErrors()">全部标为已读</button>
+          <button type="button" class="sec mini" onclick="clearLogErrorAcks()">清空已读</button>
+        </div>
+      </div>
+      <small>按时间窗口与错误类型聚合（优先级：吊销/封禁/撞线/工具调用截断/限流/凭证失效/5xx），点「筛选」跳到下方日志</small>
       <div id="logGroupList"></div>
     </details>
     <!-- 筛选控制工具栏 -->
@@ -16601,10 +16711,11 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <option value="failed">失败</option>
         </select>
         <button class="sec" onclick="loadActivityHistory()">刷新</button>
+        <button class="sec" id="btnActivityRetry" onclick="retryActivityModal(this)" style="display:none">手动重签</button>
       </div>
       <div class="table-wrap">
         <table class="data-cards activity-table"><thead><tr>
-          <th>时间</th><th>账号</th><th>任务</th><th>结果</th><th>说明</th>
+          <th>时间</th><th>账号</th><th>任务</th><th>结果</th><th>说明</th><th>操作</th>
         </tr></thead><tbody id="activityHistoryRows"></tbody></table>
       </div>
     </div>
@@ -20728,6 +20839,7 @@ function renderAvailableModels(){
 }
 
 let CURRENT_GROWTH_UID = 'all';
+let CURRENT_INTL_TASK_UID = 'all';
 try {
   const _autoClaim = document.getElementById('growthAutoClaim');
   if(_autoClaim && localStorage.getItem('wb-growth-auto-claim') === '0') _autoClaim.checked = false;
@@ -20738,11 +20850,23 @@ function taskUidForRequest(uidOverride){
   return (uid && uid !== 'all') ? uid : '';
 }
 
+function intlTaskUidForRequest(uidOverride){
+  const uid = uidOverride === undefined ? CURRENT_INTL_TASK_UID : uidOverride;
+  return (uid && uid !== 'all') ? uid : '';
+}
+
 async function switchGrowthAccount(uid){
   CURRENT_GROWTH_UID = uid;
   closeGrowthPickers();
   renderGrowthTriggerLabels();
   await loadGrowthTasks();
+}
+
+function pickIntlTaskAccount(uid){
+  closeGrowthPickers();
+  CURRENT_INTL_TASK_UID = uid || 'all';
+  renderIntlTaskAccounts();
+  if(typeof updateTaskPageCheckinCards === 'function') updateTaskPageCheckinCards();
 }
 
 /* Task participation: `tasksEnabled` is authoritative; older gateways do
@@ -20771,7 +20895,9 @@ const GROWTH_PICKERS = [
   { key: 'growth', wrap: 'growthAcctPicker', trigger: 'growthAcctTrigger',
     current: 'growthAcctCurrent', menu: 'growthAcctMenu', list: 'growthAcctList' },
   { key: 'daily', wrap: 'cnCheckinAcctPicker', trigger: 'cnCheckinAcctTrigger',
-    current: 'cnCheckinAcctCurrent', menu: 'cnCheckinAcctMenu', list: 'cnCheckinAcctList' }
+    current: 'cnCheckinAcctCurrent', menu: 'cnCheckinAcctMenu', list: 'cnCheckinAcctList' },
+  { key: 'intl', wrap: 'intlCheckinAcctPicker', trigger: 'intlCheckinAcctTrigger',
+    current: 'intlCheckinAcctCurrent', menu: 'intlCheckinAcctMenu', list: 'intlCheckinAcctList' }
 ];
 let GROWTH_PICKER_OPEN = '';
 
@@ -20848,9 +20974,69 @@ function renderGrowthTriggerLabels(){
   const target = document.getElementById('dailyTaskTarget');
   if(target) target.textContent = label;
   GROWTH_PICKERS.forEach(function(picker){
+    if(picker.key === 'intl') return;
     const el = document.getElementById(picker.current);
     if(el) el.textContent = label;
   });
+}
+
+function intlTaskCurrentLabel(accts){
+  if(!CURRENT_INTL_TASK_UID || CURRENT_INTL_TASK_UID === 'all') return '全部国际账号 (批量)';
+  const found = (accts || []).find(a => a && a.uid === CURRENT_INTL_TASK_UID);
+  if(!found) return '全部国际账号 (批量)';
+  return String(found.nickname || found.uid) + ' (' + String(found.uid).slice(0, 6) + ')';
+}
+
+function renderIntlTaskAccounts(){
+  const all = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+  const accts = all.filter(a => a && a.realm === 'intl' && !a.apiKey && !a.enterpriseId && !a.accountBanned && !isAccountRevokedForTasks(a));
+  if(CURRENT_INTL_TASK_UID !== 'all' && !accts.some(a => a.uid === CURRENT_INTL_TASK_UID)){
+    CURRENT_INTL_TASK_UID = 'all';
+  }
+  const label = intlTaskCurrentLabel(accts);
+  const triggerEl = document.getElementById('intlCheckinAcctCurrent');
+  if(triggerEl) triggerEl.textContent = label;
+  const targetEl = document.getElementById('dailyIntlTarget');
+  if(targetEl) targetEl.textContent = label;
+  const list = document.getElementById('intlCheckinAcctList');
+  if(!list) return;
+  if(!accts.length){
+    list.innerHTML = '<div class="acct-row" style="cursor:default"><span class="nm" style="color:var(--dim)">无国际版账号</span></div>';
+    return;
+  }
+  let total = 0, hasCredit = false, checked = 0, eligible = 0;
+  const rowsHtml = accts.map(a => {
+    const rem = (a.credits && a.credits.remain != null && Number.isFinite(Number(a.credits.remain)))
+      ? Number(a.credits.remain) : null;
+    if(rem !== null){ total += rem; hasCredit = true; }
+    const s = (typeof activityStatusOf === 'function') ? activityStatusOf(a) : null;
+    const ck = s && s.checkin ? s.checkin.kind : 'none';
+    if(taskActive(a)){
+      eligible += 1;
+      if(ck === 'ok' || ck === 'done') checked += 1;
+    }
+    const badge = (ck === 'ok' || ck === 'done')
+      ? '<span class="badge ok mini">已签</span>'
+      : ck === 'failed'
+      ? '<span class="badge bad mini">失败</span>'
+      : '<span class="badge warn mini">未签</span>';
+    const nickname = String(a.nickname || a.uid || '');
+    const uidSafe = esc(String(a.uid || ''));
+    return '<div class="acct-row' + (CURRENT_INTL_TASK_UID === a.uid ? ' active' : '') + '" data-uid="' + uidSafe + '" role="option" onclick="pickIntlTaskAccount(this.dataset.uid)">'
+      + '<span class="nm" title="' + esc(nickname) + '">' + esc(nickname) + ' <span style="color:var(--dim)">(' + esc(String(a.uid).slice(0, 6)) + ')</span></span>'
+      + '<span class="num">' + (rem === null ? '—' : fmt(rem)) + '</span>'
+      + '<span style="justify-self:end">' + badge + '</span>'
+      + '</div>';
+  }).join('');
+  const allBadge = eligible
+    ? '<span class="badge ' + (checked >= eligible ? 'ok' : 'warn') + ' mini">签到 ' + checked + '/' + eligible + '</span>'
+    : '<span class="badge mini">—</span>';
+  const allRow = '<div class="acct-row' + (CURRENT_INTL_TASK_UID === 'all' ? ' active' : '') + '" data-uid="all" role="option" onclick="pickIntlTaskAccount(\'all\')">'
+    + '<span class="nm"><b>全部国际账号</b> <span style="color:var(--dim)">(批量)</span></span>'
+    + '<span class="num">' + (hasCredit ? fmt(total) : '—') + '</span>'
+    + '<span style="justify-self:end">' + allBadge + '</span>'
+    + '</div>';
+  list.innerHTML = allRow + rowsHtml;
 }
 
 function renderGrowthAccounts(accts){
@@ -20865,6 +21051,7 @@ function renderGrowthAccounts(accts){
     ? growthAllRow(accts) + accts.map(growthAccountRow).join('')
     : '<div class="acct-row" style="cursor:default"><span class="nm" style="color:var(--dim)">无国内版账号</span></div>';
   GROWTH_PICKERS.forEach(function(picker){
+    if(picker.key === 'intl') return;
     const list = document.getElementById(picker.list);
     if(list) list.innerHTML = body;
   });
@@ -20874,6 +21061,7 @@ function renderGrowthAccounts(accts){
 /* 进度补齐后只改那一行的进度格，不重建整个面板（保住滚动位置）。 */
 function updateGrowthOption(uid){
   GROWTH_PICKERS.forEach(function(picker){
+    if(picker.key === 'intl') return;
     const list = document.getElementById(picker.list);
     if(!list) return;
     const row = Array.prototype.find.call(
@@ -21287,20 +21475,152 @@ async function loadGrowthTasks(){
   }
 }
 
-async function runGrowthTasks(btn, uidOverride){
-  if(btn){ btn.disabled = true; }
-  const oldText = btn ? btn.textContent : '';
-  if(btn) btn.textContent = '任务执行中...';
+async function sweepGrowthTasks(btn, uidOverride){
+  const explicitUid = taskUidForRequest(uidOverride);
   const logBox = document.getElementById("taskLogBox");
+  const oldText = btn ? btn.textContent : '补领清扫';
+  const targets = (!explicitUid) ? eligibleTaskAccounts('cn') : [];
+  if(targets.length > 1){
+    if(btn){ btn.disabled = true; btn.textContent = '清扫中 0/' + targets.length; }
+    if(logBox){
+      logBox.style.display = 'block';
+      logBox.innerHTML = '<div style="color:var(--accent)">[task_sweep] 开始纯领奖清扫（共 ' + targets.length + ' 个国内版账号）...</div>';
+    }
+    let totalAcc = 0, totalClaim = 0, totalCredit = 0, totalFail = 0;
+    try{
+      for(let i = 0; i < targets.length; i++){
+        const a = targets[i];
+        const nick = a.nickname || String(a.uid || '').slice(0, 8);
+        if(btn) btn.textContent = '清扫中 ' + (i + 1) + '/' + targets.length;
+        try{
+          const r = await postJSON('/tasks/sweep', {uid: a.uid});
+          totalAcc += Number(r && r.accepted) || 0;
+          totalClaim += Number(r && r.claimed) || 0;
+          totalCredit += Number(r && r.credit_added) || 0;
+          const rFail = Number(r && r.failed) || 0;
+          if(rFail > 0){
+            totalFail += rFail;
+          } else if(r && r.ok === false){
+            totalFail += 1;
+            if(logBox){
+              logBox.innerHTML += '<div style="color:var(--warn)">[' + esc(nick) + '] ' + esc(r.msg || '补领清扫未完成') + '</div>';
+              logBox.scrollTop = logBox.scrollHeight;
+            }
+          }
+          const logs = Array.isArray(r && r.logs) ? r.logs : [];
+          if(logBox && logs.length){
+            const head = '<div style="color:var(--accent);margin-top:4px">[' + (i + 1) + '/' + targets.length + '] ' + esc(nick) + '</div>';
+            logBox.innerHTML += head + logs.map(l => '<div>' + esc(l) + '</div>').join('');
+            logBox.scrollTop = logBox.scrollHeight;
+          }
+        }catch(e){
+          totalFail += 1;
+          if(logBox) logBox.innerHTML += '<div style="color:var(--warn)">[' + esc(nick) + '] 清扫出错: ' + esc(e.message) + '</div>';
+        }
+        if(i < targets.length - 1) await sleepMs(250);
+      }
+      await loadAccounts();
+      await loadGrowthTasks();
+      toast('补领清扫完成：接取 ' + totalAcc + ' 项，领取 ' + totalClaim + ' 项'
+            + (totalCredit ? (' (+' + totalCredit + ' 积分)') : '')
+            + (totalFail ? ('，失败 ' + totalFail) : ''),
+            totalFail ? 'warn' : 'ok');
+      return totalFail === 0;
+    }finally{
+      if(btn){ btn.disabled = false; btn.textContent = oldText; }
+    }
+  }
+  if(btn){ btn.disabled = true; btn.textContent = '清扫中...'; }
+  try{
+    const payload = explicitUid ? {uid: explicitUid} : {};
+    const r = await postJSON('/tasks/sweep', payload);
+    const logs = Array.isArray(r && r.logs) ? r.logs : [];
+    if(logBox && logs.length){
+      logBox.style.display = 'block';
+      logBox.innerHTML = logs.map(l => '<div>' + esc(l) + '</div>').join('');
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+    await loadAccounts();
+    await loadGrowthTasks();
+    const ok = r && r.ok !== false;
+    toast((r && r.msg) || (ok ? '补领清扫完成' : '补领清扫未完成'), ok ? 'ok' : 'warn');
+    return ok;
+  }catch(e){
+    toast('补领清扫失败: ' + ((e && e.message) || e), 'bad');
+    return false;
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = oldText; }
+  }
+}
+
+async function runGrowthTasks(btn, uidOverride){
+  const explicitUid = taskUidForRequest(uidOverride);
+  const autoClaim = document.getElementById('growthAutoClaim');
+  const logBox = document.getElementById("taskLogBox");
+  const oldText = btn ? btn.textContent : '';
+  const targets = (!explicitUid) ? eligibleTaskAccounts('cn') : [];
+  if(targets.length > 1){
+    if(btn){ btn.disabled = true; btn.textContent = '执行中 0/' + targets.length; }
+    if(logBox){
+      logBox.style.display = 'block';
+      logBox.innerHTML = '<div style="color:var(--accent)">[task_runner] 开始逐号执行一次性任务（共 ' + targets.length + ' 个国内版账号）...</div>';
+    }
+    let done = 0, okc = 0, totalCredit = 0;
+    const failures = [];
+    try{
+      for(let i = 0; i < targets.length; i++){
+        const a = targets[i];
+        const nick = a.nickname || String(a.uid || '').slice(0, 8);
+        if(btn) btn.textContent = '执行中 ' + (i + 1) + '/' + targets.length;
+        try{
+          const payload = {uid: a.uid};
+          payload.claim = !autoClaim || autoClaim.checked;
+          const r = await postJSON("/tasks/run", payload);
+          const logs = Array.isArray(r && r.logs) ? r.logs : [];
+          if(logBox){
+            const head = '<div style="color:var(--accent);margin-top:6px">[' + (i + 1) + '/' + targets.length + '] ' + esc(nick) + '</div>';
+            logBox.innerHTML += head + logs.map(l => '<div>' + esc(l) + '</div>').join('');
+            logBox.scrollTop = logBox.scrollHeight;
+          }
+          if(r && r.ok !== false){
+            okc += 1;
+            totalCredit += Number(r.credit_added) || 0;
+          } else {
+            failures.push(nick);
+            if(logBox) logBox.innerHTML += '<div style="color:var(--warn)">' + esc((r && r.msg) || '成长任务未完成') + '</div>';
+          }
+        }catch(e){
+          failures.push(nick);
+          if(logBox) logBox.innerHTML += '<div style="color:var(--warn)">[' + esc(nick) + '] 执行出错: ' + esc(e.message) + '</div>';
+        }finally{
+          done += 1;
+          if(btn) btn.textContent = '执行中 ' + done + '/' + targets.length;
+        }
+        if(i < targets.length - 1) await sleepMs(250);
+      }
+      await loadAccounts();
+      await loadGrowthTasks();
+      const sumC = totalCredit ? ('，共增加 +' + totalCredit + ' 积分') : '';
+      toast('一次性任务完成: ' + okc + '/' + targets.length + sumC + (failures.length ? ('（失败 ' + failures.length + '）') : ''),
+            failures.length ? 'warn' : 'ok');
+      return failures.length === 0;
+    }finally{
+      if(btn){
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    }
+  }
+  if(btn){ btn.disabled = true; }
+  if(btn) btn.textContent = '任务执行中...';
   if(logBox){
     logBox.style.display = 'block';
     logBox.innerHTML = '<div style="color:var(--accent)">[task_runner] 正在启动全自动任务接取、事件上报与奖励领取流水...</div>';
   }
   try{
     const payload = {};
-    const uid = taskUidForRequest(uidOverride);
+    const uid = explicitUid;
     if(uid) payload.uid = uid;
-    const autoClaim = document.getElementById('growthAutoClaim');
     payload.claim = !autoClaim || autoClaim.checked;
     const r = await postJSON("/tasks/run", payload);
     const logs = r.logs || [];
@@ -21349,12 +21669,55 @@ async function runOneTimeTasksForUids(btn, uids){
   return allOk;
 }
 
+let DAILY_BATCH_RUNNING = false;
+const DAILY_SUB_BTNS = ['btnPageIntlCheckin', 'btnPageCheckin', 'btnCatTravel', 'btnRunStreakBonus', 'btnRunNightTask'];
+
+function btnIdleLabel(btn, fallback){
+  if(!btn) return fallback || '';
+  if(!btn.dataset) return btn.textContent || fallback || '';
+  if(!btn.dataset.idleLabel) btn.dataset.idleLabel = btn.textContent || fallback || '';
+  return btn.dataset.idleLabel;
+}
+
+function isAccountRevokedForTasks(a){
+  return !!(a && !a.apiKey && a.refreshRevocationConfirmed === true);
+}
+
 async function runAllDailyTasks(btn, uidOverride, opts){
   opts = opts || {};
+  const catBtn = document.getElementById('btnCatTravel');
+  const streakBtn = document.getElementById('btnRunStreakBonus');
+  const nightBtn = document.getElementById('btnRunNightTask');
+  const checkinBtn = document.getElementById('btnPageCheckin');
+  const intlCheckinBtn = document.getElementById('btnPageIntlCheckin');
+  const subBtns = [intlCheckinBtn, checkinBtn, catBtn, streakBtn, nightBtn].filter(Boolean);
+  if(DAILY_BATCH_RUNNING || subBtns.some(b => b.disabled)){
+    toast('已有每日任务正在执行，请等待完成', 'info');
+    return false;
+  }
+  DAILY_BATCH_RUNNING = true;
+  const masterIdle = btnIdleLabel(btn, '一键执行每日任务');
   if(btn){ btn.disabled = true; btn.textContent = '每日任务执行中...'; }
+  subBtns.forEach(b => {
+    btnIdleLabel(b, '');
+    if(b.dataset) b.dataset.batchOwned = '1';
+    b.disabled = true;
+  });
   const results = [];
   const failures = [];
+  const targets = Array.isArray(uidOverride)
+    ? uidOverride.filter(Boolean)
+    : [uidOverride];
+  const intlUid = (uidOverride === undefined && typeof CURRENT_INTL_TASK_UID !== 'undefined'
+    && CURRENT_INTL_TASK_UID && CURRENT_INTL_TASK_UID !== 'all')
+    ? CURRENT_INTL_TASK_UID : null;
+  const totalSteps = (opts.skipIntl ? 0 : 1) + targets.length * 4;
+  let stepIdx = 0;
   const step = async (name, fn, button, uid) => {
+    stepIdx += 1;
+    if(btn && totalSteps > 1){
+      btn.textContent = '执行中 (' + stepIdx + '/' + totalSteps + ' ' + name + ')...';
+    }
     try {
       const ok = await fn(button, uid);
       if(ok === false){
@@ -21366,18 +21729,10 @@ async function runAllDailyTasks(btn, uidOverride, opts){
       failures.push(name + '：' + (e && e.message ? e.message : String(e)));
     }
   };
-  const catBtn = document.getElementById('btnCatTravel');
-  const streakBtn = document.getElementById('btnRunStreakBonus');
-  const nightBtn = document.getElementById('btnRunNightTask');
-  const checkinBtn = document.getElementById('btnPageCheckin');
-  const intlCheckinBtn = document.getElementById('btnPageIntlCheckin');
-  const targets = Array.isArray(uidOverride)
-    ? uidOverride.filter(Boolean)
-    : [uidOverride];
   try {
     if(Array.isArray(uidOverride) && !targets.length) return;
     if(!opts.skipIntl){
-      await step('国际版签到', doIntlCheckin, intlCheckinBtn, null);
+      await step('国际版签到', doIntlCheckin, intlCheckinBtn, intlUid);
     }
     for(const uid of targets){
       const suffix = (targets.length > 1 && uid)
@@ -21396,7 +21751,13 @@ async function runAllDailyTasks(btn, uidOverride, opts){
     }
     return failures.length === 0;
   } finally {
-    if(btn){ btn.disabled = false; btn.textContent = '一键执行每日任务'; }
+    DAILY_BATCH_RUNNING = false;
+    subBtns.forEach(b => {
+      if(b.dataset) delete b.dataset.batchOwned;
+      b.disabled = false;
+      b.textContent = btnIdleLabel(b, '');
+    });
+    if(btn){ btn.disabled = false; btn.textContent = masterIdle; }
   }
 }
 
@@ -21426,24 +21787,110 @@ async function claimGrowthTask(btn){
   }
 }
 
-async function triggerCatTravel(btn, uidOverride){
-  if(btn){ btn.disabled = true; btn.textContent = '旅行中...'; }
+function sleepMs(ms){
+  return ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resolve();
+}
+
+function sampleClientCheckinDelayMs(){
+  const minEl = document.getElementById('setCheckinDelayMin');
+  const maxEl = document.getElementById('setCheckinDelayMax');
+  const s = (typeof window !== 'undefined' && window.CURRENT_SETTINGS) || {};
+  let minSec = (minEl && minEl.value !== '') ? Number(minEl.value) : (s.checkin_delay_min != null ? Number(s.checkin_delay_min) : 3);
+  let maxSec = (maxEl && maxEl.value !== '') ? Number(maxEl.value) : (s.checkin_delay_max != null ? Number(s.checkin_delay_max) : 8);
+  if(!Number.isFinite(minSec) || minSec < 0) minSec = 0;
+  if(!Number.isFinite(maxSec) || maxSec < minSec) maxSec = minSec;
+  if(maxSec <= 0) return 0;
+  return Math.round((minSec + Math.random() * (maxSec - minSec)) * 1000);
+}
+
+function eligibleTaskAccounts(realm){
+  const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+  return list.filter(a => a && a.realm === realm && taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned && !isAccountRevokedForTasks(a));
+}
+
+function isCheckedInTodayLocal(a){
+  if(!a || typeof activityStatusOf !== 'function') return false;
+  const s = activityStatusOf(a);
+  if(a.realm === 'cn') return !!(s.gas && (s.gas.kind === 'ok' || s.gas.kind === 'done'));
+  return !!(s.checkin && (s.checkin.kind === 'ok' || s.checkin.kind === 'done'));
+}
+
+function shuffleInPlace(arr){
+  for(let i = arr.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+  return arr;
+}
+
+async function runCnTaskWithProgress(btn, opts){
+  const batchOwned = !!(btn && btn.dataset && btn.dataset.batchOwned === '1');
+  if(btn && btn.disabled && !batchOwned) return false;
+  const masterBtn = (!batchOwned && DAILY_SUB_BTNS.includes(btn && btn.id))
+    ? document.getElementById('btnRunAllDailyTasks') : null;
+  const explicitUid = taskUidForRequest(opts.uidOverride);
+  const oldText = btnIdleLabel(btn, opts.idleLabel);
+  const targets = (!explicitUid) ? eligibleTaskAccounts('cn') : [];
+  if(masterBtn) masterBtn.disabled = true;
+  if(targets.length > 1){
+    if(btn){ btn.disabled = true; btn.textContent = opts.progLabel + ' 0/' + targets.length; }
+    let okc = 0;
+    const failures = [];
+    try{
+      for(let i = 0; i < targets.length; i++){
+        const a = targets[i];
+        const nick = a.nickname || String(a.uid || '').slice(0, 8);
+        if(btn) btn.textContent = opts.progLabel + ' ' + (i + 1) + '/' + targets.length;
+        try{
+          const r = await postJSON(opts.endpoint, {uid: a.uid});
+          if(r && r.ok !== false) okc += 1;
+          else failures.push(nick);
+        }catch(e){
+          failures.push(nick);
+        }
+        if(i < targets.length - 1) await sleepMs(250);
+      }
+      toast(opts.doneLabel + ': 成功 ' + okc + '/' + targets.length
+            + (failures.length ? ('（失败 ' + failures.length + '）') : ''),
+            failures.length ? 'warn' : 'ok');
+      await loadAccounts();
+      await loadGrowthTasks();
+      return failures.length === 0;
+    }finally{
+      if(btn){ if(!batchOwned) btn.disabled = false; btn.textContent = oldText || opts.idleLabel; }
+      if(masterBtn && !DAILY_BATCH_RUNNING) masterBtn.disabled = false;
+    }
+  }
+  if(btn){ btn.disabled = true; btn.textContent = opts.progLabel + '...'; }
   try{
     const payload = {};
-    const uid = taskUidForRequest(uidOverride);
-    if(uid) payload.uid = uid;
-    const r = await postJSON("/tasks/travel", payload);
+    if(explicitUid) payload.uid = explicitUid;
+    const r = await postJSON(opts.endpoint, payload);
     const ok = r.ok !== false;
-    toast(r.msg || (ok ? "猫猫旅行结算完成" : "操作失败"), ok ? "ok" : "warn");
+    toast(r.msg || (ok ? opts.singleOk : opts.singleFail), ok ? "ok" : "warn");
     await loadAccounts();
     await loadGrowthTasks();
     return ok;
   }catch(e){
-    toast("猫猫旅行失败: " + e.message, "bad");
+    toast(opts.failPrefix + e.message, "bad");
     return false;
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = '猫猫旅行'; }
+    if(btn){ if(!batchOwned) btn.disabled = false; btn.textContent = oldText || opts.idleLabel; }
+    if(masterBtn && !DAILY_BATCH_RUNNING) masterBtn.disabled = false;
   }
+}
+
+async function triggerCatTravel(btn, uidOverride){
+  return runCnTaskWithProgress(btn, {
+    uidOverride: uidOverride,
+    endpoint: '/tasks/travel',
+    idleLabel: '猫猫旅行',
+    progLabel: '旅行中',
+    doneLabel: '猫猫旅行',
+    singleOk: '猫猫旅行结算完成',
+    singleFail: '操作失败',
+    failPrefix: '猫猫旅行失败: ',
+  });
 }
 
 /* 切在自动化页执行完单次签到/打卡后，顺手刷新下方签到与活跃记录（若未展开加载更多）。 */
@@ -21479,74 +21926,167 @@ function checkinCreditOf(x){
   return null;
 }
 
-async function triggerBuddyCheckin(btn, uidOverride){
-  if(btn){ btn.disabled = true; }
-  const ot = btn ? btn.textContent : '';
-  if(btn) btn.textContent = "签到中...";
-  try {
-    const payload = {};
-    const uid = taskUidForRequest(uidOverride);
-    if(uid) payload.uid = uid;
-    const r = await postJSON("/accounts/checkin", payload);
+async function runCheckinBatch(btn, opts){
+  const batchOwned = !!(btn && btn.dataset && btn.dataset.batchOwned === '1');
+  if(btn && btn.disabled && !batchOwned) return false;
+  const masterBtn = (!batchOwned && DAILY_SUB_BTNS.includes(btn && btn.id))
+    ? document.getElementById('btnRunAllDailyTasks') : null;
+  const realm = opts.realm;
+  const ot = btnIdleLabel(btn, '');
+  if(btn){ btn.disabled = true; btn.textContent = '补签中...'; }
+  if(masterBtn) masterBtn.disabled = true;
+  try{
+    let targetUids = null;
+    if(opts.explicitUid){
+      targetUids = [opts.explicitUid];
+    } else if(opts.selectedUids && opts.selectedUids.length){
+      targetUids = opts.selectedUids.slice();
+    } else {
+      const eligible = eligibleTaskAccounts(realm);
+      if(eligible.length) targetUids = eligible.map(a => a.uid);
+    }
+    const allAccts = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+    const byUid = {};
+    allAccts.forEach(a => { if(a && a.uid) byUid[a.uid] = a; });
+    const canSerial = !opts.explicitUid && Array.isArray(targetUids) && targetUids.length > 0 && allAccts.length > 0;
+    if(canSerial){
+      const pending = [];
+      let alreadyCount = 0;
+      let skippedCount = 0;
+      targetUids.forEach(uid => {
+        const a = byUid[uid];
+        if(!a) { pending.push(uid); return; }
+        if(!taskActive(a) || a.apiKey || a.enterpriseId || a.accountBanned || isAccountRevokedForTasks(a) || (a.realm && a.realm !== realm)){
+          skippedCount += 1;
+          return;
+        }
+        if(isCheckedInTodayLocal(a)) alreadyCount += 1;
+        else pending.push(uid);
+      });
+      if(!pending.length){
+        if(alreadyCount > 0){
+          toast(opts.label + ': 今日已全部签到（跳过 ' + alreadyCount + ' 个已签账号'
+                + (skippedCount ? ('，另有 ' + skippedCount + ' 个不可签到') : '') + '）', 'info');
+          return true;
+        }
+        toast(opts.label + ': 当前没有可补签的' + (realm === 'cn' ? '国内版' : '国际版') + '账号', 'warn');
+        return false;
+      }
+      if(pending.length > 1){
+        shuffleInPlace(pending);
+        let okNew = 0, okAlready = alreadyCount, failCount = 0;
+        const fails = [];
+        for(let i = 0; i < pending.length; i++){
+          const uid = pending[i];
+          if(btn) btn.textContent = '补签中 ' + (i + 1) + '/' + pending.length;
+          if(i > 0){
+            const delay = sampleClientCheckinDelayMs();
+            if(delay > 0) await sleepMs(delay);
+          }
+          try{
+            const r = await postJSON('/accounts/checkin', {uid: uid, realm: realm});
+            const item = (r && Array.isArray(r.results) && r.results[0]) || null;
+            if(item && item.ok){
+              if(item.state === 'already') okAlready += 1;
+              else okNew += 1;
+            } else {
+              failCount += 1;
+              fails.push(item ? checkinResultText(item) : (String(uid).slice(0, 6) + ': 失败'));
+            }
+          }catch(e){
+            failCount += 1;
+            fails.push(String(uid).slice(0, 6) + ': ' + ((e && e.message) || '失败'));
+          }
+        }
+        const parts = ['新签成功 ' + okNew];
+        if(okAlready > 0) parts.push('已签跳过 ' + okAlready);
+        if(failCount > 0) parts.push('失败 ' + failCount);
+        if(skippedCount > 0) parts.push('不可签 ' + skippedCount);
+        toast(opts.label + '完成：' + parts.join('，')
+              + (fails.length ? ('（' + fails.slice(0, 3).join('；') + '）') : ''),
+              failCount > 0 ? 'warn' : (okNew > 0 ? 'ok' : 'info'));
+        if(opts.after) await opts.after();
+        return failCount === 0;
+      }
+      // Exactly 1 pending account: send single-account request directly
+      const onlyUid = pending[0];
+      const r = await postJSON('/accounts/checkin', {uid: onlyUid, realm: realm});
+      const res = r.results || [];
+      let ok = false;
+      if(!res.length) toast(_checkinEmptyMsg(r, realm === 'cn' ? '国内版' : '国际版'), 'warn');
+      else {
+        const fresh = res.some(x => x.ok && x.state !== 'already');
+        ok = res.some(x => x.ok);
+        const extra = alreadyCount > 0 ? ('（另跳过 ' + alreadyCount + ' 个已签）') : '';
+        toast(opts.label + ': ' + res.map(checkinResultText).join('；') + extra + _checkinSkippedSuffix(r),
+              fresh ? 'ok' : (ok ? 'info' : 'warn'));
+      }
+      if(opts.after) await opts.after();
+      return ok;
+    }
+    const payload = opts.fallbackPayload || {realm: realm};
+    if(opts.explicitUid) payload.uid = opts.explicitUid;
+    const r = await postJSON('/accounts/checkin', payload);
     const res = r.results || [];
     let ok = false;
-    if(!res.length) toast("未发现国内版账号", "warn");
+    if(!res.length) toast(_checkinEmptyMsg(r, realm === 'cn' ? '国内版' : '国际版'), 'warn');
     else {
       const fresh = res.some(x => x.ok && x.state !== 'already');
       ok = res.some(x => x.ok);
-      toast("Buddy 加油站签到: " + res.map(checkinResultText).join("；"),
-            fresh ? "ok" : (ok ? "info" : "warn"));
+      toast(opts.label + ': ' + res.map(checkinResultText).join('；') + _checkinSkippedSuffix(r),
+            fresh ? 'ok' : (ok ? 'info' : 'warn'));
     }
-    await loadAccounts(); await loadGrowthTasks();
-    refreshActivityBoardOnTasks();
+    if(opts.after) await opts.after();
     return ok;
   }catch(e){
-    toast("签到失败: " + e.message, "bad");
+    toast(opts.failPrefix + e.message, 'bad');
     return false;
+  }finally{
+    if(btn){ if(!batchOwned) btn.disabled = false; btn.textContent = ot; }
+    if(masterBtn && !DAILY_BATCH_RUNNING) masterBtn.disabled = false;
   }
-  finally { if(btn){ btn.disabled = false; btn.textContent = ot; } }
+}
+
+async function triggerBuddyCheckin(btn, uidOverride){
+  const uid = taskUidForRequest(uidOverride);
+  return runCheckinBatch(btn, {
+    realm: 'cn',
+    explicitUid: uid || '',
+    label: 'Buddy 加油站补签',
+    failPrefix: '签到失败: ',
+    fallbackPayload: uid ? {uid: uid, realm: 'cn'} : {realm: 'cn'},
+    after: async () => {
+      await loadAccounts();
+      await loadGrowthTasks();
+      refreshActivityBoardOnTasks();
+    },
+  });
 }
 
 async function triggerStreakBonus(btn, uidOverride){
-  if(btn){ btn.disabled = true; btn.textContent = '执行中...'; }
-  try{
-    const payload = {};
-    const uid = taskUidForRequest(uidOverride);
-    if(uid) payload.uid = uid;
-    const r = await postJSON("/tasks/streak-bonus", payload);
-    const ok = r.ok !== false;
-    const msg = r.msg || (ok ? "连登管家与抽奖执行完成" : "操作未完成");
-    toast(msg, ok ? "ok" : "warn");
-    await loadAccounts();
-    await loadGrowthTasks();
-    return ok;
-  }catch(e){
-    toast("连登管家执行失败: " + e.message, "bad");
-    return false;
-  }finally{
-    if(btn){ btn.disabled = false; btn.textContent = '连登管家与抽奖'; }
-  }
+  return runCnTaskWithProgress(btn, {
+    uidOverride: uidOverride,
+    endpoint: '/tasks/streak-bonus',
+    idleLabel: '连登管家与抽奖',
+    progLabel: '连登中',
+    doneLabel: '连登管家与抽奖',
+    singleOk: '连登管家与抽奖执行完成',
+    singleFail: '操作未完成',
+    failPrefix: '连登管家执行失败: ',
+  });
 }
 
 async function triggerNightTask(btn, uidOverride){
-  if(btn){ btn.disabled = true; btn.textContent = '执行中...'; }
-  try{
-    const payload = {};
-    const uid = taskUidForRequest(uidOverride);
-    if(uid) payload.uid = uid;
-    const r = await postJSON("/tasks/night", payload);
-    const ok = r.ok !== false;
-    toast(r.msg || (ok ? "夜猫子任务执行完成" : "夜猫子任务未完成"),
-      ok ? "ok" : "warn");
-    await loadAccounts();
-    await loadGrowthTasks();
-    return ok;
-  }catch(e){
-    toast("夜猫子任务失败: " + e.message, "bad");
-    return false;
-  }finally{
-    if(btn){ btn.disabled = false; btn.textContent = '夜猫子任务'; }
-  }
+  return runCnTaskWithProgress(btn, {
+    uidOverride: uidOverride,
+    endpoint: '/tasks/night',
+    idleLabel: '夜猫子任务',
+    progLabel: '夜猫子',
+    doneLabel: '夜猫子任务',
+    singleOk: '夜猫子任务执行完成',
+    singleFail: '夜猫子任务未完成',
+    failPrefix: '夜猫子任务失败: ',
+  });
 }
 
 window.__tkDirty = false;
@@ -21743,42 +22283,37 @@ function _checkinToolbarPayload(btn, realm){
 }
 
 async function doCheckin(btn){
-  btn.disabled = true; const ot = btn.textContent; btn.textContent = "签到中...";
-  try {
-    const r = await postJSON("/accounts/checkin", _checkinToolbarPayload(btn, 'cn'));
-    const res = r.results || [];
-    if(!res.length) toast(_checkinEmptyMsg(r, '国内版'), "warn");
-    else {
-      const fresh = res.some(x => x.ok && x.state !== 'already');
-      const anyOk = res.some(x => x.ok);
-      toast("每日签到: " + res.map(checkinResultText).join("；") + _checkinSkippedSuffix(r),
-            fresh ? "ok" : (anyOk ? "info" : "warn"));
-    }
-    await refreshActiveRealm(); window.updateUI(); loadAccounts(); loadModels();
-  }catch(e){ toast("签到失败: " + e.message, "bad"); }
-  finally { btn.disabled = false; btn.textContent = ot; }
+  const payload = _checkinToolbarPayload(btn, 'cn');
+  const selectedUids = Array.isArray(payload.uids) ? payload.uids : null;
+  return runCheckinBatch(btn, {
+    realm: 'cn',
+    selectedUids: selectedUids,
+    label: '每日补签',
+    failPrefix: '签到失败: ',
+    fallbackPayload: payload,
+    after: async () => {
+      await refreshActiveRealm(); window.updateUI(); loadAccounts(); loadModels();
+    },
+  });
 }
 
-async function doIntlCheckin(btn){
-  const ot = btn ? btn.textContent : '';
-  if(btn){ btn.disabled = true; btn.textContent = '签到中...'; }
-  try {
-    const r = await postJSON("/accounts/checkin", _checkinToolbarPayload(btn, 'intl'));
-    const res = r.results || [];
-    let ok = false;
-    if(!res.length) toast(_checkinEmptyMsg(r, '国际版'), "warn");
-    else {
-      const fresh = res.some(x => x.ok && x.state !== 'already');
-      const anyOk = res.some(x => x.ok);
-      ok = fresh || anyOk;
-      toast("国际版签到: " + res.map(checkinResultText).join("；") + _checkinSkippedSuffix(r),
-            fresh ? "ok" : (anyOk ? "info" : "warn"));
-    }
-    await refreshActiveRealm(); window.updateUI(); loadAccounts(); loadModels();
-    refreshActivityBoardOnTasks();
-    return ok;
-  }catch(e){ toast("国际版签到失败: " + e.message, "bad"); return false; }
-  finally { if(btn){ btn.disabled = false; btn.textContent = ot; } }
+async function doIntlCheckin(btn, uidOverride){
+  const isToolbar = btn && btn.id === 'btnIntlCheckin';
+  const payload = _checkinToolbarPayload(btn, 'intl');
+  const selectedUids = isToolbar && Array.isArray(payload.uids) ? payload.uids : null;
+  const explicitUid = isToolbar ? '' : intlTaskUidForRequest(uidOverride);
+  return runCheckinBatch(btn, {
+    realm: 'intl',
+    explicitUid: explicitUid || '',
+    selectedUids: selectedUids,
+    label: '国际版补签',
+    failPrefix: '国际版签到失败: ',
+    fallbackPayload: explicitUid ? {uid: explicitUid, realm: 'intl'} : payload,
+    after: async () => {
+      await refreshActiveRealm(); window.updateUI(); loadAccounts(); loadModels();
+      refreshActivityBoardOnTasks();
+    },
+  });
 }
 
 const fmt = n => (n ?? 0).toLocaleString('en-US');
@@ -22786,15 +23321,20 @@ function limitRow(a){
 // 关联键始终是 uid：切区域、刷新账号都只是重画同一份按 uid 建的表，另一个账号的
 // 事件不会画到这一行上。
 let ACTIVITY_TODAY = {byUid: {}, byUidTask: {}, error: '', loaded: false};
-const ACT_FILTER = {range: '7d', uid: '', task: '', result: ''};
+const ACT_FILTER = {range: '7d', uid: '', task: '', result: '', realm: ''};
 
 const ACTIVITY_TASKS = {checkin: '每日签到', daily_chat: '国际活跃'};
 const ACTIVITY_TRIGGERS = {scheduler: '定时', manual: '手动',
                            account_add: '添加账号', account_import: '导入账号'};
 
 function todayStamp(){
-  const d = new Date();
+  const useBeijing = !!(typeof window !== 'undefined' && window.CURRENT_SETTINGS && window.CURRENT_SETTINGS.stats_tz_beijing);
   const pad = n => String(n).padStart(2, '0');
+  if(useBeijing){
+    const d = new Date(Date.now() + 8 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
+  const d = new Date();
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 }
 
@@ -22997,32 +23537,51 @@ async function renderDailyChatPanel(pending, intlAccts){
 // 统一通过 activityStatusOf(a) 判定（以今天真实流水为准，回落到本日本地时间前缀）。
 function updateTaskPageCheckinCards(){
   const allList = window.ACCOUNTS || [];
-  const checkinEligible = a => taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned;
+  const checkinEligible = a => taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned && !isAccountRevokedForTasks(a);
+  if(typeof renderIntlTaskAccounts === 'function') renderIntlTaskAccounts();
   const intlChkStateEl = document.getElementById("intlTodayCheckinState");
   const intlChkCard = document.getElementById("cardIntlTodayCheckin");
+  const intlPctEl = document.getElementById("intlTodayCheckinPct");
+  const intlBarEl = document.getElementById("intlTodayCheckinBar");
   if(intlChkStateEl){
     const setChkTip = tip => {
       intlChkStateEl.title = tip;
       if(intlChkCard) intlChkCard.title = tip;
     };
-    const intlAccts = allList.filter(a => a.realm === 'intl' && checkinEligible(a));
+    let intlAccts = allList.filter(a => a.realm === 'intl' && checkinEligible(a));
+    if(typeof CURRENT_INTL_TASK_UID !== 'undefined' && CURRENT_INTL_TASK_UID && CURRENT_INTL_TASK_UID !== 'all'){
+      intlAccts = intlAccts.filter(a => a.uid === CURRENT_INTL_TASK_UID);
+    }
     if(!intlAccts.length){
       intlChkStateEl.textContent = '无国际账号';
+      if(intlPctEl) intlPctEl.textContent = '';
+      if(intlBarEl) intlBarEl.style.width = '0%';
       setChkTip('');
     } else {
       const isDone = a => {
         const s = activityStatusOf(a);
         return !!(s.checkin && (s.checkin.kind === 'ok' || s.checkin.kind === 'done'));
       };
+      const isFailed = a => {
+        const s = activityStatusOf(a);
+        return !!(s.checkin && s.checkin.kind === 'failed');
+      };
       const pending = intlAccts.filter(a => !isDone(a));
       const doneCount = intlAccts.length - pending.length;
+      const failCount = intlAccts.filter(isFailed).length;
+      const ratio = intlAccts.length ? Math.max(0, Math.min(100, doneCount * 100 / intlAccts.length)) : 0;
+      const failPill = failCount > 0
+        ? ' <button type="button" class="dt-fail-link" onclick="openActivityHistoryFailed(\'intl\')" title="查看并重签今日失败账号">失败 ' + failCount + '</button>'
+        : '';
       if(doneCount === intlAccts.length){
         intlChkStateEl.innerHTML = '<span style="color:var(--accent2)">今日已签 (' + doneCount + '/' + intlAccts.length + ')</span>';
       } else if(doneCount > 0){
-        intlChkStateEl.innerHTML = '<span style="color:var(--accent)">部分已签 (' + doneCount + '/' + intlAccts.length + ')</span>';
+        intlChkStateEl.innerHTML = '<span style="color:var(--accent)">部分已签 (' + doneCount + '/' + intlAccts.length + ')</span>' + failPill;
       } else {
-        intlChkStateEl.innerHTML = '<span style="color:var(--warn)">今日未签 (0/' + intlAccts.length + ')</span>';
+        intlChkStateEl.innerHTML = '<span style="color:var(--warn)">今日未签 (0/' + intlAccts.length + ')</span>' + failPill;
       }
+      if(intlPctEl) intlPctEl.textContent = ratio.toFixed(1).replace(/\.0$/, '') + '%';
+      if(intlBarEl) intlBarEl.style.width = ratio + '%';
       setChkTip(pending.length
         ? ('未签到：' + pending.map(a => a.nickname || String(a.uid || '').slice(0, 8)).join('、'))
         : '国际版账号今天都已签到');
@@ -23042,13 +23601,21 @@ function updateTaskPageCheckinCards(){
         const s = activityStatusOf(a);
         return s.kind === 'ok' || s.kind === 'done';
       };
+      const isFailed = a => {
+        const s = activityStatusOf(a);
+        return !!(s.gas && s.gas.kind === 'failed');
+      };
       const doneCount = targetAccts.filter(isDone).length;
+      const failCount = targetAccts.filter(isFailed).length;
+      const failPill = failCount > 0
+        ? ' <button type="button" class="dt-fail-link" onclick="openActivityHistoryFailed(\'cn\')" title="查看并重签今日失败账号">失败 ' + failCount + '</button>'
+        : '';
       if(doneCount === targetAccts.length){
         chkStateEl.innerHTML = '<span style="color:var(--accent2)">今日已领 (' + doneCount + '/' + targetAccts.length + ')</span>';
       } else if(doneCount > 0){
-        chkStateEl.innerHTML = '<span style="color:var(--accent)">部分已领 (' + doneCount + '/' + targetAccts.length + ')</span>';
+        chkStateEl.innerHTML = '<span style="color:var(--accent)">部分已领 (' + doneCount + '/' + targetAccts.length + ')</span>' + failPill;
       } else {
-        chkStateEl.innerHTML = '<span style="color:var(--warn)">今日未领 (0/' + targetAccts.length + ')</span>';
+        chkStateEl.innerHTML = '<span style="color:var(--warn)">今日未领 (0/' + targetAccts.length + ')</span>' + failPill;
       }
     }
   }
@@ -23083,12 +23650,51 @@ function renderActivityFilters(){
   bind('actResult', ACT_FILTER.result);
 }
 
+let ACTIVITY_MODAL_ROWS = [];
+let ACTIVITY_RETRY_BUSY = false;
+
+function retryableFailedCheckinUids(rows){
+  const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+  const byUid = {};
+  list.forEach(a => { if(a && a.uid) byUid[String(a.uid)] = a; });
+  const today = (typeof todayStamp === 'function') ? todayStamp() : '';
+  const okTodayTs = {};
+  (rows || []).forEach(r => {
+    if(r && r.task === 'checkin' && r.ok && r.uid){
+      const ts = String(r.ts || '').replace('T', ' ');
+      if(!today || ts.startsWith(today)){
+        const u = String(r.uid);
+        if(!okTodayTs[u] || ts > okTodayTs[u]) okTodayTs[u] = ts;
+      }
+    }
+  });
+  const seen = [];
+  const used = new Set();
+  (rows || []).forEach(r => {
+    if(!r || r.task !== 'checkin' || r.ok || !r.uid) return;
+    const u = String(r.uid);
+    if(used.has(u)) return;
+    const acct = byUid[u];
+    if(acct){
+      if(acct.accountBanned || isAccountRevokedForTasks(acct)) return;
+      if(typeof isCheckedInTodayLocal === 'function' && isCheckedInTodayLocal(acct)) return;
+    }
+    const ts = String(r.ts || '').replace('T', ' ');
+    if(okTodayTs[u] && okTodayTs[u] >= ts) return;
+    used.add(u);
+    seen.push(u);
+  });
+  return seen;
+}
+
 function activityHistoryRow(row){
   const uid = String((row && row.uid) || '');
+  const safeUid = uid.replace(/[^\w.@-]/g, '');
   const nick = String((row && row.nickname) || '') || (uid ? uid.slice(0, 8) : '未知账号');
   const task = ACTIVITY_TASKS[row && row.task] || '—';
   const trigger = ACTIVITY_TRIGGERS[row && row.trigger] || '';
   const message = String((row && row.message) || '');
+  const canRetry = !!(row && row.task === 'checkin' && !row.ok && safeUid);
   return '<tr>'
     + '<td class="mono" data-label="时间">'
     +   esc(String((row && row.ts) || '').replace('T', ' ').slice(0, 19)) + '</td>'
@@ -23107,7 +23713,31 @@ function activityHistoryRow(row){
     + '<td data-label="说明" style="text-align:left">'
     +   '<span class="note-clip" style="max-width:420px"'
     +   ' title="' + esc(message) + '">' + esc(message || '—') + '</span></td>'
+    + '<td data-label="操作" style="text-align:center;white-space:nowrap">'
+    +   (canRetry
+          ? '<button type="button" class="sec mini" onclick="retryActivityOne(&quot;' + esc(safeUid) + '&quot;, this)">重签</button>'
+          : '<span class="dim">—</span>')
+    + '</td>'
     + '</tr>';
+}
+
+function updateActivityRetryBtn(){
+  const btn = document.getElementById('btnActivityRetry');
+  if(!btn || ACTIVITY_RETRY_BUSY) return;
+  if(ACT_FILTER.uid){
+    btn.style.display = '';
+    btn.textContent = '手动重签';
+    btn.title = '对该账号发起一次手动签到';
+    return;
+  }
+  const seen = retryableFailedCheckinUids(ACTIVITY_MODAL_ROWS);
+  if(seen.length > 0){
+    btn.style.display = '';
+    btn.textContent = '重签失败项 (' + seen.length + ')';
+    btn.title = '逐个重签当前列表中签到失败的账号（去重，跳过今日已签/异常号）';
+  } else {
+    btn.style.display = 'none';
+  }
 }
 
 function renderActivityHistory(payload, error){
@@ -23115,29 +23745,132 @@ function renderActivityHistory(payload, error){
   const meta = document.getElementById('activityHistoryMeta');
   if(!box) return;
   if(error){
-    box.innerHTML = '<tr><td colspan="5" class="empty">活动记录读取失败：'
+    ACTIVITY_MODAL_ROWS = [];
+    box.innerHTML = '<tr><td colspan="6" class="empty">活动记录读取失败：'
       + esc(error) + '</td></tr>';
     if(meta) meta.textContent = '';
+    updateActivityRetryBtn();
     return;
   }
-  const rows = (payload && Array.isArray(payload.rows)) ? payload.rows : [];
+  let rows = (payload && Array.isArray(payload.rows)) ? payload.rows : [];
+  if(ACT_FILTER.realm && typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)){
+    const realmByUid = {};
+    window.ACCOUNTS.forEach(a => { if(a && a.uid) realmByUid[String(a.uid)] = a.realm || ''; });
+    rows = rows.filter(r => {
+      const rr = (r && r.realm) || (r && r.uid ? realmByUid[String(r.uid)] : '');
+      return !rr || rr === ACT_FILTER.realm;
+    });
+  }
+  ACTIVITY_MODAL_ROWS = rows;
   const total = (payload && payload.total != null) ? payload.total : rows.length;
   if(meta) meta.textContent = rows.length ? ('显示 ' + rows.length + ' / ' + total + ' 条') : '';
   if(!rows.length){
-    box.innerHTML = '<tr><td colspan="5" class="empty">这段时间没有活动记录</td></tr>';
+    box.innerHTML = '<tr><td colspan="6" class="empty">这段时间没有活动记录</td></tr>';
+    updateActivityRetryBtn();
     return;
   }
   box.innerHTML = rows.map(activityHistoryRow).join('');
+  updateActivityRetryBtn();
 }
 
 function loadActivityHistory(){
   const box = document.getElementById('activityHistoryRows');
-  if(box) box.innerHTML = '<tr><td colspan="5" class="empty">正在读取活动记录…</td></tr>';
+  if(box) box.innerHTML = '<tr><td colspan="6" class="empty">正在读取活动记录…</td></tr>';
   return getJSON(activityFilterQuery()).then(payload => {
     renderActivityHistory(payload, '');
   }).catch(e => {
     renderActivityHistory(null, (e && e.message) || '读取失败');
   });
+}
+
+function openActivityHistoryFailed(realm){
+  ACT_FILTER.range = 'today';
+  ACT_FILTER.task = 'checkin';
+  ACT_FILTER.result = 'failed';
+  ACT_FILTER.uid = '';
+  ACT_FILTER.realm = (realm === 'cn' || realm === 'intl') ? realm : '';
+  const mask = document.getElementById('activityHistoryModal');
+  if(mask) mask.style.display = 'flex';
+  renderActivityFilters();
+  return loadActivityHistory();
+}
+
+async function retryActivityOne(uid, btn){
+  if(!uid || ACTIVITY_RETRY_BUSY) return;
+  ACTIVITY_RETRY_BUSY = true;
+  const ot = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = '重签中...'; }
+  try{
+    const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+    const acct = list.find(a => a && a.uid === uid);
+    const body = {uid: uid};
+    if(acct && (acct.realm === 'cn' || acct.realm === 'intl')) body.realm = acct.realm;
+    const r = await postJSON('/accounts/checkin', body);
+    const res = (r && Array.isArray(r.results)) ? r.results : [];
+    if(res.length){
+      const fresh = res.some(x => x.ok && x.state !== 'already');
+      const ok = res.some(x => x.ok);
+      toast('手动重签: ' + res.map(checkinResultText).join('；'), fresh ? 'ok' : (ok ? 'info' : 'warn'));
+    } else {
+      toast('手动重签未返回结果', 'warn');
+    }
+    await Promise.all([loadActivityHistory(), loadActivityToday()]);
+    if(typeof loadAccounts === 'function') await loadAccounts();
+    if(typeof updateTaskPageCheckinCards === 'function') updateTaskPageCheckinCards();
+  }catch(e){
+    toast('手动重签失败: ' + ((e && e.message) || e), 'bad');
+  }finally{
+    ACTIVITY_RETRY_BUSY = false;
+    if(btn){
+      btn.disabled = false;
+      if(btn.id === 'btnActivityRetry') updateActivityRetryBtn();
+      else btn.textContent = ot || '重签';
+    }
+  }
+}
+
+async function retryActivityModal(btn){
+  if(ACT_FILTER.uid) return retryActivityOne(ACT_FILTER.uid, btn);
+  if(ACTIVITY_RETRY_BUSY) return;
+  const seen = retryableFailedCheckinUids(ACTIVITY_MODAL_ROWS);
+  if(!seen.length){
+    toast('当前列表没有可重签的失败记录', 'info');
+    return;
+  }
+  ACTIVITY_RETRY_BUSY = true;
+  if(btn){ btn.disabled = true; btn.textContent = '重签中 0/' + seen.length; }
+  const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+  let okc = 0, failc = 0;
+  try{
+    for(let i = 0; i < seen.length; i++){
+      const uid = seen[i];
+      if(btn) btn.textContent = '重签中 ' + (i + 1) + '/' + seen.length;
+      if(i > 0){
+        const delay = sampleClientCheckinDelayMs();
+        if(delay > 0) await sleepMs(delay);
+      }
+      const acct = list.find(a => a && a.uid === uid);
+      const body = {uid: uid};
+      if(acct && (acct.realm === 'cn' || acct.realm === 'intl')) body.realm = acct.realm;
+      try{
+        const r = await postJSON('/accounts/checkin', body);
+        const item = (r && Array.isArray(r.results) && r.results[0]) || null;
+        if(item && item.ok) okc += 1;
+        else failc += 1;
+      }catch(e){
+        failc += 1;
+      }
+    }
+    toast('重签完成：成功 ' + okc + '/' + seen.length + (failc ? ('，失败 ' + failc) : ''),
+          failc ? 'warn' : 'ok');
+    await Promise.all([loadActivityHistory(), loadActivityToday()]);
+    if(typeof loadAccounts === 'function') await loadAccounts();
+    if(typeof updateTaskPageCheckinCards === 'function') updateTaskPageCheckinCards();
+  }finally{
+    ACTIVITY_RETRY_BUSY = false;
+    if(btn){ btn.disabled = false; }
+    updateActivityRetryBtn();
+  }
 }
 
 function setActivityFilter(name, value){
@@ -23149,6 +23882,7 @@ function setActivityFilter(name, value){
 // uid 为空表示「全部账号」；从账号行的状态徽章点进来时带上该账号，等于预筛选。
 function openActivityHistory(uid){
   ACT_FILTER.uid = String(uid || '');
+  ACT_FILTER.realm = '';
   const mask = document.getElementById('activityHistoryModal');
   if(mask) mask.style.display = 'flex';
   renderActivityFilters();
@@ -23866,6 +24600,10 @@ async function deleteAccounts(btn){
     if(typeof CURRENT_GROWTH_UID !== 'undefined'
         && targets.some(a => a.uid === CURRENT_GROWTH_UID)){
       CURRENT_GROWTH_UID = 'all';
+    }
+    if(typeof CURRENT_INTL_TASK_UID !== 'undefined'
+        && targets.some(a => a.uid === CURRENT_INTL_TASK_UID)){
+      CURRENT_INTL_TASK_UID = 'all';
     }
     await loadAccounts();
     if(typeof loadGrowthTasks === 'function'){
@@ -25409,6 +26147,9 @@ async function deleteAccount(uid, name, btn){
     if(typeof CURRENT_GROWTH_UID !== 'undefined' && CURRENT_GROWTH_UID === uid){
       CURRENT_GROWTH_UID = 'all';
     }
+    if(typeof CURRENT_INTL_TASK_UID !== 'undefined' && CURRENT_INTL_TASK_UID === uid){
+      CURRENT_INTL_TASK_UID = 'all';
+    }
     await loadAccounts();
     if(typeof loadGrowthTasks === 'function'){
       await loadGrowthTasks();
@@ -25919,6 +26660,10 @@ async function openCreditsDetail(uid, forceRefresh = false){
 
   const m = document.getElementById("creditsDetailModal");
   if(m) m.classList.add("show");
+  // 每次打开都把弹窗内容滚回顶部：积分包按到期时间排序，签到/免费包在最前，
+  // 上一次看明细滚到中间后不重置的话，重新打开会停在旧位置，看起来像"签到积分没发"。
+  const modalBody = m && m.querySelector(".modal-bd");
+  if(modalBody) modalBody.scrollTop = 0;
 
   const errEl = document.getElementById("creditsModalError");
   if(errEl) errEl.style.display = "none";
@@ -35056,6 +35801,7 @@ let logEntries = [];
 let lastLogId = 0;
 let logFilterLevel = '';
 let logFilterTag = '';
+let logFilterCat = '';
 let logSearchText = '';
 let logAutoRefresh = true;
 let logAutoScroll = true;
@@ -35073,13 +35819,16 @@ const LOG_DOM_MAX = 2000; // 与 logEntries 的缓冲上限一致，超出就从
 function logMatchesFilter(item){
   if(logFilterLevel && item.level !== logFilterLevel) return false;
   if(logFilterTag && item.tag !== logFilterTag) return false;
+  if(logFilterCat && typeof window !== 'undefined' && typeof window.classifyLogError === 'function'){
+    if(window.classifyLogError(item).cat !== logFilterCat) return false;
+  }
   if(logSearchText){
     const haystack = ((item.msg || '') + ' ' + (item.tag || '') + ' ' + (item.time || '')).toLowerCase();
     if(!haystack.includes(logSearchText)) return false;
   }
   return true;
 }
-function logFilterKey(){ return logFilterLevel + '|' + logFilterTag + '|' + logSearchText; }
+function logFilterKey(){ return logFilterLevel + '|' + logFilterTag + '|' + logFilterCat + '|' + logSearchText; }
 /* 顶部文案跟着模式走：落库时报告库里累计多少条历史、并指向设置页的上限；纯内存
    时保持上游原话。data.mode 由 /logs 带回（后端按当前开关判定）。 */
 function updateLogPageHint(data){
@@ -35191,8 +35940,9 @@ function updateLogStats(){
   badge.innerHTML = txt;
 }
 
-function setLogFilterLevel(lvl){
+function setLogFilterLevel(lvl, keepCat){
   logFilterLevel = lvl;
+  if(!keepCat) logFilterCat = '';
   ['All', 'Info', 'Warn', 'Error'].forEach(name => {
     const btn = document.getElementById('btnLogLvl' + name);
     if(btn){
@@ -35249,6 +35999,7 @@ function renderLogTagFilters(){
 
 function setLogFilterTag(tag){
   logFilterTag = tag;
+  logFilterCat = '';
   renderLogTagFilters();
   renderLogs();
 }
@@ -35259,6 +36010,7 @@ function onLogSearchInput(){
   logSearchDebounce = setTimeout(() => {
     const input = document.getElementById('logSearchInput');
     logSearchText = input ? input.value.trim().toLowerCase() : '';
+    logFilterCat = '';
     renderLogs();
   }, 200);
 }
@@ -37298,9 +38050,14 @@ function buildHeatGrid(heat){
 /* ---------------- 每日积分换算 ---------------- */
 const creditTrendPanel = $('modelCreditTrend');
 const creditTrendModel = $('creditTrendModel');
+const creditTrendHideSmall = $('creditTrendHideSmall');
 let creditTrendRequest;
 let creditTrendResult;
 let creditTrendRows = [];
+
+function isLowSampleCreditPoint(point){
+  return !!(point && Number(point.samples || 0) < 10 && Number(point.tokens || 0) < 100000);
+}
 
 function formatTrendNumber(number){
   return number.toLocaleString(undefined, {maximumSignificantDigits: 6});
@@ -37316,8 +38073,20 @@ function drawCreditTrend(){
   canvas.height = height * dpr;
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
-  const values = creditTrendRows.map(row => row.point?.credits_per_100m_tokens ?? null);
-  const max = Math.max(...values) * 1.05;
+  const hideSmall = !creditTrendHideSmall || creditTrendHideSmall.checked;
+  const points = creditTrendRows.map(row => row.point || null);
+  const lowFlags = points.map(point => isLowSampleCreditPoint(point));
+  const hasReliable = points.some((point, index) => point && !lowFlags[index]);
+  const values = points.map((point, index) => {
+    if(!point) return null;
+    if(hideSmall && hasReliable && lowFlags[index]) return null;
+    const v = Number(point.credits_per_100m_tokens);
+    return Number.isFinite(v) ? v : null;
+  });
+  const numericValues = values.filter(v => v !== null);
+  if(!numericValues.length) return;
+  const rawMax = Math.max(...numericValues);
+  const max = rawMax > 0 ? rawMax * 1.05 : 1;
   const dayMs = 86400000;
   const days = creditTrendRows.map(row => Date.parse(row.date + 'T00:00:00Z') / dayMs);
   const start = days[0], span = days[days.length - 1] - start;
@@ -37345,7 +38114,8 @@ function drawCreditTrend(){
     const label = new Date(day * dayMs).toISOString().slice(span > 366 ? 0 : 5, 10);
     ctx.fillText(label, x(day), height - 10);
   }
-  ctx.strokeStyle = ctx.fillStyle = seriesColor('--chart-line');
+  const lineColor = seriesColor(hasReliable ? '--chart-line' : '--dim');
+  ctx.strokeStyle = ctx.fillStyle = lineColor;
   ctx.lineWidth = 2;
   ctx.beginPath();
   values.forEach((value, index) => {
@@ -37359,6 +38129,7 @@ function drawCreditTrend(){
   ctx.stroke();
   values.forEach((value, index) => {
     if(value === null) return;
+    ctx.fillStyle = seriesColor(lowFlags[index] ? '--dim' : '--chart-line');
     ctx.beginPath();
     ctx.arc(x(days[index]), y(value), 3.5, 0, Math.PI * 2);
     ctx.fill();
@@ -37371,11 +38142,31 @@ function renderCreditTrend(){
   const points = new Map((selected?.points || []).map(point => [point.date, point]));
   creditTrendRows = selected ? creditTrendResult.dates.map(date => ({date, point:points.get(date)})) : [];
   $('creditTrendData').hidden = !selected;
-  $('creditTrendStatus').textContent = selected ? '' : '暂无扣分样本';
+  const lowCount = creditTrendRows.filter(row => isLowSampleCreditPoint(row.point)).length;
+  const hasReliable = creditTrendRows.some(row => row.point && !isLowSampleCreditPoint(row.point));
+  const hideSmall = !creditTrendHideSmall || creditTrendHideSmall.checked;
+  let statusText = '';
+  if(!selected){
+    statusText = '暂无扣分样本';
+  }else if(lowCount && hideSmall){
+    statusText = hasReliable
+      ? `已隐藏 ${lowCount} 天小样本数据（< 10 笔且 < 100K Token），以免拉偏纵轴；下方表格仍保留并标记。`
+      : `当前日期均为小样本（< 10 笔且 < 100K Token），曲线按灰色显示。`;
+  }else if(lowCount){
+    statusText = `已显示全部日期（含 ${lowCount} 天小样本）。`;
+  }
+  $('creditTrendStatus').textContent = statusText;
   const fragment = document.createDocumentFragment();
   for(const {date, point} of [...creditTrendRows].reverse()){
     const row = document.createElement('tr');
-    row.insertCell().textContent = date;
+    const dateCell = row.insertCell();
+    dateCell.textContent = date;
+    if(isLowSampleCreditPoint(point)){
+      const badge = document.createElement('span');
+      badge.className = 'credit-trend-low-badge';
+      badge.textContent = '小样本';
+      dateCell.appendChild(badge);
+    }
     const cells = point
       ? [formatTrendNumber(point.credits_per_100m_tokens), formatTrendNumber(point.credits),
          fullNum(point.tokens), fullNum(point.samples)]
@@ -37758,6 +38549,9 @@ syncAnalyticsRealmButtons();
 $('usageBoardRefresh').addEventListener('click', () => reloadUsageSelection(true));
 if(creditTrendPanel){
   creditTrendModel.addEventListener('change', renderCreditTrend);
+  if(creditTrendHideSmall){
+    creditTrendHideSmall.addEventListener('change', renderCreditTrend);
+  }
 }
 $('metricSeg').addEventListener('click', ev => {
   const btn = ev.target.closest('button'); if (!btn) return;
@@ -41641,29 +42435,190 @@ function groupLogAlerts(entries){
     detail.scrollTop = 0;
   });
   detail.addEventListener('close', () => { if(!detail.hasAttribute('open')) fields.replaceChildren(); });
+  const LOG_ERR_ACK_KEY = 'wb.logErrors.ack';
+  const LOG_ERR_HIDE_KEY = 'wb.logErrors.hideAck';
+  let logErrWindow = 'today';
+  let logErrHideAck = false;
+  let logErrAckMap = {};
+  try {
+    logErrHideAck = localStorage.getItem(LOG_ERR_HIDE_KEY) === '1';
+    const rawAck = localStorage.getItem(LOG_ERR_ACK_KEY);
+    if(rawAck) logErrAckMap = JSON.parse(rawAck) || {};
+  } catch(e) {}
+  const hideAckEl = el('logErrHideAck');
+  if(hideAckEl) hideAckEl.checked = logErrHideAck;
+
+  const saveLogErrAcks = () => {
+    try { localStorage.setItem(LOG_ERR_ACK_KEY, JSON.stringify(logErrAckMap)); } catch(e) {}
+  };
+  const classifyLogError = entry => {
+    const msg = String((entry && (entry.msg || entry.message)) || '');
+    const low = msg.toLowerCase();
+    if(/12153|refresh token revoked|externalrevocation|吊销/.test(low)) return {cat: '12153 / 会话吊销', prio: 1, kw: '12153'};
+    if(/11140|账号封禁|account restricted/.test(low)) return {cat: '11140 / 账号封禁', prio: 2, kw: '11140'};
+    if(/6004|frequency limit|额度撞线|撞线/.test(low)) return {cat: '6004 / 额度撞线', prio: 3, kw: '6004'};
+    if(/工具调用被剪断|truncated_tool_call|参数 json 不完整/.test(low)) return {cat: '工具调用被剪断', prio: 4, kw: '工具调用被剪断'};
+    if(/\b429\b|rate.?limit|限流|冷却/.test(low)) return {cat: '429 / 上游限流', prio: 5, kw: '429'};
+    if(/\b401\b|invalid_grant|token expired|凭证失效/.test(low)) return {cat: '401 / 凭证失效', prio: 6, kw: '401'};
+    if(/\b50[0-4]\b|timeout|aborted|stream aborted|超时/.test(low)) return {cat: '5xx / 上游异常', prio: 7, kw: ''};
+    return {cat: (entry && entry.tag) || '未分类', prio: 9, kw: ''};
+  };
+  const entryTsMs = entry => {
+    const raw = entry && (entry.ts || entry.time || entry.timestamp);
+    if(typeof raw === 'number' && Number.isFinite(raw)) return raw > 1e12 ? raw : raw * 1000;
+    const s = String(raw || '').trim();
+    if(!s) return 0;
+    const useBeijing = !!(typeof window !== 'undefined' && window.CURRENT_SETTINGS && window.CURRENT_SETTINGS.stats_tz_beijing);
+    if(/^\d{2}:\d{2}:\d{2}/.test(s)){
+      if(useBeijing && typeof todayStamp === 'function'){
+        const t = Date.parse(todayStamp() + 'T' + s.slice(0, 8) + '+08:00');
+        return Number.isFinite(t) ? t : 0;
+      }
+      const d = new Date();
+      const parts = s.slice(0, 8).split(':').map(Number);
+      d.setHours(parts[0] || 0, parts[1] || 0, parts[2] || 0, 0);
+      return d.getTime();
+    }
+    const iso = s.replace(' ', 'T');
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
+    const t = Date.parse((useBeijing && !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(iso))
+      ? (iso + '+08:00') : iso);
+    return Number.isFinite(t) ? t : 0;
+  };
+  const summarizeLogErrors = entries => {
+    const now = Date.now();
+    const useBeijing = !!(typeof window !== 'undefined' && window.CURRENT_SETTINGS && window.CURRENT_SETTINGS.stats_tz_beijing);
+    let todayStartMs = 0;
+    if(useBeijing && typeof todayStamp === 'function'){
+      todayStartMs = Date.parse(todayStamp() + 'T00:00:00+08:00') || 0;
+    } else {
+      const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+      todayStartMs = todayStart.getTime();
+    }
+    const cutoff = logErrWindow === '1h' ? (now - 3600 * 1000)
+                 : logErrWindow === 'today' ? todayStartMs : 0;
+    const map = new Map();
+    for(const e of (entries || [])){
+      const lvl = String((e && e.level) || '').toUpperCase();
+      if(lvl !== 'WARN' && lvl !== 'ERROR') continue;
+      const ts = entryTsMs(e);
+      if(cutoff > 0 && ts > 0 && ts < cutoff) continue;
+      const tag = String((e && e.tag) || '');
+      const cls = classifyLogError(e);
+      const sig = lvl + '|' + tag + '|' + cls.cat;
+      let g = map.get(sig);
+      if(!g){
+        g = {sig, level: lvl, tag, cat: cls.cat, prio: cls.prio, kw: cls.kw, count: 0, lastTs: 0, lastMark: 0, lastTime: '', sample: ''};
+        map.set(sig, g);
+      }
+      g.count += 1;
+      const msg = String((e && (e.msg || e.message)) || '');
+      const timeLabel = String((e && (e.time || e.ts || e.timestamp)) || '');
+      const entryId = Number(e && e.id);
+      const mark = (Number.isFinite(entryId) && entryId > 0) ? entryId : (ts > 0 ? ts : 1);
+      if(mark >= g.lastMark) g.lastMark = mark;
+      if(ts >= g.lastTs){
+        g.lastTs = ts;
+        g.lastTime = timeLabel;
+        if(msg) g.sample = msg;
+      } else if(!g.sample && msg){
+        g.sample = msg;
+      }
+    }
+    return Array.from(map.values()).map(g => ({
+      ...g,
+      acked: Boolean(logErrAckMap[g.sig] && logErrAckMap[g.sig] >= g.lastMark),
+    })).sort((a, b) => (a.acked - b.acked) || (a.prio - b.prio) || (b.count - a.count));
+  };
+  window.setLogErrorWindow = (win) => {
+    logErrWindow = win || 'today';
+    document.querySelectorAll('#logGroupControls [data-errwin]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.errwin === logErrWindow);
+    });
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.toggleLogErrorHideAck = (checked) => {
+    logErrHideAck = !!checked;
+    try { localStorage.setItem(LOG_ERR_HIDE_KEY, logErrHideAck ? '1' : '0'); } catch(e) {}
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.ackAllLogErrors = () => {
+    const items = summarizeLogErrors(logEntries);
+    items.forEach(g => { logErrAckMap[g.sig] = g.lastMark || g.lastTs || 1; });
+    saveLogErrAcks();
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.clearLogErrorAcks = () => {
+    logErrAckMap = {};
+    saveLogErrAcks();
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.classifyLogError = classifyLogError;
+
   const groups = el('logGroups');
   window.renderLogGroups = () => {
-    const counts = groupLogAlerts(logEntries);
-    el('logGroupCount').textContent = fmt(counts.reduce((sum,g) => sum+g.count,0));
+    const items = summarizeLogErrors(logEntries);
+    const unreadTotal = items.filter(g => !g.acked).reduce((sum, g) => sum + g.count, 0);
+    const allTotal = items.reduce((sum, g) => sum + g.count, 0);
+    el('logGroupCount').textContent = unreadTotal < allTotal
+      ? (fmt(unreadTotal) + ' 未读 / ' + fmt(allTotal)) : fmt(allTotal);
     if(!groups.hasAttribute('open')) return;
     const list = el('logGroupList');
-    const signature = JSON.stringify(counts);
+    const visible = logErrHideAck ? items.filter(g => !g.acked) : items;
+    const signature = JSON.stringify([logErrWindow, logErrHideAck, visible]);
     if(signature === list.dataset.signature) return;
     list.dataset.signature = signature;
     list.replaceChildren();
-    if(!counts.length) list.innerHTML = '<span>暂无记录</span>';
-    for(const entry of counts){
-      const b = document.createElement('button');
-      b.className = 'sec mini';
-      b.textContent = entry.level+' · '+(entry.tag || '—')+' × '+fmt(entry.count);
-      b.onclick = () => {
+    if(!visible.length){
+      list.innerHTML = '<span style="color:var(--dim);font-size:12px">暂无未处理的错误或警告</span>';
+      return;
+    }
+    for(const g of visible){
+      const row = document.createElement('div');
+      row.className = 'log-err-row' + (g.acked ? ' is-ack' : '');
+      const main = document.createElement('div');
+      main.className = 'log-err-main';
+      const badge = document.createElement('span');
+      badge.className = 'badge mini ' + (g.level === 'ERROR' ? 'bad' : 'warn');
+      badge.textContent = g.level;
+      const title = document.createElement('b');
+      title.textContent = g.cat + ' × ' + fmt(g.count);
+      const tagEl = document.createElement('span');
+      tagEl.className = 'badge mini';
+      tagEl.textContent = g.tag || 'system';
+      const sample = document.createElement('span');
+      sample.className = 'log-err-sample';
+      sample.textContent = (g.lastTime ? (g.lastTime.slice(-8) + ' · ') : '') + (g.sample || '').slice(0, 120);
+      sample.title = g.sample || '';
+      main.append(badge, title, tagEl, sample);
+
+      const actions = document.createElement('div');
+      actions.className = 'log-err-actions';
+      const fBtn = document.createElement('button');
+      fBtn.type = 'button';
+      fBtn.className = 'sec mini';
+      fBtn.textContent = '筛选';
+      fBtn.onclick = () => {
         clearTimeout(logSearchDebounce);
         el('logSearchInput').value = '';
         logSearchText = '';
-        logFilterTag = entry.tag;
-        setLogFilterLevel(entry.level);
+        logFilterTag = g.tag;
+        logFilterCat = g.cat;
+        setLogFilterLevel(g.level, true);
       };
-      list.append(b);
+      const aBtn = document.createElement('button');
+      aBtn.type = 'button';
+      aBtn.className = 'sec mini';
+      aBtn.textContent = g.acked ? '已读' : '标为已读';
+      aBtn.disabled = g.acked;
+      aBtn.onclick = () => {
+        logErrAckMap[g.sig] = g.lastMark || g.lastTs || 1;
+        saveLogErrAcks();
+        if(window.renderLogGroups) window.renderLogGroups();
+      };
+      actions.append(fBtn, aBtn);
+      row.append(main, actions);
+      list.append(row);
     }
   };
   groups.addEventListener('toggle', window.renderLogGroups);

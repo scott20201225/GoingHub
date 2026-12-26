@@ -295,5 +295,24 @@ class AudioErrorTests(unittest.TestCase):
         })
 
 
+    def test_exhausted_error_keeps_the_last_reason(self):
+        # 每个账号都失败时，客户端必须看到最后一次的真实原因，而不是一句
+        # 无信息量的 "audio request failed on every account"：429 / 5xx / 断连
+        # 在日志里长得一模一样时，排查只能靠这条。
+        last = wb_audio.AudioError(429, "rate_limited", "upstream is busy",
+                                   "server_error", detail="quota")
+        error = wb_audio.exhausted_error(last)
+        self.assertEqual(error.status, 502)
+        self.assertEqual(error.code, "rate_limited")
+        self.assertEqual(error.message, "upstream is busy")
+        self.assertEqual(error.detail, "quota")
+
+    def test_exhausted_error_without_a_reason_still_answers(self):
+        error = wb_audio.exhausted_error(None)
+        self.assertEqual(error.status, 502)
+        self.assertEqual(error.code, "audio_upstream_failed")
+        self.assertEqual(error.err_type, "server_error")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

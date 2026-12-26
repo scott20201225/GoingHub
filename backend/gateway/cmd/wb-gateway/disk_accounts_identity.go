@@ -201,6 +201,12 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 			profile = "desktop_compat"
 			h["X-Agent-Runtime"] = "local-agent"
 			h["X-Agent-Core"] = "agent-cli"
+			if staticKey(token) {
+				h["X-Auth-Method"] = "api_key"
+			} else {
+				h["X-Auth-Method"] = "oauth"
+			}
+			h["X-Feature-Module"] = "chat"
 			h["baggage"] = "buddyId=,buddyName=,codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
 		}
 	case "cli":

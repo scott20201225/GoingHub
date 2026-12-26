@@ -500,9 +500,18 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
             if desktop_compat:
                 attempt_body = wb_identity.inject_conversation_fields(
                     attempt_body, req_headers.get("X-Conversation-Request-ID"))
-                if "cache_retention" not in attempt_body:
-                    attempt_body = dict(attempt_body)
-                    attempt_body["cache_retention"] = wb_identity.CLI_CACHE_RETENTION
+            if cli_identity or account.product == wb_identity.PRODUCT_DESKTOP:
+                extras_cli_ver = (
+                    wb_identity.cli_version() if cli_identity
+                    else (wb_identity.DESKTOP_CLI_CN if account.realm == "cn"
+                          else wb_identity.DESKTOP_CLI_INTL)
+                )
+                attempt_body = wb_identity.inject_client_extras(
+                    attempt_body,
+                    cli_version=extras_cli_ver,
+                    conv_id=req_headers.get("X-Conversation-ID"),
+                    turn_request_id=req_headers.get("X-Conversation-Request-ID"),
+                )
             attempt_data = app.encode_upstream_body(attempt_body)
             if cli_identity or vscode_identity or desktop_compat:
                 attempt_data = wb_identity.gzip_body(attempt_data)

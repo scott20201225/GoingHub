@@ -48,12 +48,12 @@ check('每日任务区块标题是「每日任务」',
 check('每日任务区块有总入口',
   /<button class="primary" id="btnRunAllDailyTasks" onclick="runAllDailyTasks\(this\)">一键执行每日任务<\/button>/.test(daily));
 check('国际版签到在每日任务区块，已下线的每日活跃入口已移除',
-  /<button class="primary" id="btnPageIntlCheckin" onclick="doIntlCheckin\(this\)">一键国际版签到<\/button>/.test(daily) &&
+  /<button class="primary" id="btnPageIntlCheckin" onclick="doIntlCheckin\(this\)"[^>]*>一键国际版补签<\/button>/.test(daily) &&
   !daily.includes('id="btnPageDailyChat"') &&
   !daily.includes('id="btnPageDailyChatPending"') &&
   !daily.includes('id="taskDailyChatPreferFlash"'));
 check('国内版签到仍在每日任务区块',
-  /<button class="primary" id="btnPageCheckin" onclick="triggerBuddyCheckin\(this\)">一键国内版签到<\/button>/.test(daily));
+  /<button class="primary" id="btnPageCheckin" onclick="triggerBuddyCheckin\(this\)"[^>]*>一键国内版补签<\/button>/.test(daily));
 check('猫猫旅行是每日任务单项入口',
   /<button\b[^>]*id="btnCatTravel"[^>]*onclick="triggerCatTravel\(this\)">猫猫旅行<\/button>/.test(daily));
 check('连登管家是每日任务单项入口',
@@ -69,10 +69,13 @@ check('每日任务区块豁免 win-capped 限高并取消内部滚动与吸顶�
   /body\.win-capped \.main-page :is\([^)]*#sectionDailyTasks[^)]*\)\{max-height:none;overflow:visible\}/.test(html) &&
   /body\.win-capped \.main-page #sectionDailyTasks\{padding-top:18px\}/.test(html) &&
   /body\.win-capped \.main-page #sectionDailyTasks>:first-child\{position:static;background:transparent;padding-top:0;padding-bottom:0;margin-bottom:14px!important\}/.test(html));
-check('每日任务区块拍平嵌套边框容器',
-  !daily.includes('border:1px solid var(--line);border-radius:12px') &&
-  !daily.includes('border:1px solid var(--line);border-radius:10px') &&
-  /class="tw-separator(?: [^"]*)?"/.test(daily));
+check('每日任务区块使用三张独立卡片且保留国际版进度条/选择器与全局错峰标注',
+  (daily.match(/class="dt-card\b/g) || []).length === 3 &&
+  daily.includes('id="intlCheckinAcctPicker"') &&
+  daily.includes('id="dailyIntlTarget"') &&
+  daily.includes('id="intlTodayCheckinBar"') &&
+  daily.includes('id="intlTodayCheckinPct"') &&
+  daily.includes('全局错峰'));
 check('国内版账号选择器收进「国内版每日福利」标题栏内',
   daily.indexOf('国内版每日福利') > 0 &&
   daily.indexOf('id="cnCheckinAcctPicker"') > daily.indexOf('国内版每日福利') &&
@@ -128,6 +131,8 @@ const document = {getElementById: id => elements[id] || null};
 const factory = new Function(
   'document', 'toast', 'doIntlCheckin', 'triggerBuddyCheckin',
   'triggerCatTravel', 'triggerStreakBonus', 'triggerNightTask',
+  'let DAILY_BATCH_RUNNING = false;\n' +
+  'function btnIdleLabel(b, fb){ return (b && b.textContent) || fb || ""; }\n' +
   script.slice(start, end) + '\nreturn runAllDailyTasks;'
 );
 const runAll = factory(document, toast, doIntlCheckin,
@@ -172,6 +177,8 @@ const runAll = factory(document, toast, doIntlCheckin,
   const cardEls = {
     intlTodayCheckinState: {innerHTML: '', textContent: '', title: ''},
     cardIntlTodayCheckin: {title: ''},
+    intlTodayCheckinPct: {textContent: ''},
+    intlTodayCheckinBar: {style: {width: ''}},
     cnTodayCheckinState: {innerHTML: '', textContent: ''},
   };
   const d = new Date();
@@ -190,17 +197,35 @@ const runAll = factory(document, toast, doIntlCheckin,
   const cardDoc = {getElementById: id => cardEls[id] || null};
   const updateCards = new Function(
     'window', 'document', 'ACTIVITY_TODAY',
+    'function isAccountRevokedForTasks(a){ return !!(a && !a.apiKey && a.refreshRevocationConfirmed === true); }\n' +
     script.slice(taStart, taEnd) + '\n' +
     script.slice(cardActStart, cardActEnd) + '\n' +
     script.slice(cardsStart, cardsEnd) + '\nreturn updateTaskPageCheckinCards;'
   )(cardWin, cardDoc, {byUidTask: {}});
   updateCards();
-  check('国际版今日签到卡片排除企业号/API Key/封禁号',
-    cardEls.intlTodayCheckinState.innerHTML.includes('今日已签 (1/1)'),
-    cardEls.intlTodayCheckinState.innerHTML);
+  check('国际版今日签到卡片排除企业号/API Key/封禁号并更新进度条',
+    cardEls.intlTodayCheckinState.innerHTML.includes('今日已签 (1/1)') &&
+    cardEls.intlTodayCheckinPct.textContent === '100%' &&
+    cardEls.intlTodayCheckinBar.style.width === '100%',
+    cardEls.intlTodayCheckinState.innerHTML + ' / ' + cardEls.intlTodayCheckinPct.textContent);
   check('国内版今日签到卡片排除企业号',
     cardEls.cnTodayCheckinState.innerHTML.includes('今日已领 (1/1)'),
     cardEls.cnTodayCheckinState.innerHTML);
+  /* 失败账号显示可点击「失败 N」胶囊 */
+  cardWin.ACCOUNTS.push({uid: 'intl-fail', realm: 'intl', tasksEnabled: true});
+  const updateCardsFail = new Function(
+    'window', 'document', 'ACTIVITY_TODAY',
+    'function isAccountRevokedForTasks(a){ return !!(a && !a.apiKey && a.refreshRevocationConfirmed === true); }\n' +
+    script.slice(taStart, taEnd) + '\n' +
+    script.slice(cardActStart, cardActEnd) + '\n' +
+    script.slice(cardsStart, cardsEnd) + '\nreturn updateTaskPageCheckinCards;'
+  )(cardWin, cardDoc, {byUidTask: {'intl-fail\u0000checkin': {ok: false, ts: today + 'T09:00:00', message: 'boom'}}});
+  updateCardsFail();
+  check('国际版有失败账号时展示可点击失败胶囊',
+    cardEls.intlTodayCheckinState.innerHTML.includes('dt-fail-link') &&
+    cardEls.intlTodayCheckinState.innerHTML.includes('失败 1') &&
+    cardEls.intlTodayCheckinPct.textContent === '50%',
+    cardEls.intlTodayCheckinState.innerHTML);
 
   console.log('task page section assertions passed (' + checks + ' checks)');
 })().catch(e => {

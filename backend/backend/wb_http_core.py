@@ -597,7 +597,10 @@ class HttpTransport:
         if epoch is not None:
             error["reset_at"] = epoch
             error["message"] = message + app.rate_limit_reset_note(epoch)
-            self._json_extra_headers = app.rate_limit_headers(epoch)
+            extra = list(app.rate_limit_headers(epoch))
+            if not any(k.lower() == "retry-after" for k, _ in extra):
+                extra.append(("Retry-After", str(max(1, int(epoch - time.time())))))
+            self._json_extra_headers = extra
         try:
             self._json(code, {"error": error})
         finally:
@@ -613,7 +616,10 @@ class HttpTransport:
             epoch = app._usable_reset_epoch(app.parse_rate_limit_reset(message or ""))
         if epoch is not None:
             message = message + app.rate_limit_reset_note(epoch)
-            self._json_extra_headers = app.rate_limit_headers(epoch)
+            extra = list(app.rate_limit_headers(epoch))
+            if not any(k.lower() == "retry-after" for k, _ in extra):
+                extra.append(("Retry-After", str(max(1, int(epoch - time.time())))))
+            self._json_extra_headers = extra
         try:
             return self._json(code, app.anthropic_error_obj(code, message, err_type))
         finally:

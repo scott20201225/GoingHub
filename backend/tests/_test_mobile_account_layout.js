@@ -58,6 +58,24 @@ assert.ok(/#accountsBody \.toolbar \.tb-pool \.cs-trigger\{height:36px/.test(htm
 assert.ok(/#accountsBody \.toolbar \.tb-pool button\.sec\{[^}]*white-space:nowrap/.test(html),
   '号池按钮必须 white-space:nowrap，窄屏下不能被压成竖排文字');
 
+/* ---- 1c. ≤400px 小屏：工具栏两排各 4 个按钮 ---------------------------- */
+
+// 360px 视口下工具栏只有 284px，而「扫描桌面客户端 / 签到记录 / 导入 / 导出」
+// 一排要 289px，「刷新积分 / 刷新凭证 / 测试 / 批量操作」同理，导出与批量操作
+// 会被挤到各自单独一行。≤400px 把分组内按钮内边距收到 0 9px、分组间距 3px、
+// 分组内边距 2px 后两排各 4 个按钮正好放下，高度仍 36px。
+const smallPhoneAt = html.indexOf('@media (max-width: 400px){');
+assert.ok(smallPhoneAt > 0, '找不到 ≤400px 的小屏媒体块');
+const smallPhoneBlock = html.slice(smallPhoneAt, html.indexOf('\n}', smallPhoneAt));
+assert.ok(/#accountsBody #accountToolbar \.tb-group\{gap:3px;padding:2px\}/.test(smallPhoneBlock),
+  '≤400px 下账号工具栏分组间距应收到 3px / 内边距 2px');
+assert.ok(
+  /html\[data-ui="next"\] #accountsBody \.toolbar \.tb-group button\.sec\{\s*min-height:36px!important;height:36px;padding:0 9px!important;/.test(smallPhoneBlock),
+  '≤400px 下分组内按钮内边距应收到 0 9px，高度保持 36px');
+assert.ok(
+  /html\[data-ui="next"\] #accountsBody \.toolbar > button,\s*html\[data-ui="next"\] #accountsBody \.toolbar \.tb-group\.tb-checkin button\.sec\{\s*padding:0 10px!important;/.test(smallPhoneBlock),
+  '≤400px 下「添加」「+ API Key」「快捷签到」内边距应收到 0 10px');
+
 /* ---- 2. 账号卡与标签列：昵称行 / chip 行 -------------------------------- */
 
 assert.ok(html.includes('<div class="acct-chip-row">'),

@@ -43,6 +43,8 @@ def accounts(app, handler, path, payload):
         return handler._route_account_credits_detail(payload)
     if path == "/tasks/run":
         return handler._route_tasks_run(payload)
+    if path == "/tasks/sweep":
+        return handler._route_tasks_sweep(payload)
     if path == "/tasks/night":
         return handler._route_tasks_night(payload)
     if path == "/tasks/claim":

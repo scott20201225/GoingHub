@@ -196,6 +196,96 @@ class SSEHeartbeat:
         return False
 
 
+class StreamToolCallValidator:
+    """Validate streamed tool_calls[].function.arguments JSON completeness.
+
+    Upstream occasionally truncates a tool call's arguments mid-JSON while still
+    emitting a final usage frame and [DONE]. Tracking fragments by index/id lets
+    us classify the stream outcome as upstream_aborted without altering bytes
+    already sent to the client.
+    """
+
+    MAX_ARGS_BYTES = 512 * 1024
+
+    def __init__(self):
+        self._calls = {}
+        self._id_to_key = {}
+        self._last_key = None
+        self._anon_seq = 0
+
+    def observe_chunk(self, chunk):
+        if not isinstance(chunk, dict):
+            return
+        for ch in chunk.get("choices") or []:
+            if not isinstance(ch, dict):
+                continue
+            delta = ch.get("delta")
+            if not isinstance(delta, dict):
+                continue
+            for tc in delta.get("tool_calls") or []:
+                if not isinstance(tc, dict):
+                    continue
+                idx = tc.get("index")
+                tc_id = tc.get("id")
+                if idx is not None:
+                    key = idx
+                    if isinstance(tc_id, str) and tc_id:
+                        self._id_to_key[tc_id] = key
+                elif isinstance(tc_id, str) and tc_id:
+                    key = self._id_to_key.get(tc_id, tc_id)
+                    self._id_to_key.setdefault(tc_id, key)
+                elif self._last_key is not None:
+                    key = self._last_key
+                else:
+                    self._anon_seq += 1
+                    key = ("__anon__", self._anon_seq)
+                self._last_key = key
+                entry = self._calls.get(key)
+                if entry is None:
+                    entry = {"name": "", "args": [], "size": 0, "overflow": False}
+                    self._calls[key] = entry
+                fn = tc.get("function")
+                if isinstance(fn, dict):
+                    name = fn.get("name")
+                    if isinstance(name, str) and name:
+                        entry["name"] += name
+                    args = fn.get("arguments")
+                    if isinstance(args, str) and args and not entry["overflow"]:
+                        if entry["size"] + len(args) > self.MAX_ARGS_BYTES:
+                            entry["overflow"] = True
+                        else:
+                            entry["args"].append(args)
+                            entry["size"] += len(args)
+            fc = delta.get("function_call")
+            if isinstance(fc, dict) and (fc.get("name") or fc.get("arguments")):
+                entry = self._calls.get("__fc__")
+                if entry is None:
+                    entry = {"name": "", "args": [], "size": 0, "overflow": False}
+                    self._calls["__fc__"] = entry
+                if isinstance(fc.get("name"), str) and fc.get("name") and not entry["name"]:
+                    entry["name"] = fc["name"]
+                args = fc.get("arguments")
+                if isinstance(args, str) and args and not entry["overflow"]:
+                    if entry["size"] + len(args) > self.MAX_ARGS_BYTES:
+                        entry["overflow"] = True
+                    else:
+                        entry["args"].append(args)
+                        entry["size"] += len(args)
+
+    def truncated_call(self):
+        for entry in self._calls.values():
+            if entry["overflow"]:
+                continue
+            raw = "".join(entry["args"]).strip()
+            if not raw:
+                continue
+            try:
+                json.loads(raw)
+            except Exception:
+                return (entry["name"] or "unknown", raw[-80:])
+        return None
+
+
 def aggregate_stream(raw_iter, model, resp_id):
     """Fold an SSE stream into one non-streaming chat.completion object.
 

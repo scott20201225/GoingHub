@@ -205,6 +205,63 @@ def tasks_night(app, payload):
     }
 
 
+def tasks_sweep(app, payload):
+    """Pure accept+claim sweep endpoint (single uid or all active CN accounts)."""
+    if not app.POOL:
+        return {"ok": False, "msg": "账号池不可用"}
+    app.invalidate_tasks_cache()
+    uid = (payload or {}).get("uid")
+    if uid and uid != "all":
+        target = app.POOL.get(uid)
+        if not target or target.realm != "cn":
+            return {"ok": False, "msg": "未找到指定的国内版账号"}
+        targets = [target]
+    else:
+        targets = [a for a in app.POOL.task_accounts("cn") if a is not None]
+    if not targets:
+        return {"ok": False, "msg": "未找到参与任务的国内版账号"}
+
+    from wb_tasks import sweep_growth_tasks
+    results = []
+    total_accepted = 0
+    total_claimed = 0
+    total_credit = 0
+    total_failed = 0
+    for i, acc in enumerate(targets):
+        res = sweep_growth_tasks(acc)
+        results.append(res)
+        total_accepted += int(res.get("accepted") or 0)
+        total_claimed += int(res.get("claimed") or 0)
+        total_credit += int(res.get("credit_added") or 0)
+        total_failed += int(res.get("failed") or 0)
+        nick = res.get("nickname") or (acc.uid[:8] if acc.uid else "?")
+        if res.get("accepted") or res.get("claimed") or res.get("failed"):
+            app.add_log_entry(f"[任务福利] 账号 [{nick}] 补领清扫: {res.get('msg')}",
+                              level="INFO" if res.get("ok") else "WARN", tag="tasks")
+        if i < len(targets) - 1:
+            time.sleep(0.3)
+
+    if len(targets) == 1:
+        msg = results[0].get("msg") or "清扫完成"
+    else:
+        msg = "补领清扫完成（%d 号）：接取 %d 项，领取 %d 项%s%s" % (
+            len(targets), total_accepted, total_claimed,
+            (" (+%d 积分)" % total_credit) if total_credit else "",
+            ("，失败 %d" % total_failed) if total_failed else "",
+        )
+    return {
+        "ok": total_failed == 0,
+        "accepted": total_accepted,
+        "claimed": total_claimed,
+        "credit_added": total_credit,
+        "failed": total_failed,
+        "results": results,
+        "logs": [l for r in results for l in (r.get("logs") or [])],
+        "msg": msg,
+        "accounts_count": len(targets),
+    }
+
+
 def tasks_claim(app, payload):
     if not app.POOL:
         return {"ok": False, "msg": "账号池不可用"}

@@ -500,11 +500,14 @@ class AudioEmbeddingRoutes:
             upstream_body, upstream_type = wb_audio.build_asr_multipart(
                 audio, filename=filename, mime=mime)
         started = time.time()
+        last_error = None
         guard = wb_accounts.CreditGuard(app, realm)
         while tried < max_tries:
             try:
                 account = self._pick_audio_account(realm, model_id, excluded)
             except wb_audio.AudioError as exc:
+                if last_error is not None and exc.code in ("no_usable_account", "account_unavailable"):
+                    break
                 return self._audio_error(exc)
             slot_ok = app.account_slot_acquire(account)
             if not slot_ok:
@@ -607,6 +610,9 @@ class AudioEmbeddingRoutes:
                                        model=model_id, detail=detail)
                     excluded.add(account.uid)
                     tried += 1
+                    last_error = wb_audio.AudioError(
+                        401, code or "audio_unauthorized", detail,
+                        "authentication_error", detail=detail)
                     continue
                 request_scoped = wb_audio.is_request_error(code, detail)
                 if exc.code == 413 or str(code) == "15052":
@@ -624,6 +630,9 @@ class AudioEmbeddingRoutes:
                                        detail=detail)
                     excluded.add(account.uid)
                     tried += 1
+                    last_error = wb_audio.AudioError(
+                        exc.code, code or "audio_upstream_error", detail,
+                        "server_error", detail=detail)
                     continue
                 return self._audio_error(wb_audio.AudioError(
                     exc.code, code or "audio_upstream_error", detail,
@@ -635,6 +644,7 @@ class AudioEmbeddingRoutes:
                                    model=model_id, detail=exc.detail)
                 excluded.add(account.uid)
                 tried += 1
+                last_error = exc
                 continue
             except Exception as exc:
                 if wb_accounts.is_tls_verify_error(exc):
@@ -645,6 +655,9 @@ class AudioEmbeddingRoutes:
                                    model=model_id)
                 excluded.add(account.uid)
                 tried += 1
+                last_error = wb_audio.AudioError(
+                    502, "audio_transport_error", str(exc) or "audio transport error",
+                    "server_error")
                 continue
             finally:
                 guard.release()
@@ -654,9 +667,7 @@ class AudioEmbeddingRoutes:
                         upstream.close()
                     except Exception:
                         pass
-        return self._audio_error(wb_audio.AudioError(
-            502, "audio_upstream_failed",
-            "audio request failed on every account", "server_error"))
+        return self._audio_error(wb_audio.exhausted_error(last_error))
 
     def _send_tts_stream(self, first, frames):
         """Write raw PCM to the client as it arrives; return the ledger outcome.

@@ -3,9 +3,14 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"time"
 )
+
+var deepWireStartMs = time.Now().UnixMilli()
 
 // Keep the internal ledger id separate from provider message and turn ids.
 // The account snapshot is immutable, including when a retry changes accounts.
@@ -19,13 +24,15 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 	if profile == "vscode" {
 		msg = turn
 	}
-	var oldTurn, oldConv string
+	var oldTurn, oldConv, ideVer string
 	for k, v := range base {
 		switch strings.ToLower(k) {
 		case "x-conversation-request-id":
 			oldTurn = v
 		case "x-conversation-id":
 			oldConv = v
+		case "x-ide-version":
+			ideVer = strings.TrimSpace(v)
 		}
 	}
 	h := make(map[string]string, len(base)+2)
@@ -57,7 +64,7 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 	h["Accept"] = "text/event-stream"
 	applyDeepTraceHeaders(h, profile)
 	u.Headers = h
-	if profile == "cli" || profile == "desktop_compat" {
+	if profile == "" || profile == "cli" || profile == "desktop_compat" {
 		var data map[string]any
 		dec := json.NewDecoder(bytes.NewReader(u.Body))
 		dec.UseNumber()
@@ -69,7 +76,7 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 				delete(data, key)
 			}
 			data["cache_retention"] = "long"
-		} else {
+		} else if profile == "desktop_compat" {
 			if _, ok := data["cache_retention"]; !ok {
 				data["cache_retention"] = "long"
 			}
@@ -89,6 +96,22 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 				break
 			}
 		}
+		cliVer := ideVer
+		if cliVer == "" {
+			if profile == "cli" {
+				cliVer = "2.191.9"
+			} else {
+				cliVer = "2.185.0"
+			}
+		}
+		convForWin := newConv
+		if convForWin == "" {
+			convForWin = oldConv
+		}
+		if convForWin == "" {
+			convForWin = turn
+		}
+		injectDeepClientExtras(data, cliVer, convForWin)
 		raw, err := json.Marshal(data)
 		if err != nil {
 			return err
@@ -108,6 +131,119 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		u.Encoding = "gzip"
 	}
 	return nil
+}
+
+func deepContextWindowID(seed string) string {
+	ts := uint64(deepWireStartMs) & 0xFFFFFFFFFFFF
+	sum := sha256.Sum256([]byte(seed))
+	var b [16]byte
+	copy(b[:], sum[:16])
+	b[0] = byte(ts >> 40)
+	b[1] = byte(ts >> 32)
+	b[2] = byte(ts >> 24)
+	b[3] = byte(ts >> 16)
+	b[4] = byte(ts >> 8)
+	b[5] = byte(ts)
+	b[6] = (b[6] & 0x0F) | 0x70
+	b[8] = (b[8] & 0x3F) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func deepReasoningRequested(data map[string]any) bool {
+	if th := chatMap(data["thinking"]); th != nil {
+		t := strings.ToLower(strings.TrimSpace(chatString(th["type"])))
+		if t == "disabled" {
+			return false
+		}
+		if t == "enabled" {
+			return true
+		}
+	}
+	isActiveEffort := func(v any) bool {
+		s, ok := v.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "", "none", "off", "disabled", "disable":
+			return false
+		default:
+			return true
+		}
+	}
+	for _, k := range []string{"reasoning_effort", "reasoningEffort"} {
+		if isActiveEffort(data[k]) {
+			return true
+		}
+	}
+	if r := chatMap(data["reasoning"]); r != nil {
+		if isActiveEffort(r["effort"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func deepMessageInitiator(data map[string]any) string {
+	msgs := chatList(data["messages"])
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := chatMap(msgs[i])
+		if m == nil {
+			continue
+		}
+		role := strings.ToLower(strings.TrimSpace(chatString(m["role"])))
+		if role == "system" {
+			continue
+		}
+		if role == "tool" || role == "assistant" {
+			return "agent"
+		}
+		for _, part := range chatList(m["content"]) {
+			pm := chatMap(part)
+			if pm != nil && strings.EqualFold(strings.TrimSpace(chatString(pm["type"])), "tool_result") {
+				return "agent"
+			}
+		}
+		return "user"
+	}
+	return "user"
+}
+
+// injectDeepClientExtras mirrors wb_identity.inject_client_extras (fill only when absent).
+func injectDeepClientExtras(data map[string]any, cliVer, seed string) {
+	if data == nil {
+		return
+	}
+	if _, has := data["cache_retention"]; !has {
+		data["cache_retention"] = "long"
+	}
+	if _, has := data["reasoning_summary"]; !has && deepReasoningRequested(data) {
+		data["reasoning_summary"] = "auto"
+	}
+	if _, has := data["extra_vars"]; !has {
+		if cliVer == "" {
+			cliVer = "2.185.0"
+		}
+		hm := struct {
+			SchemaVersion   int            `json:"schemaVersion"`
+			HarnessVersion  string         `json:"harnessVersion"`
+			StepIndex       int            `json:"stepIndex"`
+			ContextWindowID string         `json:"contextWindowId"`
+			Agent           map[string]int `json:"agent"`
+		}{
+			SchemaVersion:   1,
+			HarnessVersion:  cliVer,
+			StepIndex:       0,
+			ContextWindowID: deepContextWindowID(seed),
+			Agent:           map[string]int{"depth": 0},
+		}
+		hmRaw, _ := json.Marshal(hm)
+		data["extra_vars"] = map[string]any{
+			"initiator":       deepMessageInitiator(data),
+			"interactionType": "chat",
+			"harnessMetadata": string(hmRaw),
+		}
+	}
 }
 
 // applyDeepTraceHeaders mirrors wb_identity.trace_headers / vscode_trace_headers

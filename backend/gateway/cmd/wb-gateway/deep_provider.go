@@ -22,9 +22,10 @@ import (
 var errContentBlocked = errors.New("CodeArts content blocked by upstream moderation")
 
 type providerTiming struct {
-	start time.Time
-	first time.Duration
-	done  time.Time
+	start             time.Time
+	first             time.Duration
+	done              time.Time
+	truncatedToolCall string
 }
 
 // Only the structured moderation code exempts a rejection from account
@@ -36,6 +37,39 @@ func codeArtsBlocked(obj providerObject) bool {
 			case "InferHub.ModelArts.81011.403", "81011", float64(81011):
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func isCodeArtsCreditExhausted(code, text string) bool {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "TM.00001050", "CREDIT_EXHAUSTED":
+		return true
+	}
+	low := strings.ToLower(text)
+	for _, sig := range []string{
+		"tm.00001050", "credit_exhausted",
+		"积分已耗尽", "积分不足", "credit exhausted", "credits exhausted",
+		"insufficient credit", "insufficient credits",
+	} {
+		if strings.Contains(low, sig) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCodeArtsConcurrency(code, text string) bool {
+	if strings.EqualFold(strings.TrimSpace(code), "TM.00001041") {
+		return true
+	}
+	low := strings.ToLower(text)
+	for _, sig := range []string{
+		"tm.00001041", "并发会话", "concurrent session", "maximum number of active",
+	} {
+		if strings.Contains(low, sig) {
+			return true
 		}
 	}
 	return false
@@ -169,7 +203,7 @@ func parseProviderError(raw []byte) (code, msg string) {
 			}
 		}
 		if msg == "" {
-			for _, key := range []string{"message", "msg", "detail", "error"} {
+			for _, key := range []string{"message", "msg", "error_msg", "detail", "error"} {
 				if s, ok := fields[key].(string); ok && strings.TrimSpace(s) != "" {
 					msg = clean(s)
 					break
@@ -385,6 +419,16 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 			// Explicit CloudWAF block: never penalize the account or rotate.
 			return nil, 400, &providerHTTPError{status: 400, waf: true, code: errCode, message: errMsg}
 		}
+		if realm == "codearts" && (status == http.StatusBadRequest || status == http.StatusPaymentRequired || status == http.StatusTooManyRequests) && isCodeArtsCreditExhausted(errCode, rawErrText+" "+errMsg) {
+			status = http.StatusTooManyRequests
+			if g.deep != nil && g.deep.pool != nil && account.UID != "" {
+				g.deep.pool.CooldownAccount(account.UID, 10*time.Minute)
+			}
+		} else if realm == "codearts" && (status == http.StatusBadRequest || status == http.StatusTooManyRequests) && isCodeArtsConcurrency(errCode, rawErrText+" "+errMsg) {
+			// Concurrent session limit (TM.00001041) is transient; rotate on 429
+			// without parking the whole account for 10 minutes.
+			status = http.StatusTooManyRequests
+		}
 		logSnippet := errMsg
 		if logSnippet == "" {
 			logSnippet = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(string(rawErrBody)))
@@ -470,11 +514,17 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 			// to model generation time.
 			pt.done = time.Now()
 		}
+		if len(timing) > 0 && timing[0] != nil && result.TruncatedToolCall != "" {
+			timing[0].truncatedToolCall = result.TruncatedToolCall
+		}
 		final, usage, err = result.Final, input.usage, translateErr
 		if input.blocked {
 			// If SSE headers are committed, only the error event and ledger
 			// can express the rejection. Never replay to another account.
 			return usage, http.StatusForbidden, errContentBlocked
+		}
+		if realm == "codearts" && input.creditExhausted && g.deep != nil && g.deep.pool != nil && account.UID != "" {
+			g.deep.pool.CooldownAccount(account.UID, 10*time.Minute)
 		}
 		status = input.status
 	}

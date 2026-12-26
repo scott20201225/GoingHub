@@ -27,6 +27,7 @@ import wb_identity
 import wb_settings
 import wb_socks5
 import wb_tiers
+import wb_time
 import wb_upstream_pool
 import wb_webagent
 import wb_webprompts
@@ -719,7 +720,7 @@ def deduction_end_text(acc):
     if stamp > 1e11:
         stamp /= 1000.0
     try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stamp))
+        return wb_time.strftime("%Y-%m-%d %H:%M:%S", wb_time.localtime(stamp))
     except (OSError, ValueError):
         return ""
 
@@ -3004,7 +3005,7 @@ class Account(object):
             return False
         if not self.last_checkin:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_checkin).startswith(today_str)
 
     def can_daily_chat(self):
@@ -3016,7 +3017,7 @@ class Account(object):
             return False
         if not self.last_daily_chat:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_daily_chat).startswith(today_str)
 
     def can_report_activity(self):
@@ -3030,7 +3031,7 @@ class Account(object):
             return False
         if not self.last_activity_report:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_activity_report).startswith(today_str)
 
     def web_headers(self):
@@ -3754,7 +3755,7 @@ class Account(object):
                             "每日活跃对话：网页通道证书校验失败，已回退对话活跃上报（%s）"
                             % (fb.get("msg") or ""))
         if web_ok:
-            self.last_daily_chat = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.last_daily_chat = wb_time.strftime("%Y-%m-%d %H:%M:%S")
             if self.path and os.path.exists(os.path.dirname(self.path)):
                 self.save(os.path.dirname(self.path))
         return result
@@ -3772,6 +3773,13 @@ class Account(object):
         if self.is_enterprise():
             return {"ok": False, "error": "enterprise accounts do not support checkin"}
         res = self._checkin_upstream()
+        if res.get("ok"):
+            # 签到成功即刷新积分快照：面板的剩余积分与积分包列表跟着变，
+            # 不用等下一轮后台刷新。刷新失败不影响签到结果。
+            try:
+                self.fetch_credits()
+            except Exception:
+                pass
         wb_activity.record_attempt(self, wb_activity.TASK_CHECKIN, trigger, res)
         return res
 
@@ -3781,10 +3789,10 @@ class Account(object):
         already 只在当天还没有记录时才补写：保留当天真实签到时间（可能是 9 点
         那轮定时器签的），不要被用户晚上又点一次覆盖成点击时刻。
         """
-        today = time.strftime("%Y-%m-%d")
+        today = wb_time.strftime("%Y-%m-%d")
         if state == "already" and str(self.last_checkin or "").startswith(today):
             return
-        self.last_checkin = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.last_checkin = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
 
@@ -3846,7 +3854,7 @@ class Account(object):
         base = None if self.realm == "cn" else self.chat_base_url()
         if not wb_tasks.report_events(self, [event], base=base):
             return {"ok": False, "error": "活跃上报被上游拒绝（未返回 code=0）"}
-        self.last_activity_report = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.last_activity_report = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
         days = wb_tasks.fetch_streak_days(self)
@@ -3896,7 +3904,7 @@ class Account(object):
                 ts = float(raw_create)
                 if ts > 1e11:
                     ts /= 1000.0
-                create_time = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+                create_time = wb_time.strftime("%Y-%m-%d %H:%M:%S", wb_time.localtime(ts))
             except Exception:
                 create_time = str(raw_create)
 
@@ -3911,7 +3919,7 @@ class Account(object):
         if expire_time_str:
             try:
                 clean_time = expire_time_str.replace("T", " ")[:19]
-                end_ts = time.mktime(time.strptime(clean_time, "%Y-%m-%d %H:%M:%S"))
+                end_ts = wb_time.mktime(time.strptime(clean_time, "%Y-%m-%d %H:%M:%S"))
                 diff_sec = end_ts - time.time()
                 if diff_sec > EXPIRY_SENTINEL_DAYS * 86400.0:
                     no_expiry = True
@@ -4029,6 +4037,36 @@ class Account(object):
         msg = str(self.last_error or err_str)
         return False, {"ok": False, "error": msg}
 
+    def _fetch_checkin_status(self, headers):
+        """每日签到状态快照（`credits.checkin`）；拿不到返回 None。
+
+        国内版详细积分路径与国际版 fallback 路径共用：签到状态端点两端都在
+        `chat_upstream` 上，且和签到本身一样要求 Electron 渲染进程 UA，沿用
+        billing_ua 会拿不到 today_checked_in。失败一律吞掉，不影响积分刷新。
+        """
+        cfg = get_realm_config(self.realm)
+        try:
+            checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
+            checkin_headers = dict(headers)
+            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
+            checkin_headers.pop("Accept-Language", None)
+            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
+                              timeout=10, proxy=self.proxy)
+            c_data = c_res.get("data") or {}
+            if not isinstance(c_data, dict) or not (
+                    "today_checked_in" in c_data or "active" in c_data):
+                return None
+            return {
+                "today_checked_in": c_data.get("today_checked_in", False),
+                "streak_days": c_data.get("streak_days", 0),
+                "daily_credit": c_data.get("daily_credit", 0),
+                "today_credit": c_data.get("today_credit", 0),
+                "active": c_data.get("active", True),
+                "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        except Exception:
+            return None
+
     def _fetch_credits_cn_detailed(self):
         cfg = get_realm_config(self.realm)
         headers = self.headers(purpose="billing")
@@ -4053,6 +4091,8 @@ class Account(object):
             if not ok:
                 return recovered
             s_res = recovered
+            headers = self.headers(purpose="billing")
+            headers["X-Client-Platform"] = "web"
         if s_res.get("code") != 0:
             return {"ok": False, "error": s_res.get("msg") or f"code {s_res.get('code')}"}
         s_data = s_res.get("data") or {}
@@ -4087,25 +4127,7 @@ class Account(object):
                 paid_url, {"PackageCodes": pkg_codes, "Status": [0, 3], "NeedRenewInfo": True}, headers)
 
         # 4. 每日签到状态
-        checkin_info = None
-        try:
-            checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
-            checkin_headers = dict(headers)
-            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
-            checkin_headers.pop("Accept-Language", None)
-            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
-                              timeout=10, proxy=self.proxy)
-            c_data = c_res.get("data") or {}
-            if c_data:
-                checkin_info = {
-                    "today_checked_in": c_data.get("today_checked_in", False),
-                    "streak_days": c_data.get("streak_days", 0),
-                    "daily_credit": c_data.get("daily_credit", 0),
-                    "today_credit": c_data.get("today_credit", 0),
-                    "active": c_data.get("active", True),
-                }
-        except Exception:
-            pass
+        checkin_info = self._fetch_checkin_status(headers)
 
         packages = []
         seen_account_ids = set()
@@ -4171,7 +4193,7 @@ class Account(object):
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -4179,7 +4201,7 @@ class Account(object):
 
     def _fetch_credits_fallback(self):
         cfg = get_realm_config(self.realm)
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        now = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         body = {
             "PageNumber": 1,
             "PageSize": 100,
@@ -4204,6 +4226,7 @@ class Account(object):
                 if not ok:
                     return recovered
                 res = recovered
+                headers = self.headers(purpose="billing")
             else:
                 return {"ok": False, "error": err_str}
         data = res.get("data", {}).get("Response", {}).get("Data", {})
@@ -4239,6 +4262,16 @@ class Account(object):
                 "days_left": ep["days_left"],
             }
 
+        prev_credits = getattr(self, "credits", None)
+        prev_checkin = (prev_credits.get("checkin")
+                        if isinstance(prev_credits, dict) else None)
+        prev_updated_iso = (str(prev_credits.get("updated_iso") or "")
+                            if isinstance(prev_credits, dict) else "")
+        checkin_info = self._fetch_checkin_status(headers) if self.realm == "intl" else None
+        if checkin_info is None and isinstance(prev_checkin, dict):
+            checkin_info = dict(prev_checkin)
+            if not checkin_info.get("updated_iso") and prev_updated_iso:
+                checkin_info["updated_iso"] = prev_updated_iso
         self.credits = {
             "remain": tot_remain,
             "used": tot_used,
@@ -4248,11 +4281,11 @@ class Account(object):
             # 国际版的 `get-user-resource` 没有档位字段，这里用计费摘要的结论
             # （#505）；摘要还没跑过时按免费处理，与旧行为一致。
             "is_paid_user": bool(self.tier_paid()),
-            "checkin": getattr(self, "credits", {}).get("checkin") if isinstance(getattr(self, "credits", None), dict) else None,
+            "checkin": checkin_info,
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -4359,7 +4392,7 @@ class Account(object):
             "earliest_expiring": None,
             "packages": [package] if size > 0 else [],
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))

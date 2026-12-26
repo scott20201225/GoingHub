@@ -48,6 +48,8 @@ assert.ok(html.includes('class="credit-meta"'), '到期/明细应位于积分下
 assert.ok(script.indexOf('credit-main') < script.indexOf('credit-meta'), '积分主值应先于明细层渲染');
 assert.ok(script.includes('7天内到期'), '保留七天到期徽章');
 assert.ok(script.includes('openCreditsDetail(&quot;'), '保留积分明细入口');
+assert.ok(/const modalBody = m && m\.querySelector\("\.modal-bd"\);\s*\n\s*if\(modalBody\) modalBody\.scrollTop = 0;/.test(script),
+  '积分明细弹窗每次打开都应把 .modal-bd 滚回顶部');
 
 assert.ok(script.includes("const DIM_LAYOUT_KEY = 'wb-analytics-dim-layout-v1'"), '列配置应使用版本化本地存储 key');
 assert.ok(script.includes("localStorage.getItem(DIM_LAYOUT_KEY + ':' + dim)"), '列配置应按维度读取');

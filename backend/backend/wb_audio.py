@@ -55,6 +55,23 @@ class AudioError(Exception):
         }
 
 
+def exhausted_error(last):
+    """All accounts failed: keep the last real reason instead of a blank 502.
+
+    只回一句「audio request failed on every account」会让上游拒绝（429 / 5xx
+    / 传输层断连）看起来一模一样，排查时无从下手。状态码仍是 502（语义就是
+    「试遍了都不行」），但把最后一次失败的 code 与 message 带出去。
+    """
+    if last is None:
+        return AudioError(502, "audio_upstream_failed",
+                          "audio request failed on every account",
+                          "server_error")
+    return AudioError(
+        502, getattr(last, "code", "") or "audio_upstream_failed",
+        getattr(last, "message", "") or "audio request failed on every account",
+        "server_error", detail=getattr(last, "detail", ""))
+
+
 def _clean_text(value, field, required=True):
     if value is None:
         value = ""

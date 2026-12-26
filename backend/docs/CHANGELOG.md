@@ -1,3 +1,24 @@
+## v2.8.9
+
+- **v2.8.8 后全面代码审计修复（14 项 P1 + 8 项 P2）**：
+  - Go 内核：移除 `TM.00001041` 积分耗尽误判（仅按 `429` 换号短退避，不触发 10m 整号冷却）；`providerStream.next()` 放行 `event: error` 并解析嵌套 `error` / `msg`；修复 `streamToolCallTracker` 无 `index` 续片拆分与 key 碰撞，补齐 `providerTruncated` 透传，截断时保留 `[DONE]` 下发且不漏写 `review_required`；修复 `401` 跨出口回退与重试循环未重置 `providerErr`；关闭思考时不注入 `reasoning_summary: "auto"`，动态读取 `x-ide-version` 与大小写无关的 `x-conversation-id`。
+  - Python 后端：移除 `_is_credit_exhausted_message` 中的 `tm.00001041`；`open_chat` 快速 `429` 严格按 `allowed_accounts` 过滤且 `update_auth` 不在冷却期清空 `last_error`；`credit_exhausted_streak` 在重登 / `enable` / `clear_cooldown` / 非积分错误时清零；Anthropic `/v1/messages` `429` 补齐 `reset_at` 与 `Retry-After`；音频 `<3` 号池遇到 `no_usable_account` 时保留真实上游 `last_error`；`_fetch_credits_fallback` 保留旧 `prev_checkin` 时间戳且续期后刷新外层 `headers`；`sweep_growth_tasks` 先领取已达标项且跳过 `auto` 任务接取；`StreamToolCallValidator` 合并无 `index` 续片；`_reasoning_requested` 排除禁用取值。
+  - 前端面板：`todayStamp()` 对齐 `stats_tz_beijing`；任务/补签/进度条/国际版选择器排除已确认吊销账号；`openActivityHistoryFailed(realm)` 按区域过滤并过滤今日已签/异常号；`retryActivityModal` 改用 `ACTIVITY_RETRY_BUSY` 刷新计数，`runAllDailyTasks` 增加跨按钮互斥与规范空闲文案；`#logGroups` 改用分类精确筛选、`stats_tz_beijing` 时间解析与单调 `lastMark` 已读标记；`renderGrowthAccounts` / `updateGrowthOption` 跳过国际版下拉；`sweepGrowthTasks` 计入缺 `failed` 的 `ok: false`；修复 PR `#251` 手机端两条被覆盖的 CSS 规则。
+- **修复 CodeArts 积分耗尽与凭证失效处理（关闭 #243、#244、#245）**：Go 内核 `parseProviderError` 补读 `error_msg`，并将 CodeArts `HTTP 400 / 402 / 429` 及内嵌 SSE `TM.00001050` / 积分耗尽文案统一映射为 `429` 并冷却账号 10 分钟（#243）；Python 内核 `refresh_token_for` 统一识别 `refresh code has expired`、`invalid refresh token` 等失效文案以正确标记 `needs_relogin`（#244）；Python 内核 `open_chat` 对 `CREDIT_EXHAUSTED` 增加按账号指数退避（600s → 1200s → 2400s → 3600s，成功即清零）、单请求最多探测 4 个耗尽账号、全池因积分耗尽冷却时直接返回带 `reset_at` 的 `429`，并由 `wb_http_core._error` 补发 `Retry-After` 响应头（#245）。
+- **放宽 Go 内核换号重试上限（关闭 #246）**：`deep_engine.go` 新增 `deepRetryCap()`，对 `401` / `429` / 首包前瞬时失败按 `clamp(账号数 - 1, 2, 8)` 动态重试（`provider` 分支同步支持 `401` 换号），`5xx` 保持最多 2 次重试。
+- **修复「每日积分换算」小样本尖峰拉偏纵轴（关闭 #236）**：`#modelCreditTrend` 新增默认勾选的「隐藏小样本尖峰」开关（`< 10 笔且 < 100K Token`）；存在可靠样本日时将其排除出曲线与纵轴缩放，全为小样本时按灰色绘制并防止 `max <= 0` 异常，表格仍保留全部日期并标示 `小样本` 徽标。
+- **合入社区 PR #247、#249–#254（感谢 @qq928820655）**：修复 `HTTPError` 无 `fp` 时的 `http_error_detail` 崩溃（#247）、国际版积分刷新同步写入签到状态（#249）、积分明细弹窗打开滚回顶部（#250）、`≤400px` 手机端账号工具栏两排各 4 按钮对齐（#251）、签到成功后顺手刷新积分快照（#252）、签到/活跃当日闸门与积分包时间戳对齐统计时区（#253）、TTS/ASR 换号耗尽保留真实上游错误原因（#254）。
+- **5.13.x 真机协议补齐（Python + Go）**：桌面端与 CLI 出站 chat body 补齐 `cache_retention: "long"`、`reasoning_summary: "auto"`（开启思考时）与 `extra_vars`（含 `initiator` / `interactionType` / JSON 字符串 `harnessMetadata` 与按会话派生的稳定 UUIDv7 `contextWindowId`，遵循「缺才补、已有不动」）；`desktop_compat` 模式补齐 `X-Auth-Method` 与 `X-Feature-Module: chat`。
+- **流尾半截 `tool_call` JSON 校验（Python + Go）**：流式转发收尾时按 `index`/`id` 校验累计的 `tool_calls[].function.arguments` 是否为合法 JSON，不修改已下发字节与 HTTP 状态码，发现截断时将该请求记为 `upstream_aborted` 并输出 `WARN` 归类日志，便于排查 Agent 断尾问题。
+- **运行日志「错误与警告汇总」面板升级**：支持按时间窗口（近 1 小时 / 今日 / 全部缓冲）和错误类型（`12153 / 会话吊销`、`11140 / 账号封禁`、`6004 / 额度撞线`、`工具调用被剪断`、`429 / 上游限流`、`401 / 凭证失效`、`5xx / 上游异常`）优先级聚合，提供样本预览、一键筛选与「标为已读 / 隐藏已读 / 全部标为已读」（新错误到达自动重新亮起）。
+- **任务中心「补领清扫」（Python + 前端）**：新增纯领奖/接取接口 `POST /tasks/sweep`（`wb_tasks.sweep_growth_tasks`，仅 `accept` 待接取任务与 `claim` 已达标未领任务，绝不模拟行为事件，排除 `black_cat`，含单账号互斥锁），并在「一次性 / 活动福利」区块新增带串行逐号进度的「补领清扫」按钮。
+- **「每日任务」三卡布局重构与国际版账号选择器**：将 `#sectionDailyTasks` 拆分为「总控 / 国际版每日签到 / 国内版每日福利」三张独立卡片，补齐国际版今日签到进度条、失败快捷跳转胶囊及对称的「全部国际账号 (批量)」下拉选择器（与国内版各自独立选择）；错峰延时与整点错峰参数明确标注为「全局错峰」（同时作用于国际版和国内版签到）。
+- **账号列表「快捷签到」更名为「快捷补签」**：文案与悬停提示明确说明「自动跳过今日已签成功的账号，仅对未签/失败的账号补签；有勾选时只处理勾选的账号」。
+- **「签到记录」弹窗内新增手动重签**：失败的签到记录行尾提供「重签」按钮，弹窗顶栏提供「手动重签」（选中单号时）或「重签失败项 (N)」（全部账号视图下按去重失败项串行重签），完成后自动刷新弹窗流水、今日活动状态与账号表。
+- **WorkBuddy 自动化任务与快捷补签补齐串行逐号进度**：`一键国际版补签`、`一键国内版补签`、账号列表 `快捷补签`（预先排除今日已签号并保留随机延时）、`猫猫旅行`、`连登管家与抽奖`、`夜猫子任务` 与 `一键完成一次性任务` 批量执行时均改为串行逐号调用并实时更新按钮进度（`done/total`）；`一键完成一次性任务` 按号实时追加日志到日志框；`一键执行每日任务` 显示步骤进度。
+- **待办**：CodeArts / 小浣熊页面的批量按钮（刷新积分 / 签到 / 测试）后续按需补齐逐号进度。
+- **测试**：全套 406 个套件（307 Python + 99 JS）与 Go 全量测试全部通过。
+
 ## v2.8.8
 
 - **会话已吊销自动禁用（Python + Go）**：上游确认吊销会话（如 `12153` / `externalRevocation` / `refresh token revoked`）时，Python 与 Go 端同步自动置 `enabled=false`（启动加载时也会把存量已确认吊销账号归一化为停用，防止面板绿开关误导），点「重登」重新授权成功后自动恢复启用。

@@ -54,6 +54,7 @@ class ProviderRoutes:
             reset_at = time.time() + 2
         elif isinstance(exc, wb_codearts.CodeArtsError) and exc.status == 429:
             status, err_type = 429, "rate_limit_error"
+            reset_at = getattr(exc, "reset_at", None)
         elif isinstance(exc, wb_codearts.CodeArtsError) and exc.status in (400, 422):
             status = 400
         else:
@@ -142,6 +143,7 @@ class ProviderRoutes:
             reset_at = time.time() + 2
         elif isinstance(exc, wb_codearts.CodeArtsError) and exc.status == 429:
             status, etype = 429, "rate_limit_error"
+            reset_at = getattr(exc, "reset_at", None)
         elif isinstance(exc, wb_codearts.CodeArtsError) and exc.status in (400, 422):
             # 上游 422（参数/模型被拒）是「这个请求不对」，换账号也修不好，
             # 报成 502 只会让客户端盲重试。
