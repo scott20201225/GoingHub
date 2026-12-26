@@ -354,7 +354,7 @@ print("[8] the desktop / CLI identities are untouched")
 d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok",
                                        model="ignored")
 check("desktop UA is the 5.13.4 capture",
-      d.get("User-Agent") == "WorkBuddy/5.13.4 workbuddy-ai/5.13.4 CLI/2.185.0",
+      d.get("User-Agent") == "WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0",
       d.get("User-Agent"))
 check("desktop carries X-Client-* headers",
       d.get("X-Client-Version") == "5.13.4"

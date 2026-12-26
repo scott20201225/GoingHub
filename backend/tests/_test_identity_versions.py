@@ -40,7 +40,7 @@ class DefaultVersionTests(unittest.TestCase):
 
     def test_verified_defaults(self):
         self.assertEqual(wb_identity.desktop_ua("intl"),
-                         "WorkBuddy/5.13.4 workbuddy-ai/5.13.4 CLI/2.185.0")
+                         "WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0")
         self.assertEqual(wb_identity.desktop_ua("cn"),
                          "WorkBuddy/5.13.2 WorkBuddy/5.13.2 CLI/2.185.0")
         defaults = wb_identity.default_versions()

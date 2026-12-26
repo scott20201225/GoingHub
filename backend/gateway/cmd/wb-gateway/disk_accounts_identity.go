@@ -195,7 +195,7 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		}
 		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "WorkBuddy", "WorkBuddy", ver
 		h["X-Client-Platform"], h["X-Client-Product"], h["X-Client-Version"] = clientPlatform(), name, ver
-		h["User-Agent"] = "WorkBuddy/" + ver + " " + name + "/" + ver + " CLI/" + cli
+		h["User-Agent"] = "WorkBuddy/" + ver + " WorkBuddy/" + ver + " CLI/" + cli
 		h["X-Private-Data"] = "true"
 		if opts.Compat {
 			profile = "desktop_compat"
@@ -204,7 +204,17 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 			if staticKey(token) {
 				h["X-Auth-Method"] = "api_key"
 			} else {
-				h["X-Auth-Method"] = "oauth"
+				h["X-Auth-Method"] = "bearer"
+				ui := map[string]string{
+					"uin":          doc.UID,
+					"token_source": "bearer",
+				}
+				if info.EnterpriseID != "" {
+					ui["owner_uin"] = info.EnterpriseID
+				}
+				if rawUI, err := json.Marshal(ui); err == nil {
+					h["X-Userinfo"] = base64.StdEncoding.EncodeToString(rawUI)
+				}
 			}
 			h["X-Feature-Module"] = "chat"
 			h["baggage"] = "buddyId=,buddyName=,codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
@@ -252,11 +262,9 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["Origin"], h["Referer"], h["Accept-Language"] = origin, origin+"/", lang
 		h["X-Requested-With"], h["X-CodeBuddy-Request"] = "XMLHttpRequest", "1"
 	}
-	if info.DeviceToken == "" {
-		info.DeviceToken = info.Device
-	}
-	if realm == "cn" && profile != "cli" && info.DeviceToken != "" {
-		h["X-Device-Token"] = info.DeviceToken
+	devTok := resolveDiskDeviceToken(opts.Upstream, realm, info.DeviceToken, info.Device)
+	if profile != "cli" && devTok != "" {
+		h["X-Device-Token"] = devTok
 	} else if profile == "vscode" && info.EnterpriseID == "" {
 		h["X-Device-Token-Error"] = "sdk_not_initialized"
 	}

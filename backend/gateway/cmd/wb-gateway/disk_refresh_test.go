@@ -82,7 +82,13 @@ func TestDiskRefreshRotation(t *testing.T) {
 				if r.Method != "POST" || r.URL.String() != "https://"+host+"/v2/plugin/auth/token/refresh" || string(raw) != "{}" || r.GetBody != nil {
 					t.Fatal("wrong request")
 				}
-				for k, v := range map[string]string{"X-User-Id": "acct", "X-Refresh-Token": "mock-old", "X-Domain": host, "X-Enterprise-Id": "unit", "Origin": origin, "Referer": origin + "/", "X-Auth-Refresh-Source": source, "Accept-Language": lang, "Authorization": "", "X-CodeBuddy-Request": "1", "User-Agent": "WorkBuddy/" + clientVer, "X-Client-Version": clientVer, "X-Client-Product": clientProduct, "X-Device-Token": "mock-dev-tok"} {
+				expected := map[string]string{"X-User-Id": "acct", "X-Refresh-Token": "mock-old", "X-Domain": host, "X-Enterprise-Id": "unit", "Origin": origin, "Referer": origin + "/", "X-Auth-Refresh-Source": source, "Accept-Language": lang, "Authorization": "", "X-CodeBuddy-Request": "1", "User-Agent": "WorkBuddy/" + clientVer, "X-Client-Version": clientVer, "X-Client-Product": clientProduct}
+				if realm == "cn" {
+					expected["X-Device-Token"] = "mock-dev-tok"
+				} else {
+					expected["X-Device-Token"] = ""
+				}
+				for k, v := range expected {
 					if r.Header.Get(k) != v {
 						t.Fatal("wrong header", k)
 					}

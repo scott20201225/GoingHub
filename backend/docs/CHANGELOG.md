@@ -1,3 +1,15 @@
+## v2.9.0
+
+- **合入社区 PR #259、#260、#261、#263**：
+  - **PR #259**：请求列表 CodeArts 行在「账号」列直接显示用户名（`user_name`），悬停显示账号名与完整 ID（含备注），按需懒加载缓存。
+  - **PR #263**：模型清单移动端布局（≤700px）新增筛选操作折叠开关，精简按钮文案，窄屏模型卡片改为三行布局；新增 `tests/_test_model_catalog_mobile.js`。
+  - **PR #260**：新登默认出站身份（`default_login_products`）、重登保留原 `product` 出站身份、新登预热后置调度（`login_warmup_minutes`，支持一键提前解除并跳过首登即签）。
+  - **PR #261**：代理槽单槽绑定上限（`max_accounts`）、`{uid}` / `{session}` 粘滞会话模板、独占槽 `reloginUid` 老号重登、快捷新增槽位与密码掩码切换，以及国内出口探测回退。
+- **`X-Device-Token` 全链路、文件优先与 60s TTL（Python + Go）**：统一 `device_token_file` > 账号 `deviceToken` > 全局 `device_token` 优先级，文件缓存 TTL 缩短为 `60s`；国内版默认开启、国际版默认关闭（新增 opt-in `upstream.device_token_intl: false`）；Python OAuth 登录链路（`POST /v2/plugin/auth/state` 与 `GET /v2/plugin/auth/token`，不发往 `LOGIN_ACCOUNT_PATH`）支持注入并持久化 `deviceToken`（支持 `CODEBUDDY_LOGIN_DEVICE_TOKEN` / `CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE` 环境变量覆盖）；Go 新增 `disk_device_token.go` 并接通请求头与续期路径；新增 `docs/DEVICE-TOKEN.md` 说明 CN 20 次请求 `12153` 吊销原因与外部 Feeder 刷新方案。
+- **Python 异常 `finish_reason` 归类**：`backend/wb_classic_chat.py` 在流式与非流式响应中识别 `error` / `abort` / `aborted` / `network_error`；非流式保持 HTTP 200 与原响应体并记为 `upstream_aborted`，流式 `error` 记为 `failed`、其余异常记为 `upstream_aborted`。
+- **5.13.x 真机协议头对齐（Python + Go）**：`desktop_compat` 模式下非 API Key OAuth 请求补齐 `X-Auth-Method: bearer` 与 base64 JSON `X-Userinfo`（API Key 维持 `api_key` 且不发 `X-Userinfo`）；国际版 5.13.4 桌面端对话 UA 对齐双驼峰 `WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0`（保留 `X-Client-Product: workbuddy-ai`）。
+- **测试**：全套 412 个套件（309 Python + 103 JS）与 Go 全量测试全部通过。
+
 ## v2.8.9
 
 - **v2.8.8 后全面代码审计修复（14 项 P1 + 8 项 P2）**：

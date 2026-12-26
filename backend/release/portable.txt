@@ -27,6 +27,7 @@ docs/CHANGELOG.md
 docs/CLAUDE-DIRECT-AND-EFFORT.md
 docs/OUTBOUND-HEADER-AUDIT.md
 docs/TROUBLESHOOTING-11-128.md
+docs/DEVICE-TOKEN.md
 docs/NAS-DOCKER.md
 docs/hybrid/Report-M4-panel.md
 docs/hybrid/Report-M9-M15.md

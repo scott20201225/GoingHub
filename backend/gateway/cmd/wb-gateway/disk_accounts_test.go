@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -270,5 +271,39 @@ func TestDiskAccountsDynamicCatalogAndNewModels(t *testing.T) {
 		if slices.Contains(models, reject) {
 			t.Fatalf("non-chat model %q leaked into intl models: %v", reject, models)
 		}
+	}
+}
+
+func TestDiskDeviceTokenPrecedenceAndIntlOptIn(t *testing.T) {
+	resetDiskDeviceTokenCache()
+	t.Cleanup(resetDiskDeviceTokenCache)
+	dir := t.TempDir()
+	tokFile := filepath.Join(dir, "device-token.txt")
+	if err := os.WriteFile(tokFile, []byte("  v3:from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := diskUpstreamDeviceConfig{DeviceToken: "from-literal", DeviceTokenFile: tokFile}
+	if got := resolveDiskDeviceToken(cfg, "cn", "from-acct", "from-legacy"); got != "v3:from-file" {
+		t.Fatalf("expected file token to win for cn, got %q", got)
+	}
+	if got := resolveDiskDeviceToken(cfg, "intl", "from-acct", "from-legacy"); got != "" {
+		t.Fatalf("expected intl disabled by default, got %q", got)
+	}
+	cfg.DeviceTokenIntl = true
+	if got := resolveDiskDeviceToken(cfg, "intl", "from-acct", "from-legacy"); got != "v3:from-file" {
+		t.Fatalf("expected intl opt-in to send file token, got %q", got)
+	}
+	if err := os.WriteFile(tokFile, []byte(""), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetDiskDeviceTokenCache()
+	if got := resolveDiskDeviceToken(cfg, "cn", "from-acct", "from-legacy"); got != "from-acct" {
+		t.Fatalf("expected account fallback when file empty, got %q", got)
+	}
+	if got := resolveDiskDeviceToken(cfg, "cn", "", "from-legacy"); got != "from-legacy" {
+		t.Fatalf("expected legacy fallback, got %q", got)
+	}
+	if got := resolveDiskDeviceToken(cfg, "cn", "", ""); got != "from-literal" {
+		t.Fatalf("expected global literal fallback, got %q", got)
 	}
 }

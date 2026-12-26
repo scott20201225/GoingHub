@@ -55,6 +55,7 @@ code 11-128（`conversation id missing`）。ID 形态按 5.8.4 实测：会话 
 连字符的 UUID，请求/消息 id 是 32 位无连字符 hex（UUIDv7），见 uuid7。
 """
 
+import base64
 import gzip
 import hashlib
 import io
@@ -80,7 +81,7 @@ DESKTOP_CLI_INTL = "2.185.0"
 # 注意 Electron 主进程自己发的旁路请求（msg-center / conversations）UA 是
 # workbuddy-ai/... workbuddy-ai/...，两者不是同一条链路，别照抄错。
 DESKTOP_UA_INTL = (
-    f"WorkBuddy/{DESKTOP_VERSION_INTL} workbuddy-ai/{DESKTOP_VERSION_INTL} CLI/{DESKTOP_CLI_INTL}"
+    f"WorkBuddy/{DESKTOP_VERSION_INTL} WorkBuddy/{DESKTOP_VERSION_INTL} CLI/{DESKTOP_CLI_INTL}"
 )
 # CN version defaults from official 5.13.2 installer package (built 2026-12-16).
 DESKTOP_VERSION_CN = "5.13.2"
@@ -252,8 +253,7 @@ def desktop_ua(realm):
         cli = DESKTOP_CLI_CN
     else:
         cli = _version("desktop_cli")
-    product = "WorkBuddy" if realm == "cn" else "workbuddy-ai"
-    return "WorkBuddy/%s %s/%s CLI/%s" % (app, product, app, cli)
+    return "WorkBuddy/%s WorkBuddy/%s CLI/%s" % (app, app, cli)
 
 
 def checkin_ua(realm):
@@ -591,7 +591,16 @@ def build_identity_headers(product, realm, uid, token,
             headers.update(sdk_headers)
             headers["X-Agent-Runtime"] = "local-agent"
             headers["X-Agent-Core"] = "agent-cli"
-            headers["X-Auth-Method"] = "api_key" if str(token or "").startswith(("ck_", "pt_")) else "oauth"
+            if str(token or "").startswith(("ck_", "pt_")):
+                headers["X-Auth-Method"] = "api_key"
+            else:
+                headers["X-Auth-Method"] = "bearer"
+                userinfo = {"uin": str(uid or "")}
+                if enterprise_id:
+                    userinfo["owner_uin"] = str(enterprise_id)
+                userinfo["token_source"] = "bearer"
+                raw_ui = json.dumps(userinfo, separators=(",", ":")).encode("utf-8")
+                headers["X-Userinfo"] = base64.b64encode(raw_ui).decode("ascii")
             headers["X-Feature-Module"] = "chat"
             headers["baggage"] = (
                 "buddyId=,buddyName=,codebuddy.session_id=%s,"

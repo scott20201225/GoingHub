@@ -296,7 +296,7 @@ class DeviceTokenSettingsTests(BoundaryCase):
         self.assertNotIn("literal-secret", raw)
         self.assertNotIn("device_token", payload["upstream"])
         self.assertEqual(payload["upstream"]["device_token_file"], token_file)
-        self.assertEqual(payload["device_token_status"]["source"], "literal")
+        self.assertEqual(payload["device_token_status"]["source"], "file")
         self.assertTrue(payload["device_token_status"]["loaded"])
         self.assertIs(payload["desktop_chat_compat"], False)
 

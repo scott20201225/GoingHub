@@ -230,7 +230,7 @@ d = wb_identity.build_identity_headers("workbuddy", "intl", "u1", "tok")
 check("X-IDE-Version is 5.13.4", d.get("X-IDE-Version") == "5.13.4",
       d.get("X-IDE-Version"))
 check("the UA is the captured one",
-      d.get("User-Agent") == "WorkBuddy/5.13.4 workbuddy-ai/5.13.4 CLI/2.185.0",
+      d.get("User-Agent") == "WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0",
       d.get("User-Agent"))
 check("X-Client-* headers present for intl desktop",
       d.get("X-Client-Version") == "5.13.4"

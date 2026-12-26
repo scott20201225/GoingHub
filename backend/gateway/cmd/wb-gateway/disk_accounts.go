@@ -30,6 +30,7 @@ type diskAccountOptions struct {
 		Private string `json:"private_data"`
 	}
 	IdentityVersions   map[string]string            `json:"identity_versions"`
+	Upstream           diskUpstreamDeviceConfig     `json:"upstream"`
 	Limits             map[string]map[string]*float64
 	Reserve            float64 `json:"reserve_credits"`
 	ExpiringTodayFirst bool    `json:"expiring_today_first"`
@@ -41,6 +42,7 @@ type diskAccountDetails struct {
 	APIKey, AuthFailed401                                   bool
 	RefreshRevoked                                          bool
 	Priority                                                int
+	WarmupUntil                                             float64 `json:"warmupUntil"`
 	Models, AllowedModels                                   []string
 	Credits                                                 json.RawMessage
 	ReserveCreditsOverride                                  *float64
@@ -174,6 +176,7 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 			if doc.ProxySlot != "" && !strings.Contains(proxy, "://") {
 				proxy = "http://" + proxy
 			}
+			proxy = diskResolveProxyTemplate(proxy, uid)
 			u, e := url.Parse(proxy)
 			if _, valid := withUpstreamProxy(context.Background(), proxy); !valid || e != nil || u.Port() == "0" || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
 				continue
@@ -197,7 +200,7 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 		if info.AuthFailed401 || !opts.permits(info, realm) {
 			continue
 		}
-		a := dispatch.Account{UID: uid, Realm: realm, Enabled: true, URL: base + "/v2/chat/completions", Proxy: proxy, Headers: h, Priority: info.Priority, Weight: max(1, min(100, doc.Weight))}
+		a := dispatch.Account{UID: uid, Realm: realm, Enabled: true, URL: base + "/v2/chat/completions", Proxy: proxy, Headers: h, Priority: info.Priority, WarmupUntil: int64(info.WarmupUntil), Weight: max(1, min(100, doc.Weight))}
 		a.Guard = opts.accountGuard(info, realm, free[realm])
 		stamp, ok := doc.bind(localSource(p, a), a, p, now)
 		if !ok {

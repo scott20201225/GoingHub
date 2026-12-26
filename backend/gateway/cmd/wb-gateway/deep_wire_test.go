@@ -178,8 +178,21 @@ func TestDiskIdentityCLIAndStainlessHeaders(t *testing.T) {
 	t.Setenv("WB_IDENTITY_OS", "MacOS")
 	docIntl := diskCredential{UID: "u2", AccessToken: "sk-test-token", Realm: "intl"}
 	_, _, h4, _, ok4 := diskIdentity(docIntl, diskAccountDetails{Product: "workbuddy"}, &diskAccountOptions{})
-	if !ok4 || h4["X-IDE-Version"] != "5.13.4" || h4["User-Agent"] != "WorkBuddy/5.13.4 workbuddy-ai/5.13.4 CLI/2.185.0" || h4["X-Client-Platform"] != "macos" {
+	if !ok4 || h4["X-IDE-Version"] != "5.13.4" || h4["User-Agent"] != "WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0" || h4["X-Client-Platform"] != "macos" {
 		t.Fatalf("unexpected Intl desktop version/platform headers: %v", h4)
+	}
+	if h4["X-Client-Product"] != "workbuddy-ai" {
+		t.Fatalf("unexpected Intl X-Client-Product: %v", h4["X-Client-Product"])
+	}
+	if h3["X-Auth-Method"] != "bearer" {
+		t.Fatalf("desktop_compat expected X-Auth-Method=bearer, got %q", h3["X-Auth-Method"])
+	}
+	if h3["X-Userinfo"] == "" {
+		t.Fatalf("desktop_compat expected X-Userinfo header")
+	}
+	_, _, hAPI, _, okAPI := diskIdentity(diskCredential{UID: "u3", AccessToken: "ck_test.secret", Realm: "cn"}, diskAccountDetails{Product: "workbuddy"}, optsCompat)
+	if !okAPI || hAPI["X-Auth-Method"] != "api_key" || hAPI["X-Userinfo"] != "" {
+		t.Fatalf("desktop_compat api_key headers mismatch: %v", hAPI)
 	}
 }
 

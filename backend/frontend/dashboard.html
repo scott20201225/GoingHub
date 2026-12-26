@@ -2411,6 +2411,8 @@ html[data-console-layout="on"] #classicTitle {display:none}
 }
 
 /* 模型清单工具栏：沿用账号/请求筛选条的基线外观（搜索占满、按钮右对齐）。 */
+.model-filter-head{display:contents}
+.model-filter-toggle{display:none}
 :is(.model-catalog-toolbar){display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   margin:12px 0;padding:10px 12px;background:var(--panel2);
   border:1px solid var(--line);border-radius:10px}
@@ -2423,7 +2425,21 @@ html[data-console-layout="on"] #classicTitle {display:none}
 :is(.model-catalog-toolbar) .console-filter-count{font-size:12px;color:var(--dim);white-space:nowrap}
 @media (max-width:700px){
   :is(.model-catalog-toolbar){flex-direction:column;align-items:stretch}
-  :is(.model-catalog-toolbar) .console-search{flex:0 0 auto;min-width:0;width:100%;max-width:none}
+  :is(.model-catalog-toolbar) .console-search{flex:0 0 auto;min-width:0;width:100%;max-width:none;height:auto;min-height:34px}
+  /* 手机端搜索框右侧放折叠箭头：默认收起操作按钮，展开才显示全选/刷新等。 */
+  :is(.model-catalog-toolbar) .model-filter-head{display:flex;align-items:stretch;gap:8px;width:100%}
+  :is(.model-catalog-toolbar) .model-filter-head .console-search{flex:1 1 auto;width:auto}
+  :is(.model-catalog-toolbar) .model-filter-toggle{display:flex;align-items:center;justify-content:center;flex:0 0 42px;
+    min-height:34px;padding:0;background:var(--panel);border:1px solid var(--line-hover);
+    border-radius:8px;color:var(--dim);font:inherit;cursor:pointer}
+  :is(.model-catalog-toolbar) .model-filter-toggle:hover,
+  :is(.model-catalog-toolbar) .model-filter-toggle:active,
+  :is(.model-catalog-toolbar) .model-filter-toggle[aria-expanded="true"]{
+    background:var(--panel);border-color:var(--line-hover);color:var(--dim)}
+  :is(.model-catalog-toolbar) .model-filter-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  :is(.model-catalog-toolbar) .model-filter-toggle .model-filter-chevron{width:20px;height:20px;display:block;transition:transform .18s ease}
+  :is(.model-catalog-toolbar) .model-filter-toggle[aria-expanded="true"] .model-filter-chevron{transform:rotate(180deg)}
+  :is(.model-catalog-toolbar):not(.model-filter-open) #modelPickActions{display:none!important}
 }
 </style>
 <script>
@@ -2663,6 +2679,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
   var SKIP = {SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1};
   var DICT = {
     "水墨布局": "Ink layout",
+    "账号名称：": "Account name: ",
+    "账号ID：": "Account ID: ",
     "默认彩色": "Default color",
     "配色风格": "Color style",
     "黑白": "Monochrome",
@@ -3387,7 +3405,11 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '到期时间': 'Expires at',
     '刷新': 'Refresh',
     '刷新中...': 'Refreshing...',
-    '刷新模型清单': 'Refresh catalog',
+    '刷新清单': 'Refresh catalog',
+    '展开操作': 'Show actions',
+    '收起操作': 'Hide actions',
+    '展开筛选': 'Show filters',
+    '收起筛选': 'Hide filters',
     '立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）': 'Refetch the model catalog of the current view from the upstream API (bypassing cache; limited to one refresh per version every 30s)',
     '刷新凭证': 'Refresh token',
     '凭证失效': 'Token expired',
@@ -3503,7 +3525,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '保存脱敏配置': 'Save redaction settings',
     '已保存出站脱敏配置': 'Saved outbound redaction settings',
     '出站时自动将 API Key、私钥、JWT、Bearer Token、URL 密码、敏感赋值及自定义词替换为确定性占位符（保留前缀缓存），回程流式与非流式响应在内存中实时还原，原文不落盘、不写日志。默认关闭。': 'Replaces API keys, private keys, JWTs, Bearer tokens, URL passwords, sensitive assignments, and custom words with deterministic placeholders outbound (preserving prefix cache), restoring originals in memory for both streaming and non-streaming replies. Never persisted or logged. Default off.',
-    '批量测试连通性': 'Batch test',
+    '批量测通': 'Batch test connectivity',
     '停止测试': 'Stop test',
     '连通性': 'Connectivity',
     '测试中…': 'Testing…',
@@ -5528,10 +5550,50 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "请求结果": "Request outcome",
     "模型目录来源": "Model catalog source",
     "跟随设置": "Follow settings",
-    "（不限制）": "(Unlimited)"
+    "（不限制）": "(Unlimited)",
+    "新登默认出站身份与预热后置": "Default login identity & warm-up deprioritization",
+    "新 OAuth 扫码入池账号按版本分配的默认出站身份（已有账号重新授权时默认保留其原出站身份，不会被重设为 WB）。": "Default outbound identity assigned to newly authorized OAuth accounts per edition (re-authorizing an existing account preserves its saved identity instead of resetting to WB).",
+    "新登录账号默认启用；填写「预热后置」时长后，预热期内老账号优先接单，老账号全忙/冷却时新号自动兜底，到期后自动恢复同优先级。默认 0 表示关闭。": "Newly signed-in accounts are enabled by default. With a warm-up duration set, mature accounts are dispatched first during the warm-up window, warming accounts serve as automatic fallback when mature ones are busy or cooling, and auto-promote afterward. Default 0 disables it.",
+    "国内版默认身份": "China default identity",
+    "国际版默认身份": "Global default identity",
+    "WorkBuddy 桌面端 (WB)": "WorkBuddy Desktop (WB)",
+    "VSCode 扩展 (VSC)": "VSCode Extension (VSC)",
+    "CodeBuddy CLI (CLI)": "CodeBuddy CLI (CLI)",
+    "新登预热后置": "Login warm-up",
+    "分钟（0 = 关闭）": "min (0 = off)",
+    "新登出站身份与预热后置：": "Outbound identity & warm-up mode:",
+    "默认（新号按设置 / 重登保留原身份）": "Default (settings for new / preserve on re-login)",
+    "跟随设置（新登预热后置）": "Follow settings (login warm-up)",
+    "不预热（立即同优先级）": "No warm-up (equal priority immediately)",
+    "预热 30 分钟（启用但低优先后置）": "Warm-up 30 min (enabled, lower priority)",
+    "预热 1 小时（启用但低优先后置）": "Warm-up 1 h (enabled, lower priority)",
+    "预热 6 小时（启用但低优先后置）": "Warm-up 6 h (enabled, lower priority)",
+    "预热 24 小时（启用但低优先后置）": "Warm-up 24 h (enabled, lower priority)",
+    "新登出站身份与预热后置已保存": "Default login identity & warm-up saved",
+    "预热后置时长需为 0 到 10080 的整数分钟": "Warm-up duration must be a whole number from 0 to 10080 minutes",
+    "预热后置": "Warm-up",
+    "已解除预热后置，恢复同优先级": "Warm-up cleared; restored to normal priority",
+    "确定立即解除该账号的预热后置并恢复同优先级？": "Clear warm-up deprioritization for this account and restore normal priority now?",
+    "(默认 WB)": "(default WB)",
+    "(预热后置)": "(warm-up)",
+    "(已自定义)": "(customized)",
+    "绑定上限": "Max accounts",
+    "+ 新增槽位": "+ Add slot",
+    "隐藏代理密码": "Hide proxy passwords",
+    "显示代理密码": "Show proxy passwords",
+    "已隐藏代理密码，点击下方「显示代理密码」后可编辑": "Proxy password hidden; click \"Show proxy passwords\" below to edit",
+    "已满": "Full",
+    "粘滞模板": "Sticky template",
+    "已识别 {uid}/{session} 占位符：每个账号自动派生独立粘滞会话 IP": "Detected {uid}/{session} placeholder: each account derives its own sticky session IP",
+    "「绑定上限」填 0 或留空表示不限；填 1 即单槽独占（配合静态/独享出口可实现一号一 IP）。": "Set \"Max accounts\" to 0 or leave blank for unlimited; set 1 for single-account exclusivity (1-IP-per-account with static/dedicated exits).",
+    "代理池粘滞模板：在用户名中写入 {uid}（如 http://user-session-{uid}:pass@host:port），每个账号自动派生独立粘滞会话。": "Proxy pool sticky template: put {uid} in the username (e.g. http://user-session-{uid}:pass@host:port) so each account automatically derives its own sticky session.",
+    "没有可用的空闲代理槽（所有启用的代理槽均已达到绑定上限）": "No free proxy slots available (all enabled slots have reached their max account limit)",
+    "（当前账号重登）": "(current account re-login)"
   };
   var HANT_PHRASES = {
     "水墨布局": "水墨版面",
+    "账号名称：": "帳號名稱：",
+    "账号ID：": "帳號 ID：",
     "默认彩色": "預設彩色",
     "配色风格": "配色風格",
     "黑白": "黑白",
@@ -5919,7 +5981,11 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "保存脱敏配置": "儲存脫敏設定",
     "已保存出站脱敏配置": "已儲存出站脫敏設定",
     "出站时自动将 API Key、私钥、JWT、Bearer Token、URL 密码、敏感赋值及自定义词替换为确定性占位符（保留前缀缓存），回程流式与非流式响应在内存中实时还原，原文不落盘、不写日志。默认关闭。": "出站時自動將 API Key、私鑰、JWT、Bearer Token、URL 密碼、敏感賦值及自訂詞替換為確定性佔位符（保留前綴快取），回程串流與非串流回應在記憶體中即時還原，原文不落盤、不寫日誌。預設關閉。",
-    "批量测试连通性": "批次測試連通性",
+    "批量测通": "批次測通",
+    "展开操作": "展開操作",
+    "收起操作": "收起操作",
+    "展开筛选": "展開篩選",
+    "收起筛选": "收起篩選",
     "停止测试": "停止測試",
     "连通性": "連通性",
     "测试中…": "測試中…",
@@ -6294,7 +6360,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "删除时密钥已被抹掉，无法恢复、也无法再用于请求。保留这条记录是为了让「按 API Key 的消耗归属」里这些 Key 的历史用量仍然显示名字。": "刪除時金鑰已被抹掉，無法恢復、也無法再用於請求。保留這條記錄是為了讓「按 API Key 的消耗歸屬」裡這些 Key 的歷史用量仍然顯示名字。",
     "刷新": "重新整理",
     "刷新中...": "重新整理中...",
-    "刷新模型清单": "重新整理模型清單",
+    "刷新清单": "重新整理清單",
     "立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）": "立即從上游 API 重新拉取目前檢視版本的模型清單（不走快取；同一版本 30 秒內只能重新整理一次）",
     "刷新凭证": "重新整理憑證",
     "刷新失败:": "重新整理失敗:",
@@ -6969,7 +7035,45 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "点击设置账号分组": "點選設定帳號分組",
     "点击设置该账号禁用的模型": "點選設定此帳號停用的模型",
     "删除选中账号": "刪除選取帳號",
-    "小浣熊禁用总览": "小浣熊停用總覽"
+    "小浣熊禁用总览": "小浣熊停用總覽",
+    "新登默认出站身份与预热后置": "新登預設出站身分與預熱後置",
+    "新 OAuth 扫码入池账号按版本分配的默认出站身份（已有账号重新授权时默认保留其原出站身份，不会被重设为 WB）。": "新 OAuth 掃碼入池帳號按版本分配的預設出站身分（已有帳號重新授權時預設保留其原出站身分，不會被重設為 WB）。",
+    "新登录账号默认启用；填写「预热后置」时长后，预热期内老账号优先接单，老账号全忙/冷却时新号自动兜底，到期后自动恢复同优先级。默认 0 表示关闭。": "新登入帳號預設啟用；填寫「預熱後置」時長後，預熱期內老帳號優先接單，老帳號全忙/冷卻時新號自動備援，到期後自動恢復同優先順序。預設 0 表示關閉。",
+    "国内版默认身份": "國內版預設身分",
+    "国际版默认身份": "國際版預設身分",
+    "WorkBuddy 桌面端 (WB)": "WorkBuddy 桌面端 (WB)",
+    "VSCode 扩展 (VSC)": "VSCode 擴充套件 (VSC)",
+    "CodeBuddy CLI (CLI)": "CodeBuddy CLI (CLI)",
+    "新登预热后置": "新登預熱後置",
+    "分钟（0 = 关闭）": "分鐘（0 = 關閉）",
+    "新登出站身份与预热后置：": "新登出站身分與預熱後置：",
+    "默认（新号按设置 / 重登保留原身份）": "預設（新號按設定 / 重登保留原身分）",
+    "跟随设置（新登预热后置）": "跟隨設定（新登預熱後置）",
+    "不预热（立即同优先级）": "不預熱（立即同優先順序）",
+    "预热 30 分钟（启用但低优先后置）": "預熱 30 分鐘（啟用但低優先後置）",
+    "预热 1 小时（启用但低优先后置）": "預熱 1 小時（啟用但低優先後置）",
+    "预热 6 小时（启用但低优先后置）": "預熱 6 小時（啟用但低優先後置）",
+    "预热 24 小时（启用但低优先后置）": "預熱 24 小時（啟用但低優先後置）",
+    "新登出站身份与预热后置已保存": "新登出站身分與預熱後置已儲存",
+    "预热后置时长需为 0 到 10080 的整数分钟": "預熱後置時長需為 0 到 10080 的整數分鐘",
+    "预热后置": "預熱後置",
+    "已解除预热后置，恢复同优先级": "已解除預熱後置，恢復同優先順序",
+    "确定立即解除该账号的预热后置并恢复同优先级？": "確定立即解除此帳號的預熱後置並恢復同優先順序？",
+    "(默认 WB)": "(預設 WB)",
+    "(预热后置)": "(預熱後置)",
+    "(已自定义)": "(已自訂)",
+    "绑定上限": "繫結上限",
+    "+ 新增槽位": "+ 新增槽位",
+    "隐藏代理密码": "隱藏代理密碼",
+    "显示代理密码": "顯示代理密碼",
+    "已隐藏代理密码，点击下方「显示代理密码」后可编辑": "已隱藏代理密碼，點擊下方「顯示代理密碼」後可編輯",
+    "已满": "已滿",
+    "粘滞模板": "黏滯範本",
+    "已识别 {uid}/{session} 占位符：每个账号自动派生独立粘滞会话 IP": "已識別 {uid}/{session} 預留位置：每個帳號自動衍生獨立黏滯工作階段 IP",
+    "「绑定上限」填 0 或留空表示不限；填 1 即单槽独占（配合静态/独享出口可实现一号一 IP）。": "「繫結上限」填 0 或留空表示不限；填 1 即單槽獨占（搭配靜態/獨享出口可實現一號一 IP）。",
+    "代理池粘滞模板：在用户名中写入 {uid}（如 http://user-session-{uid}:pass@host:port），每个账号自动派生独立粘滞会话。": "代理池黏滯範本：在使用者名稱中寫入 {uid}（如 http://user-session-{uid}:pass@host:port），每個帳號自動衍生獨立黏滯工作階段。",
+    "没有可用的空闲代理槽（所有启用的代理槽均已达到绑定上限）": "沒有可用的空閒代理槽（所有啟用的代理槽均已達到繫結上限）",
+    "（当前账号重登）": "（目前帳號重登）"
   };
   var HANT_TERMS = {"下拉菜单":"下拉選單","任务":"任務","会话":"會話","余额":"餘額","保存":"儲存","信息":"資訊","内存":"記憶體","凭证":"憑證","删除":"刪除","刷新":"重新整理","加载":"載入","启用":"啟用","响应":"回應","在线":"線上","复制":"複製","失败":"失敗","导入":"匯入","导出":"匯出","当前":"目前","按钮":"按鈕","搜索":"搜尋","支持":"支援","数据":"資料","文件":"檔案","日志":"日誌","权限":"權限","添加":"新增","用户":"使用者","登录":"登入","禁用":"停用","积分":"積分","端口":"埠","筛选":"篩選","粘贴":"貼上","统计":"統計","缓存":"快取","编辑":"編輯","网关":"閘道","网络":"網路","视频":"影片","计划":"計畫","设置":"設定","请求":"請求","账号":"帳號","账户":"帳戶","质量":"品質","软件":"軟體","输入框":"輸入框","运行":"執行","链接":"連結","错误":"錯誤","队列":"佇列","页面":"頁面","默认":"預設"};
   Object.keys(HANT_TERMS).forEach(function(k){ HANT_PHRASES[k] = HANT_TERMS[k]; });
@@ -8606,6 +8710,14 @@ html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar
   padding:6px 10px !important;
   border-radius:8px !important;
   font-size:12px !important;
+}
+@media (max-width:700px){
+  html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar .model-filter-head #modelCatalogFilter{
+    flex:1 1 auto;
+    min-width:0;
+    width:auto;
+    height:auto;
+  }
 }
 html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar > button{
   min-height:32px;
@@ -11274,6 +11386,7 @@ html:not([data-ui="next"]) #pageGateway .next-source-badge > b{
 }
 }
 .catalog-model-details{display:none}
+.model-realm-mobile{display:none}
 #modelsTable .model-map-cell[hidden]{display:none!important}
 html[data-ui="next"] #pageTasks .task-action-group{max-width:100%}
 .daily-target{margin:0}
@@ -11435,11 +11548,15 @@ body.win-capped #pageAnalytics section.panel .usage-dimension-scroll{
 }
 @media (max-width:640px){
   #modelsTable .catalog-model-row:not(.model-expanded)>td:nth-child(n+6){display:none}
-  #modelsTable .catalog-model-row td.model-id-cell{grid-column:1/-1;align-items:center;gap:6px}
+  #modelsTable .catalog-model-row td.model-id-cell{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:6px}
   #modelsTable .catalog-model-row td.model-id-cell::before{display:none}
-  #modelsTable .catalog-model-row td.model-id-cell label{min-width:0;white-space:normal;overflow-wrap:anywhere}
-  #modelsTable .catalog-model-details{display:inline-flex;flex:0 0 auto;min-height:32px;padding:4px 7px}
+  #modelsTable .catalog-model-row td.model-id-cell label{flex:1 1 100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  #modelsTable .catalog-model-row td.model-id-cell .model-id-tags{flex:1 1 auto;min-width:0;margin-top:0;padding-left:0}
+  #modelsTable .catalog-model-details{display:inline-flex;flex:0 0 auto;min-height:32px;padding:4px 7px;margin-inline-start:auto}
   #modelsTable .catalog-model-details::after{content:attr(data-label)}
+  #modelsTable .catalog-model-row td.rate-cell{grid-column:1/-1}
+  #modelsTable .catalog-model-row td.model-id-cell .model-realm-tag{display:none!important}
+  #modelsTable .catalog-model-row td.rate-cell .model-realm-mobile{display:inline-flex;align-items:center;margin-inline-start:4px}
   #modelsTable .catalog-model-row td{padding:4px 2px!important}
   #modelsTable .catalog-model-row td.model-map-cell{grid-column:1/-1}
   body.win-capped #gatewayModelsSection .next-table-scroll{max-height:none}
@@ -13215,10 +13332,13 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
          客户端，不改网关路由（未勾选的模型在网关侧照常可用）。选择是全局一份，
          不按版本视图分开；服务端没存过时按「全部勾选」画（= 升级前行为）。 -->
     <div class="console-filterbar model-catalog-toolbar" aria-label="模型清单筛选">
-      <input id="modelCatalogFilter" class="console-search" type="search" placeholder="搜索模型 ID、名称或能力" aria-label="搜索模型清单" oninput="MODEL_CATALOG_FILTER=this.value;renderAvailableModels()">
+      <div class="model-filter-head">
+        <input id="modelCatalogFilter" class="console-search" type="search" placeholder="搜索模型 ID、名称或能力" aria-label="搜索模型清单" oninput="MODEL_CATALOG_FILTER=this.value;renderAvailableModels()">
+        <button type="button" class="model-filter-toggle" id="modelFilterToggle" onclick="toggleModelCatalogActions()" aria-expanded="false" aria-controls="modelPickActions" aria-label="展开操作" title="展开操作"><svg class="model-filter-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
       <span class="console-filter-count" id="modelCatalogFilterCount"></span>
       <button type="button" class="sec mini" onclick="clearModelCatalogFilter()">清除筛选</button>
-      <span id="modelPickActions" class="layout-action-group"><button class="sec mini" onclick="applyModelPickAction('all')">全选</button><button class="sec mini" onclick="applyModelPickAction('none')">全不选</button><button class="sec mini" onclick="applyModelPickAction('invert')">反选</button><button class="sec mini" id="btnSaveModelSelection" onclick="saveModelSelection()">保存勾选</button><!-- 手动刷新：强制走一次上游 /v3/config（只在当前视图的版本上，用该版本的账号），成功后本表立即重载。服务端同一版本 30s 冷却。 --><button class="sec mini" id="btnRefreshModels" onclick="refreshModelCatalog(this)" title="立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）">刷新模型清单</button><button class="sec mini" id="btnBatchTestModels" onclick="toggleBatchTestModels()" title="并发测试当前筛选可见模型的连通性（最多 3 路并发，可随时停止）">批量测试连通性</button><button type="button" class="sec mini" id="resetModelColWidths" hidden title="恢复模型清单默认列宽">重置列宽</button><span id="modelSelectionStatus" class="tw-status-warn"></span></span>
+      <span id="modelPickActions" class="layout-action-group"><button class="sec mini" onclick="applyModelPickAction('all')">全选</button><button class="sec mini" onclick="applyModelPickAction('none')">全不选</button><button class="sec mini" onclick="applyModelPickAction('invert')">反选</button><button class="sec mini" id="btnSaveModelSelection" onclick="saveModelSelection()">保存勾选</button><!-- 手动刷新：强制走一次上游 /v3/config（只在当前视图的版本上，用该版本的账号），成功后本表立即重载。服务端同一版本 30s 冷却。 --><button class="sec mini" id="btnRefreshModels" onclick="refreshModelCatalog(this)" title="立即从上游 API 重新拉取当前视图版本的模型清单（不走缓存；同一版本 30 秒内只能刷一次）">刷新清单</button><button class="sec mini" id="btnBatchTestModels" onclick="toggleBatchTestModels()" title="并发测试当前筛选可见模型的连通性（最多 3 路并发，可随时停止）">批量测通</button><button type="button" class="sec mini" id="resetModelColWidths" hidden title="恢复模型清单默认列宽">重置列宽</button><span id="modelSelectionStatus" class="tw-status-warn"></span></span>
     </div>
     <div id="modelBatchTestSummary" class="tw-hint-block" style="display:none;align-items:center;justify-content:space-between;gap:8px"></div>
     <!-- 清单来源横幅：API 获取 → 绿色状态条（附刷新时间）；非 API（项目默认
@@ -15108,6 +15228,44 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         </div>
       </section>
 
+      <section data-cat="network" data-settings-group="network">
+        <div class="tw-section-head">
+          <div>
+            <h2 class="tw-section-title">新登默认出站身份与预热后置 <em id="setLoginOnboardingState"></em></h2>
+            <div class="tw-help">
+              新 OAuth 扫码入池账号按版本分配的默认出站身份（已有账号重新授权时默认保留其原出站身份，不会被重设为 WB）。
+            </div>
+            <div class="tw-help">
+              新登录账号默认启用；填写「预热后置」时长后，预热期内老账号优先接单，老账号全忙/冷却时新号自动兜底，到期后自动恢复同优先级。默认 0 表示关闭。
+            </div>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row tw-check-row-compact">
+              <span>国内版默认身份</span>
+              <select id="setDefaultLoginProdCn" class="tw-control">
+                <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
+                <option value="vscode">VSCode 扩展 (VSC)</option>
+                <option value="cli">CodeBuddy CLI (CLI)</option>
+              </select>
+            </label>
+            <label class="tw-check-row tw-check-row-compact">
+              <span>国际版默认身份</span>
+              <select id="setDefaultLoginProdIntl" class="tw-control">
+                <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
+                <option value="vscode">VSCode 扩展 (VSC)</option>
+                <option value="cli">CodeBuddy CLI (CLI)</option>
+              </select>
+            </label>
+            <label class="tw-check-row tw-check-row-compact">
+              <span>新登预热后置</span>
+              <input id="setLoginWarmupMinutes" type="number" min="0" max="10080" step="10" class="tw-control" style="width:92px" placeholder="0">
+              <span>分钟（0 = 关闭）</span>
+            </label>
+            <button onclick="saveLoginOnboarding(this)">保存</button>
+          </div>
+        </div>
+      </section>
+
       <section data-cat="network" data-settings-group="basic">
         <div class="tw-section-head">
           <div>
@@ -16523,6 +16681,23 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         </select>
         <div class="hint" id="loginProxyHint" style="margin-top:6px"></div>
       </div>
+      <div id="loginOnboardingBox" style="background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:16px">
+        <div style="font-size:12px;color:var(--dim);margin-bottom:8px;font-weight:600">新登出站身份与预热后置：</div>
+        <select id="loginProduct" onchange="restartLogin()" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:13px">
+          <option value="">默认（新号按设置 / 重登保留原身份）</option>
+          <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
+          <option value="vscode">VSCode 扩展 (VSC)</option>
+          <option value="cli">CodeBuddy CLI (CLI)</option>
+        </select>
+        <select id="loginWarmupMinutes" onchange="restartLogin()" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:13px;margin-top:8px">
+          <option value="">跟随设置（新登预热后置）</option>
+          <option value="0">不预热（立即同优先级）</option>
+          <option value="30">预热 30 分钟（启用但低优先后置）</option>
+          <option value="60">预热 1 小时（启用但低优先后置）</option>
+          <option value="360">预热 6 小时（启用但低优先后置）</option>
+          <option value="1440">预热 24 小时（启用但低优先后置）</option>
+        </select>
+      </div>
       <div class="step" id="step1"><div class="n">1</div><div class="t" id="step1Text">正在申请授权登录链接…</div></div>
       <div class="step" id="step2"><div class="n">2</div><div class="t">在浏览器里打开下方链接并完成登录授权</div></div>
       <div id="loginLinkBox"></div>
@@ -16829,7 +17004,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
 </div>
 
 <script>
-let loginState = null, loginTimer = null;
+let loginState = null, loginTimer = null, loginReloginUid = "";
 
 function openLogin(){
   const m = document.getElementById("loginModal");
@@ -16841,38 +17016,63 @@ function closeLogin(){
   if(m) m.classList.remove("show");
   if(loginTimer){ clearInterval(loginTimer); loginTimer = null; }
   if(loginState){ postJSON("/accounts/login/cancel", {state: loginState}).catch(()=>{}); loginState = null; }
+  loginReloginUid = "";
 }
 
 // 登录出口代理下拉：没有启用的代理槽时整块隐藏，登录与以前一样直连。
 // 默认选「直连」；「自动」(value=auto) 由后端随机挑一个没绑定、没被其他登录占着的槽。
-async function loadLoginProxyOptions(){
+async function loadLoginProxyOptions(reloginAcct){
   const sel = document.getElementById("loginProxySlot");
   const box = document.getElementById("loginProxyBox");
   if(!sel) return;
   const keep = sel.value || "";
+  const reloginSlot = (reloginAcct && reloginAcct.proxySlot) ? String(reloginAcct.proxySlot).trim() : "";
   try{
     const r = await getJSON("/proxy/slots");
     const slots = ((r && r.slots) || []).filter(s => s.enabled !== false);
     const opts = ['<option value="">直连（不走代理槽）</option>'];
     if(slots.length) opts.push('<option value="auto">自动（随机挑选未使用的代理槽）</option>');
     for(const s of slots){
-      const label = (s.label || s.name || s.id) + (s.ip ? " · " + s.ip : "") + (s.bound ? " · 已绑定 " + s.bound + " 个账号" : "");
-      opts.push('<option value="' + esc(s.id) + '">' + esc(label) + '</option>');
+      const maxA = Number(s.max_accounts || 0);
+      const bound = Number(s.bound || 0);
+      const isFull = maxA > 0 && bound >= maxA;
+      const isReloginOwner = !!(reloginSlot && s.id === reloginSlot);
+      const isTpl = s.is_template === true || isProxyTemplateUrl(s.url);
+      const quotaText = maxA > 0
+        ? (" · " + bound + "/" + maxA + (isFull ? (isReloginOwner ? "（当前账号重登）" : " 已满") : ""))
+        : (bound ? " · 已绑定 " + bound + " 个账号" : "");
+      const label = (s.label || s.name || s.id)
+        + (isTpl ? " · 粘滞模板" : "")
+        + (s.ip ? " · " + s.ip : "")
+        + quotaText;
+      opts.push('<option value="' + esc(s.id) + '"' + (isFull && !isReloginOwner ? ' disabled' : '') + '>' + esc(label) + '</option>');
     }
     sel.innerHTML = opts.join("");
-    if(keep === "auto" && slots.length) sel.value = "auto";
-    else if(keep && slots.some(x => x.id === keep)) sel.value = keep;
+    const keptSlot = slots.find(x => x.id === keep);
+    const keptFull = keptSlot && Number(keptSlot.max_accounts || 0) > 0 && Number(keptSlot.bound || 0) >= Number(keptSlot.max_accounts || 0);
+    if(reloginSlot && slots.some(x => x.id === reloginSlot)) sel.value = reloginSlot;
+    else if(keep === "auto" && slots.length) sel.value = "auto";
+    else if(keptSlot && !keptFull) sel.value = keep;
+    else sel.value = "";
     if(box) box.style.display = slots.length ? "" : "none";
   }catch(e){
     console.warn("loadLoginProxyOptions failed", e);
   }
 }
 
-async function openLoginModal(targetRealm){
+async function openLoginModal(targetRealm, reloginUid){
+  loginReloginUid = String(reloginUid || "").trim();
+  const reloginAcct = loginReloginUid
+    ? (window.ACCOUNTS || []).find(a => String(a.uid || "") === loginReloginUid)
+    : null;
   openLogin();
   // 先刷新下拉再发起登录：上次选的槽若已删除/停用，这里会回落到「直连」。
-  await loadLoginProxyOptions();
-  const realm = targetRealm || window.VIEW_REALM || "intl";
+  await loadLoginProxyOptions(reloginAcct);
+  const prodSel = document.getElementById("loginProduct");
+  if(prodSel) prodSel.value = "";
+  const wmSel = document.getElementById("loginWarmupMinutes");
+  if(wmSel) wmSel.value = "";
+  const realm = targetRealm || (reloginAcct && reloginAcct.realm) || window.VIEW_REALM || "intl";
   const isCn = (realm === "cn");
   const rCn = document.getElementById("radioCn");
   const rIntl = document.getElementById("radioIntl");
@@ -16915,12 +17115,34 @@ async function triggerLoginForSelectedRealm(){
   try{
     const proxySel = document.getElementById("loginProxySlot");
     const proxySlot = proxySel ? proxySel.value : "";
-    const r = await postJSON("/accounts/login/start", {platform: "CLI", realm: realm, proxySlot: proxySlot});
+    const prodSel = document.getElementById("loginProduct");
+    const product = prodSel && prodSel.value ? String(prodSel.value).trim() : "";
+    const wmSel = document.getElementById("loginWarmupMinutes");
+    const startPayload = {platform: "CLI", realm: realm, proxySlot: proxySlot};
+    if(product) startPayload.product = product;
+    if(wmSel && String(wmSel.value || "").trim() !== ""){
+      const wm = parseInt(String(wmSel.value).trim(), 10);
+      if(isFinite(wm) && wm >= 0) startPayload.warmupMinutes = wm;
+    }
+    if(loginReloginUid){
+      const reloginAcct = (window.ACCOUNTS || []).find(a => String(a.uid || "") === loginReloginUid);
+      if(!reloginAcct || reloginAcct.realm === realm){
+        startPayload.reloginUid = loginReloginUid;
+      }
+    }
+    const r = await postJSON("/accounts/login/start", startPayload);
     loginState = r.state;
     const ph = document.getElementById("loginProxyHint");
     // r.proxy 只有 host:port（后端已去掉用户名密码）。
-    if(ph) ph.textContent = r.proxy ? ("本次登录出口：" + (r.proxySlot ? r.proxySlot + " · " : "") + r.proxy)
-      : (proxySlot === "auto" ? "没有空闲的代理槽，本次登录直连" : "本次登录直连");
+    if(ph){
+      if(r.proxy){
+        ph.textContent = (r.reloginUid ? "本次重登出口：" : "本次登录出口：")
+          + (r.proxySlot ? r.proxySlot + " · " : "") + r.proxy
+          + (r.reloginUid ? "（沿用原账号绑定槽位）" : "");
+      }else{
+        ph.textContent = proxySlot === "auto" ? "没有空闲的代理槽，本次登录直连" : "本次登录直连";
+      }
+    }
     if(s1) s1.className = "step done";
     if(s2) s2.className = "step active";
     if(linkBox) linkBox.innerHTML =
@@ -16956,12 +17178,18 @@ async function pollLogin(){
     if(statusBox) statusBox.textContent = r.message || r.status;
     if(r.status === "ok"){
       if(s3) s3.className = "step done";
-      if(statusBox) statusBox.textContent = "登录成功：" + (r.account && r.account.nickname) + " 已加入账号池";
+      const wm = Number(r.warmupMinutes || 0);
+      const prodTag = r.account && r.account.product ? (" [" + r.account.product + "]") : "";
+      if(statusBox){
+        statusBox.textContent = wm > 0
+          ? ("登录成功：" + (r.account && r.account.nickname) + prodTag + " 已启用入池（低优先预热 " + wm + " 分钟，老号优先接单）")
+          : ("登录成功：" + (r.account && r.account.nickname) + prodTag + " 已加入账号池");
+      }
       if(loginTimer){ clearInterval(loginTimer); loginTimer = null; }
       loginState = null;
       await loadAccounts();
       setTimeout(closeLogin, 1200);
-      if(r.account && r.account.uid && r.account.realm === 'cn' && taskActive(r.account)){
+      if(wm <= 0 && r.account && r.account.uid && r.account.realm === 'cn' && taskActive(r.account)){
         await offerCnTasksAfterImport([r.account.uid]);
       }
     }else if(r.status === "error" || r.status === "expired" || r.status === "unknown"){
@@ -17583,9 +17811,17 @@ function codeartsSlotSelectHtml(a){
   if(current && !known){
     opts.push('<option value="" selected>已删除的槽位（直连）</option>');
   }
-  opts.push.apply(opts, PROXY_SLOTS.map(s =>
-    '<option value="' + esc(s.id) + '"' + (s.id === current ? ' selected' : '') + '>'
-    + esc(s.label || s.name || s.id) + (s.enabled === false ? '（停用）' : '') + '</option>'));
+  opts.push.apply(opts, PROXY_SLOTS.map(s => {
+    const maxA = Number(s.max_accounts || 0);
+    const bound = Number(s.bound || 0);
+    const isCurrent = s.id === current;
+    const isFull = maxA > 0 && bound >= maxA;
+    let suffix = '';
+    if(s.enabled === false) suffix = '（停用）';
+    else if(maxA > 0) suffix = isFull ? ('（已满 ' + bound + '/' + maxA + '）') : ('（' + bound + '/' + maxA + '）');
+    return '<option value="' + esc(s.id) + '"' + (isCurrent ? ' selected' : '') + (isFull && !isCurrent ? ' disabled' : '') + '>'
+      + esc(s.label || s.name || s.id) + suffix + '</option>';
+  }));
   const uidAttr = esc(String(a.uid || '').replace(/[^\w.@-]/g, ''));
   return '<select class="slot-select" onchange="codeartsSetProxy(&quot;' + uidAttr + '&quot;, this.value, this)">'
     + opts.join('') + '</select>';
@@ -17596,9 +17832,12 @@ async function codeartsSetProxy(uid, slotId, el){
   try{
     await postJSON('/codearts/accounts/proxy', {uid: uid, slot_id: slotId});
     toast('出口已更新', 'ok');
+    await loadProxySlots();
     await loadCodeartsOverview(true);
   }catch(e){
     toast('出口更新失败: ' + e.message, 'bad');
+    await loadProxySlots();
+    await loadCodeartsOverview(true);
   }finally{
     if(el) el.disabled = false;
   }
@@ -18253,9 +18492,17 @@ function raccoonSlotSelectHtml(a){
   if(current && !known){
     opts.push('<option value="" selected>已删除的槽位（直连）</option>');
   }
-  opts.push.apply(opts, PROXY_SLOTS.map(s =>
-    '<option value="' + esc(s.id) + '"' + (s.id === current ? ' selected' : '') + '>'
-    + esc(s.label || s.name || s.id) + (s.enabled === false ? '（停用）' : '') + '</option>'));
+  opts.push.apply(opts, PROXY_SLOTS.map(s => {
+    const maxA = Number(s.max_accounts || 0);
+    const bound = Number(s.bound || 0);
+    const isCurrent = s.id === current;
+    const isFull = maxA > 0 && bound >= maxA;
+    let suffix = '';
+    if(s.enabled === false) suffix = '（停用）';
+    else if(maxA > 0) suffix = isFull ? ('（已满 ' + bound + '/' + maxA + '）') : ('（' + bound + '/' + maxA + '）');
+    return '<option value="' + esc(s.id) + '"' + (isCurrent ? ' selected' : '') + (isFull && !isCurrent ? ' disabled' : '') + '>'
+      + esc(s.label || s.name || s.id) + suffix + '</option>';
+  }));
   const uidAttr = esc(String(a.uid || '').replace(/[^\w.@-]/g, ''));
   return '<select class="slot-select" onchange="raccoonSetProxy(&quot;' + uidAttr + '&quot;, this.value, this)">'
     + opts.join('') + '</select>';
@@ -18266,9 +18513,12 @@ async function raccoonSetProxy(uid, slotId, el){
   try{
     await postJSON('/raccoon/accounts/proxy', {uid: uid, slot_id: slotId});
     toast('出口已更新', 'ok');
+    await loadProxySlots();
     await loadRaccoonOverview(true);
   }catch(e){
     toast('出口更新失败: ' + e.message, 'bad');
+    await loadProxySlots();
+    await loadRaccoonOverview(true);
   }finally{
     if(el) el.disabled = false;
   }
@@ -20045,6 +20295,20 @@ function clearModelCatalogFilter(){
   if(input) input.value = '';
   renderAvailableModels();
 }
+function toggleModelCatalogActions(force){
+  const btn = document.getElementById('modelFilterToggle');
+  const bar = (btn && btn.closest && btn.closest('.model-catalog-toolbar'))
+    || document.querySelector('.model-catalog-toolbar');
+  if(!bar) return;
+  const open = (force === undefined) ? !bar.classList.contains('model-filter-open') : !!force;
+  bar.classList.toggle('model-filter-open', open);
+  if(btn){
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const label = open ? '收起操作' : '展开操作';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
+}
 
 // 计数挂在「网关模型清单」标题后面：共几个 + 已勾选几个。勾选数放在这里而
 // 不是每行旁边，是因为「一个都没勾」在第一眼看不出来（所有框都是空的）。
@@ -20239,7 +20503,7 @@ function renderModelsSourceLine(meta){
   const el = document.getElementById('modelsSourceLine');
   if(!el) return;
   const tip = '清单构建顺序：先请求上游 API（/v3/config，用当前视图版本的账号）→ 失败则读取本机桌面客户端缓存文件 → 都拿不到才用内置快照。'
-    + '清单在 5 分钟缓存期内复用，过期自动重取；网关后台每天也会兜底获取一次；点「刷新模型清单」可立即从上游更新。';
+    + '清单在 5 分钟缓存期内复用，过期自动重取；网关后台每天也会兜底获取一次；点「刷新清单」可立即从上游更新。';
   if(!meta || !meta.source){
     el.style.cssText = CATALOG_BANNER_BASE + 'flex-direction:column;align-items:flex-start;gap:2px;background:transparent;border:1px dashed var(--line);color:var(--dim)';
     el.title = tip;
@@ -20290,7 +20554,7 @@ function renderModelsSourceLine(meta){
     + 'background:var(--warn-soft);border:1px solid rgba(183,121,31,.35);color:var(--warn)';
   el.innerHTML = '<b>⚠ 当前为项目默认模型信息（未经 API 刷新）：模型、倍率数据可能不一致</b>'
     + '<span style="color:var(--dim)">数据出处：' + esc(origin)
-    + ' · 建议点击「刷新模型清单」获取最新数据</span>';
+    + ' · 建议点击「刷新清单」获取最新数据</span>';
 }
 
 /* 指向某个模型 ID 的全部对外名称（别名表是「对外名称 → 上游模型名」，键已被
@@ -20498,7 +20762,7 @@ function clearModelBatchTestResults(){
   }
   window.MODEL_TEST_RESULTS = {};
   const btn = document.getElementById('btnBatchTestModels');
-  if(btn) btn.textContent = '批量测试连通性';
+  if(btn) btn.textContent = '批量测通';
   updateModelBatchTestSummary('');
   renderAvailableModels();
 }
@@ -20552,7 +20816,7 @@ async function toggleBatchTestModels(){
   if(window.MODEL_TEST_CONTROLLER){
     try { window.MODEL_TEST_CONTROLLER.abort(); } catch(e) {}
     window.MODEL_TEST_CONTROLLER = null;
-    if(btn) btn.textContent = '批量测试连通性';
+    if(btn) btn.textContent = '批量测通';
     updateModelBatchTestSummary('');
     return;
   }
@@ -20599,7 +20863,7 @@ async function toggleBatchTestModels(){
     if(window.MODEL_TEST_CONTROLLER === controller){
       window.MODEL_TEST_CONTROLLER = null;
     }
-    if(btn) btn.textContent = '批量测试连通性';
+    if(btn) btn.textContent = '批量测通';
     updateModelBatchTestSummary('');
   }
 }
@@ -20793,7 +21057,10 @@ function renderAvailableModels(){
     const expanded = expandedCatalogModels.has((window.VIEW_REALM || 'intl') + '/' + m.id);
     const realmTagMap = {cn: '国内', codearts: 'CodeArts', raccoon: '小浣熊', intl: '国际'};
     const realmBadge = (window.VIEW_REALM === 'all' && m.realm)
-      ? ' <span class="badge mini" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
+      ? ' <span class="badge mini model-realm-tag" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
+      : '';
+    const realmBadgeMobile = (window.VIEW_REALM === 'all' && m.realm)
+      ? ' <span class="badge mini model-realm-mobile" style="font-size:10px;font-weight:600">' + esc(realmTagMap[m.realm] || m.realm) + '</span>'
       : '';
     const idNoteSpan = (cls, text) => text
       ? '<span class="' + cls + '" data-no-i18n title="' + esc(text) + '">' + esc(text) + '</span>'
@@ -20823,7 +21090,7 @@ function renderAvailableModels(){
       + ' aria-expanded="' + expanded + '" aria-label="详情" data-label="详情" onclick="toggleCatalogModelDetails(this)"></button></td>'
       + nameCell
       + descCell
-      + '<td style="text-align:center" class="rate-cell" data-label="消费倍率">' + credBadge + '</td>'
+      + '<td style="text-align:center" class="rate-cell" data-label="消费倍率">' + credBadge + realmBadgeMobile + '</td>'
       + '<td style="text-align:center" data-label="能力">' + capHtml + '</td>'
       + '<td style="text-align:center" data-label="上下文">' + ctx + '</td>'
       + '<td style="text-align:center" data-label="最大输出">' + maxOut + '</td>'
@@ -24236,6 +24503,9 @@ function accountRow(a){
             + held.toLocaleString(undefined, {maximumFractionDigits:10}) + '</span>' : '')
     // 号池标签始终显示：它是账号的归属标记，也是「移入媒体池 / 移入文本池」的
     // 结果回显。隔离关着时它只表示归属，不限制派发。
+    +     (a.warmingUp
+          ? '<span class="badge mini warn" style="cursor:pointer" title="预热后置中，点击立即解除并恢复同优先级（剩余约 ' + Math.max(1, Math.ceil((Number(a.warmupRemainingSeconds) || 0) / 60)) + ' 分钟）" onclick="clearAccountWarmup(&quot;' + uidAttr + '&quot;)">预热后置</span>'
+          : '')
     +     poolChip('acct-pool-chip', a, uidAttr)
     +     (a.group
           ? '<span class="note-chip has" title="点击编辑账号分组" onclick="editAccountGroup(&quot;' + uidAttr + '&quot;)">' + esc(a.group) + '</span>'
@@ -24303,7 +24573,7 @@ function accountRow(a){
     +     '<button class="sec mini" onclick="toggleAccount(&quot;' + uidAttr + '&quot;,' + (!a.enabled) + ', this)">' + (a.enabled ? '停用' : '启用') + '</button>'
     +     '<button class="sec mini" onclick="testAccount(&quot;' + uidAttr + '&quot;, this)">测试</button>'
     +     (isTokenBad
-          ? '<button class="bad mini" onclick="openLoginModal(&quot;' + realmAttr + '&quot;)" title="凭证已失效，点击重新扫码授权并自动更新该账号">重新登录</button>'
+          ? '<button class="bad mini" onclick="openLoginModal(&quot;' + realmAttr + '&quot;, &quot;' + uidAttr + '&quot;)" title="凭证已失效，点击重新扫码授权并自动更新该账号">重新登录</button>'
           : '<button class="sec mini" onclick="refreshOne(&quot;' + uidAttr + '&quot;, this)">刷新凭证</button>')
     +     '<button class="sec mini" onclick="syncProfile(&quot;' + uidAttr + '&quot;, this)" title="从 Web 控制台同步最新昵称（改名后免重登）">同步昵称</button>'
     +     '<button class="sec mini" onclick="exportOne(&quot;' + uidAttr + '&quot;)">导出</button>'
@@ -24321,7 +24591,7 @@ function accountRow(a){
     + '<div class="a2-row-actions">'
     +   '<button type="button" class="a2-switch-btn' + (a.enabled ? ' is-on' : '') + '" role="switch" aria-checked="' + (a.enabled ? 'true' : 'false') + '" onclick="toggleAccount(&quot;' + uidAttr + '&quot;,' + (!a.enabled) + ', this)" title="' + (a.enabled ? '点击停用账号' : '点击启用账号') + '" aria-label="' + (a.enabled ? '停用账号' : '启用账号') + '"></button>'
     +   (isTokenBad
-          ? '<button type="button" class="sec danger mini" onclick="openLoginModal(&quot;' + realmAttr + '&quot;)" title="凭证已失效，点击重新扫码授权">重登</button>'
+          ? '<button type="button" class="sec danger mini" onclick="openLoginModal(&quot;' + realmAttr + '&quot;, &quot;' + uidAttr + '&quot;)" title="凭证已失效，点击重新扫码授权">重登</button>'
           : '<button type="button" class="sec mini" onclick="testAccount(&quot;' + uidAttr + '&quot;, this)">测试</button>')
     +   '<button type="button" class="sec mini a2-more-btn" aria-haspopup="menu" aria-label="更多账号操作" title="编辑参数 / 刷新凭证 / 切换身份 / 导出 / 删除" onclick="a2OpenRowMenu(event, &quot;' + uidAttr + '&quot;, &quot;workbuddy&quot;)">⋯</button>'
     + '</div>'
@@ -27146,10 +27416,11 @@ function renderCreditsPackagesTable(){
 }
 
 function reloginFromCreditsModal(){
-  const acct = (window.ACCOUNTS || []).find(a => a.uid === CURRENT_CREDIT_DETAIL_UID);
+  const uid = CURRENT_CREDIT_DETAIL_UID;
+  const acct = (window.ACCOUNTS || []).find(a => a.uid === uid);
   const realm = acct ? acct.realm : (window.VIEW_REALM || "intl");
   closeCreditsDetail();
-  openLoginModal(realm);
+  openLoginModal(realm, uid);
 }
 
 function closeCreditsDetail(){
@@ -27547,6 +27818,24 @@ function recentRequestsVisible(){
   if(host && host.id === 'pageGateway') return currentMainTab === 'gateway';
   return currentMainTab === 'overview' || currentMainTab === 'gateway';
 }
+let CODEARTS_RECENT_PROMISE = null;
+let CODEARTS_RECENT_TRIED_AT = 0;
+function ensureCodeartsAccountsForRecent(){
+  if(window.CODEARTS_OVERVIEW && Array.isArray(window.CODEARTS_OVERVIEW.accounts)){
+    return Promise.resolve();
+  }
+  if(CODEARTS_RECENT_PROMISE) return CODEARTS_RECENT_PROMISE;
+  if(Date.now() - CODEARTS_RECENT_TRIED_AT < 60000) return Promise.resolve();
+  CODEARTS_RECENT_TRIED_AT = Date.now();
+  CODEARTS_RECENT_PROMISE = Promise.resolve()
+    .then(function(){ return getJSON('/codearts/overview', POLL_READ); })
+    .then(function(r){
+      if(r && Array.isArray(r.accounts)) window.CODEARTS_OVERVIEW = r;
+    })
+    .catch(function(){ /* CodeArts 未启用或暂时不可读：保留旧回退，不影响主列表 */ })
+    .finally(function(){ CODEARTS_RECENT_PROMISE = null; });
+  return CODEARTS_RECENT_PROMISE;
+}
 async function refreshInner(gen, polled){
   let usage, recent, perf;
   try{
@@ -27558,6 +27847,12 @@ async function refreshInner(gen, polled){
     // 取数期间又发起了更新的一轮（例如刚切了区域），这批结果已经过期，
     // 直接扔掉，交给排队的那一轮渲染，免得把旧区域的数字画上去。
     if(gen !== REFRESH_GEN) return;
+    const recentRowsForCa = (recent && recent.rows) || [];
+    if(String(window.VIEW_REALM || '') === 'codearts'
+        || recentRowsForCa.some(row => String((row && row.realm) || '') === 'codearts')){
+      await ensureCodeartsAccountsForRecent();
+      if(gen !== REFRESH_GEN) return;
+    }
     document.getElementById('statusDot').className = 'dot';
   }catch(e){
     if(gen === REFRESH_GEN){
@@ -27686,8 +27981,30 @@ async function refreshInner(gen, polled){
   // v1.6.16 拆分为独立「推理强度」列展示。
   // 账号列显示昵称：uid -> 昵称取自 /usage 的 accounts_map（当前账号池）。
   // 已删除/不存在的账号回退到 uid 前 8 位，避免留空。
+  const caByUid = {};
+  (((window.CODEARTS_OVERVIEW || {}).accounts) || []).forEach(function(a){
+    if(a && a.uid) caByUid[String(a.uid)] = a;
+  });
+  const isCodeartsRow = (r) => !!r && (String(r.realm || '') === 'codearts'
+    || Boolean(r.account && caByUid[String(r.account)]));
+  const codeartsRowMeta = (r) => {
+    const uid = String((r && r.account) || '');
+    const info = caByUid[uid] || null;
+    const m = (t.accounts_map && t.accounts_map[uid]) || null;
+    // 列表直接显示用户名（user_name；CodeArts summary 里 nickname 同步自 user_name）
+    const username = (info && (info.user_name || info.nickname))
+      || (m && (m.user_name || m.nickname))
+      || (uid ? String(uid).slice(0, 8) : '—');
+    // 悬浮提示显示账号名称与账号ID；有备注时附带备注，方便辨认自建标签
+    const label = (info && (info.nickname || info.user_name)) || username;
+    const tips = ['账号名称：' + label, '账号ID：' + (uid || '—')];
+    if(info && info.note) tips.push('备注：' + info.note);
+    return {text: username, tip: tips.join(' · ')};
+  };
   const acctName = (uid) => {
     if(!uid) return '—';
+    const ca = caByUid[String(uid)];
+    if(ca) return (ca.user_name || ca.nickname) ? (ca.user_name || ca.nickname) : String(uid).slice(0,8);
     const m = (t.accounts_map && t.accounts_map[uid]);
     return (m && m.nickname) ? m.nickname : String(uid).slice(0,8);
   };
@@ -27702,7 +28019,7 @@ async function refreshInner(gen, polled){
   const recentFp = [
     total, RECENT_PAGE, RECENT_LIMIT, window.VIEW_REALM,
     PRICING_ON ? '1' : '0', costCurrency, costUsdRate,
-    rows.map(r => acctName(r.account) + '\u0000' + (r.key_name || '')).join('\u0001'),
+    rows.map(r => (isCodeartsRow(r) ? codeartsRowMeta(r).tip : acctName(r.account)) + '\u0000' + (r.key_name || '')).join('\u0001'),
     JSON.stringify(rows),
   ].join('\u0002');
   if(recentFp === lastRecentFp) return;
@@ -27711,6 +28028,7 @@ async function refreshInner(gen, polled){
   const buildRecentTable = tableRows => (RECENT_RENDER.tableRows = tableRows).length ?
     '<table class="data-cards"><thead><tr><th>时间</th><th>模型</th><th>推理强度</th><th>账号</th><th>API Key</th><th>模式</th><th>结果</th><th>耗时</th><th>首字</th><th>速度</th><th>输入</th><th>输出</th><th>思考</th><th>缓存</th><th>总 token</th><th>积分</th><th class="pricing-col" style="color:var(--warn)">估算价格</th></tr></thead><tbody>'
     + tableRows.map((r, i) => {
+        const caMeta = isCodeartsRow(r) ? codeartsRowMeta(r) : null;
         // 关闭时不登记悬停明细，也不挂 data-cost-key：列还在（观感不变），
         // 但没有任何可解释的价格，省掉整张表的明细构建与 hover 开销。
         const costKey = PRICING_ON ? costRowKey(r, i) : '';
@@ -27729,7 +28047,7 @@ async function refreshInner(gen, polled){
               : '')
         + '</td>'
         + '<td data-label="推理强度">' + (r.reasoning_effort ? ('<span class="badge-effort">' + esc(r.reasoning_effort) + '</span>') : '<span style="color:var(--dim)">—</span>') + '</td>'
-        + '<td class="mono" style="font-size:11px;color:var(--dim)" data-label="账号" title="' + esc(r.account||'') + '">' + esc(acctName(r.account)) + '</td>'
+        + '<td class="mono" style="font-size:11px;color:var(--dim)" data-label="账号" title="' + esc(caMeta ? caMeta.tip : (r.account || '')) + '">' + esc(caMeta ? caMeta.text : acctName(r.account)) + '</td>'
         + '<td class="mono c-key" style="font-size:11px;color:var(--dim)" data-label="API Key" title="' + esc(r.key||'') + '">' + esc(r.key_name || '—') + '</td>'
         + '<td data-label="模式"><span class="badge ' + (r.stream?'s':'') + '">' + (r.stream?'流式':'非流式') + '</span></td>'
         + '<td data-label="结果">' + outcomeBadge(r, i)
@@ -30164,6 +30482,7 @@ async function loadSettings(showToast, opts){
         const input = document.getElementById(pair[0]);
         if(input) input.checked = autoSwitchProducts.indexOf(pair[1]) >= 0;
       });
+      applyLoginOnboarding(data.default_login_products, data.login_warmup_minutes);
       IDENTITY_VERSION_DEFAULTS = (data.identity_version_defaults && typeof data.identity_version_defaults === 'object')
         ? data.identity_version_defaults : {};
       IDENTITY_VERSION_CURRENT = (data.identity && data.identity.versions && typeof data.identity.versions === 'object')
@@ -31373,6 +31692,73 @@ async function saveAutoSwitchProduct(btn){
     toast('保存失败: ' + e.message, 'bad');
   } finally {
     if(btn) btn.disabled = false;
+  }
+}
+
+var LOGIN_DEFAULT_PRODUCTS = {cn: 'workbuddy', intl: 'workbuddy'};
+var LOGIN_WARMUP_MINUTES_DEFAULT = 0;
+function applyLoginOnboarding(products, warmupMinutes){
+  const valid = ['workbuddy', 'vscode', 'cli'];
+  const src = (products && typeof products === 'object') ? products : {};
+  const cn = valid.indexOf(src.cn) >= 0 ? src.cn : 'workbuddy';
+  const intl = valid.indexOf(src.intl) >= 0 ? src.intl : 'workbuddy';
+  const rawWm = Number(warmupMinutes);
+  const wm = (isFinite(rawWm) && rawWm > 0) ? Math.min(10080, Math.floor(rawWm)) : 0;
+  LOGIN_DEFAULT_PRODUCTS = {cn: cn, intl: intl};
+  LOGIN_WARMUP_MINUTES_DEFAULT = wm;
+  const cnEl = document.getElementById('setDefaultLoginProdCn');
+  if(cnEl) cnEl.value = cn;
+  const intlEl = document.getElementById('setDefaultLoginProdIntl');
+  if(intlEl) intlEl.value = intl;
+  const wmEl = document.getElementById('setLoginWarmupMinutes');
+  if(wmEl) wmEl.value = String(wm);
+  const state = document.getElementById('setLoginOnboardingState');
+  if(state){
+    const isDefault = cn === 'workbuddy' && intl === 'workbuddy' && wm === 0;
+    state.textContent = isDefault ? '(默认 WB)' : (wm > 0 ? '(预热后置)' : '(已自定义)');
+    state.style.color = isDefault ? 'var(--dim)' : 'var(--accent2)';
+  }
+}
+
+async function saveLoginOnboarding(btn){
+  const cnEl = document.getElementById('setDefaultLoginProdCn');
+  const intlEl = document.getElementById('setDefaultLoginProdIntl');
+  const wmEl = document.getElementById('setLoginWarmupMinutes');
+  const cn = cnEl ? cnEl.value : 'workbuddy';
+  const intl = intlEl ? intlEl.value : 'workbuddy';
+  const rawWm = wmEl ? String(wmEl.value || '').trim() : '0';
+  const wm = rawWm === '' ? 0 : Number(rawWm);
+  if(!isFinite(wm) || !Number.isInteger(wm) || wm < 0 || wm > 10080){
+    toast('预热后置时长需为 0 到 10080 的整数分钟', 'bad');
+    return;
+  }
+  if(btn) btn.disabled = true;
+  try {
+    const res = await postJSON('/settings/save', {
+      default_login_products: {cn: cn, intl: intl},
+      login_warmup_minutes: wm,
+    });
+    applyLoginOnboarding(
+      (res && res.default_login_products) || {cn: cn, intl: intl},
+      res && res.login_warmup_minutes !== undefined
+        ? res.login_warmup_minutes : wm
+    );
+    toast('新登出站身份与预热后置已保存', 'ok');
+  } catch(e) {
+    toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function clearAccountWarmup(uid){
+  if(typeof wbConfirm === 'function' && !(await wbConfirm('确定立即解除该账号的预热后置并恢复同优先级？'))) return;
+  try {
+    await postJSON('/accounts/set', {uid: uid, warmupUntil: 0});
+    toast('已解除预热后置，恢复同优先级', 'ok');
+    await loadAccounts();
+  } catch(e) {
+    toast('操作失败: ' + e.message, 'bad');
   }
 }
 
@@ -34574,9 +34960,25 @@ function slotSelectHtml(a){
   } else {
     opts.push('<option value=""' + (current ? '' : ' selected') + '>直连</option>');
   }
-  opts.push.apply(opts, PROXY_SLOTS.map(s =>
-    '<option value="' + esc(s.id) + '"' + (s.id === current ? ' selected' : '') + '>'
-    + esc(s.label || s.name || s.id) + (s.enabled === false ? '（停用）' : '') + '</option>'));
+  opts.push.apply(opts, PROXY_SLOTS.map(s => {
+    const maxA = Number(s.max_accounts || 0);
+    const bound = Number(s.bound || 0);
+    const isCurrent = s.id === current;
+    const isFull = maxA > 0 && bound >= maxA;
+    const isTpl = s.is_template === true || isProxyTemplateUrl(s.url);
+    let suffix = '';
+    if(s.enabled === false){
+      suffix = '（停用）';
+    }else if(maxA > 0){
+      suffix = isFull ? ('（已满 ' + bound + '/' + maxA + '）') : ('（' + bound + '/' + maxA + '）');
+    }else if(isTpl){
+      suffix = '（粘滞模板）';
+    }
+    return '<option value="' + esc(s.id) + '"'
+      + (isCurrent ? ' selected' : '')
+      + (isFull && !isCurrent ? ' disabled' : '') + '>'
+      + esc(s.label || s.name || s.id) + suffix + '</option>';
+  }));
   const uidAttr = esc(String(a.uid || '').replace(/[^\w.@-]/g, ''));
   return '<select class="slot-select" onchange="setAccountSlot(&quot;' + uidAttr + '&quot;, this.value, this)">'
     + opts.join('') + '</select>';
@@ -34592,6 +34994,8 @@ async function setAccountSlot(uid, slotId, el){
     await loadProxySlots();
   }catch(e){
     toast('出口更新失败: ' + e.message, 'bad');
+    await loadAccounts();
+    await loadProxySlots();
   }finally{
     if(el) el.disabled = false;
   }
@@ -34649,10 +35053,57 @@ function slotPayload(){
   return PROXY_SLOTS.map(s => ({
     id: s.id || '', name: s.name || '', url: (s.url || '').trim(),
     enabled: s.enabled !== false,
+    max_accounts: Math.max(0, Math.min(10000, parseInt(s.max_accounts, 10) || 0)),
     ip: s.ip || '', country: s.country || '', country_code: s.country_code || '',
     ip_type: s.ip_type || '', isp: s.isp || '', asn: s.asn || '',
     probed_at: s.probed_at || 0,
   }));
+}
+
+var HIDE_PROXY_CREDS = true;
+function hasProxyUrlCreds(raw){
+  const text = String(raw || '');
+  const idx = text.indexOf('://');
+  if(idx < 0) return false;
+  const rest = text.slice(idx + 3);
+  const slash = rest.indexOf('/');
+  const authority = slash >= 0 ? rest.slice(0, slash) : rest;
+  return authority.indexOf('@') >= 0;
+}
+function isProxyTemplateUrl(raw){
+  const text = String(raw || '');
+  const idx = text.indexOf('://');
+  if(idx < 0) return false;
+  const rest = text.slice(idx + 3);
+  const slash = rest.indexOf('/');
+  const authority = slash >= 0 ? rest.slice(0, slash) : rest;
+  const at = authority.lastIndexOf('@');
+  if(at < 0) return false;
+  const userinfo = authority.slice(0, at);
+  return userinfo.indexOf('{uid}') >= 0 || userinfo.indexOf('{session}') >= 0;
+}
+function maskProxyUrl(raw){
+  const text = String(raw || '');
+  if(!hasProxyUrlCreds(text)) return text;
+  const idx = text.indexOf('://');
+  const rest = text.slice(idx + 3);
+  const slash = rest.indexOf('/');
+  const authority = slash >= 0 ? rest.slice(0, slash) : rest;
+  const at = authority.lastIndexOf('@');
+  const auth = authority.slice(0, at);
+  const tail = rest.slice(at + 1);
+  const colon = auth.indexOf(':');
+  if(colon < 0) return text.slice(0, idx + 3) + '****@' + tail;
+  return text.slice(0, idx + 3) + auth.slice(0, colon) + ':****@' + tail;
+}
+function toggleProxyCredsMask(){
+  HIDE_PROXY_CREDS = !HIDE_PROXY_CREDS;
+  renderProxySlots();
+}
+function onSlotMaxAccountsInput(index, raw){
+  const n = parseInt(String(raw || '').trim(), 10);
+  PROXY_SLOTS[index].max_accounts = (isFinite(n) && n > 0) ? Math.min(n, 10000) : 0;
+  markSlotsDirty();
 }
 
 function slotExitHtml(s){
@@ -34674,39 +35125,65 @@ function renderProxySlots(){
   if(!box) return;
   renderSlotState();
   if(!PROXY_SLOTS.length){
-    box.innerHTML = '<div class="hint" style="color:var(--dim)">还没有代理槽。点击「自动发现 mihomo 端口」或「+ 添加槽位」。</div>';
+    box.innerHTML = '<div class="hint" style="color:var(--dim)">还没有代理槽。点击「自动发现 mihomo 端口」或「+ 添加槽位」。</div>'
+      + '<div class="tw-form-actions" style="margin-top:8px"><button class="sec mini" onclick="addProxySlotRow()">+ 新增槽位</button></div>';
     return;
   }
+  const hasAnyCreds = PROXY_SLOTS.some(s => hasProxyUrlCreds(s.url));
   box.innerHTML = '<div class="table-wrap"><table class="data-cards"><thead><tr>'
     + '<th style="width:150px">名称</th>'
     + '<th>代理地址</th>'
     + '<th style="width:150px">出口</th>'
-    + '<th style="width:90px;text-align:center">启用</th>'
-    + '<th style="width:90px;text-align:center">绑定账号</th>'
-    + '<th style="width:190px;text-align:center">操作</th>'
+    + '<th style="width:88px;text-align:center">绑定上限</th>'
+    + '<th style="width:72px;text-align:center">启用</th>'
+    + '<th style="width:104px;text-align:center">绑定账号</th>'
+    + '<th style="width:160px;text-align:center">操作</th>'
     + '</tr></thead><tbody>'
-    + PROXY_SLOTS.map((s, i) =>
-        '<tr>'
-        + '<td data-label="名称"><input value="' + esc(s.name || '') + '" placeholder="' + esc(s.label || '') + '" oninput="PROXY_SLOTS[' + i + '].name=this.value; markSlotsDirty()" class="slot-input"></td>'
-        + '<td data-label="代理地址"><input value="' + esc(s.url || '') + '" oninput="PROXY_SLOTS[' + i + '].url=this.value; markSlotsDirty()" class="slot-input mono"></td>'
-        + '<td data-label="出口">' + slotExitHtml(s) + '</td>'
-        + '<td style="text-align:center" data-label="启用"><input type="checkbox" ' + (s.enabled === false ? '' : 'checked')
-        +   ' onchange="PROXY_SLOTS[' + i + '].enabled=this.checked; markSlotsDirty()"></td>'
-        + '<td style="text-align:center" data-label="绑定账号">' + (s.bound || 0) + '</td>'
-        + '<td style="text-align:center;white-space:nowrap" data-label="">'
-        +   '<button class="sec mini" onclick="testProxySlot(' + i + ', this)">测试</button> '
-        +   '<button class="danger mini" onclick="removeProxySlot(' + i + ')">删除</button>'
-        + '</td></tr>'
-      ).join('')
+    + PROXY_SLOTS.map((s, i) => {
+        const masked = HIDE_PROXY_CREDS && hasProxyUrlCreds(s.url);
+        const urlVal = masked ? maskProxyUrl(s.url) : (s.url || '');
+        const isTpl = s.is_template === true || isProxyTemplateUrl(s.url);
+        const tplBadge = isTpl
+          ? '<div style="margin-top:3px"><span class="badge s" style="font-size:11px" title="已识别 {uid}/{session} 占位符：每个账号自动派生独立粘滞会话 IP">粘滞模板</span></div>'
+          : '';
+        const maxA = Number(s.max_accounts || 0);
+        const bound = Number(s.bound || 0);
+        const isFull = maxA > 0 && bound >= maxA;
+        const boundHtml = maxA > 0
+          ? (bound + ' / ' + maxA + (isFull ? ' <span class="badge" style="font-size:11px;color:var(--warn)">已满</span>' : ''))
+          : String(bound);
+        return '<tr>'
+          + '<td data-label="名称"><input value="' + esc(s.name || '') + '" placeholder="' + esc(s.label || '') + '" oninput="PROXY_SLOTS[' + i + '].name=this.value; markSlotsDirty()" class="slot-input"></td>'
+          + '<td data-label="代理地址"><input value="' + esc(urlVal) + '"'
+          +   (masked
+                ? ' readonly title="已隐藏代理密码，点击下方「显示代理密码」后可编辑"'
+                : ' oninput="PROXY_SLOTS[' + i + '].url=this.value; markSlotsDirty()"')
+          +   ' class="slot-input mono"></td>'
+          + '<td data-label="出口">' + slotExitHtml(s) + tplBadge + '</td>'
+          + '<td style="text-align:center" data-label="绑定上限"><input type="number" min="0" max="10000" step="1" value="' + (maxA > 0 ? maxA : '') + '" placeholder="不限" oninput="onSlotMaxAccountsInput(' + i + ', this.value)" class="slot-input" style="width:72px;text-align:center"></td>'
+          + '<td style="text-align:center" data-label="启用"><input type="checkbox" ' + (s.enabled === false ? '' : 'checked')
+          +   ' onchange="PROXY_SLOTS[' + i + '].enabled=this.checked; markSlotsDirty()"></td>'
+          + '<td style="text-align:center" data-label="绑定账号">' + boundHtml + '</td>'
+          + '<td style="text-align:center;white-space:nowrap" data-label="">'
+          +   '<button class="sec mini" onclick="testProxySlot(' + i + ', this)">测试</button> '
+          +   '<button class="danger mini" onclick="removeProxySlot(' + i + ')">删除</button>'
+          + '</td></tr>';
+      }).join('')
     + '</tbody></table></div>'
-    + '<div class="legend"><span>「绑定账号」只统计已启用账号；停用账号会自动释放槽位，重新启用后需重新绑定。在网关页账号表的「出口」下拉中调整绑定。名称留空时按出口自动显示「国家 类型」，点「测试」会补全出口信息并据此命名。</span></div>';
+    + '<div class="tw-form-actions" style="margin-top:10px;justify-content:space-between;flex-wrap:wrap">'
+    +   '<button class="sec mini" onclick="addProxySlotRow()">+ 新增槽位</button>'
+    +   (hasAnyCreds
+          ? ('<button class="sec mini" onclick="toggleProxyCredsMask()">' + (HIDE_PROXY_CREDS ? '显示代理密码' : '隐藏代理密码') + '</button>')
+          : '')
+    + '</div>'
+    + '<div class="legend"><span>「绑定账号」只统计已启用账号；停用账号会自动释放槽位，重新启用后需重新绑定。在网关页账号表的「出口」下拉中调整绑定。名称留空时按出口自动显示「国家 类型」，点「测试」会补全出口信息并据此命名。</span><span>「绑定上限」填 0 或留空表示不限；填 1 即单槽独占（配合静态/独享出口可实现一号一 IP）。</span><span>代理池粘滞模板：在用户名中写入 {uid}（如 http://user-session-{uid}:pass@host:port），每个账号自动派生独立粘滞会话。</span></div>';
   applyTableSort('slotList');
 }
 
 function addProxySlotRow(){
   SLOTS_DIRTY = true;
   // 名称留空：探测到出口后按「国家 类型」自动命名，填过就按填的显示。
-  PROXY_SLOTS.push({id: '', name: '', url: '', enabled: true, bound: 0});
+  PROXY_SLOTS.push({id: '', name: '', url: '', enabled: true, max_accounts: 0, bound: 0});
   renderProxySlots();
 }
 
@@ -34973,26 +35450,81 @@ async function autoAssignSlots(btn){
     const unbound = (window.ACCOUNTS || [])
       .filter(a => want.has(String(a.uid || '')) && a.enabled && !a.proxySlot);
     if(!unbound.length){ toast('这批账号都已绑定代理出口', 'ok'); return; }
-    const slots = PROXY_SLOTS.filter(s => s.enabled !== false);
+    let liveSlots = PROXY_SLOTS;
+    try{
+      const freshSlots = await getJSON('/proxy/slots');
+      if(freshSlots && Array.isArray(freshSlots.slots)){
+        liveSlots = freshSlots.slots;
+        if(!SLOTS_DIRTY) PROXY_SLOTS = liveSlots;
+      }
+    }catch(_slotErr){}
+    const slots = liveSlots.filter(s => s.enabled !== false);
     if(!slots.length){ toast('没有启用的代理槽，请先在「设置 → 账号代理槽」添加并保存', 'warn'); return; }
+    const remaining = slots.map(s => {
+      const maxA = Number(s.max_accounts || 0);
+      const bound = Number(s.bound || 0);
+      return maxA > 0 ? Math.max(0, maxA - bound) : Infinity;
+    });
+    if(!remaining.some(r => r > 0)){
+      toast('没有可用的空闲代理槽（所有启用的代理槽均已达到绑定上限）', 'warn');
+      return;
+    }
     toast('开始为 ' + unbound.length + ' 个未绑定账号分配代理出口', 'ok');
-    let ok = 0, failed = 0;
+    let ok = 0, failed = 0, skippedFull = 0, cursor = 0;
     for(let i = 0; i < unbound.length; i++){
       const a = unbound[i];
-      const slot = slots[i % slots.length];
       if(button) button.textContent = '分配中 ' + (i + 1) + '/' + unbound.length;
-      try{
-        await postJSON('/accounts/set', {uid: a.uid, proxySlot: slot.id});
-        ok++;
-      }catch(e){
-        failed++;
-        console.warn('auto assign proxy failed', a.uid, e);
+      let assigned = false;
+      let sawFull = false;
+      for(let attempt = 0; attempt < slots.length; attempt++){
+        let pickedIdx = -1;
+        for(let step = 0; step < slots.length; step++){
+          const idx = (cursor + step) % slots.length;
+          if(remaining[idx] > 0){
+            pickedIdx = idx;
+            cursor = (idx + 1) % slots.length;
+            break;
+          }
+        }
+        if(pickedIdx < 0){
+          skippedFull = unbound.length - i;
+          break;
+        }
+        const slot = slots[pickedIdx];
+        try{
+          await postJSON('/accounts/set', {uid: a.uid, proxySlot: slot.id});
+          ok++;
+          assigned = true;
+          if(isFinite(remaining[pickedIdx])) remaining[pickedIdx]--;
+          break;
+        }catch(e){
+          const msg = String((e && e.message) || e || '');
+          if(e && (e.status === 409 || /full|已满|proxy_slot_full/i.test(msg))){
+            remaining[pickedIdx] = 0;
+            sawFull = true;
+            continue;
+          }
+          failed++;
+          console.warn('auto assign proxy failed', a.uid, e);
+          assigned = true;
+          break;
+        }
+      }
+      if(!assigned && skippedFull) break;
+      if(!assigned && sawFull){
+        skippedFull = unbound.length - i;
+        break;
       }
     }
     await loadAccounts();
     await loadProxySlots();
-    if(failed) toast('代理分配完成：成功 ' + ok + ' 个，失败 ' + failed + ' 个', failed === unbound.length ? 'bad' : 'warn');
-    else toast('已为 ' + ok + ' 个未绑定账号分配代理出口', 'ok');
+    if(skippedFull){
+      toast('已为 ' + ok + ' 个账号分配代理；另有 ' + skippedFull + ' 个账号因代理槽均已满额未分配', 'warn');
+    }else if(failed){
+      toast('代理分配完成：成功 ' + ok + ' 个，失败 ' + failed + ' 个', failed === unbound.length ? 'bad' : 'warn');
+    }else{
+      toast('已为 ' + ok + ' 个未绑定账号分配代理出口', 'ok');
+    }
   }catch(e){
     toast('分配代理失败: ' + e.message, 'bad');
   }finally{
@@ -41425,6 +41957,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     setUnifiedModelsState: 1,
     setUsageModelSettingsState: 1,
     setAutoSwitchState: 1,
+    setLoginOnboardingState: 1,
     setIdentityVersionsState: 1,
     setDeviceTokenState: 1,
     setDailyChatWebState: 1,
@@ -43814,6 +44347,7 @@ function quickMatches(items, query){
         items.push('<button type="button" class="a2-pop-item" data-a2-act="test">测试连通性</button>');
       }
       if(!acct.apiKey){
+        items.push('<button type="button" class="a2-pop-item" data-a2-act="relogin">重新登录</button>');
         items.push('<button type="button" class="a2-pop-item" data-a2-act="refresh">刷新凭证</button>');
         items.push('<button type="button" class="a2-pop-item" data-a2-act="syncname">同步昵称</button>');
         items.push('<button type="button" class="a2-pop-item" data-a2-act="tasks">' + (acct.tasksEnabled ? '关闭自动任务' : '开启自动任务') + '</button>');
@@ -43861,6 +44395,7 @@ function quickMatches(items, query){
         else if(typeof window.raccoonAccountAction === 'function') window.raccoonAccountAction(act, targetUid);
       } else {
         if(act === 'edit') a2OpenEditAccount(targetUid);
+        else if(act === 'relogin' && typeof window.openLoginModal === 'function') window.openLoginModal(acct.realm, targetUid);
         else if(act === 'test' && typeof window.testAccount === 'function') window.testAccount(targetUid, null);
         else if(act === 'models' && typeof window.editAccountDisabledModels === 'function') window.editAccountDisabledModels(targetUid);
         else if(act === 'refresh' && typeof window.refreshOne === 'function') window.refreshOne(targetUid, anchor);
@@ -43912,7 +44447,12 @@ function quickMatches(items, query){
       slots.forEach(function(s){
         var id = String(s.id || '');
         var lbl = String(s.label || s.name || id);
-        opts.push('<option value="' + id.replace(/"/g, '&quot;') + '"' + (id === curSlot ? ' selected' : '') + '>' + lbl.replace(/</g, '&lt;') + (s.enabled === false ? '（停用）' : '') + '</option>');
+        var maxA = Number(s.max_accounts || 0);
+        var bound = Number(s.bound || 0);
+        var isCur = id === curSlot;
+        var isFull = maxA > 0 && bound >= maxA;
+        var suffix = s.enabled === false ? '（停用）' : (maxA > 0 ? (isFull ? ('（已满 ' + bound + '/' + maxA + '）') : ('（' + bound + '/' + maxA + '）')) : '');
+        opts.push('<option value="' + id.replace(/"/g, '&quot;') + '"' + (isCur ? ' selected' : '') + (isFull && !isCur ? ' disabled' : '') + '>' + lbl.replace(/</g, '&lt;') + suffix + '</option>');
       });
       slotSel.innerHTML = opts.join('');
       slotSel.value = curSlot;

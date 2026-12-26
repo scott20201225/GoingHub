@@ -21,6 +21,9 @@ import wb_settings
 import wb_upstream_pool
 
 
+ABNORMAL_FINISH_REASONS = ("error", "abort", "aborted", "network_error")
+
+
 def initialize(runtime):
     global app
     app = runtime
@@ -672,7 +675,13 @@ class ChatRoutes:
                         "completion_tokens_details": {"reasoning_tokens": 0},
                         "prompt_tokens_details": {"cached_tokens": 0},
                     }
-            outcome = "failed" if pending_finish == "error" else "completed"
+            finish_norm = str(pending_finish or "").strip().lower()
+            if finish_norm == "error":
+                outcome = "failed"
+            elif finish_norm in ABNORMAL_FINISH_REASONS:
+                outcome = "upstream_aborted"
+            else:
+                outcome = "completed"
             bad_tc = tc_validator.truncated_call() if outcome == "completed" else None
             if bad_tc:
                 trunc_msg = "工具调用被剪断（参数 JSON 不完整: %s）" % (bad_tc[0] or "unknown")
@@ -694,6 +703,13 @@ class ChatRoutes:
                              usage=last_usage, stream=True, ttft_ms=first_ms,
                              gen_ms=(wall - first_ms) if first_ms is not None else None,
                              fp=fp, outcome="failed", realm=realm, key=self._key_id())
+            elif outcome == "upstream_aborted":
+                app.record_error(getattr(upstream, "_wb_billed_model", model), 200,
+                             "upstream stream finished abnormally: %s" % finish_norm,
+                             elapsed_ms=wall, account=account.uid,
+                             usage=last_usage, stream=True, ttft_ms=first_ms,
+                             gen_ms=(wall - first_ms) if first_ms is not None else None,
+                             fp=fp, outcome="upstream_aborted", realm=realm, key=self._key_id())
             else:
                 app.record_upstream_usage(upstream, model, last_usage, stream=True,
                              elapsed_ms=wall, ttft_ms=first_ms,
@@ -801,11 +817,25 @@ class ChatRoutes:
             first_at = result.get("first_chunk_at")
             # Measured from request arrival so streaming and non-streaming are comparable.
             first_ms = int((first_at - t_start) * 1000) if first_at else None
-            app.record_upstream_usage(upstream, model, result.get("usage"), stream=False,
-                         elapsed_ms=wall, ttft_ms=first_ms,
-                         gen_ms=(wall - first_ms) if first_ms is not None else None,
-                         fp=fp, account=account.uid, realm=realm,
-                         key=self._key_id(), effort=effort)
+            finish_norm = ""
+            if isinstance(result, dict):
+                choices = result.get("choices")
+                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                    finish_norm = str(choices[0].get("finish_reason") or "").strip().lower()
+            if finish_norm in ABNORMAL_FINISH_REASONS:
+                app.record_error(getattr(upstream, "_wb_billed_model", model), 200,
+                             "upstream finished abnormally: %s" % finish_norm,
+                             elapsed_ms=wall, account=account.uid,
+                             usage=result.get("usage") if isinstance(result, dict) else None,
+                             stream=False, ttft_ms=first_ms,
+                             gen_ms=(wall - first_ms) if first_ms is not None else None,
+                             fp=fp, outcome="upstream_aborted", realm=realm, key=self._key_id())
+            else:
+                app.record_upstream_usage(upstream, model, result.get("usage"), stream=False,
+                             elapsed_ms=wall, ttft_ms=first_ms,
+                             gen_ms=(wall - first_ms) if first_ms is not None else None,
+                             fp=fp, account=account.uid, realm=realm,
+                             key=self._key_id(), effort=effort)
         finally:
             try:
                 body_timer.cancel()
