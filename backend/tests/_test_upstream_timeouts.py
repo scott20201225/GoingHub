@@ -21,14 +21,7 @@ import wb_settings
 
 
 def clear_device_token_cache():
-    with wb_accounts._DEVICE_TOKEN_LOCK:
-        wb_accounts._DEVICE_TOKEN_CACHE.update({
-            "key": None,
-            "token": "",
-            "file_token": "",
-            "source": "none",
-            "at": 0.0,
-        })
+    wb_accounts.clear_device_token_cache()
 
 
 class UpstreamSettingsTests(unittest.TestCase):
@@ -134,7 +127,7 @@ class DeviceTokenTests(unittest.TestCase):
             self.assertEqual(account.headers("billing")["X-Device-Token"], "tok-literal")
             self.assertEqual(account.headers("media")["X-Device-Token"], "tok-literal")
 
-    def test_file_token_is_read_trimmed_and_cached_60s(self):
+    def test_file_token_is_read_trimmed_and_cached_5s(self):
         with tempfile.TemporaryDirectory() as directory:
             token_file = os.path.join(directory, "device_token")
             with open(token_file, "w", encoding="utf-8") as fh:
@@ -144,9 +137,9 @@ class DeviceTokenTests(unittest.TestCase):
                 self.assertEqual(wb_accounts.resolve_device_token(directory), "tok-file")
             with open(token_file, "w", encoding="utf-8") as fh:
                 fh.write("tok-rotated")
-            with mock.patch.object(wb_accounts.time, "time", return_value=1059.0):
+            with mock.patch.object(wb_accounts.time, "time", return_value=1004.0):
                 self.assertEqual(wb_accounts.resolve_device_token(directory), "tok-file")
-            with mock.patch.object(wb_accounts.time, "time", return_value=1061.0):
+            with mock.patch.object(wb_accounts.time, "time", return_value=1006.0):
                 self.assertEqual(wb_accounts.resolve_device_token(directory), "tok-rotated")
 
     def test_file_wins_over_literal_and_falls_back_when_empty(self):
@@ -165,7 +158,8 @@ class DeviceTokenTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             token_file = os.path.join(directory, "device_token")
             with open(token_file, "w", encoding="utf-8") as fh:
-                fh.write("x" * 1025)
+                # 超过上限一个字节（上限见 #264：放宽到 4KB 以容纳 1054-1222 字节的 v3 令牌）
+                fh.write("x" * (wb_accounts._DEVICE_TOKEN_MAX_BYTES + 1))
             wb_settings.set_upstream_config(directory, {"device_token_file": token_file})
             self.assertEqual(wb_accounts.resolve_device_token(directory), "")
             self.assertNotIn("X-Device-Token", self.make_account(directory).headers("chat"))

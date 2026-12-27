@@ -33,9 +33,17 @@ def _panel_device_token_status(accounts_dir):
             level="WARN", tag="settings")
         return {
             "source": "none",
+            "mode": "none",
             "configured_file": "",
             "loaded": False,
+            "ready": False,
+            "stale": False,
             "length": 0,
+            "token_prefix": "",
+            "updated_at": 0,
+            "expires_at": 0,
+            "pushed_accounts": 0,
+            "intl_enabled": False,
             "cached_at": 0,
         }
 

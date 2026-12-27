@@ -56,9 +56,7 @@ LATEST = "1.6.18"
 
 
 def clear_device_token_cache():
-    with wb_accounts._DEVICE_TOKEN_LOCK:
-        wb_accounts._DEVICE_TOKEN_CACHE.update(
-            {"key": None, "token": "", "at": 0.0})
+    wb_accounts.clear_device_token_cache()
 
 
 def injected_models(realm=None):

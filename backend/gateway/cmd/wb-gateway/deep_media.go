@@ -195,6 +195,16 @@ func (m mediaCall) send(ctx context.Context, transport *http.Transport, method, 
 		for k, v := range m.account.Headers {
 			req.Header.Set(k, v)
 		}
+		if m.g != nil && m.g.deep != nil {
+			if p := m.g.deep.policy.Load(); p != nil && p.AccountsDir != "" && p.Profiles[m.account.UID] != "cli" {
+				freshDevTok := resolveDiskDeviceToken(p.AccountsDir, readDiskUpstreamDeviceConfig(p.AccountsDir), m.account.Realm, m.account.UID, p.AccountDeviceTokens[m.account.UID], "")
+				if freshDevTok != "" {
+					req.Header.Set("X-Device-Token", freshDevTok)
+				} else {
+					req.Header.Del("X-Device-Token")
+				}
+			}
+		}
 		cleanHeaders(req.Header)
 	}
 	if ct != "" {

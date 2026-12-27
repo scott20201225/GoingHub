@@ -283,27 +283,103 @@ func TestDiskDeviceTokenPrecedenceAndIntlOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := diskUpstreamDeviceConfig{DeviceToken: "from-literal", DeviceTokenFile: tokFile}
-	if got := resolveDiskDeviceToken(cfg, "cn", "from-acct", "from-legacy"); got != "v3:from-file" {
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "from-acct", "from-legacy"); got != "v3:from-file" {
 		t.Fatalf("expected file token to win for cn, got %q", got)
 	}
-	if got := resolveDiskDeviceToken(cfg, "intl", "from-acct", "from-legacy"); got != "" {
+	if got := resolveDiskDeviceToken(dir, cfg, "intl", "u1", "from-acct", "from-legacy"); got != "" {
 		t.Fatalf("expected intl disabled by default, got %q", got)
 	}
 	cfg.DeviceTokenIntl = true
-	if got := resolveDiskDeviceToken(cfg, "intl", "from-acct", "from-legacy"); got != "v3:from-file" {
+	if got := resolveDiskDeviceToken(dir, cfg, "intl", "u1", "from-acct", "from-legacy"); got != "v3:from-file" {
 		t.Fatalf("expected intl opt-in to send file token, got %q", got)
 	}
 	if err := os.WriteFile(tokFile, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	resetDiskDeviceTokenCache()
-	if got := resolveDiskDeviceToken(cfg, "cn", "from-acct", "from-legacy"); got != "from-acct" {
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "from-acct", "from-legacy"); got != "from-acct" {
 		t.Fatalf("expected account fallback when file empty, got %q", got)
 	}
-	if got := resolveDiskDeviceToken(cfg, "cn", "", "from-legacy"); got != "from-legacy" {
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "", "from-legacy"); got != "from-legacy" {
 		t.Fatalf("expected legacy fallback, got %q", got)
 	}
-	if got := resolveDiskDeviceToken(cfg, "cn", "", ""); got != "from-literal" {
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "", ""); got != "from-literal" {
 		t.Fatalf("expected global literal fallback, got %q", got)
+	}
+}
+
+func TestDiskDeviceTokenAcceptsSDKLengthTokens(t *testing.T) {
+	resetDiskDeviceTokenCache()
+	t.Cleanup(resetDiskDeviceTokenCache)
+	dir := t.TempDir()
+	tokFile := filepath.Join(dir, "device-token.txt")
+	// #264: 官方 native/turing-sdk 产出的 v3 令牌 1054-1222 字节，不能被旧 1KB 上限判空。
+	for _, length := range []int{1054, 1222} {
+		token := "v3:" + strings.Repeat("A", length-3)
+		if err := os.WriteFile(tokFile, []byte(token+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		resetDiskDeviceTokenCache()
+		if got := readDiskDeviceTokenFile(tokFile); got != token {
+			t.Fatalf("expected %d-byte token to load, got len=%d", length, len(got))
+		}
+	}
+	if err := os.WriteFile(tokFile, []byte("v3:"+strings.Repeat("B", 5000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetDiskDeviceTokenCache()
+	if got := readDiskDeviceTokenFile(tokFile); got != "" {
+		t.Fatalf("expected oversized token to be rejected, got len=%d", len(got))
+	}
+}
+
+func TestDiskDeviceTokenDirectoryPushAndValidation(t *testing.T) {
+	resetDiskDeviceTokenCache()
+	t.Cleanup(resetDiskDeviceTokenCache)
+	dir := t.TempDir()
+	tokDir := filepath.Join(dir, "tokens")
+	if err := os.MkdirAll(tokDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(tokDir, "default.txt"), []byte("v3:default\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(tokDir, "u1.txt"), []byte("v3:u1-file\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(tokDir, "bad.txt"), []byte("v3:bad space\n"), 0o600)
+
+	if got := readDiskDeviceTokenFile(filepath.Join(tokDir, "bad.txt")); got != "" {
+		t.Fatalf("expected invalid visible-ASCII token to be rejected, got %q", got)
+	}
+	cfg := diskUpstreamDeviceConfig{DeviceToken: "v3:literal", DeviceTokenFile: tokDir}
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "v3:acct", ""); got != "v3:u1-file" {
+		t.Fatalf("expected dir u1.txt, got %q", got)
+	}
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "missing", "v3:acct", ""); got != "" {
+		t.Fatalf("expected strict no-fallback for missing UID in directory mode, got %q", got)
+	}
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "", "", ""); got != "v3:default" {
+		t.Fatalf("expected default.txt for empty UID, got %q", got)
+	}
+
+	// Shared pushed state (.wb-device-tokens.state)
+	now := float64(time.Now().Unix())
+	state := diskPushedState{
+		Accounts: map[string]diskPushedTokenEntry{
+			"u1":  {Token: "v3:push-u1", UpdatedAt: now, ExpiresAt: now + 600},
+			"exp": {Token: "v3:expired", UpdatedAt: now - 100, ExpiresAt: now - 10},
+		},
+	}
+	raw, _ := json.Marshal(state)
+	if err := os.WriteFile(filepath.Join(dir, diskDeviceTokenPushFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetDiskDeviceTokenCache()
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "v3:acct", ""); got != "v3:push-u1" {
+		t.Fatalf("expected per-UID push to beat directory file, got %q", got)
+	}
+	cfgNoDir := diskUpstreamDeviceConfig{DeviceToken: "v3:literal"}
+	if got := resolveDiskDeviceToken(dir, cfgNoDir, "cn", "u2", "", ""); got != "" {
+		t.Fatalf("expected perUIDOnly to suppress global literal fallback, got %q", got)
+	}
+	if got := resolveDiskDeviceToken(dir, cfgNoDir, "cn", "exp", "", ""); got != "" {
+		t.Fatalf("expected expired pushed token to be dropped, got %q", got)
 	}
 }

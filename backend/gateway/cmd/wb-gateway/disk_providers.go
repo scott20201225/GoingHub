@@ -223,6 +223,9 @@ func diskEmbeddingRows(docs map[string]diskCredential, cfg diskFields, opts disk
 	if !diskProviderText(model) || strings.ContainsAny(model, "*?[") {
 		return nil, nil
 	}
+	if p != nil && opts.AccountsDir == "" {
+		opts.AccountsDir = p.AccountsDir
+	}
 	var out []dispatch.Account
 	// An embedding-only model allowlist may exclude every chat model.
 	// Reuse the same text-account gates without requiring a chat route.

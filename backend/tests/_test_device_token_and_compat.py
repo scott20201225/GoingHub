@@ -15,14 +15,7 @@ import wb_settings
 
 
 def clear_device_token_cache():
-    with wb_accounts._DEVICE_TOKEN_LOCK:
-        wb_accounts._DEVICE_TOKEN_CACHE.update({
-            "key": None,
-            "token": "",
-            "file_token": "",
-            "source": "none",
-            "at": 0.0,
-        })
+    wb_accounts.clear_device_token_cache()
 
 
 class HeaderSanitizerTests(unittest.TestCase):
@@ -140,6 +133,33 @@ class AccountDeviceTokenTests(unittest.TestCase):
         self.assertNotIn("X-Device-Token", intl.headers())
         self.assertNotIn("X-Device-Token", cli.headers())
 
+    def test_device_token_file_accepts_sdk_length_tokens(self):
+        """#264: 官方 SDK 产出的 v3 令牌 1054-1222 字节，不能被旧 1KB 上限判空。"""
+        token_file = os.path.join(self.directory, "device-token.txt")
+        wb_settings.set_upstream_config(
+            self.directory, {"device_token_file": token_file}
+        )
+        # 实测长度：Windows 桌面端 1222 字符，Linux/Wine 1054-1066 字符。
+        for length in (1054, 1222):
+            token = "v3:" + "A" * (length - 3)
+            with open(token_file, "w", encoding="utf-8") as fh:
+                fh.write(token + "\n")
+            wb_accounts.reload_device_token(self.directory)
+            status = wb_accounts.device_token_status(self.directory)
+            self.assertTrue(status["loaded"])
+            self.assertEqual(status["length"], length)
+            self.assertEqual(
+                wb_accounts.resolve_device_token(self.directory), token
+            )
+        # 超过上限（> 4096 字节）仍整份判空，不回退到半截内容。
+        with open(token_file, "w", encoding="utf-8") as fh:
+            fh.write("v3:" + "B" * 5000)
+        wb_accounts.reload_device_token(self.directory)
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory), "")
+        self.assertFalse(
+            wb_accounts.device_token_status(self.directory)["loaded"]
+        )
+
     def test_reload_and_status_are_redacted_diagnostics(self):
         token_file = os.path.join(self.directory, "device-token.txt")
         old_token = "device-secret-old-8f2c1e"
@@ -159,9 +179,17 @@ class AccountDeviceTokenTests(unittest.TestCase):
             status = wb_accounts.device_token_status(self.directory)
         self.assertEqual(status, {
             "source": "file",
+            "mode": "file",
             "configured_file": token_file,
             "loaded": True,
+            "ready": True,
+            "stale": False,
             "length": len(old_token),
+            "token_prefix": old_token[:6] + "...",
+            "updated_at": 0,
+            "expires_at": 0,
+            "pushed_accounts": 0,
+            "intl_enabled": False,
             "cached_at": 1000,
         })
         self.assertNotIn(old_token, json.dumps(status))
@@ -448,6 +476,176 @@ class LoginAndCompatV290Tests(unittest.TestCase):
             self.assertEqual(len(usages), 0)
             self.assertEqual(len(errors), 1)
             self.assertEqual(errors[0][1].get("outcome"), "upstream_aborted")
+
+
+class DeviceTokenV291Tests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="v291-devtok-")
+        self.directory = self.temp.name
+        clear_device_token_cache()
+
+    def tearDown(self):
+        clear_device_token_cache()
+        self.temp.cleanup()
+
+    def test_visible_ascii_and_invalid_uid_validation(self):
+        self.assertTrue(wb_accounts.valid_device_token("v3:abc#0#def"))
+        self.assertFalse(wb_accounts.valid_device_token(""))
+        self.assertFalse(wb_accounts.valid_device_token("v3:bad token"))
+        self.assertFalse(wb_accounts.valid_device_token("v3:bad\ntoken"))
+        self.assertFalse(wb_accounts.valid_device_token("v3:中文"))
+        self.assertEqual(wb_accounts.sanitize_device_token_uid("uid_1-abc"), "uid_1-abc")
+        self.assertEqual(wb_accounts.sanitize_device_token_uid("../escape"), "")
+        self.assertEqual(wb_accounts.sanitize_device_token_uid("a/b"), "")
+
+        tok_file = os.path.join(self.directory, "bad.txt")
+        with open(tok_file, "w", encoding="utf-8") as fh:
+            fh.write("v3:contains space\n")
+        wb_settings.set_upstream_config(self.directory, {"device_token_file": tok_file})
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory), "")
+
+    def test_directory_mode_strict_isolation_and_login_default(self):
+        tok_dir = os.path.join(self.directory, "tokens")
+        os.makedirs(tok_dir)
+        with open(os.path.join(tok_dir, "default.txt"), "w", encoding="utf-8") as fh:
+            fh.write("v3:default-login\n")
+        with open(os.path.join(tok_dir, "u1.txt"), "w", encoding="utf-8") as fh:
+            fh.write("v3:u1-token\n")
+        with open(os.path.join(tok_dir, "u2"), "w", encoding="utf-8") as fh:
+            fh.write("v3:u2-noext\n")
+        wb_settings.set_upstream_config(
+            self.directory,
+            {"device_token_file": tok_dir, "device_token": "v3:global-literal"},
+        )
+        wb_accounts.set_pushed_device_token(self.directory, "v3:global-push")
+
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid="u1"), "v3:u1-token")
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid="u2"), "v3:u2-noext")
+        # Missing account in directory mode MUST NOT fall back to global push/literal/default.
+        self.assertEqual(
+            wb_accounts.resolve_device_token(self.directory, uid="u-missing", account_token="v3:acct"),
+            "",
+        )
+        # Empty UID (OAuth login) reads default.txt.
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid=""), "v3:default-login")
+        st = wb_accounts.device_token_status(self.directory)
+        self.assertEqual(st["mode"], "directory")
+        self.assertTrue(st["ready"])
+
+    def test_five_layer_precedence_ttl_and_remove_cleanup(self):
+        wb_settings.set_upstream_config(self.directory, {"device_token": "v3:literal"})
+        # Per-UID push without global push suppresses global literal fallback for other UIDs.
+        wb_accounts.set_pushed_device_token(self.directory, "v3:push-u1", uid="u1", ttl_seconds=60)
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid="u1"), "v3:push-u1")
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid="u2"), "")
+        self.assertEqual(
+            wb_accounts.resolve_device_token(self.directory, uid="u2", account_token="v3:acct-u2"),
+            "v3:acct-u2",
+        )
+        # Global push applies to u2 (when no file/dir overrides).
+        wb_accounts.set_pushed_device_token(self.directory, "v3:push-global", ttl_seconds=10)
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid="u2"), "v3:push-global")
+        # Expiry drops pushed global and falls back to literal.
+        import time
+        with mock.patch.object(wb_accounts.time, "time", return_value=time.time() + 120):
+            wb_accounts.clear_device_token_cache()
+            self.assertEqual(wb_accounts.resolve_device_token(self.directory, uid="u2"), "v3:literal")
+        # Deleting an account clears its pushed token.
+        pool = wb_accounts.AccountPool(self.directory)
+        acct = wb_accounts.Account({"uid": "u1", "accessToken": "tok-u1", "realm": "cn"})
+        pool.add(acct)
+        self.assertTrue(pool.remove("u1"))
+        self.assertEqual(wb_accounts.device_token_status(self.directory)["pushed_accounts"], 0)
+        # Clear all
+        wb_accounts.set_pushed_device_token(self.directory, "v3:push-x", uid="ux")
+        wb_accounts.set_pushed_device_token(self.directory, "v3:push-g")
+        wb_accounts.clear_pushed_device_token(self.directory, clear_all=True)
+        self.assertEqual(wb_accounts.device_token_status(self.directory)["pushed_accounts"], 0)
+        self.assertEqual(wb_accounts.device_token_status(self.directory)["source"], "literal")
+
+    def test_backup_skips_pushed_device_token_state(self):
+        import wb_data_backup
+        self.assertTrue(wb_data_backup._skip("accounts", (".wb-device-tokens.state",)))
+
+    def test_http_push_api_auth_and_limits(self):
+        import io
+        import types
+        import wb_http_auth
+        import wb_http_dispatch
+        import wb_management_http
+        import wb_management_settings
+        import wb_management_storage
+
+        wb_settings.save(self.directory, {"api_key": "push-secret-key"})
+        fake_app = types.SimpleNamespace(
+            ACCOUNTS_DIR=self.directory,
+            USAGE_DIR=self.directory,
+            MCP_PATH="/mcp",
+            PANEL=types.SimpleNamespace(valid=lambda tok: tok == "panel-ok"),
+            identify_key=lambda k: None,
+            auth_required=lambda: True,
+            cors_origin_allowed=lambda p: False,
+            _ip_blacklist_networks=lambda: [],
+            log=lambda *a, **kw: None,
+            _panel_device_token_status=wb_management_storage._panel_device_token_status,
+        )
+        wb_management_storage.initialize(fake_app)
+        wb_http_auth.initialize(fake_app)
+        wb_http_dispatch.initialize(fake_app)
+        wb_management_http.initialize(fake_app)
+
+        class FakeHandler(wb_http_dispatch.GatewayDispatch,
+                          wb_management_http.ManagementRoutes,
+                          wb_http_auth.RequestAuth):
+            def __init__(self, method, path, headers=None, body=b""):
+                self.command = method
+                self.path = path
+                self.headers = dict(headers or {})
+                self.rfile = io.BytesIO(body)
+                self.server = types.SimpleNamespace(managed_panel=True)
+                self.reply = None
+                self.client_address = ("127.0.0.1", 12345)
+            def _apply_pinned_route(self): return True
+            def _json(self, code, data): self.reply = (code, data)
+            def _error(self, code, msg, kind=""): self.reply = (code, {"error": msg, "kind": kind})
+
+        # Unauthenticated PUT rejected (401)
+        h = FakeHandler("PUT", "/settings/device-token", {"Content-Length": "20"}, b'{"token":"v3:hello"}')
+        h.do_PUT()
+        self.assertEqual(h.reply[0], 401)
+
+        # Bearer API key from settings.json works even with managed_panel=True
+        body = json.dumps({"token": "v3:from-api", "ttl_seconds": 600}).encode("utf-8")
+        h = FakeHandler("PUT", "/settings/device-token/accounts/acct-1", {
+            "Authorization": "Bearer push-secret-key",
+            "Content-Length": str(len(body)),
+        }, body)
+        h.do_PUT()
+        self.assertEqual(h.reply[0], 200)
+        self.assertEqual(h.reply[1]["device_token_status"]["pushed_accounts"], 1)
+
+        # GET redacted status with Bearer API key
+        h = FakeHandler("GET", "/settings/device-token", {"Authorization": "Bearer push-secret-key"})
+        h.do_GET()
+        self.assertEqual(h.reply[0], 200)
+        self.assertNotIn("v3:from-api", json.dumps(h.reply[1]))
+
+        # Oversized body (> 16 KiB) rejected (400)
+        big = b'{"token":"' + b"x" * (17 * 1024) + b'"}'
+        h = FakeHandler("PUT", "/settings/device-token", {
+            "Authorization": "Bearer push-secret-key",
+            "Content-Length": str(len(big)),
+        }, big)
+        h.do_PUT()
+        self.assertEqual(h.reply[0], 400)
+
+        # DELETE single account clears pushed_accounts back to 0
+        h = FakeHandler("DELETE", "/settings/device-token/accounts/acct-1", {
+            "Authorization": "Bearer push-secret-key",
+        })
+        h.do_DELETE()
+        self.assertEqual(h.reply[0], 200)
+        self.assertEqual(h.reply[1]["device_token_status"]["pushed_accounts"], 0)
 
 
 if __name__ == "__main__":

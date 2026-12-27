@@ -219,6 +219,62 @@ def panel_options(app):
     }
 
 
+DEVICE_TOKEN_PUT_MAX_BYTES = 16 * 1024
+
+
+def device_token_get(app, handler):
+    """Return redacted device-token status without exposing any token value."""
+    return handler._json(200, app._panel_device_token_status(app.ACCOUNTS_DIR))
+
+
+def device_token_put(app, handler, uid=""):
+    """Accept a pushed global or per-UID device token (max 16 KiB body)."""
+    import json as _json
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+    except (TypeError, ValueError):
+        return handler._error(400, "invalid Content-Length", "invalid_request_error")
+    if length < 0 or length > DEVICE_TOKEN_PUT_MAX_BYTES:
+        return handler._error(400, "invalid body (max 16 KiB)", "invalid_request_error")
+    try:
+        raw = handler.rfile.read(length) if length > 0 else b""
+        if len(raw) > DEVICE_TOKEN_PUT_MAX_BYTES:
+            return handler._error(400, "invalid body (max 16 KiB)", "invalid_request_error")
+        payload = _json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception:
+        return handler._error(400, "invalid json", "invalid_request_error")
+    if not isinstance(payload, dict):
+        return handler._error(400, "body must be a JSON object", "invalid_request_error")
+    token = payload.get("token")
+    ttl_seconds = payload.get("ttl_seconds", 0)
+    if ttl_seconds is None:
+        ttl_seconds = 0
+    try:
+        status = wb_accounts.set_pushed_device_token(
+            app.ACCOUNTS_DIR, token, uid=uid, ttl_seconds=ttl_seconds
+        )
+    except ValueError as exc:
+        return handler._error(400, str(exc), "invalid_request_error")
+    except Exception as exc:
+        app.log("device token push failed: %s" % type(exc).__name__,
+                level="WARN", tag="settings")
+        return handler._error(500, "device token push failed", "server_error")
+    return handler._json(200, {"ok": True, "device_token_status": status})
+
+
+def device_token_delete(app, handler, uid="", clear_all=False):
+    """Clear pushed global, single-UID, or all device tokens."""
+    try:
+        status = wb_accounts.clear_pushed_device_token(
+            app.ACCOUNTS_DIR, uid=uid, clear_all=clear_all
+        )
+    except Exception as exc:
+        app.log("device token clear failed: %s" % type(exc).__name__,
+                level="WARN", tag="settings")
+        return handler._error(500, "device token clear failed", "server_error")
+    return handler._json(200, {"ok": True, "device_token_status": status})
+
+
 def device_token_reload(app, handler):
     """Reload the cached device token without exposing the token itself."""
     try:

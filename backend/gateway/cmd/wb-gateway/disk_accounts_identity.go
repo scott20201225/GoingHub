@@ -262,7 +262,7 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["Origin"], h["Referer"], h["Accept-Language"] = origin, origin+"/", lang
 		h["X-Requested-With"], h["X-CodeBuddy-Request"] = "XMLHttpRequest", "1"
 	}
-	devTok := resolveDiskDeviceToken(opts.Upstream, realm, info.DeviceToken, info.Device)
+	devTok := resolveDiskDeviceToken(opts.AccountsDir, opts.Upstream, realm, doc.UID, info.DeviceToken, info.Device)
 	if profile != "cli" && devTok != "" {
 		h["X-Device-Token"] = devTok
 	} else if profile == "vscode" && info.EnterpriseID == "" {

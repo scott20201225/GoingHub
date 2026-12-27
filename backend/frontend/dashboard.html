@@ -32920,11 +32920,24 @@ function applyDeviceTokenStatus(status){
   if(input) input.value = file;
 
   const state = document.getElementById('setDeviceTokenState');
+  const pushedCount = Number(status.pushed_accounts) || 0;
+  const stale = status.stale === true;
   if(state){
-    if(source === 'literal'){
+    if(source === 'directory'){
       state.textContent = loaded
-        ? ('(字面值优先 · ' + length + ' 字符 · 已脱敏)')
-        : '(字面值优先)';
+        ? ('(按号目录 · 默认 ' + length + ' 字符' + (pushedCount ? ' · 推送 ' + pushedCount + ' 号' : '') + ')')
+        : ('(按号目录' + (pushedCount ? ' · 推送 ' + pushedCount + ' 号' : ' · 已就绪') + ')');
+      state.style.color = 'var(--accent2)';
+    } else if(source === 'push'){
+      const parts = [];
+      if(loaded) parts.push('全局 ' + length + ' 字符' + (stale ? ' · 已陈旧' : ''));
+      if(pushedCount) parts.push('按号 ' + pushedCount + ' 个');
+      state.textContent = parts.length ? ('(HTTP 推送 · ' + parts.join(' · ') + ' · 已脱敏)') : '(HTTP 推送)';
+      state.style.color = stale ? 'var(--warn)' : 'var(--accent2)';
+    } else if(source === 'literal'){
+      state.textContent = loaded
+        ? ('(全局兜底 · ' + length + ' 字符 · 已脱敏)')
+        : '(全局兜底)';
       state.style.color = loaded ? 'var(--warn)' : 'var(--dim)';
     } else if(source === 'file'){
       state.textContent = loaded
@@ -32939,14 +32952,19 @@ function applyDeviceTokenStatus(status){
 
   const meta = document.getElementById('setDeviceTokenMeta');
   if(meta){
-    if(source === 'literal'){
-      meta.textContent = 'settings.json 里的 device_token 字面值优先；文件路径仅作为后备。';
+    if(source === 'directory'){
+      meta.textContent = '目录模式：按 <目录>/<uid>.txt 读取，缺号严格不回退全局；登录发起读取 default.txt。';
+    } else if(source === 'push'){
+      meta.textContent = '来源：HTTP 推送（保存于 .wb-device-tokens.state，双内核 5s 热读）；值已脱敏。'
+        + (stale ? ' 全局推送已超过 5 分钟未更新，请检查 feeder。' : '');
+    } else if(source === 'literal'){
+      meta.textContent = '来源：settings.json 中的 device_token 全局兜底；配置了文件/目录或推送时优先级更高。';
     } else if(source === 'file' && loaded){
-      meta.textContent = '来源：文件；值已脱敏，只显示长度与加载状态。';
+      meta.textContent = '来源：文件（双内核 5s 热读，上限 4KB）；值已脱敏，只显示长度与加载状态。';
     } else if(source === 'file'){
-      meta.textContent = '文件路径已配置，但当前没有读到内容；请检查路径、权限和文件内容。';
+      meta.textContent = '文件路径已配置，但当前没有读到有效内容（需单行可见 ASCII 且 ≤ 4KB）；请检查路径、权限和内容。';
     } else {
-      meta.textContent = '未配置设备 token，桌面端不会发送 X-Device-Token。';
+      meta.textContent = '未配置设备 token，桌面端不会发送 X-Device-Token。支持单文件、按号目录或 PUT /settings/device-token 推送。';
     }
   }
 }

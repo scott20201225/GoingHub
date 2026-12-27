@@ -792,9 +792,64 @@ _DEVICE_TOKEN_CACHE = {
     "source": "none",
     "at": 0.0,
 }
+_DEVICE_TOKEN_FILE_CACHE = {}
+_DEVICE_TOKEN_PUSH_CACHE = {}
 _DEVICE_TOKEN_LOCK = threading.Lock()
-_DEVICE_TOKEN_TTL = 60
-_DEVICE_TOKEN_MAX_BYTES = 1024
+_DEVICE_TOKEN_TTL = 5
+# 官方 native/turing-sdk 产出的 v3 设备令牌实测 1054–1250 字节（Linux/Wine 与
+# Windows 桌面端各不相同），1024 的上限会把文件整份判空（#264）。放宽到 4096。
+_DEVICE_TOKEN_MAX_BYTES = 4096
+_DEVICE_TOKEN_PUSH_FILE = ".wb-device-tokens.state"
+_DEVICE_TOKEN_MAX_PUSHED_UIDS = 2048
+_DEVICE_TOKEN_STALE_SECONDS = 300
+_DEVICE_TOKEN_MAX_TTL_SECONDS = 86400
+_DEVICE_TOKEN_PUSH_MAX_BYTES = 4 * 1024 * 1024
+_DEVICE_TOKEN_UID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def sanitize_device_token_uid(uid):
+    """Validate UID for safe per-account device-token filenames and push keys."""
+    text = str(uid or "").strip()
+    return text if _DEVICE_TOKEN_UID_RE.fullmatch(text) else ""
+
+
+def valid_device_token(tok):
+    """True when tok is non-empty, <= 4096 bytes, and single-line visible ASCII."""
+    if not isinstance(tok, str) or not tok or len(tok) > _DEVICE_TOKEN_MAX_BYTES:
+        return False
+    for ch in tok:
+        code = ord(ch)
+        if code < 0x21 or code > 0x7E:
+            return False
+    return True
+
+
+def clean_device_token(raw):
+    """Trim and strictly validate a device token, raising ValueError if invalid."""
+    if not isinstance(raw, str):
+        raise ValueError("device token must be a string")
+    tok = raw.strip()
+    if not tok:
+        raise ValueError("device token must not be empty")
+    if len(tok) > _DEVICE_TOKEN_MAX_BYTES:
+        raise ValueError("device token too large (max %d bytes)" % _DEVICE_TOKEN_MAX_BYTES)
+    if not valid_device_token(tok):
+        raise ValueError("device token must be single-line visible ASCII")
+    return tok
+
+
+def clear_device_token_cache():
+    """Clear all in-memory device-token file and push caches."""
+    with _DEVICE_TOKEN_LOCK:
+        _DEVICE_TOKEN_FILE_CACHE.clear()
+        _DEVICE_TOKEN_PUSH_CACHE.clear()
+        _DEVICE_TOKEN_CACHE.update({
+            "key": None,
+            "token": "",
+            "file_token": "",
+            "source": "none",
+            "at": 0.0,
+        })
 
 
 def device_token_allowed_for_realm(accounts_dir, realm):
@@ -815,101 +870,352 @@ def device_token_allowed_for_realm(accounts_dir, realm):
 
 
 def _read_device_token_file(path):
-    """Read a trimmed device token (<=1KB) from path, returning '' on failure."""
+    """Read a trimmed visible-ASCII device token (<=4KB), cached for 5s."""
     path = str(path or "").strip()
     if not path:
         return ""
+    now = time.time()
+    with _DEVICE_TOKEN_LOCK:
+        entry = _DEVICE_TOKEN_FILE_CACHE.get(path)
+        if entry is not None and now - entry["at"] < _DEVICE_TOKEN_TTL:
+            return entry["token"]
+    tok = ""
     try:
-        if os.path.getsize(path) <= _DEVICE_TOKEN_MAX_BYTES:
+        if (os.path.isfile(path)
+                and os.path.getsize(path) <= _DEVICE_TOKEN_MAX_BYTES + 64):
             with open(path, encoding="utf-8") as fh:
-                return fh.read().strip()
+                cand = fh.read().strip()
+            if valid_device_token(cand):
+                tok = cand
     except Exception:
-        pass
+        tok = ""
+    with _DEVICE_TOKEN_LOCK:
+        _DEVICE_TOKEN_FILE_CACHE[path] = {"token": tok, "at": now}
+    return tok
+
+
+def _read_device_token_source(path, uid=""):
+    """Resolve upstream.device_token_file as either a single file or a per-UID dir.
+
+    Returns (token, is_dir). In directory mode:
+      - non-empty uid checks <dir>/<uid>.txt then <dir>/<uid> (missing => "", True;
+        callers MUST NOT fall back to global tokens).
+      - empty uid (OAuth login start/poll) checks <dir>/default.txt then <dir>/default.
+    """
+    path = str(path or "").strip()
+    if not path:
+        return "", False
+    try:
+        if not os.path.exists(path):
+            return "", False
+        if os.path.isdir(path):
+            name = sanitize_device_token_uid(uid) if uid else "default"
+            if not name:
+                return "", True
+            for cand in (os.path.join(path, name + ".txt"), os.path.join(path, name)):
+                if os.path.isfile(cand):
+                    return _read_device_token_file(cand), True
+            return "", True
+        return _read_device_token_file(path), False
+    except Exception:
+        return "", False
+
+
+def _pushed_device_token_path(accounts_dir):
+    return os.path.join(accounts_dir, _DEVICE_TOKEN_PUSH_FILE)
+
+
+def _prune_pushed_state(raw_state, now):
+    out = {"global": None, "accounts": {}}
+    if not isinstance(raw_state, dict):
+        return out
+    glob_entry = raw_state.get("global")
+    if isinstance(glob_entry, dict):
+        tok = str(glob_entry.get("token") or "").strip()
+        try:
+            exp = float(glob_entry.get("expires_at") or 0)
+            upd = float(glob_entry.get("updated_at") or 0)
+        except (TypeError, ValueError):
+            exp = 0.0
+            upd = 0.0
+        if valid_device_token(tok) and (exp <= 0 or now < exp):
+            out["global"] = {"token": tok, "updated_at": upd, "expires_at": exp}
+    accts = raw_state.get("accounts")
+    if isinstance(accts, dict):
+        for raw_uid, entry in accts.items():
+            clean_uid = sanitize_device_token_uid(raw_uid)
+            if not clean_uid or not isinstance(entry, dict):
+                continue
+            tok = str(entry.get("token") or "").strip()
+            try:
+                exp = float(entry.get("expires_at") or 0)
+                upd = float(entry.get("updated_at") or 0)
+            except (TypeError, ValueError):
+                exp = 0.0
+                upd = 0.0
+            if valid_device_token(tok) and (exp <= 0 or now < exp):
+                out["accounts"][clean_uid] = {
+                    "token": tok,
+                    "updated_at": upd,
+                    "expires_at": exp,
+                }
+    return out
+
+
+def _load_pushed_device_tokens(accounts_dir, use_cache=True):
+    """Load and prune shared pushed device tokens from .wb-device-tokens.state."""
+    if not accounts_dir:
+        return {"global": None, "accounts": {}}
+    now = time.time()
+    norm_dir = os.path.abspath(accounts_dir)
+    if use_cache:
+        with _DEVICE_TOKEN_LOCK:
+            cached = _DEVICE_TOKEN_PUSH_CACHE.get(norm_dir)
+            if cached is not None and now - cached["at"] < _DEVICE_TOKEN_TTL:
+                return _prune_pushed_state(cached["data"], now)
+    raw_state = {}
+    path = _pushed_device_token_path(accounts_dir)
+    try:
+        if os.path.isfile(path) and os.path.getsize(path) <= _DEVICE_TOKEN_PUSH_MAX_BYTES:
+            with open(path, encoding="utf-8") as fh:
+                parsed = json.load(fh)
+            if isinstance(parsed, dict):
+                raw_state = parsed
+    except Exception:
+        raw_state = {}
+    pruned = _prune_pushed_state(raw_state, now)
+    with _DEVICE_TOKEN_LOCK:
+        _DEVICE_TOKEN_PUSH_CACHE[norm_dir] = {"data": pruned, "at": now}
+    return pruned
+
+
+def _save_pushed_device_tokens(accounts_dir, state):
+    """Atomically persist shared pushed device tokens with 0600 permissions."""
+    import tempfile
+    os.makedirs(accounts_dir, exist_ok=True)
+    path = _pushed_device_token_path(accounts_dir)
+    if not state.get("global") and not state.get("accounts"):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        with _DEVICE_TOKEN_LOCK:
+            _DEVICE_TOKEN_PUSH_CACHE.pop(os.path.abspath(accounts_dir), None)
+        return
+    fd, tmp_path = tempfile.mkstemp(prefix=".wb-devtok-", suffix=".tmp", dir=accounts_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, ensure_ascii=True)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    with _DEVICE_TOKEN_LOCK:
+        _DEVICE_TOKEN_PUSH_CACHE.pop(os.path.abspath(accounts_dir), None)
+
+
+def set_pushed_device_token(accounts_dir, token, uid="", ttl_seconds=0):
+    """Validate and persist a pushed global or per-UID device token."""
+    clean_tok = clean_device_token(token)
+    clean_uid = ""
+    if uid:
+        clean_uid = sanitize_device_token_uid(uid)
+        if not clean_uid:
+            raise ValueError("invalid account uid")
+    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, (int, float)):
+        raise ValueError("ttl_seconds must be an integer between 0 and %d" % _DEVICE_TOKEN_MAX_TTL_SECONDS)
+    ttl_int = int(ttl_seconds)
+    if ttl_int != ttl_seconds or ttl_int < 0 or ttl_int > _DEVICE_TOKEN_MAX_TTL_SECONDS:
+        raise ValueError("ttl_seconds out of range (0..%d)" % _DEVICE_TOKEN_MAX_TTL_SECONDS)
+    now = time.time()
+    entry = {
+        "token": clean_tok,
+        "updated_at": now,
+        "expires_at": (now + ttl_int) if ttl_int > 0 else 0,
+    }
+    state = _load_pushed_device_tokens(accounts_dir, use_cache=False)
+    if clean_uid:
+        if (clean_uid not in state["accounts"]
+                and len(state["accounts"]) >= _DEVICE_TOKEN_MAX_PUSHED_UIDS):
+            raise ValueError("too many pushed accounts (max %d)" % _DEVICE_TOKEN_MAX_PUSHED_UIDS)
+        state["accounts"][clean_uid] = entry
+    else:
+        state["global"] = entry
+    _save_pushed_device_tokens(accounts_dir, state)
+    return device_token_status(accounts_dir)
+
+
+def clear_pushed_device_token(accounts_dir, uid="", clear_all=False):
+    """Clear pushed global, single-UID, or all device tokens."""
+    state = _load_pushed_device_tokens(accounts_dir, use_cache=False)
+    if clear_all:
+        state = {"global": None, "accounts": {}}
+    elif uid:
+        clean_uid = sanitize_device_token_uid(uid)
+        if clean_uid:
+            state["accounts"].pop(clean_uid, None)
+    else:
+        state["global"] = None
+    _save_pushed_device_tokens(accounts_dir, state)
+    return device_token_status(accounts_dir)
+
+
+def resolve_device_token(accounts_dir, uid="", account_token=""):
+    """Resolve X-Device-Token with 5-layer precedence (matching Go kernel):
+      1. Per-UID pushed token
+      2. upstream.device_token_file (directory mode: strict no-fallback for known uid;
+         empty uid checks default.txt)
+      3. Global pushed token
+      4. Account-level static deviceToken
+      5. Global static upstream.device_token (skipped when per-UID pushes exist without global push)
+    """
+    clean_uid = sanitize_device_token_uid(uid) if uid else ""
+    pushed = _load_pushed_device_tokens(accounts_dir) if accounts_dir else {"global": None, "accounts": {}}
+    if clean_uid:
+        per_entry = pushed["accounts"].get(clean_uid)
+        if per_entry and per_entry.get("token"):
+            return per_entry["token"]
+    try:
+        cfg = wb_settings.upstream_config(accounts_dir) if accounts_dir else {}
+    except Exception:
+        cfg = {}
+    path = str(cfg.get("device_token_file") or "").strip()
+    if path:
+        file_tok, is_dir = _read_device_token_source(path, clean_uid)
+        if is_dir:
+            if uid:
+                return file_tok
+            if file_tok:
+                return file_tok
+        elif file_tok:
+            return file_tok
+    if pushed["global"] and pushed["global"].get("token"):
+        return pushed["global"]["token"]
+    acct_tok = str(account_token or "").strip()
+    if valid_device_token(acct_tok):
+        return acct_tok
+    per_uid_only = bool(pushed["accounts"]) and not pushed["global"]
+    if not (uid and per_uid_only):
+        literal = str(cfg.get("device_token") or "").strip()
+        if valid_device_token(literal):
+            return literal
     return ""
 
 
-def _resolve_device_token_entry(accounts_dir):
-    """Return (effective_token, file_token, source, cached_at).
-
-    Precedence: non-empty device_token_file > literal device_token.
-    Cached for 60s so external Turing SDK feeders rotating every 3-4 min
-    are picked up promptly while keeping header construction cheap.
-    """
-    try:
-        cfg = wb_settings.upstream_config(accounts_dir)
-    except Exception:
-        return "", "", "none", 0
-    literal = str(cfg.get("device_token") or "").strip()
-    path = str(cfg.get("device_token_file") or "").strip()
-    key = (path, literal)
-    if not path and not literal:
-        return "", "", "none", 0
-    now = time.time()
-    with _DEVICE_TOKEN_LOCK:
-        if (_DEVICE_TOKEN_CACHE["key"] == key
-                and now - _DEVICE_TOKEN_CACHE["at"] < _DEVICE_TOKEN_TTL):
-            return (
-                _DEVICE_TOKEN_CACHE["token"],
-                _DEVICE_TOKEN_CACHE["file_token"],
-                _DEVICE_TOKEN_CACHE["source"],
-                int(_DEVICE_TOKEN_CACHE["at"] or 0),
-            )
-    file_token = _read_device_token_file(path) if path else ""
-    if file_token:
-        token = file_token
-        source = "file"
-    elif literal:
-        token = literal
-        source = "literal"
-    elif path:
-        token = ""
-        source = "file"
-    else:
-        token = ""
-        source = "none"
-    with _DEVICE_TOKEN_LOCK:
-        _DEVICE_TOKEN_CACHE.update({
-            "key": key,
-            "token": token,
-            "file_token": file_token,
-            "source": source,
-            "at": now,
-        })
-    return token, file_token, source, int(now)
-
-
-def resolve_device_token(accounts_dir):
-    """X-Device-Token fallback: device_token_file first, then literal."""
-    token, _file_token, _source, _at = _resolve_device_token_entry(accounts_dir)
-    return token
-
-
 def reload_device_token(accounts_dir):
-    """Drop the shared token cache, then resolve the current token immediately."""
-    with _DEVICE_TOKEN_LOCK:
-        _DEVICE_TOKEN_CACHE.update({
-            "key": None,
-            "token": "",
-            "file_token": "",
-            "source": "none",
-            "at": 0.0,
-        })
+    """Drop shared token caches, prune expired pushes, and re-resolve."""
+    clear_device_token_cache()
+    if accounts_dir:
+        try:
+            _load_pushed_device_tokens(accounts_dir, use_cache=False)
+        except Exception:
+            pass
     return resolve_device_token(accounts_dir)
 
 
 def device_token_status(accounts_dir):
-    """Redacted device-token diagnostics; the token itself never leaves memory."""
+    """Redacted device-token diagnostics; full tokens never leave memory."""
     try:
-        cfg = wb_settings.upstream_config(accounts_dir)
+        cfg = wb_settings.upstream_config(accounts_dir) if accounts_dir else {}
     except Exception:
         cfg = {}
     path = str(cfg.get("device_token_file") or "").strip()
-    token, _file_token, source, cached_at = _resolve_device_token_entry(accounts_dir)
+    literal = str(cfg.get("device_token") or "").strip()
+    intl_enabled = bool(cfg.get("device_token_intl"))
+    pushed = _load_pushed_device_tokens(accounts_dir) if accounts_dir else {"global": None, "accounts": {}}
+    pushed_count = len(pushed["accounts"])
+    glob_entry = pushed["global"]
+
+    file_tok = ""
+    is_dir = False
+    cached_at = 0
+    if path:
+        file_tok, is_dir = _read_device_token_source(path, "")
+        with _DEVICE_TOKEN_LOCK:
+            cached = _DEVICE_TOKEN_FILE_CACHE.get(
+                os.path.join(path, "default.txt") if is_dir else path
+            )
+            if cached is not None:
+                cached_at = int(cached.get("at") or 0)
+            if not cached_at and is_dir:
+                cached2 = _DEVICE_TOKEN_FILE_CACHE.get(os.path.join(path, "default"))
+                if cached2 is not None:
+                    cached_at = int(cached2.get("at") or 0)
+    if not cached_at:
+        with _DEVICE_TOKEN_LOCK:
+            norm_dir = os.path.abspath(accounts_dir) if accounts_dir else ""
+            pc = _DEVICE_TOKEN_PUSH_CACHE.get(norm_dir)
+            if pc is not None:
+                cached_at = int(pc.get("at") or 0)
+
+    now = time.time()
+    updated_at = 0
+    expires_at = 0
+    stale = False
+    token = ""
+    if is_dir:
+        mode = "directory"
+        source = "directory"
+        token = file_tok
+    elif path and file_tok:
+        mode = "file"
+        source = "file"
+        token = file_tok
+    elif glob_entry and glob_entry.get("token"):
+        mode = "push"
+        source = "push"
+        token = glob_entry["token"]
+        updated_at = int(glob_entry.get("updated_at") or 0)
+        expires_at = int(glob_entry.get("expires_at") or 0)
+        stale = bool(updated_at > 0 and now - updated_at > _DEVICE_TOKEN_STALE_SECONDS)
+    elif pushed_count > 0:
+        mode = "push"
+        source = "push"
+        token = ""
+    elif valid_device_token(literal):
+        mode = "literal"
+        source = "literal"
+        token = literal
+    elif path:
+        mode = "file"
+        source = "file"
+        token = ""
+    else:
+        mode = "none"
+        source = "none"
+        token = ""
+
+    ready = bool(token) or (mode == "push" and pushed_count > 0) or is_dir
+    prefix = (token[:6] + "...") if len(token) >= 10 else ""
     return {
         "source": source,
+        "mode": mode,
         "configured_file": path,
         "loaded": bool(token),
+        "ready": ready,
+        "stale": stale,
         "length": len(token),
+        "token_prefix": prefix,
+        "updated_at": updated_at,
+        "expires_at": expires_at,
+        "pushed_accounts": pushed_count,
+        "intl_enabled": intl_enabled,
         "cached_at": cached_at,
     }
 
@@ -2945,19 +3251,15 @@ class Account(object):
         return headers
 
     def _device_token(self):
-        """Optional X-Device-Token: live file > account value > global literal."""
+        """Optional X-Device-Token via 5-layer resolution (push/file/dir/acct/literal)."""
         directory = (getattr(self, "accounts_dir", "")
                      or (os.path.dirname(self.path) if self.path else ""))
-        file_token = ""
-        fallback_token = ""
+        acct_tok = str(getattr(self, "device_token", "") or "").strip()
         if directory:
-            fallback_token, file_token, _src, _at = _resolve_device_token_entry(directory)
-        if file_token:
-            return sanitize_header_value(file_token)
-        token = str(getattr(self, "device_token", "") or "").strip()
-        if token:
-            return sanitize_header_value(token)
-        return sanitize_header_value(fallback_token)
+            return sanitize_header_value(
+                resolve_device_token(directory, uid=self.uid, account_token=acct_tok)
+            )
+        return sanitize_header_value(acct_tok) if valid_device_token(acct_tok) else ""
 
     def sync_nickname(self):
         """Manual web-console nickname refresh.
@@ -5691,6 +5993,11 @@ class AccountPool(object):
             account._retired = True
             with self._lock:
                 self.accounts[:] = [a for a in self.accounts if a.uid != uid]
+            if getattr(self, "dir", ""):
+                try:
+                    clear_pushed_device_token(self.dir, uid=uid)
+                except Exception:
+                    pass
             return True
 
     def preview_import_rows(self, rows, realm=None, overwrite=False):
@@ -7041,7 +7348,7 @@ class AccountPool(object):
         if not device_token_allowed_for_realm(pool_dir, realm):
             return ""
         env_tok = str(os.environ.get("CODEBUDDY_LOGIN_DEVICE_TOKEN") or "").strip()
-        if env_tok:
+        if env_tok and valid_device_token(env_tok):
             return sanitize_header_value(env_tok)
         env_file = str(os.environ.get("CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE") or "").strip()
         if env_file:
@@ -7050,7 +7357,7 @@ class AccountPool(object):
                 return sanitize_header_value(tok)
         if not pool_dir:
             return ""
-        return sanitize_header_value(resolve_device_token(pool_dir))
+        return sanitize_header_value(resolve_device_token(pool_dir, uid=""))
 
     def _start_login(self, realm, platform, slot_id, proxy_url, auto_slot):
         cfg = get_realm_config(realm)

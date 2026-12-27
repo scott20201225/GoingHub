@@ -49,6 +49,7 @@ func diskMedia(dir string, raw []byte, p *deepPolicy) error {
 	}
 	raw = bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}))
 	var cfg diskMediaConfig
+	cfg.AccountsDir = dir
 	cfg.Media.PerMinute, cfg.Media.Concurrency, cfg.Media.Duration = 6, 3, 15
 	if len(raw) == 0 || raw[0] != '{' || !utf8.Valid(raw) || !unambiguousJSON(raw) || json.Unmarshal(raw, &cfg) != nil {
 		return errDiskPolicy

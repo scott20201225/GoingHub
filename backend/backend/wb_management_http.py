@@ -1053,6 +1053,15 @@ class ManagementRoutes:
         self.end_headers()
         self.wfile.write(payload)
 
+    def _route_device_token_get(self):
+        return wb_management_settings.device_token_get(app, self)
+
+    def _route_device_token_put(self, uid=""):
+        return wb_management_settings.device_token_put(app, self, uid=uid)
+
+    def _route_device_token_delete(self, uid="", clear_all=False):
+        return wb_management_settings.device_token_delete(app, self, uid=uid, clear_all=clear_all)
+
     def _route_device_token_reload(self):
         return wb_management_settings.device_token_reload(app, self)
 

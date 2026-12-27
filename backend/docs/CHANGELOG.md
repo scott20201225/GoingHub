@@ -1,3 +1,18 @@
+## v2.9.1
+
+- **修复 `device_token_file` 的 1KB 上限导致完整 `v3:` 令牌被静默拒收（合入 PR #265，关闭 #264）**：官方 `native/turing-sdk` 生成的完整 `v3:` 设备令牌实测 **1054–1250 字节**，Python 与 Go 双内核上限统一从 `1024` 放宽到 **`4096` 字节**（读文件预留 64B 换行余量），并严格校验**单行可见 ASCII**（`0x21..0x7e`）。
+- **`X-Device-Token` 五层优先级、按号目录与双内核 5s 热读（Python + Go）**：
+  1. 按号 HTTP 推送（`PUT /settings/device-token/accounts/<uid>`）
+  2. `upstream.device_token_file`（单文件热读；或**按号目录** `<dir>/<uid>.txt` → `<dir>/<uid>`，**缺号严格不回退全局**防串号；OAuth 登录发起读 `default.txt`）
+  3. 全局 HTTP 推送（`PUT /settings/device-token`）
+  4. 账号凭据 JSON 中的 `deviceToken`
+  5. 全局静态 `upstream.device_token`（存在按号推送且无全局推送时，已知 `uid` 不回退本项）
+  - 缓存 TTL 从 `60s` 缩短为 **`5s`**；Go `deep_engine.go` 与 `deep_media.go` 在出站前按 `5s` 缓存动态刷新 `X-Device-Token`；`POST /settings/device-token/reload` 保持仅面板会话可调。
+- **双内核共享 HTTP 推送 API（免挂文件 / 跨机直推）**：新增 `GET / PUT / DELETE /settings/device-token` 及 `/settings/device-token/accounts/<uid>`（支持面板会话 `X-Panel-Token` 或 `Authorization: Bearer <api_key>`，请求体上限 16 KiB，`ttl_seconds` `0..86400`，最多 2048 个按号条目，删号自动清理）；推送状态原子写入账号目录下 `0600` 权限 `.wb-device-tokens.state`（已排除出备份导出，绝不写入 `settings.json`），状态查询仅返回脱敏摘要。
+- **外部供给脚本与文档升级**：新增零依赖 [`scripts/device-token/generate.cjs`](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/scripts/device-token/generate.cjs)（支持 `--out` 原子写文件与 `--push` 直推 API，Windows 可直接通过 `ELECTRON_RUN_AS_NODE=1` 运行，仅输出长度不打印正文；不内置任何官方闭源二进制），并同步更新 [**docs/DEVICE-TOKEN.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/DEVICE-TOKEN.md) 与看板「设备 Token 文件」脱敏状态展示。
+- **修复跨日测试红灯**：`tests/_test_checkin_state.py` 改用 `wb_time.strftime("%Y-%m-%d")` 替代硬编码日期。
+- **测试**：全套 412 个套件（309 Python + 103 JS）与 Go 全量测试全部通过。
+
 ## v2.9.0
 
 - **合入社区 PR #259、#260、#261、#263**：
@@ -5,10 +20,25 @@
   - **PR #263**：模型清单移动端布局（≤700px）新增筛选操作折叠开关，精简按钮文案，窄屏模型卡片改为三行布局；新增 `tests/_test_model_catalog_mobile.js`。
   - **PR #260**：新登默认出站身份（`default_login_products`）、重登保留原 `product` 出站身份、新登预热后置调度（`login_warmup_minutes`，支持一键提前解除并跳过首登即签）。
   - **PR #261**：代理槽单槽绑定上限（`max_accounts`）、`{uid}` / `{session}` 粘滞会话模板、独占槽 `reloginUid` 老号重登、快捷新增槽位与密码掩码切换，以及国内出口探测回退。
-- **`X-Device-Token` 全链路、文件优先与 60s TTL（Python + Go）**：统一 `device_token_file` > 账号 `deviceToken` > 全局 `device_token` 优先级，文件缓存 TTL 缩短为 `60s`；国内版默认开启、国际版默认关闭（新增 opt-in `upstream.device_token_intl: false`）；Python OAuth 登录链路（`POST /v2/plugin/auth/state` 与 `GET /v2/plugin/auth/token`，不发往 `LOGIN_ACCOUNT_PATH`）支持注入并持久化 `deviceToken`（支持 `CODEBUDDY_LOGIN_DEVICE_TOKEN` / `CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE` 环境变量覆盖）；Go 新增 `disk_device_token.go` 并接通请求头与续期路径；新增 `docs/DEVICE-TOKEN.md` 说明 CN 20 次请求 `12153` 吊销原因与外部 Feeder 刷新方案。
+- **`X-Device-Token` 全链路、文件优先与 60s TTL（Python + Go）**：统一 `device_token_file` > 账号 `deviceToken` > 全局 `device_token` 优先级，文件缓存 TTL 缩短为 `60s`；国内版默认开启、国际版默认关闭（新增 opt-in `upstream.device_token_intl: false`）；Python OAuth 登录链路（`POST /v2/plugin/auth/state` 与 `GET /v2/plugin/auth/token`，不发往 `LOGIN_ACCOUNT_PATH`）支持注入并持久化 `deviceToken`（支持 `CODEBUDDY_LOGIN_DEVICE_TOKEN` / `CODEBUDDY_LOGIN_DEVICE_TOKEN_FILE` 环境变量覆盖）；Go 新增 `disk_device_token.go` 并接通请求头与续期路径；新增 [docs/DEVICE-TOKEN.md](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/DEVICE-TOKEN.md) 说明 CN 20 次请求 `12153` 吊销原因与外部 Feeder 刷新方案。
 - **Python 异常 `finish_reason` 归类**：`backend/wb_classic_chat.py` 在流式与非流式响应中识别 `error` / `abort` / `aborted` / `network_error`；非流式保持 HTTP 200 与原响应体并记为 `upstream_aborted`，流式 `error` 记为 `failed`、其余异常记为 `upstream_aborted`。
 - **5.13.x 真机协议头对齐（Python + Go）**：`desktop_compat` 模式下非 API Key OAuth 请求补齐 `X-Auth-Method: bearer` 与 base64 JSON `X-Userinfo`（API Key 维持 `api_key` 且不发 `X-Userinfo`）；国际版 5.13.4 桌面端对话 UA 对齐双驼峰 `WorkBuddy/5.13.4 WorkBuddy/5.13.4 CLI/2.185.0`（保留 `X-Client-Product: workbuddy-ai`）。
 - **测试**：全套 412 个套件（309 Python + 103 JS）与 Go 全量测试全部通过。
+
+### 附：国内版 `X-Device-Token` 配置教程
+
+> 完整图文/排障说明见 [**docs/DEVICE-TOKEN.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/DEVICE-TOKEN.md)。本仓库与 Docker 镜像不内置官方 `turing-sdk` / `node.exe` / Wine，也不会伪造假 token。
+
+1. **先看是否需要配**：仅使用国际版（Intl）或 CLI 身份**无需配置**（`upstream.device_token_intl` 默认为 `false`）；仅当国内版（CN）账号出现「重登后 20 次请求正常、第 21 次 `401` / `12153` 吊销」时需要配置。
+2. **准备外部定时生成的 token 文件**：用外部脚本每 **3–4 分钟**调用官方 WorkBuddy 桌面端的 `native/turing-sdk` 生成真实 `v3:...` 令牌，原子写入单行纯文本文件（≤ 1KB）：
+   - **Windows 宿主机**：用 Node 22 加载本机官方客户端 `native/turing-sdk/`，定时原子写入 `C:\workbuddy\device-token.txt`。
+   - **Linux 无头服务器**：安装 `wine64`，准备官方 `native/turing-sdk/` 与 Windows 版 `node.exe`（v22.21.1），用 `systemd.timer`（如 `OnUnitActiveSec=180s`）定时生成并原子替换；注意把 stdout/stderr 重定向到临时文件避免 `wineserver` 占用管道卡死。
+   - **Docker / NAS 部署**：建议**只读挂载目录**（如 `-v /host/path/turing-token:/app/turing-token:ro`），避免宿主机 `mv` 替换单文件后 inode 脱钩。
+3. **在网关配置路径（免重启）**：
+   - **网页看板（推荐）**：打开 **「设置 → 网络 → 设备 Token 文件」**，填入绝对路径（Docker 填容器内路径，如 `/app/turing-token/device-token.txt`）→ 点 **「保存路径」** → 点 **「重新加载」**，确认显示 `来源：文件` 与脱敏长度（之后每 60 秒自动重读）。
+   - **或编辑 `settings.json`**：在 `upstream` 中添加 `"device_token_file": "/app/turing-token/device-token.txt"`（可选 `"device_token_intl": false`），再调用 `POST /settings/device-token/reload` 立即清缓存。
+4. **重新扫码登录 CN 账号（关键）**：已有无 token 或已吊销的旧会话不会因事后补填文件而恢复。确认文件已加载后，请对 CN 账号重新执行一次 OAuth 登录——`auth/state` 与 `auth/token` 会自动携带并持久化该 `deviceToken`（不会发往 `LOGIN_ACCOUNT_PATH`）。
+5. **说明**：当前 `upstream.device_token_file` 为**全局单文件**，启用后全部非 `cli` 的 CN 账号共用同一实时 token（与 `workbuddy2api-panel` 一致）；请勿随机伪造假字符串。
 
 ## v2.8.9
 

@@ -1,5 +1,6 @@
 """RequestAuth mixin for the public gateway. See wb_proxy for runtime composition."""
 
+import hmac
 from urllib.parse import urlparse, parse_qs
 import os
 import re
@@ -215,6 +216,37 @@ class RequestAuth:
         except Exception:
             pass
         self._error(401, "invalid api key - " + hint, "invalid_request_error")
+        return False
+
+    def _device_token_api_ok(self):
+        """Authenticate device-token push/status/reload via panel session or API key."""
+        if self._panel_ok():
+            return True
+        supplied = (self._supplied_key() or "").strip()
+        if not supplied:
+            return False
+        try:
+            if app.identify_key(supplied):
+                return True
+        except Exception:
+            pass
+        # Also verify against settings.json directly so headless --push works
+        # when the Python worker runs with managed_panel=True.
+        try:
+            data = wb_settings.load(app.ACCOUNTS_DIR)
+            raw_key = str(data.get("api_key") or "").strip()
+            if raw_key and hmac.compare_digest(supplied, raw_key):
+                return True
+            raw_keys = data.get("api_keys")
+            if isinstance(raw_keys, list):
+                for entry in raw_keys:
+                    if not isinstance(entry, dict) or entry.get("enabled", True) is False:
+                        continue
+                    candidate = str(entry.get("key") or "").strip()
+                    if candidate and hmac.compare_digest(supplied, candidate):
+                        return True
+        except Exception:
+            pass
         return False
 
     def _external_authorized(self, scope):
