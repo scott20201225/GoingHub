@@ -75,7 +75,7 @@ func TestDiskRefreshRotation(t *testing.T) {
 			tr := refreshMock(func(r *http.Request) (*http.Response, error) {
 				calls++
 				raw, _ := io.ReadAll(r.Body)
-				host, source, lang, origin, clientVer, clientProduct := "copilot.tencent.com", "workbuddy", "zh-CN", "https://www.codebuddy.cn", "5.13.2", "WorkBuddy"
+				host, source, lang, origin, clientVer, clientProduct := "copilot.tencent.com", "plugin", "zh-CN", "https://www.codebuddy.cn", "5.13.2", "WorkBuddy"
 				if realm == "intl" {
 					host, source, lang, origin, clientVer, clientProduct = "www.workbuddy.ai", "plugin", "en-US", "https://www.workbuddy.ai", "5.13.4", "workbuddy-ai"
 				}

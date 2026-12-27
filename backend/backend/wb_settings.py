@@ -2643,7 +2643,7 @@ def validate_upstream_patch(raw):
             out[key] = value.strip()
         elif key == "device_token_intl":
             if not isinstance(value, bool):
-                raise ValueError("device_token_intl must be a boolean")
+                raise ValueError("%s must be a boolean" % key)
             out[key] = value
         else:
             raise ValueError("unknown upstream setting %r" % key)
@@ -5503,5 +5503,80 @@ def set_token_keepalive(accounts_dir, value):
     with _lock:
         data = load(accounts_dir)
         data[TOKEN_KEEPALIVE_KEY] = dict(clean)
+        save(accounts_dir, data)
+    return clean
+
+
+#: Official desktop SessionPresenceService settings (/v2/plugin/auth/sessions/report
+#: and /heartbeat). Default disabled so existing installs make zero extra calls.
+SESSION_HEARTBEAT_KEY = "session_heartbeat"
+SESSION_HEARTBEAT_MIN_INTERVAL = 30
+SESSION_HEARTBEAT_MAX_INTERVAL = 3600
+SESSION_HEARTBEAT_DEFAULTS = {
+    "enabled": False,
+    "interval_seconds": 300,
+    "cn_only": True,
+}
+SESSION_HEARTBEAT_FIELDS = frozenset(SESSION_HEARTBEAT_DEFAULTS)
+
+
+def _session_heartbeat_interval_ok(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if (not math.isfinite(number) or not number.is_integer()
+            or not SESSION_HEARTBEAT_MIN_INTERVAL <= number <= SESSION_HEARTBEAT_MAX_INTERVAL):
+        return None
+    return int(number)
+
+
+def session_heartbeat_config(accounts_dir):
+    """Normalized session_heartbeat settings with per-field fallback to defaults."""
+    raw = load(accounts_dir).get(SESSION_HEARTBEAT_KEY) if accounts_dir else None
+    if not isinstance(raw, dict):
+        raw = {}
+    out = dict(SESSION_HEARTBEAT_DEFAULTS)
+    if isinstance(raw.get("enabled"), bool):
+        out["enabled"] = raw["enabled"]
+    if isinstance(raw.get("cn_only"), bool):
+        out["cn_only"] = raw["cn_only"]
+    interval = _session_heartbeat_interval_ok(raw.get("interval_seconds"))
+    if interval is not None:
+        out["interval_seconds"] = interval
+    return out
+
+
+def validate_session_heartbeat_patch(value):
+    if not isinstance(value, dict):
+        raise ValueError("session_heartbeat 必须是 JSON 对象")
+    unknown = sorted(str(k) for k in value.keys() if k not in SESSION_HEARTBEAT_FIELDS)
+    if unknown:
+        raise ValueError("不支持的会话心跳设置项: %s" % ", ".join(unknown))
+    out = {}
+    if "enabled" in value:
+        if not isinstance(value["enabled"], bool):
+            raise ValueError("enabled 必须是 true 或 false")
+        out["enabled"] = value["enabled"]
+    if "cn_only" in value:
+        if not isinstance(value["cn_only"], bool):
+            raise ValueError("cn_only 必须是 true 或 false")
+        out["cn_only"] = value["cn_only"]
+    if "interval_seconds" in value:
+        interval = _session_heartbeat_interval_ok(value["interval_seconds"])
+        if interval is None:
+            raise ValueError("interval_seconds 必须是 %d~%d 的整数（秒）"
+                             % (SESSION_HEARTBEAT_MIN_INTERVAL, SESSION_HEARTBEAT_MAX_INTERVAL))
+        out["interval_seconds"] = interval
+    return out
+
+
+def set_session_heartbeat_config(accounts_dir, value):
+    """Validate and atomically merge a session_heartbeat patch."""
+    patch = validate_session_heartbeat_patch(value)
+    clean = session_heartbeat_config(accounts_dir)
+    clean.update(patch)
+    with _lock:
+        data = load(accounts_dir)
+        data[SESSION_HEARTBEAT_KEY] = dict(clean)
         save(accounts_dir, data)
     return clean

@@ -325,14 +325,15 @@ table.activity-table td[data-label="结果"]{white-space:nowrap}
 /* 时间 / 模型挤在一起会被折成两行（deepseek-v4.1-flash 拆成三行谁也读不出来）：
    单行不折，宽度不够就由 .table-wrap 横向滚动。 */
 #recent td.c-time,#recent td.c-model,#recent td.c-elapsed,#recent td.c-ttft,#recent td.c-key{white-space:nowrap}
-/* 限额表：一列一个作用域，输入框右对齐，同列数字才对得齐 */
+/* 限额表：一列一个作用域，数字统一左对齐并启用等宽数字，与全站输入框保持一致 */
 .limit-input{width:100%;max-width:200px;background:var(--panel2);border:1px solid var(--line);
-  border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit;text-align:right}
+  border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit;text-align:left;font-variant-numeric:tabular-nums}
 .limit-input::placeholder{color:var(--dim);opacity:.75}
 .guard-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
 .guard-grid fieldset{min-width:0;margin:0;border:1px solid var(--line);border-radius:10px;padding:8px 12px 14px}
 .guard-grid legend{padding:0 5px;font-weight:600}
 .guard-grid label,.guard-spacer{display:flex;align-items:center;gap:6px;min-height:26px}
+.guard-grid label.tw-check-row,.guard-grid .guard-spacer{display:flex;align-items:center;gap:6px;height:30px;min-height:30px;margin:0 0 4px;box-sizing:border-box}
 .guard-grid label:not(.tw-check-row){flex-direction:column;align-items:stretch;margin:8px 0}
 .guard-grid .limit-input{max-width:none;box-sizing:border-box}
 .guard-grid input:disabled{opacity:.65}
@@ -805,6 +806,9 @@ table.account-cards tr.acct-group-row td::before{content:none}
   width:15px;height:15px;border-radius:50%;border:1px solid var(--line2);
   color:var(--dim);font-size:10px;font-weight:700;line-height:1;cursor:pointer;
   vertical-align:1px;margin-left:4px;user-select:none;transition:all .15s ease}
+#pageSettings .help-mark{width:16px;height:16px;border-radius:999px;
+  border:1px solid var(--line2)!important;background:var(--panel2)!important;
+  color:var(--dim);font-size:10.5px;line-height:1;vertical-align:middle}
 .help-mark:hover,.help-mark:focus-visible{color:var(--accent);border-color:var(--accent);
   background:var(--accent-soft);outline:none}
 .help-mark.open{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
@@ -4519,7 +4523,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '正常': 'Healthy',
     '正常可用': 'Available',
     '每 5 秒自动刷新 · 数据来自本机反代': 'Auto-refreshes every 5 seconds · data comes from the local reverse proxy',
-    '每个账号固定绑定一个出口代理槽。槽位地址变化时绑定账号自动跟随；禁用或删除后回退直连。': 'Every account is pinned to one exit proxy slot. When the slot address changes the bound accounts follow automatically; disabling or deleting the slot falls back to a direct connection.',
+    '每个账号固定绑定一个出口代理槽（支持 http / https / socks5 / socks5h 代理地址）。槽位地址变化时绑定账号自动跟随；禁用或删除后回退直连。': 'Every account is pinned to one exit proxy slot (http / https / socks5 / socks5h). When the slot address changes the bound accounts follow automatically; disabling or deleting the slot falls back to a direct connection.',
     '每日 Token 限额': 'Daily token limit',
     '每日活跃:': 'Daily activity:',
     '每日活跃打卡 (国际版)': 'Daily activity check-in (Global)',
@@ -6643,7 +6647,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "正在检测本机桌面客户端账号…": "正在檢測本機桌面客戶端帳號…",
     "正在申请授权登录链接…": "正在申請授權登入連結…",
     "每 5 秒自动刷新 · 数据来自本机反代": "每 5 秒自動重新整理 · 資料來自本機反代",
-    "每个账号固定绑定一个出口代理槽。槽位地址变化时绑定账号自动跟随；禁用或删除后回退直连。": "每個帳號固定繫結一個出口代理槽。槽位地址變化時繫結帳號自動跟隨；禁用或刪除後回退直連。",
+    "每个账号固定绑定一个出口代理槽（支持 http / https / socks5 / socks5h 代理地址）。槽位地址变化时绑定账号自动跟随；禁用或删除后回退直连。": "每個帳號固定繫結一個出口代理槽（支援 http / https / socks5 / socks5h 代理位址）。槽位地址變化時繫結帳號自動跟隨；禁用或刪除後回退直連。",
     "每日签到 (国内版)": "每日簽到 (國內版)",
     "Buddy 加油站签到": "Buddy 加油站簽到",
     "当前连续登录天数": "目前連續登入天數",
@@ -8915,6 +8919,14 @@ html[data-ui="next"] #pageGateway #modelsTable td.model-id-cell b{
     width:100%;
     margin-inline-start:0;
     overflow-x:auto;
+  }
+  /* 手机壳（≤860px）顶栏已显示「模型目录」，隐藏重复的「模型清单」标题、
+     版本后缀与数据来源横幅，只保留已选计数、搜索与操作按钮。 */
+  html[data-ui="next"] #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > span,
+  html[data-ui="next"] #pageGateway #gatewayModelsSection > .tw-section-head > h2.next-models-heading > #modelsRealmTag,
+  html[data-ui="next"] #pageGateway #gatewayModelsSection > .tw-section-head > .tw-inline-actions,
+  html[data-ui="next"] #pageGateway #gatewayModelsSection > #modelsSourceLine{
+    display:none!important;
   }
 }
 
@@ -12340,6 +12352,352 @@ html[data-ui="next"] .a2-popover:not([hidden]){
   display:inline-flex;align-items:center;justify-content:center;
 }
 .a2-pop-pills button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.dt-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.dt-notice{margin-top:8px;font-size:12px;color:var(--dim)}
+.dt-notice summary{cursor:pointer;color:var(--warn)}
+.dt-notice-body{margin-top:6px;line-height:1.6}
+.tls-status-compact{padding:12px 16px!important}
+.tls-status-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+.tls-status-head .tw-section-title{margin:0;font-size:14px}
+.tls-status-sub{font-size:12px;color:var(--dim);line-height:1.4;margin-top:2px}
+.tls-status-strip{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tls-stat-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);font-size:12px;line-height:1.35}
+.tls-stat-label{color:var(--dim)}
+.tls-stat-pill b{font-weight:600;color:var(--fg)}
+.tls-status-when{font-size:11.5px;color:var(--dim)}
+.tls-status-when:empty{display:none}
+.idver-compact{padding:12px 16px!important}
+.idver-compact .tw-section-head{align-items:center;margin-bottom:0}
+.idver-compact .tw-section-title{margin:0;font-size:14px}
+.idver-sub{font-size:12px;color:var(--dim);line-height:1.4;margin-top:2px}
+.idver-strip{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px}
+.idver-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);font-size:12px;line-height:1.35}
+.idver-label{color:var(--dim)}
+.idver-pill b{font-weight:600;color:var(--fg)}
+.idver-pill.is-custom{border-color:color-mix(in srgb,var(--warn) 55%,var(--line));background:color-mix(in srgb,var(--warn) 10%,var(--panel2))}
+.idver-pill .idver-tag{font-size:10.5px;color:var(--warn);font-weight:600}
+html[data-ui="next"] #pageSettings > .tw-page-head,
+html[data-ui="next"] #pageSettings #nextSettingsContent > .tw-page-head{display:none!important}
+#pageSettings section[data-settings-group] > .tw-section-head:not(.tw-block){
+  align-items:flex-start;
+  flex-wrap:wrap;
+  gap:10px 16px;
+}
+#pageSettings section[data-settings-group] > .tw-section-head:not(.tw-block) > :first-child{
+  flex:1 1 320px;
+  min-width:0;
+}
+#pageSettings section[data-settings-group] > .tw-section-head:not(.tw-block) > .tw-form-actions{
+  flex:0 1 auto;
+  margin-left:auto;
+  justify-content:flex-end;
+  align-items:center;
+  gap:8px;
+}
+#pageSettings section[data-settings-group] > .tw-section-head:not(.tw-block) > .tw-form-actions button{
+  min-height:32px;
+  white-space:nowrap;
+}
+#pageSettings section[data-settings-group] .tw-settings-grid{
+  align-items:end;
+}
+#pageSettings section[data-settings-group] .tw-settings-grid input:not([type="checkbox"]):not([type="radio"]),
+#pageSettings section[data-settings-group] .tw-settings-grid select{
+  box-sizing:border-box;
+  width:100%;
+}
+#pageSettings .setting-help,
+#pageSettings .dt-notice{
+  display:block;
+  width:100%;
+  box-sizing:border-box;
+  margin-top:8px;
+}
+#pageSettings .tw-settings-model-list{
+  gap:8px 14px;
+}
+#pageSettings .tw-settings-model-list input[type="checkbox"]{
+  width:16px;
+  height:16px;
+  flex:0 0 16px;
+}
+#pageSettings .settings-check-strip{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px 20px;
+  margin:10px 0 12px;
+  padding:8px 12px;
+  border-radius:8px;
+  background:var(--panel2);
+  border:1px solid var(--line);
+}
+@media (min-width:720px){
+  #pageSettings .settings-field-span2{grid-column:span 2}
+}
+#pageSettings .settings-textarea-wrap{
+  margin-top:10px;
+  width:100%;
+}
+#pageSettings .settings-textarea-wrap textarea{
+  width:100%;
+  box-sizing:border-box;
+}
+#pageSettings .settings-dual-grid{
+  display:grid;
+  gap:12px;
+  grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  margin-top:10px;
+}
+#pageSettings .settings-field-col{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+#pageSettings .settings-two-col{
+  display:grid;
+  gap:12px;
+  grid-template-columns:minmax(0,2fr) minmax(0,1fr);
+  margin-top:10px;
+  align-items:end;
+}
+@media (max-width:680px){
+  #pageSettings .settings-two-col{grid-template-columns:minmax(0,1fr)}
+}
+#pageSettings .settings-toolbar-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:10px 14px;
+  margin-top:10px;
+}
+#pageSettings section[data-settings-group] :is(input, select, button.cs-trigger):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not([type="search"]),
+#pageSettings #kernelPanel #kernelSelftest .kt-fields :is(#kernelTestModel, select:not(.cs-native), button.cs-trigger){
+  height:34px;
+  min-height:34px;
+  padding-top:5px;
+  padding-bottom:5px;
+  box-sizing:border-box;
+}
+#pageSettings section[data-settings-group] button:not(.mini):not(.next-settings-group):not(.cs-trigger):not(.cs-opt):not(.next-settings-inline-link):not(.settings-cat-btn),
+#pageSettings #kernelPanel button#kernelTestRun,
+#pageSettings :is(.unified-table, .tw-settings-table) button.danger.mini{
+  height:34px;
+  min-height:34px;
+  padding-top:0;
+  padding-bottom:0;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+}
+#pageSettings section[data-settings-group] .cs-panel button,
+#pageSettings section[data-settings-group] button.cs-opt{
+  height:auto;
+  min-height:0;
+}
+#pageSettings .settings-toolbar-row .tw-control{
+  min-width:140px;
+}
+#pageSettings .settings-toolbar-row .tw-input-90{
+  min-width:0;
+  width:90px;
+}
+#pageSettings .settings-toolbar-row .settings-quick-input{
+  flex:1 1 180px;
+  min-width:150px;
+  max-width:260px;
+}
+#pageSettings .settings-inline-divider{
+  width:1px;
+  height:18px;
+  background:var(--line);
+  flex:0 0 auto;
+}
+@media (max-width:640px){
+  #pageSettings .settings-inline-divider{display:none}
+}
+#pageSettings .settings-subpanel{
+  margin-top:10px;
+  padding:10px 12px;
+  border-radius:8px;
+  background:var(--panel2);
+  border:1px solid var(--line);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+#pageSettings .settings-subpanel-row{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+#pageSettings .settings-effort-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px 12px;
+}
+#pageSettings .settings-effort-item{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  font-size:12px;
+  color:var(--dim);
+}
+#pageSettings .settings-effort-item input{
+  width:80px;
+}
+#pageSettings .settings-alert-box{
+  padding:10px 14px;
+  background:color-mix(in srgb,var(--warn) 10%,var(--panel2));
+  border:1px solid var(--warn);
+  border-radius:8px;
+  font-size:12.5px;
+  color:var(--warn);
+  margin-top:10px;
+}
+#pageSettings .settings-kv-table{
+  width:100%;
+  table-layout:fixed;
+  border-collapse:collapse;
+  margin-top:8px;
+}
+#pageSettings .settings-kv-table td:first-child{
+  width:160px;
+  color:var(--dim);
+  white-space:nowrap;
+  text-align:left;
+}
+#pageSettings .settings-kv-table td:last-child{
+  text-align:left;
+  overflow-wrap:anywhere;
+}
+#pageSettings .guard-grid label.tw-check-row,
+#pageSettings .guard-grid .guard-spacer{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  height:32px;
+  min-height:32px;
+  margin:0 0 6px;
+  padding:0;
+  box-sizing:border-box;
+}
+#pageSettings .settings-table-left th,
+#pageSettings .settings-table-left td{
+  text-align:left!important;
+}
+#pageSettings .settings-table-left th:last-child,
+#pageSettings .settings-table-left td:last-child:not([colspan]){
+  text-align:right!important;
+}
+#pageSettings .settings-table-left td[colspan]{
+  text-align:center!important;
+  padding:16px 12px;
+}
+#pageSettings .settings-update-rows{
+  display:flex;
+  flex-direction:column;
+  margin-top:12px;
+  border-top:1px solid var(--line);
+}
+#pageSettings .settings-update-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px 16px;
+  padding:12px 0;
+  border-bottom:1px solid var(--line);
+}
+#pageSettings .settings-update-row:last-child{
+  border-bottom:0;
+  padding-bottom:2px;
+}
+#pageSettings .settings-update-copy{
+  flex:1 1 260px;
+  min-width:0;
+}
+#pageSettings .settings-update-copy .tw-field-label{
+  margin-bottom:2px;
+}
+#pageSettings .settings-update-ctrl{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  flex:0 0 auto;
+}
+#pageSettings .settings-mini-link{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:6px;
+  border:1px solid var(--line);
+  background:var(--panel2);
+  color:var(--fg);
+  font-size:11.5px;
+  text-decoration:none;
+}
+#pageSettings .settings-mini-link:hover{
+  border-color:var(--accent);
+  color:var(--accent);
+  text-decoration:none;
+}
+#pageSettings .settings-logout-btn{
+  color:var(--bad);
+  border-color:color-mix(in srgb,var(--bad) 45%,var(--line));
+}
+#pageSettings .settings-logout-btn:hover{
+  border-color:var(--bad);
+  background:color-mix(in srgb,var(--bad) 8%,transparent);
+}
+#pageSettings #gwReview{margin-top:10px}
+#pageSettings .settings-section-divider{
+  margin-top:20px;
+  padding-top:16px;
+  border-top:1px solid var(--line);
+}
+#pageSettings .settings-worker-custom{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:16px;
+  margin:10px 0;
+}
+#pageSettings .settings-worker-monitor{
+  overflow-x:auto;
+  margin-top:10px;
+}
+#pageSettings .settings-worker-monitor table{
+  width:100%;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+#pageSettings .settings-table-wrap-scroll{
+  overflow-x:auto;
+}
+#pageSettings .unified-table th,
+#pageSettings .unified-table td{
+  text-align:left;
+}
+#pageSettings .unified-table th:last-child,
+#pageSettings .unified-table td:last-child{
+  text-align:center;
+}
+#kernelPanel .kp-table th:first-child,
+#kernelPanel .kp-table td:first-child{
+  text-align:left;
+}
+#kernelPanel .kp-table th:not(:first-child),
+#kernelPanel .kp-table td:not(:first-child){
+  text-align:right;
+  font-variant-numeric:tabular-nums;
+}
+.dt-file-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.dt-file-row .tw-field-label{margin:0;white-space:nowrap}
+.dt-file-row input{flex:1 1 280px;min-width:220px}
 #a2AcctEditDialog{
   background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:var(--shadow-md);
   border-radius:16px;width:min(460px,94vw);max-height:86dvh;padding:18px 20px;margin:8vh auto auto;box-sizing:border-box;
@@ -14455,9 +14813,14 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <!-- 左侧导航由 initPageNav() 扫描本页的 section 自动生成，
          增删区块无需同步改动这里。 -->
     <section data-cat="access" data-settings-group="basic">
-      <div class="tw-section-head tw-block">
-        <h2 class="tw-section-title">面板访问密码 <em id="setPwdState"></em></h2>
-        <div class="tw-help">用于打开本看板。默认密码为 <b>admin</b>，建议立即修改。</div>
+      <div class="tw-section-head">
+        <div>
+          <h2 class="tw-section-title">面板访问密码 <em id="setPwdState"></em></h2>
+          <div class="tw-help">用于打开本看板。默认密码为 <b>admin</b>，建议立即修改。</div>
+        </div>
+        <div class="tw-form-actions">
+          <button onclick="savePanelPassword(this)">修改密码</button>
+        </div>
       </div>
       <div class="tw-form-row">
         <div class="tw-field">
@@ -14468,7 +14831,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="tw-field-label">新密码</div>
           <input id="setPwdNew" type="password" placeholder="至少 4 位" class="tw-control">
         </div>
-        <button onclick="savePanelPassword(this)" class="tw-button-offset">修改密码</button>
       </div>
     </section>
 
@@ -14484,31 +14846,33 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <button onclick="saveIpBlacklist(this)">保存黑名单</button>
         </div>
       </div>
-      <div class="tw-form-row" style="margin-top:8px">
-        <div class="tw-field" style="flex:1 1 100%;max-width:560px">
-          <textarea id="setIpBlacklist" rows="4" class="tw-control mono" placeholder="每行一个 IP 或 CIDR，例如：&#10;203.0.113.5&#10;198.51.100.0/24"></textarea>
-        </div>
+      <div class="settings-textarea-wrap">
+        <textarea id="setIpBlacklist" rows="4" class="tw-control mono" placeholder="每行一个 IP 或 CIDR，例如：&#10;203.0.113.5&#10;198.51.100.0/24"></textarea>
       </div>
     </section>
 
     <section data-cat="access" data-settings-group="basic">
-      <div class="tw-section-head tw-block">
-        <h2 class="tw-section-title">界面语言 <em id="setUiLanguageState"></em></h2>
-        <div class="tw-help">
-          这里设置的是这台网关的实例默认语言；右上角语言按钮只覆盖当前浏览器，换端口、主机名或清掉站点数据后会回退到这个默认值。
+      <div class="tw-section-head">
+        <div>
+          <h2 class="tw-section-title">界面语言 <em id="setUiLanguageState"></em></h2>
+          <div class="tw-help">
+            这里设置的是这台网关的实例默认语言；右上角语言按钮只覆盖当前浏览器，换端口、主机名或清掉站点数据后会回退到这个默认值。
+          </div>
+        </div>
+        <div class="tw-form-actions">
+          <button onclick="saveUiLanguage(this)">保存默认语言</button>
+          <button class="sec" onclick="clearUiLanguageOverride(this)">清除本浏览器的语言覆盖</button>
         </div>
       </div>
-      <div class="tw-form-row">
+      <div class="tw-form-row tw-mt-2">
         <div class="tw-field tw-field-xl">
           <div class="tw-field-label">实例默认语言</div>
-          <select id="setUiLanguage" class="tw-control">
+          <select id="setUiLanguage" class="tw-control tw-control-compact">
             <option value="zh">简体中文</option>
             <option value="zh-Hant">正體中文（台灣）</option>
             <option value="en">English</option>
           </select>
         </div>
-        <button onclick="saveUiLanguage(this)" class="tw-button-offset">保存默认语言</button>
-        <button class="sec tw-button-offset" onclick="clearUiLanguageOverride(this)">清除本浏览器的语言覆盖</button>
       </div>
     </section>
 
@@ -14541,30 +14905,39 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     </section>
 
     <section data-cat="access" data-settings-group="basic">
-      <div class="tw-section-head tw-block">
-        <h2 class="tw-section-title">面板窗口限高 <em id="setWinMaxHeightState"></em></h2>
-        <div class="tw-help">
-          每个窗口（区块）超过这个高度时在窗口内部滚动，不再把整页拉长；滚动时标题行固定在窗口顶部。单位像素；填 0 表示不限。
+      <div class="tw-section-head">
+        <div>
+          <h2 class="tw-section-title">面板窗口限高 <em id="setWinMaxHeightState"></em></h2>
+          <div class="tw-help">
+            每个窗口（区块）超过这个高度时在窗口内部滚动，不再把整页拉长；滚动时标题行固定在窗口顶部。单位像素；填 0 表示不限。
+          </div>
         </div>
-      </div>
-      <div class="tw-form-row">
-        <div class="tw-field tw-field-sm">
-          <div class="tw-field-label">窗口最高高度（像素，0 = 不限）</div>
-          <input id="setWinMaxHeight" type="number" min="0" max="4000" step="20" value="640" class="tw-control">
+        <div class="tw-form-actions">
+          <label class="tw-check-row" for="setWinMaxHeight">
+            <span>最高高度</span>
+            <input id="setWinMaxHeight" type="number" min="0" max="4000" step="20" value="640" class="tw-control tw-control-compact tw-input-90">
+            <span>px</span>
+          </label>
+          <button onclick="saveWinMaxHeight(this)">保存</button>
         </div>
-        <button class="tw-button-offset" onclick="saveWinMaxHeight(this)">保存</button>
       </div>
     </section>
 
                                         <section data-cat="network" data-settings-group="api">
-      <div class="tw-section-head tw-block">
-        <h2 class="tw-section-title">CodeArts 接入 <em id="setCodeartsState"></em></h2>
-        <div class="tw-help tw-mb-2.5">
-          第三个出口直接连华为云 CodeArts：OAuth 登录、token 续期、模型发现、
-          冷却与签到都在本进程内完成，不需要再跑独立的 codearts2api 服务。
+      <div class="tw-section-head">
+        <div>
+          <h2 class="tw-section-title">CodeArts 接入 <em id="setCodeartsState"></em></h2>
+          <div class="tw-help">
+            第三个出口直接连华为云 CodeArts：OAuth 登录、token 续期、模型发现、
+            冷却与签到都在本进程内完成，不需要再跑独立的 codearts2api 服务。
+          </div>
+        </div>
+        <div class="tw-form-actions">
+          <button class="sec" onclick="testCodeartsConnection(this)">测试连接</button>
+          <button onclick="saveCodeartsSettings(this)">保存 CodeArts 设置</button>
         </div>
       </div>
-      <div class="tw-settings-grid">
+      <div class="settings-check-strip">
         <label class="tw-check-row">
           <input id="setCodeartsEnabled" type="checkbox" class="tw-check">
           启用 CodeArts 出口
@@ -14573,6 +14946,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <input id="setCodeartsAutoCheckin" type="checkbox" class="tw-check">
           每天自动签到
         </label>
+      </div>
+      <div class="tw-settings-grid">
         <div class="tw-field tw-field-sm">
           <div class="tw-field-label">单账号并发</div>
           <input id="setCodeartsMaxConcurrent" type="number" min="1" max="20" value="1" class="tw-control tw-control-compact">
@@ -14589,53 +14964,51 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="tw-field-label">模型缓存（秒）</div>
           <input id="setCodeartsModelsTtl" type="number" min="1" max="3600" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">429 软冷却（秒，0 = 不冷却）</div>
-          <input id="setCodeartsSoftCooldown" type="number" min="0" max="3600" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">429 软冷却（秒，0 = 不冷却）</div>
+          <input id="setCodeartsSoftCooldown" type="number" min="0" max="3600" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">错误冷却（秒，0 = 不冷却）</div>
-          <input id="setCodeartsErrCooldown" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">错误冷却（秒，0 = 不冷却）</div>
+          <input id="setCodeartsErrCooldown" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">连续错误阈值（次）</div>
-          <input id="setCodeartsErrThreshold" type="number" min="1" max="100"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">连续错误阈值（次）</div>
+          <input id="setCodeartsErrThreshold" type="number" min="1" max="100" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">积分耗尽冷却（秒，0 = 不冷却）</div>
-          <input id="setCodeartsCreditCooldown" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">积分耗尽冷却（秒，0 = 不冷却）</div>
+          <input id="setCodeartsCreditCooldown" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">401 退避基数（秒）</div>
-          <input id="setCodeartsAuthCooldown" type="number" min="0" max="3600" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">401 退避基数（秒）</div>
+          <input id="setCodeartsAuthCooldown" type="number" min="0" max="3600" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">401 退避上限（秒）</div>
-          <input id="setCodeartsAuthCooldownMax" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">401 退避上限（秒）</div>
+          <input id="setCodeartsAuthCooldownMax" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
       </div>
-      <div class="tw-form-actions tw-mt-3">
-        <button onclick="saveCodeartsSettings(this)">保存 CodeArts 设置</button>
-        <button class="sec" onclick="testCodeartsConnection(this)">测试连接</button>
+      <div class="tw-mt-2">
         <span id="setCodeartsHint" class="tw-inline-note"></span>
       </div>
     </section>
 
                                         <section data-cat="network" data-settings-group="api" data-setting-keywords="raccoon 小浣熊 商汤 images checkin">
-      <div class="tw-section-head tw-block">
-        <h2 class="tw-section-title">小浣熊 (Raccoon) 接入 <em id="setRaccoonState"></em></h2>
-        <div class="tw-help tw-mb-2.5">
-          第四个出口直接连商汤小浣熊（office-raccoon）：浏览器 OAuth 登录、本机桌面端扫描导入、
-          token 续期、模型发现、生图/编辑、冷却与签到都在本进程内完成。
+      <div class="tw-section-head">
+        <div>
+          <h2 class="tw-section-title">小浣熊 (Raccoon) 接入 <em id="setRaccoonState"></em></h2>
+          <div class="tw-help">
+            第四个出口直接连商汤小浣熊（office-raccoon）：浏览器 OAuth 登录、本机桌面端扫描导入、
+            token 续期、模型发现、生图/编辑、冷却与签到都在本进程内完成。
+          </div>
+        </div>
+        <div class="tw-form-actions">
+          <button class="sec" onclick="testRaccoonConnection(this)">测试连接</button>
+          <button onclick="saveRaccoonSettings(this)">保存小浣熊设置</button>
         </div>
       </div>
-      <div class="tw-settings-grid">
+      <div class="settings-check-strip">
         <label class="tw-check-row">
           <input id="setRaccoonEnabled" type="checkbox" class="tw-check">
           启用小浣熊出口
@@ -14660,6 +15033,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <input id="setRaccoonStripTemp" type="checkbox" class="tw-check" checked>
           自动剥离非 1.0 temperature
         </label>
+      </div>
+      <div class="tw-settings-grid">
         <div class="tw-field tw-field-sm">
           <div class="tw-field-label">单账号并发</div>
           <input id="setRaccoonMaxConcurrent" type="number" min="1" max="10" value="2" class="tw-control tw-control-compact">
@@ -14692,73 +15067,46 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="tw-field-label">客户端版本</div>
           <input id="setRaccoonClientVersion" type="text" placeholder="v1.1.0" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">429 软冷却（秒，0 = 不冷却）</div>
-          <input id="setRaccoonSoftCooldown" type="number" min="0" max="3600" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">429 软冷却（秒，0 = 不冷却）</div>
+          <input id="setRaccoonSoftCooldown" type="number" min="0" max="3600" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">429 软冷却上限（秒，指数退避封顶）</div>
-          <input id="setRaccoonSoftCooldownMax" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">429 软冷却上限（秒，指数退避封顶）</div>
+          <input id="setRaccoonSoftCooldownMax" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">错误冷却（秒，0 = 不冷却）</div>
-          <input id="setRaccoonErrCooldown" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">错误冷却（秒，0 = 不冷却）</div>
+          <input id="setRaccoonErrCooldown" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">连续错误阈值（次）</div>
-          <input id="setRaccoonErrThreshold" type="number" min="1" max="100"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">连续错误阈值（次）</div>
+          <input id="setRaccoonErrThreshold" type="number" min="1" max="100" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">积分耗尽冷却（秒，0 = 不冷却）</div>
-          <input id="setRaccoonCreditCooldown" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">积分耗尽冷却（秒，0 = 不冷却）</div>
+          <input id="setRaccoonCreditCooldown" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">401 退避基数（秒）</div>
-          <input id="setRaccoonAuthCooldown" type="number" min="0" max="3600" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">401 退避基数（秒）</div>
+          <input id="setRaccoonAuthCooldown" type="number" min="0" max="3600" step="any" class="tw-control tw-control-compact">
         </div>
-        <div>
-          <div style="font-size:12px;color:var(--dim);margin-bottom:4px">401 退避上限（秒）</div>
-          <input id="setRaccoonAuthCooldownMax" type="number" min="0" max="86400" step="any"
-                 style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit">
+        <div class="tw-field tw-field-sm">
+          <div class="tw-field-label">401 退避上限（秒）</div>
+          <input id="setRaccoonAuthCooldownMax" type="number" min="0" max="86400" step="any" class="tw-control tw-control-compact">
         </div>
-        <div class="tw-field">
+        <div class="tw-field settings-field-span2">
           <div class="tw-field-label">自定义 OAuth 回调基址（可选）</div>
           <input id="setRaccoonCallbackBase" type="text" placeholder="留空默认跟随当前本机端口 /auth/callback" class="tw-control">
         </div>
-        <div class="tw-field">
+        <div class="tw-field settings-field-span2">
           <div class="tw-field-label">桌面端 auth.json 搜索目录（可选，多行/逗号分隔）</div>
           <input id="setRaccoonClientDirs" type="text" placeholder="留空扫描默认 Office Raccoon 目录" class="tw-control">
         </div>
       </div>
-      <div class="tw-form-actions tw-mt-3">
-        <button onclick="saveRaccoonSettings(this)">保存小浣熊设置</button>
-        <button class="sec" onclick="testRaccoonConnection(this)">测试连接</button>
+      <div class="tw-mt-2">
         <span id="setRaccoonHint" class="tw-inline-note"></span>
       </div>
-    </section>
-
-                                        <section data-cat="network" data-settings-group="network">
-      <div class="tw-section-head tw-block">
-        <h2 class="tw-section-title">出站 TLS 状态 <em id="setOutboundTlsState"></em></h2>
-        <div class="tw-help tw-mb-2.5">
-          默认 auto：优先使用随包 Go/uTLS 桥，不可用时自动回退 Python/OpenSSL。
-          这里只显示脱敏状态；桥认证密钥、代理凭据和账号 token 不会返回浏览器。
-        </div>
-      </div>
-      <div class="tw-settings-grid">
-        <div><div class="tw-field-label">请求模式</div><b id="setOutboundTlsMode" class="mono">-</b></div>
-        <div><div class="tw-field-label">桥状态</div><b id="setOutboundTlsBridge" class="mono">-</b></div>
-        <div><div class="tw-field-label">最近路线</div><b id="setOutboundTlsRoute" class="mono">-</b></div>
-        <div><div class="tw-field-label">最近回退</div><b id="setOutboundTlsFallback" class="mono">-</b></div>
-        <div><div class="tw-field-label">自动重试</div><b id="setOutboundTlsRetry" class="mono">-</b></div>
-      </div>
-      <div id="setOutboundTlsWhen" class="tw-meta tw-mt-2.5"></div>
     </section>
 
                                         <section data-cat="network" data-settings-group="network">
@@ -14766,26 +15114,13 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div>
           <h2 class="tw-section-title">账号代理槽 <em id="slotState"></em></h2>
           <div class="tw-help">
-            每个账号固定绑定一个出口代理槽。槽位地址变化时绑定账号自动跟随；禁用或删除后回退直连。
+            每个账号可固定绑定一个出口代理槽（支持 http / https / socks5 / socks5h）。槽位变化自动跟随；禁用或删除后回退直连。
           </div>
         </div>
         <div class="tw-form-actions">
           <button class="sec" onclick="discoverProxySlots(this)">自动发现 mihomo 端口</button>
-          <button class="sec" onclick="runSubBridgeTest(this)">测试订阅转换</button>
-          <button class="sec" onclick="runSubBridgeImport(this)">订阅转换并导入</button>
           <button class="sec" onclick="addProxySlotRow()">+ 添加槽位</button>
           <button onclick="saveProxySlots(this)">保存槽位</button>
-        </div>
-      </div>
-      <div class="tw-mt-2.5">
-        <div class="tw-field-label tw-mb-1.5">
-          订阅链接（每行一条，支持 Clash/Mihomo 订阅、V2Ray/SS/SSR/Trojan 订阅或 base64，也可以直接填 http/socks5 代理）
-        </div>
-        <textarea id="subBridgeSubs" class="mono tw-control tw-textarea" style="min-height:92px" placeholder="https://example.com/sub&#10;socks5://user:pass@host:port"></textarea>
-        <div class="tw-form-actions tw-mt-1.5">
-          <button class="sec" onclick="loadSubBridgeSubs(this)">读取当前订阅</button>
-          <button class="sec" onclick="saveSubBridgeSubs(this,false)">保存订阅</button>
-          <button class="sec" onclick="saveSubBridgeSubs(this,true)">保存并转换</button>
         </div>
       </div>
       <div id="slotList"></div>
@@ -14869,34 +15204,48 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <td class="limit-name">
                 <div class="tw-strong">临期积分优先 <em id="setExpiringWindowState"></em></div>
                 <div class="tw-meta tw-mt-0.5">
-                  账号「最早到期的积分包」（仍有剩余、且到期会真正作废）距今不超过该天数时，分派会明显偏向它：权重在每次派发时按真实到期时间实时重算（不依赖积分刷新快照），越接近到期越高——窗口 1 天时，剩 1 小时的权重约为剩 20 小时的 20 倍；该包里剩的积分越多还会略高（对数压缩）。为避免把单个账号打到上游限流，仍保留少量分摊：到期时间与剩余量都相同的账号等权轮换，较晚到期的账号也会分到少量流量；这些账号都不可用时其他账号照常顶上。计算只在真正需要选号时进行（按当下时刻），已被会话粘滞固定的账号不会被重排；到期时间仅在积分快照更新时解析一次并缓存，剩余时间仍每次现算。窗口外再留 10%~20%（每个账号固定、均值 15%）的缓冲带，带内权重由 2 线性降到 1，避免到点突变；只有状态正常的积分包（status=0）参与判定，已用尽/作废的包不计。填 0 表示关闭；只有窗口内的账号参与。
+                  最早到期且有剩余的有效积分包距今不超过该天数时，派发会按真实剩余时间实时加权偏向它（越近越高，仍保留少量分摊避免单号限流）。填 0 表示关闭。
                 </div>
-                <label class="switch tw-mt-1.5">
-                  <input id="setExpiringWindowToggle" type="checkbox" onchange="toggleExpiringWindow(this)">
-                  <span class="switch-track"></span>
-                  <span class="tw-inline-note">启用临期优先</span>
-                </label>
-                <label class="switch tw-mt-1.5">
-                  <input id="setExpiringTodayFirst" type="checkbox" onchange="saveExpiringTodayFirst(this)">
-                  <span class="switch-track"></span>
-                  <span class="tw-inline-note">当日到期积分硬优先</span>
-                </label>
-                <div class="tw-meta tw-mt-0.5">
-                  开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。默认关闭。
-                </div>
-                <div class="tw-form-actions tw-mt-1.5">
-                  <span class="tw-inline-note">积分数据刷新间隔（小时）</span>
-                  <input id="setCreditsRefreshHours" type="number" min="0" step="1" value="12"
-                         class="tw-control tw-control-compact tw-input-90">
-                  <button class="sec" onclick="saveCreditsRefreshHours(this)">保存</button>
-                </div>
-                <label class="switch tw-mt-1.5">
-                  <input id="setRealtimeCreditDeduct" type="checkbox" onchange="saveRealtimeCreditDeduct(this)">
-                  <span class="switch-track"></span>
-                  <span class="tw-inline-note">实时积分扣减</span>
-                </label>
-                <div class="tw-meta tw-mt-0.5">
-                  开启后，WorkBuddy 国内版/国际版响应中的 <code>credit</code> 会在请求结束时立即扣到对应账号；CodeArts 沿用累计差值，小浣熊沿用余额刷新。后台刷新仍是最终校准来源，本地值只是两次刷新之间的估算。
+                <details class="setting-help">
+                  <summary>展开权重与缓冲带计算细节</summary>
+                  <div class="tw-help">
+                    窗口 1 天时，剩 1 小时的权重约为剩 20 小时的 20 倍；该包里剩的积分越多还会略高（对数压缩）。到期时间与剩余量相同的账号等权轮换，较晚到期的账号也会分到少量流量；这些账号都不可用时其他账号照常顶上。计算只在选号时按当下时刻进行，已粘滞固定的账号不会被重排；到期时间仅在积分快照更新时解析缓存。窗口外留 10%~20%（均值 15%）的缓冲带，带内权重由 2 线性降到 1，避免到点突变；仅状态正常的积分包（status=0）参与判定。
+                  </div>
+                </details>
+                <div class="settings-subpanel">
+                  <div class="settings-subpanel-row">
+                    <label class="switch">
+                      <input id="setExpiringWindowToggle" type="checkbox" onchange="toggleExpiringWindow(this)">
+                      <span class="switch-track"></span>
+                      <span class="tw-inline-note">启用临期优先</span>
+                    </label>
+                  </div>
+                  <div class="settings-subpanel-row">
+                    <label class="switch">
+                      <input id="setExpiringTodayFirst" type="checkbox" onchange="saveExpiringTodayFirst(this)">
+                      <span class="switch-track"></span>
+                      <span class="tw-inline-note">当日到期积分硬优先</span>
+                    </label>
+                    <div class="tw-meta">
+                      开启后，存在今日到期的有效积分包时，按到期时间从早到晚集中消耗（跳过会话粘滞与保留余额门槛，保留冷却/并发/日限额保护）；今日临期池耗尽或不可用时自动回退正常路由。默认关闭。
+                    </div>
+                  </div>
+                  <div class="tw-form-actions">
+                    <span class="tw-inline-note">积分数据刷新间隔（小时）</span>
+                    <input id="setCreditsRefreshHours" type="number" min="0" step="1" value="12"
+                           class="tw-control tw-control-compact tw-input-90">
+                    <button class="sec" onclick="saveCreditsRefreshHours(this)">保存</button>
+                  </div>
+                  <div class="settings-subpanel-row">
+                    <label class="switch">
+                      <input id="setRealtimeCreditDeduct" type="checkbox" onchange="saveRealtimeCreditDeduct(this)">
+                      <span class="switch-track"></span>
+                      <span class="tw-inline-note">实时积分扣减</span>
+                    </label>
+                    <div class="tw-meta">
+                      开启后，WorkBuddy 国内版/国际版响应中的 <code>credit</code> 会在请求结束时立即扣到对应账号；CodeArts 沿用累计差值，小浣熊沿用余额刷新。后台刷新仍是最终校准来源，本地值只是两次刷新之间的估算。
+                    </div>
+                  </div>
                 </div>
               </td>
               <td data-label="全局默认"><input id="limitGlobalExpiringWindow" class="limit-input" type="number" min="0" step="1" value="7"></td>
@@ -14926,7 +15275,9 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <h2 class="tw-section-title">积分保护</h2>
           <div class="tw-help">仅影响付费推理。免费模型和非推理任务不受影响。取消继承后，该版本的四项设置整组覆盖全局。</div>
         </div>
-        <button id="guardSave" disabled onclick="saveCreditGuard(this)">保存积分保护</button>
+        <div class="tw-form-actions">
+          <button id="guardSave" disabled onclick="saveCreditGuard(this)">保存积分保护</button>
+        </div>
       </div>
       <div class="guard-grid" oninput="editCreditGuard()">
           <fieldset>
@@ -14967,21 +15318,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">模型价格估算 <em id="setPricingEnabledState"></em></h2>
             <div class="tw-help">
-              按 OpenRouter 上同名模型的价格，把每条请求的 token 折算成人民币，供面板的「OpenRouter 价估算」列与「API 等价花费」卡片使用。OpenRouter 的模型级价取的是 top provider 的价，多 provider 模型通常接近最低档，因此这是参考价，不等于 WorkBuddy 官方价或结算价。<b>默认开启</b>；关闭后不再向 OpenRouter 取价，也不再折算任何金额，相关列、卡片与取价控件一并隐藏（只留这个开关）。<b>重新打开会补算关闭期间的请求</b>：那段请求按之后第一次取到的价折算并标 <code>*</code>，所以关掉再打开不会丢数。
-            </div>
-            <div id="pricingOffNote" class="tw-help" style="display:none">
-              价估算已关闭：不再取价、不再折算金额，价格列与「API 等价花费」卡片一并隐藏；重新打开后会补算关闭期间的请求。
-            </div>
-            <div id="pricingDetails">
-              <h3 class="tw-settings-h3">定价刷新 <em id="setPricingState"></em></h3>
-              <div class="tw-help">
-                网关每隔这段时间去 OpenRouter 取一次价：每个模型每份不同的价格存成一条<b>定价策略</b>（内容相同就复用同一条，不重复写），并声明「现在生效的是哪一条」。每条请求按它发生时生效的那一条计价，所以之后调价不会改写之前的数字；请求只记它引用的是哪条策略，不内嵌整份价格。取价时还没有价的模型，用之后第一次取到的价补算并标 <code>*</code>。没人引用、又已经不作数的策略会被清掉（每个模型至少留一条，刚取到的那批不动）。取价间隔以<b>分钟</b>计，默认 5 分钟；填 0 表示不自动刷新（仍可用「立即取价」手动取一次）。<span id="setPricingMeta"></span>
-              </div>
-              <div class="tw-help">
-                取价输入 = 内置目录 <b>∪</b> 网关实时目录里新增的模型，上游新上架的名字无需改代码就会进入下一轮取价；两次取价之间就被调用的新模型，第一笔请求即按内存里的目录<b>按需补价</b>。名字带渠道后缀（如 <code>-lkeap</code>）的模型默认按<b>变体后缀继承</b>向基准模型取价（要求唯一命中，命不中照旧显示未定价）；关掉开关即恢复「只有覆盖表与同名匹配才定价」。
-              </div>
-              <div id="setPricingCurrent"></div>
-              <div id="setPricingGaps"></div>
+              按 OpenRouter 上同名模型的价格，把每条请求的 token 折算成人民币，供面板的「OpenRouter 价估算」列与「API 等价花费」卡片使用（参考价，不等于 WorkBuddy 官方结算价）。<b>默认开启</b>；关闭后隐藏相关列、卡片与取价控件，重新打开会补算关闭期间的请求并标 <code>*</code>。
             </div>
           </div>
           <div class="tw-form-actions">
@@ -14990,20 +15327,41 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <span class="switch-track"></span>
               <span>启用价估算</span>
             </label>
-            <div id="pricingControls" class="tw-form-actions">
-            <div>
-              <div class="tw-field-label">刷新间隔（分钟）</div>
-              <input id="setPricingMinutes" type="number" min="0" step="1" value="5"
-                     class="tw-control tw-control-compact tw-input-150">
-            </div>
-            <button onclick="savePricingMinutes(this)">保存</button>
             <button onclick="refreshPricingNow(this)">立即取价</button>
+          </div>
+        </div>
+        <div id="pricingOffNote" class="tw-help" style="display:none">
+          价估算已关闭：不再取价、不再折算金额，价格列与「API 等价花费」卡片一并隐藏；重新打开后会补算关闭期间的请求。
+        </div>
+        <div id="pricingDetails">
+          <div id="pricingControls" class="settings-toolbar-row">
+            <label class="tw-check-row" for="setPricingMinutes">
+              <span>刷新间隔</span>
+              <input id="setPricingMinutes" type="number" min="0" step="1" value="5"
+                     class="tw-control tw-control-compact tw-input-90">
+              <span>分钟</span>
+            </label>
+            <button class="sec" onclick="savePricingMinutes(this)">保存间隔</button>
+            <span class="settings-inline-divider" aria-hidden="true"></span>
             <label class="tw-check-row">
               <input id="setPricingVariant" type="checkbox" class="tw-check">
-              变体后缀继承
+              <span>变体后缀继承</span>
             </label>
-            <button onclick="savePricingVariant(this)">保存</button>
+            <button class="sec" onclick="savePricingVariant(this)">保存继承</button>
+          </div>
+          <div class="tw-mt-2">
+            <h3 class="tw-settings-h3">定价刷新 <em id="setPricingState"></em></h3>
+            <div class="tw-help">
+              每份不同的价格存成一条定价策略，请求按发生时生效的策略计价；默认 5 分钟刷新一次，填 0 表示仅手动取价。<span id="setPricingMeta"></span>
             </div>
+            <details class="setting-help">
+              <summary>定价策略与变体继承说明</summary>
+              <div class="tw-help">
+                取价输入 = 内置目录 <b>∪</b> 网关实时目录里新增的模型，上游新上架的名字无需改代码就会进入下一轮取价；两次取价之间就被调用的新模型，第一笔请求即按内存里的目录<b>按需补价</b>。取价时还没有价的模型，用之后第一次取到的价补算并标 <code>*</code>。没人引用、又已经不作数的策略会被清掉（每个模型至少留一条，刚取到的那批不动）。名字带渠道后缀（如 <code>-lkeap</code>）的模型默认按<b>变体后缀继承</b>向基准模型取价（要求唯一命中，命不中照旧显示未定价）；关掉开关即恢复「只有覆盖表与同名匹配才定价」。
+              </div>
+            </details>
+            <div id="setPricingCurrent"></div>
+            <div id="setPricingGaps"></div>
           </div>
         </div>
       </section>
@@ -15013,7 +15371,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">模型别名开关 <em id="setModelAliasesEnabledState"></em></h2>
             <div class="tw-help">
-              控制「模型目录 → 对外名称」那一列填的别名是否生效。开启后别名会出现在 <code style="font-family:var(--mono,monospace)">/v1/models</code> 里，客户端用别名调用时网关按对应的模型 ID 转发；原模型名照常可以调用，别名只是多一个可用名。关闭时别名既不进模型清单、也不改写请求，原模型名不受任何影响。默认关闭。
+              控制「模型目录 → 对外名称」那一列填的别名是否生效。开启后别名会出现在 <code class="mono">/v1/models</code> 里，客户端用别名调用时网关按对应的模型 ID 转发；原模型名照常可以调用，别名只是多一个可用名。关闭时别名既不进模型清单、也不改写请求，原模型名不受任何影响。默认关闭。
             </div>
           </div>
           <div class="tw-form-actions">
@@ -15144,7 +15502,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">按 API Key 过滤模型列表 <em id="setFilterModelsByKeyState"></em></h2>
             <div class="tw-help">
-              开启后，<code style="font-family:var(--mono,monospace)">/v1/models</code> 只返回当前 Key 允许的模型，避免自动获取模型列表的客户端选到会被本地拒绝的模型。Key 未配置模型限制时仍返回全部。默认关闭。
+              开启后，<code class="mono">/v1/models</code> 只返回当前 Key 允许的模型，避免自动获取模型列表的客户端选到会被本地拒绝的模型。Key 未配置模型限制时仍返回全部。默认关闭。
             </div>
           </div>
           <div class="tw-form-actions">
@@ -15162,7 +15520,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">只列出可用模型 <em id="setModelsOnlyAvailableState"></em></h2>
             <div class="tw-help">
-              开启后，<code style="font-family:var(--mono,monospace)">/v1/models</code> 只返回当前账号池里至少有一个账号能服务的模型。国际版的 PRO ONLY 模型只有在池里存在付费账号时才列出；免费账号不会被派到这类模型上（上游会回 11158）。默认关闭，保持全量目录。
+              开启后，<code class="mono">/v1/models</code> 只返回当前账号池里至少有一个账号能服务的模型。国际版的 PRO ONLY 模型只有在池里存在付费账号时才列出；免费账号不会被派到这类模型上（上游会回 11158）。默认关闭，保持全量目录。
             </div>
           </div>
           <div class="tw-form-actions">
@@ -15207,24 +15565,25 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <div class="tw-warn-help">有用户反馈，国内版账号使用 CLI 时，上游撤销了登录授权。尚未确认是否与 CLI 有关。</div>
           </div>
           <div class="tw-form-actions">
-            <label class="tw-check-row">
-              <input id="setAutoSwitch" type="checkbox" class="tw-check">
-              启用自动切换
-            </label>
-            <div class="tw-form-actions">
-              允许切换的身份：
-              <label class="tw-check-row tw-check-row-compact">
-                <input id="setAutoSwitchWB" type="checkbox" class="tw-check">WB
-              </label>
-              <label class="tw-check-row tw-check-row-compact">
-                <input id="setAutoSwitchVSC" type="checkbox" class="tw-check">VSC
-              </label>
-              <label class="tw-check-row tw-check-row-compact">
-                <input id="setAutoSwitchCLI" type="checkbox" class="tw-check">CLI
-              </label>
-            </div>
             <button onclick="saveAutoSwitchProduct(this)">保存</button>
           </div>
+        </div>
+        <div class="settings-toolbar-row">
+          <label class="tw-check-row">
+            <input id="setAutoSwitch" type="checkbox" class="tw-check">
+            <span>启用自动切换</span>
+          </label>
+          <span class="settings-inline-divider" aria-hidden="true"></span>
+          <span class="tw-inline-note">允许切换的身份</span>
+          <label class="tw-check-row tw-check-row-compact">
+            <input id="setAutoSwitchWB" type="checkbox" class="tw-check">WB
+          </label>
+          <label class="tw-check-row tw-check-row-compact">
+            <input id="setAutoSwitchVSC" type="checkbox" class="tw-check">VSC
+          </label>
+          <label class="tw-check-row tw-check-row-compact">
+            <input id="setAutoSwitchCLI" type="checkbox" class="tw-check">CLI
+          </label>
         </div>
       </section>
 
@@ -15240,28 +15599,29 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             </div>
           </div>
           <div class="tw-form-actions">
-            <label class="tw-check-row tw-check-row-compact">
-              <span>国内版默认身份</span>
-              <select id="setDefaultLoginProdCn" class="tw-control">
-                <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
-                <option value="vscode">VSCode 扩展 (VSC)</option>
-                <option value="cli">CodeBuddy CLI (CLI)</option>
-              </select>
-            </label>
-            <label class="tw-check-row tw-check-row-compact">
-              <span>国际版默认身份</span>
-              <select id="setDefaultLoginProdIntl" class="tw-control">
-                <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
-                <option value="vscode">VSCode 扩展 (VSC)</option>
-                <option value="cli">CodeBuddy CLI (CLI)</option>
-              </select>
-            </label>
-            <label class="tw-check-row tw-check-row-compact">
-              <span>新登预热后置</span>
-              <input id="setLoginWarmupMinutes" type="number" min="0" max="10080" step="10" class="tw-control" style="width:92px" placeholder="0">
-              <span>分钟（0 = 关闭）</span>
-            </label>
             <button onclick="saveLoginOnboarding(this)">保存</button>
+          </div>
+        </div>
+        <div class="tw-settings-grid tw-mt-2">
+          <div class="tw-field">
+            <div class="tw-field-label">国内版默认身份</div>
+            <select id="setDefaultLoginProdCn" class="tw-control tw-control-compact">
+              <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
+              <option value="vscode">VSCode 扩展 (VSC)</option>
+              <option value="cli">CodeBuddy CLI (CLI)</option>
+            </select>
+          </div>
+          <div class="tw-field">
+            <div class="tw-field-label">国际版默认身份</div>
+            <select id="setDefaultLoginProdIntl" class="tw-control tw-control-compact">
+              <option value="workbuddy">WorkBuddy 桌面端 (WB)</option>
+              <option value="vscode">VSCode 扩展 (VSC)</option>
+              <option value="cli">CodeBuddy CLI (CLI)</option>
+            </select>
+          </div>
+          <div class="tw-field">
+            <div class="tw-field-label">新登预热后置（分钟，0 = 关闭）</div>
+            <input id="setLoginWarmupMinutes" type="number" min="0" max="10080" step="10" class="tw-control tw-control-compact" placeholder="0">
           </div>
         </div>
       </section>
@@ -15296,44 +15656,44 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               出站时自动将 API Key、私钥、JWT、Bearer Token、URL 密码、敏感赋值及自定义词替换为确定性占位符（保留前缀缓存），回程流式与非流式响应在内存中实时还原，原文不落盘、不写日志。默认关闭。
             </div>
           </div>
-          <label class="switch">
-            <input id="setPromptRedactEnabled" type="checkbox">
-            <span class="switch-track"></span>
-            <span class="tw-inline-note">启用出站提示词双向脱敏</span>
-          </label>
+          <div class="tw-form-actions">
+            <label class="switch">
+              <input id="setPromptRedactEnabled" type="checkbox">
+              <span class="switch-track"></span>
+              <span class="tw-inline-note">启用出站提示词双向脱敏</span>
+            </label>
+            <button onclick="savePromptRedact(this)">保存脱敏配置</button>
+          </div>
         </div>
-        <div class="tw-mt-1.5" style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
-          <label style="display:flex;flex-direction:column;gap:4px">
+        <div class="settings-dual-grid">
+          <label class="settings-field-col">
             <span class="tw-inline-note">自定义脱敏词（每行一个，至少 2 个字符，区分大小写）</span>
             <textarea id="setPromptRedactWords" class="tw-control" rows="3" placeholder="每行一个自定义脱敏词（至少 2 个字符，区分大小写）"></textarea>
           </label>
-          <label style="display:flex;flex-direction:column;gap:4px">
+          <label class="settings-field-col">
             <span class="tw-inline-note">白名单放行词（每行一个，命中后不脱敏）</span>
             <textarea id="setPromptRedactAllow" class="tw-control" rows="3" placeholder="每行一个白名单放行词（命中后不脱敏）"></textarea>
           </label>
         </div>
-        <div class="tw-form-actions tw-mt-1.5">
-          <button onclick="savePromptRedact(this)">保存脱敏配置</button>
-        </div>
       </section>
 
-      <section data-cat="network" data-settings-group="network">
+      <section data-cat="network" data-settings-group="network" class="idver-compact">
         <div class="tw-section-head">
           <div>
             <h2 class="tw-section-title">出站身份版本号 <em id="setIdentityVersionsState"></em></h2>
-            <div class="tw-help">
-              三套身份当前发出去的版本号。默认值来自抓包与官方包解包核对，只有默认值有对应的头族与请求体配套。
-            </div>
-            <div class="tw-warn-help">
-              修改版本号只改字符串，不会同步头族/请求体/ID 形态；与默认值不一致时可能触发上游校验，存在封号风险。修改需要输入面板密码。
+            <div class="idver-sub">
+              三套身份当前出站版本号（默认值已与官方包核对对齐，非必要勿改）。
             </div>
           </div>
           <div class="tw-form-actions">
             <button class="sec mini" onclick="toggleIdentityVersionEditor()">修改版本号</button>
           </div>
         </div>
-        <div id="identityVersionSummary" class="tw-settings-summary"></div>
+        <div id="identityVersionSummary" class="tw-settings-summary idver-strip"></div>
         <div id="identityVersionEditor" class="tw-settings-picker" style="display:none">
+          <div class="tw-warn-help tw-mb-2">
+            修改版本号只改字符串，不会同步头族/请求体/ID 形态；与默认值不一致时可能触发上游校验，存在封号风险。修改需要输入面板密码。
+          </div>
           <div class="tw-settings-grid">
             <label class="tw-field-label tw-block">WorkBuddy 国际版
               <input id="setIdentityVerDesktopIntl" type="text" class="tw-control tw-control-compact">
@@ -15375,19 +15735,59 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">设备 Token 文件 <em id="setDeviceTokenState"></em></h2>
             <div class="tw-help">
-              国内版桌面身份会随请求发送 X-Device-Token。这里只配置文件路径；面板只显示脱敏后的来源、长度与加载状态，token 本体不会返回浏览器。留空表示不读取文件。
+              国内版桌面身份会随请求发送 X-Device-Token。支持单文件、按号目录（&lt;目录&gt;/&lt;uid&gt;.txt，缺号不回退全局）或 HTTP 推送 API；面板只显示脱敏后的来源、前缀、长度与状态，token 本体不会返回浏览器。留空表示不读取文件。
             </div>
-            <div id="setDeviceTokenMeta" class="tw-help"></div>
           </div>
           <div class="tw-form-actions">
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim);flex:1;min-width:280px">
-              Token 文件路径
-              <input id="setDeviceTokenFile" type="text" placeholder="例如 /etc/workbuddy/device-token"
-                     class="tw-control tw-control-compact">
-            </label>
-            <button onclick="saveDeviceTokenFile(this)">保存路径</button>
             <button class="sec" onclick="reloadDeviceToken(this)">重新加载</button>
+            <button class="sec" id="btnCopyDeviceTokenCurl" onclick="copyDeviceTokenCurl()">复制推送命令</button>
+            <button class="sec" id="btnClearDeviceTokenPushes" onclick="clearAllDeviceTokenPushes(this)" hidden>清空推送</button>
+            <button onclick="saveDeviceTokenFile(this)">保存路径</button>
           </div>
+        </div>
+        <div id="setDeviceTokenMeta" class="tw-help tw-mt-1.5"></div>
+        <div id="setDeviceTokenBadges" class="tw-help dt-badges"></div>
+        <details id="setDeviceTokenNotice" class="dt-notice">
+          <summary>国内版 401 / 12153 与外部设备令牌说明</summary>
+          <div class="dt-notice-body">
+            近期国内版（CN）部分新 OAuth 会话在缺少真实 <code>X-Device-Token</code> 时约 20 次请求后会触发 <code>401</code> / <code>12153</code> 吊销。
+            本网关<strong>不内置、不下载</strong>官方闭源 <code>turing-sdk</code> / <code>node.exe</code> / Wine，也不会伪造假令牌；配置后仅按五层优先级透传（上限 128KB、单行可见 ASCII、双内核 5s 热读）。
+            配好真实令牌后，需对受影响的 CN 账号<strong>重新扫码 OAuth 登录</strong>一次（老会话不会自动恢复）。
+            详见 <a href="https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/DEVICE-TOKEN.md" target="_blank" rel="noopener noreferrer">docs/DEVICE-TOKEN.md</a>。
+          </div>
+        </details>
+        <div class="dt-file-row">
+          <span class="tw-field-label">Token 文件或目录路径</span>
+          <input id="setDeviceTokenFile" type="text" placeholder="例如 /etc/workbuddy/device-token"
+                 class="tw-control tw-control-compact">
+        </div>
+      </section>
+
+      <section data-cat="network" data-settings-group="network">
+        <div class="tw-section-head">
+          <div>
+            <h2 class="tw-section-title">桌面端会话上报与心跳 <em id="setSessionHeartbeatState"></em></h2>
+            <div class="tw-help">
+              对齐官方桌面端 5.13.x 的 <code>/v2/plugin/auth/sessions/report</code> 与 <code>/heartbeat</code> 协议：默认关闭；开启后按指纹一次性上报会话，并按服务端返回的 <code>next_heartbeat_seconds</code> 定时发送心跳，遇到 <code>401</code> 或吊销自动停止直至重新登录。
+            </div>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row">
+              <input id="setSessionHeartbeatEnabled" type="checkbox" class="tw-check">
+              启用会话心跳
+            </label>
+            <button onclick="saveSessionHeartbeat(this)">保存</button>
+          </div>
+        </div>
+        <div class="tw-form-row tw-mt-2">
+          <div class="tw-field tw-field-sm">
+            <div class="tw-field-label">最小心跳间隔（秒，30–3600）</div>
+            <input id="setSessionHeartbeatInterval" type="number" min="30" max="3600" step="10" value="300" class="tw-control tw-control-compact">
+          </div>
+          <label class="tw-check-row">
+            <input id="setSessionHeartbeatCnOnly" type="checkbox" class="tw-check" checked>
+            仅国内版账号
+          </label>
         </div>
       </section>
 
@@ -15409,12 +15809,31 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         </div>
       </section>
 
+      <section data-cat="network" data-settings-group="network" class="tls-status-compact">
+        <div class="tls-status-head">
+          <div>
+            <h2 class="tw-section-title">出站 TLS 状态 <em id="setOutboundTlsState"></em></h2>
+            <div class="tls-status-sub">
+              默认 auto：优先使用随包 Go/uTLS 桥，不可用时自动回退 Python/OpenSSL。这里只显示脱敏状态；桥认证密钥、代理凭据和账号 token 不会返回浏览器。
+            </div>
+          </div>
+          <span id="setOutboundTlsWhen" class="tls-status-when"></span>
+        </div>
+        <div class="tls-status-strip">
+          <span class="tls-stat-pill"><span class="tls-stat-label">请求模式</span><b id="setOutboundTlsMode" class="mono">-</b></span>
+          <span class="tls-stat-pill"><span class="tls-stat-label">桥状态</span><b id="setOutboundTlsBridge" class="mono">-</b></span>
+          <span class="tls-stat-pill"><span class="tls-stat-label">最近路线</span><b id="setOutboundTlsRoute" class="mono">-</b></span>
+          <span class="tls-stat-pill"><span class="tls-stat-label">最近回退</span><b id="setOutboundTlsFallback" class="mono">-</b></span>
+          <span class="tls-stat-pill"><span class="tls-stat-label">自动重试</span><b id="setOutboundTlsRetry" class="mono">-</b></span>
+        </div>
+      </section>
+
       <section data-cat="tasks" data-settings-group="model">
         <div class="tw-section-head">
           <div>
             <h2 class="tw-section-title">全局提示词 <em id="setGlobalPromptState"></em></h2>
             <div class="tw-help">
-              给所有 <code style="font-family:var(--mono,monospace)">/v1</code> 对话注入一段网关自己的系统提示词。「追加」保留客户端提示词并插在开头，「替换」删掉客户端 system/developer 后只留这一条。留空时「追加/替换」使用内置默认提示词。默认「透传」，不改写任何客户端内容。
+              给所有 <code class="mono">/v1</code> 对话注入一段网关自己的系统提示词。「追加」保留客户端提示词并插在开头，「替换」删掉客户端 system/developer 后只留这一条。留空时「追加/替换」使用内置默认提示词。默认「透传」，不改写任何客户端内容。
             </div>
           </div>
           <div class="tw-form-actions">
@@ -15431,7 +15850,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           只作用于对外对话；网页活跃、保活与签到等网关内部请求不注入。内容上限 64 KiB。
         </div>
         <div class="tw-form-actions tw-mt-2">
-          <span class="tw-help" style="margin:0">11-128 内容抢救记忆：<b id="setContentRescueStats" class="mono">0 条</b></span>
+          <span class="tw-inline-note">内容抢救记忆：<b id="setContentRescueStats" class="mono">0 条</b></span>
           <button type="button" class="sec mini" onclick="resetContentRescue(this)">清空抢救记忆</button>
         </div>
       </section>
@@ -15461,21 +15880,24 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div class="tw-section-head">
           <div>
             <h2 class="tw-section-title">网页工具网关 <em id="setWebGatewayState"></em></h2>
-            <details class="setting-help">
-              <summary>功能说明</summary>
-              <div class="tw-help">
-              三个能力端点：搜索、抓取、搜索+抓取；同时把搜索与抓取作为模型暴露（wb-search / wb-fetch / wb-search-fetch）。
-              搜索后端可在「WorkBuddy 元宝」与「本地引擎」之间多选，抓取后端同理；元宝走账号池，可指定全池轮换或只用一个区域。
-              默认关闭，关闭时行为与之前完全一致。
-            </div>
-            </details>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row">
+              <input id="setWebGateway" type="checkbox" class="tw-check" onchange="saveWebGateway()">
+              <span>启用网页工具网关</span>
+            </label>
+            <span class="tw-inline-note">变更自动保存</span>
           </div>
         </div>
-        <div class="tw-settings-stack">
-          <label class="tw-check-row">
-            <input id="setWebGateway" type="checkbox" class="tw-check" onchange="saveWebGateway()">
-            启用网页工具网关
-          </label>
+        <details class="setting-help">
+          <summary>功能说明</summary>
+          <div class="tw-help">
+            三个能力端点：搜索、抓取、搜索+抓取；同时把搜索与抓取作为模型暴露（wb-search / wb-fetch / wb-search-fetch）。
+            搜索后端可在「WorkBuddy 元宝」与「本地引擎」之间多选，抓取后端同理；元宝走账号池，可指定全池轮换或只用一个区域。
+            默认关闭，关闭时行为与之前完全一致。
+          </div>
+        </details>
+        <div class="tw-settings-stack tw-mt-2">
           <div class="tw-form-actions">
             <span class="tw-muted-text">协议内注入</span>
             <label class="tw-check-row tw-check-row-compact">
@@ -15536,8 +15958,8 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div class="tw-settings-stack tw-settings-stack-tight">
             <div class="tw-form-actions">
               <span class="tw-muted-text">指定账号</span>
-              <a href="#" onclick="toggleAllWebAccounts(true);return false" class="tw-inline-note">全选</a>
-              <a href="#" onclick="toggleAllWebAccounts(false);return false" class="tw-inline-note">全不选</a>
+              <a href="#" onclick="toggleAllWebAccounts(true);return false" class="settings-mini-link">全选</a>
+              <a href="#" onclick="toggleAllWebAccounts(false);return false" class="settings-mini-link">全不选</a>
               <span class="tw-inline-note">全部勾选 = 不限（走整个池）</span>
             </div>
             <div id="wbAccountList" class="tw-settings-account-list">加载账号…</div>
@@ -15549,12 +15971,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div class="tw-section-head">
           <div>
             <h2 class="tw-section-title">剩余用量优先调度 <em id="setRemainingPriorityState"></em></h2>
-            <details class="setting-help">
-              <summary>功能说明</summary>
-              <div class="tw-help">
-              按「剩余用量估算」优先调度：某 (账号 × 模型) 的估计剩余越接近耗尽，分到的请求越多——先把快用完的额度用掉，等它到点重置。剩余不到 30% 开始加权、5% 以内权重最高；没有预算样本、或剩余为 0 / 冷却中的组合不参与。默认关闭。
-            </div>
-            </details>
             <div class="tw-warn-help">
               注意：估算由撞线样本反推的预算与本地用量得出，本身有误差；开启后接近耗尽的账号会明显多接流量，也可能更早撞到上游限额（撞线后该模型停用到上游给出的恢复时刻）。
             </div>
@@ -15567,6 +15983,12 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <button onclick="saveRemainingPriority(this)">保存</button>
           </div>
         </div>
+        <details class="setting-help">
+          <summary>功能说明</summary>
+          <div class="tw-help">
+            按「剩余用量估算」优先调度：某 (账号 × 模型) 的估计剩余越接近耗尽，分到的请求越多——先把快用完的额度用掉，等它到点重置。剩余不到 30% 开始加权、5% 以内权重最高；没有预算样本、或剩余为 0 / 冷却中的组合不参与。默认关闭。
+          </div>
+        </details>
       </section>
 
       <section data-cat="network" data-settings-group="model" data-setting-keywords="realm_fallback_chain 互备 跨出口回退 realm fallback key preference pin">
@@ -15585,9 +16007,10 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <input id="setRealmFallback" type="checkbox" class="tw-check">
               启用跨出口回退
             </label>
+            <button onclick="saveRealmFallback(this)">保存互备设置</button>
           </div>
         </div>
-        <div class="tw-settings-grid tw-mt-2.5">
+        <div class="settings-two-col">
           <div>
             <div class="tw-field-label">互备链（留空 = 关闭）</div>
             <input id="setRealmFallbackChain" type="text" class="tw-control mono"
@@ -15601,21 +16024,12 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             </select>
           </div>
         </div>
-        <div class="tw-form-actions tw-mt-2.5">
-          <button onclick="saveRealmFallback(this)">保存互备设置</button>
-        </div>
       </section>
 
       <section data-cat="models" data-settings-group="stability">
         <div class="tw-section-head">
           <div>
             <h2 class="tw-section-title">模型额度窗口探针 <em id="setWindowProbeState"></em></h2>
-            <details class="setting-help">
-              <summary>功能说明</summary>
-              <div class="tw-help">
-              上游的免费额度窗口按「首次请求」起算：某账号在某模型上被限流（429）后，上游会给出一个重置时刻。开启后，网关会在该时刻到点主动补一个最小请求，把新一轮窗口的计时起点钉在重置那一刻——否则要等到下一次真实请求窗口才开始计时，额度白白空转。默认开启。
-            </div>
-            </details>
             <div class="tw-warn-help">
               注意：探针会真的发一次对话请求，消耗该账号极少量额度（约一条 "Hi"）。到点后若上游仍未放开，最多重试 20 次（每 15 秒一次）后放弃，等下一次 429 重新登记。
             </div>
@@ -15628,6 +16042,12 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <button onclick="saveWindowProbe(this)">保存</button>
           </div>
         </div>
+        <details class="setting-help">
+          <summary>功能说明</summary>
+          <div class="tw-help">
+            上游的免费额度窗口按「首次请求」起算：某账号在某模型上被限流（429）后，上游会给出一个重置时刻。开启后，网关会在该时刻到点主动补一个最小请求，把新一轮窗口的计时起点钉在重置那一刻——否则要等到下一次真实请求窗口才开始计时，额度白白空转。默认开启。
+          </div>
+        </details>
       </section>
 
       <section data-cat="network" data-settings-group="stability">
@@ -15667,17 +16087,15 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <button onclick="saveModelFallback(this)">保存降级链</button>
           </div>
         </div>
-        <div class="tw-form-row" style="margin-top:8px">
-          <div class="tw-field" style="flex:1 1 100%;max-width:640px">
-            <div class="tw-form-actions" style="margin-bottom:6px;flex-wrap:wrap">
-              <input id="mfQuickSource" list="mfModelOptions" class="tw-control mono" placeholder="原模型（可下拉选）" style="flex:1;min-width:150px;max-width:230px">
-              <input id="mfQuickTarget" list="mfModelOptions" class="tw-control mono" placeholder="备选模型（可下拉选）" style="flex:1;min-width:150px;max-width:230px">
-              <button type="button" class="sec mini" onclick="appendModelFallbackRule()">+ 加入映射</button>
-              <datalist id="mfModelOptions"></datalist>
-            </div>
-            <div class="tw-field-label">手工映射表（每行：原模型 = 备选1, 备选2）</div>
-            <textarea id="setModelFallbackChains" rows="4" class="tw-control mono" placeholder="claude-sonnet-4-5 = deepseek-v4.1-flash, glm-5.3&#10;gpt-5.6-sol = gemini-3.5-flash, deepseek-v4.1-flash"></textarea>
+        <div class="settings-textarea-wrap">
+          <div class="settings-toolbar-row">
+            <input id="mfQuickSource" list="mfModelOptions" class="tw-control tw-control-compact mono settings-quick-input" placeholder="原模型（可下拉选）">
+            <input id="mfQuickTarget" list="mfModelOptions" class="tw-control tw-control-compact mono settings-quick-input" placeholder="备选模型（可下拉选）">
+            <button type="button" class="sec" onclick="appendModelFallbackRule()">+ 加入映射</button>
+            <datalist id="mfModelOptions"></datalist>
           </div>
+          <div class="tw-field-label tw-mt-2">手工映射表（每行：原模型 = 备选1, 备选2）</div>
+          <textarea id="setModelFallbackChains" rows="4" class="tw-control mono" placeholder="claude-sonnet-4-5 = deepseek-v4.1-flash, glm-5.3&#10;gpt-5.6-sol = gemini-3.5-flash, deepseek-v4.1-flash"></textarea>
         </div>
       </section>
 
@@ -15690,15 +16108,16 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             </div>
           </div>
           <div class="tw-form-actions">
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dim)">
-              暂停时长（秒，0 为关闭）
-              <input id="setRestrictionHoldSeconds" type="number" min="0" max="604800" step="1" style="width:130px" placeholder="1800">
+            <label class="tw-check-row" for="setRestrictionHoldSeconds">
+              <span>暂停时长</span>
+              <input id="setRestrictionHoldSeconds" type="number" min="0" max="604800" step="1" class="tw-control tw-control-compact tw-input-90" placeholder="1800">
+              <span>秒</span>
             </label>
             <button onclick="saveRestrictionHold(this)">保存时长</button>
             <button class="btn-warn" onclick="resetRestrictionHold(this)" title="立即清除正在生效的暂停倒计时">立即解除暂停</button>
           </div>
         </div>
-        <div id="restrictionHoldAlert" style="display:none;padding:10px 14px;background:var(--card-bg, #1e1e24);border:1px solid var(--accent, #e5a00d);border-radius:6px;font-size:13px;color:var(--accent, #e5a00d);margin-top:8px">
+        <div id="restrictionHoldAlert" class="settings-alert-box" style="display:none">
           ⚠️ <span id="restrictionHoldDetails">当前处于风控连坐暂停中</span>。若需立即继续请求，可点击上方「立即解除暂停」。
         </div>
       </section>
@@ -15722,7 +16141,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div class="tw-form-actions tw-mb-2.5">
           <button class="sec mini" onclick="toggleAllQuotaScanModels(true)">全选</button>
           <button class="sec mini" onclick="toggleAllQuotaScanModels(false)">清空</button>
-          <span id="quotaScanHint" style="font-size:12px;color:var(--dim)"></span>
+          <span id="quotaScanHint" class="tw-inline-note"></span>
         </div>
         <div id="quotaScanModels" class="tw-settings-model-list"></div>
         <div id="quotaScanState" class="tw-mt-2.5"></div>
@@ -15733,25 +16152,24 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>
             <h2 class="tw-section-title">用量聚合保留窗口 <em id="setUsageKeepState"></em></h2>
             <div class="tw-help">
-              用量看板把请求日志按「日桶 + 日桶里的小时子表」预先聚合、落盘成 checkpoint，重启后只读新增的字节。
-              保留窗口决定这些预聚合能覆盖多久：窗口内的自定义区间直接从桶求和（毫秒级），超出的部分退回整段扫日志（结果一样，只是慢）。
+              用量看板把请求日志按「日桶 + 日桶里的小时子表」预先聚合、落盘成 checkpoint，重启后只读新增的字节。保留窗口决定这些预聚合能覆盖多久：窗口内的自定义区间直接从桶求和（毫秒级），超出的部分退回整段扫日志（结果一样，只是慢）。
             </div>
             <div class="tw-help">
               这是「空间换时间」：调大 = checkpoint 变大、写盘更频繁（路由器上 flash 写入慢且费寿命），换更宽的区间走快路径。默认小时层 48 小时、日桶 32 天。
             </div>
           </div>
           <div class="tw-form-actions">
-            <label class="tw-check-row">
-              小时层
-              <input id="setUsageHourKeep" type="number" min="1" step="1" style="width:90px">
-              小时
-            </label>
-            <label class="tw-check-row">
-              日桶
-              <input id="setUsageDayKeep" type="number" min="1" step="1" style="width:90px">
-              天
-            </label>
             <button onclick="saveUsageKeep(this)">保存</button>
+          </div>
+        </div>
+        <div class="tw-form-row tw-mt-2">
+          <div class="tw-field tw-field-sm">
+            <div class="tw-field-label">小时层（小时）</div>
+            <input id="setUsageHourKeep" type="number" min="1" step="1" class="tw-control tw-control-compact">
+          </div>
+          <div class="tw-field tw-field-sm">
+            <div class="tw-field-label">日桶（天）</div>
+            <input id="setUsageDayKeep" type="number" min="1" step="1" class="tw-control tw-control-compact">
           </div>
         </div>
       </section>
@@ -15767,29 +16185,29 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             </div>
           </div>
           <div class="tw-form-actions">
-            <label class="tw-check-row">
-              列表上限
-              <select id="setRecentMaxRows" style="width:auto;min-width:110px">
-                <option value="500">最近 500 条</option>
-                <option value="1000">最近 1000 条</option>
-                <option value="2000">最近 2000 条</option>
-                <option value="5000">最近 5000 条</option>
-                <option value="10000">最近 10000 条</option>
-                <option value="0">不限</option>
-              </select>
-            </label>
-            <label class="tw-check-row">
-              保留天数
-              <input id="setUsageRetentionDays" type="number" min="0" max="3650" step="1" style="width:90px">
-              天
-            </label>
-            <label class="tw-check-row">
-              最多保留
-              <input id="setUsageRetentionMaxRows" type="number" min="0" max="2000000" step="1000" style="width:110px">
-              条
-            </label>
             <button onclick="saveUsageRetention(this)">保存</button>
             <button class="sec" onclick="pruneUsageNow(this)">立即清理旧明细</button>
+          </div>
+        </div>
+        <div class="tw-settings-grid tw-mt-2">
+          <div class="tw-field">
+            <div class="tw-field-label">列表显示上限</div>
+            <select id="setRecentMaxRows" class="tw-control tw-control-compact">
+              <option value="500">最近 500 条</option>
+              <option value="1000">最近 1000 条</option>
+              <option value="2000">最近 2000 条</option>
+              <option value="5000">最近 5000 条</option>
+              <option value="10000">最近 10000 条</option>
+              <option value="0">不限</option>
+            </select>
+          </div>
+          <div class="tw-field">
+            <div class="tw-field-label">明细保留天数（0 = 不限）</div>
+            <input id="setUsageRetentionDays" type="number" min="0" max="3650" step="1" class="tw-control tw-control-compact">
+          </div>
+          <div class="tw-field">
+            <div class="tw-field-label">明细最多保留条数（0 = 不限）</div>
+            <input id="setUsageRetentionMaxRows" type="number" min="0" max="2000000" step="1000" class="tw-control tw-control-compact">
           </div>
         </div>
       </section>
@@ -15821,7 +16239,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           </div>
           <div class="tw-form-actions">
             <label class="tw-check-row">
-              <input id="setHeaderTimeout" type="number" min="1" step="1" style="width:90px">
+              <input id="setHeaderTimeout" type="number" min="1" step="1" class="tw-control tw-control-compact tw-input-90">
               秒
             </label>
             <button onclick="saveHeaderTimeout(this)">保存</button>
@@ -15842,20 +16260,20 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           </div>
           <div class="tw-form-actions">
             <label class="tw-check-row">
-              <input id="setBodyTimeout" type="number" min="1" step="1" style="width:90px">
+              <input id="setBodyTimeout" type="number" min="1" step="1" class="tw-control tw-control-compact tw-input-90">
               秒
             </label>
             <button onclick="saveBodyTimeout(this)">保存</button>
           </div>
         </div>
-        <div class="tw-settings-grid" style="margin-top:8px">
+        <div class="tw-settings-grid tw-mt-2">
           <div class="tw-field">
             <div class="tw-field-label">按思考强度（秒，留空跟随全局）</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <label class="tw-check-row">low <input id="setBodyTimeoutLow" type="number" min="1" step="1" style="width:72px"></label>
-              <label class="tw-check-row">medium <input id="setBodyTimeoutMedium" type="number" min="1" step="1" style="width:72px"></label>
-              <label class="tw-check-row">high <input id="setBodyTimeoutHigh" type="number" min="1" step="1" style="width:72px"></label>
-              <label class="tw-check-row">max <input id="setBodyTimeoutMax" type="number" min="1" step="1" style="width:72px"></label>
+            <div class="settings-effort-grid">
+              <label class="settings-effort-item"><span>low</span><input id="setBodyTimeoutLow" type="number" min="1" step="1" class="tw-control tw-control-compact"></label>
+              <label class="settings-effort-item"><span>medium</span><input id="setBodyTimeoutMedium" type="number" min="1" step="1" class="tw-control tw-control-compact"></label>
+              <label class="settings-effort-item"><span>high</span><input id="setBodyTimeoutHigh" type="number" min="1" step="1" class="tw-control tw-control-compact"></label>
+              <label class="settings-effort-item"><span>max</span><input id="setBodyTimeoutMax" type="number" min="1" step="1" class="tw-control tw-control-compact"></label>
             </div>
           </div>
           <div class="tw-field tw-field-wide">
@@ -15916,20 +16334,20 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <button id="saveChatSchedule" type="submit" disabled>保存调度设置</button>
           </div>
         </form>
-        <div class="tw-section-head" style="margin-top:22px">
+        <div class="tw-section-head settings-section-divider">
           <h3 class="tw-section-title"><label for="pythonWorkers">Python 运行模式</label></h3>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-            <select id="pythonWorkers" disabled onchange="updateWorkerControls(true)">
+          <div class="tw-form-actions">
+            <select id="pythonWorkers" class="tw-control tw-control-compact" disabled onchange="updateWorkerControls(true)">
               <option value="auto">智能自动（推荐）</option>
               <option value="eco">节能模式</option>
               <option value="performance">高性能模式</option>
               <option value="manual">自定义</option>
             </select>
-            <button class="btn" type="button" id="savePythonWorkers" disabled onclick="savePythonWorkersSetting()">保存运行模式</button>
+            <button type="button" id="savePythonWorkers" disabled onclick="savePythonWorkersSetting()">保存运行模式</button>
           </div>
         </div>
         <div id="workerCustom" hidden>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:12px 0">
+          <div class="settings-worker-custom">
             <label><span>计算子进程</span> <select id="workerProcesses" onchange="updateWorkerControls(true)">
               <option value="1">0</option><option>2</option><option>4</option><option>8</option>
             </select></label>
@@ -15940,15 +16358,15 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         </div>
         <div class="tw-help" id="workerHint"></div>
         <div class="tw-help">仅 Python 经典内核生效，保存后请重启网关。积分查询和账号刷新共享网络并发上限。</div>
-        <div id="workerMonitor" style="overflow-x:auto;margin-top:10px" hidden>
+        <div id="workerMonitor" class="settings-worker-monitor" hidden>
           <div class="tw-help"><span>当前运行模式</span> · <strong id="workerMode"></strong> · CPU <strong id="workerCores"></strong></div>
-          <div class="schedule-metrics" style="margin:10px 0">
+          <div class="schedule-metrics tw-mt-2">
             <div><span>计算子进程</span><strong id="workerCount"></strong></div>
             <div><span>积分查询中</span><strong id="workerCredits"></strong></div>
             <div><span>账号刷新中</span><strong id="workerRefresh"></strong></div>
             <div><span>网络并发上限</span><strong id="workerNet"></strong></div>
           </div>
-          <table style="width:100%;white-space:nowrap;font-variant-numeric:tabular-nums">
+          <table>
             <thead><tr><th>PID</th><th>CPU</th><th>RSS (MiB)</th><th>执行中</th><th>完成任务</th><th>故障</th><th>回收次数</th></tr></thead>
             <tbody id="workerRows"></tbody>
           </table>
@@ -16001,7 +16419,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <input id="usageDbEnabled" type="checkbox" class="tw-check">
               启用 SQLite
             </label>
-            <button onclick="saveUsageDb(this)" class="tw-button-offset">保存</button>
+            <button onclick="saveUsageDb(this)">保存</button>
           </div>
         </div>
         <div id="usageDbDetails" hidden>
@@ -16039,6 +16457,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               <input id="setLogDbEnabled" type="checkbox" class="tw-check">
               启用日志落库
             </label>
+            <button onclick="saveLogDb(this)">保存</button>
           </div>
         </div>
         <div class="tw-form-row">
@@ -16057,7 +16476,6 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <input id="setLogDbMaxMB" type="number" min="1" placeholder="不限"
                    class="tw-control tw-control-compact">
           </div>
-          <button onclick="saveLogDb(this)" class="tw-button-offset">保存</button>
         </div>
       </section>
 
@@ -16082,14 +16500,18 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
       </section>
 
       <section id="dataBackupSection" data-cat="system" data-settings-group="system">
-        <h2>数据备份与恢复</h2>
-        <p class="layout-muted">备份包含账号、设置、用量历史和订阅桥数据。请妥善保管含凭证的 ZIP。</p>
-        <div class="toolbar" style="margin:10px 0">
-          <button type="button" id="dataBackupExport" onclick="exportDataBackup(this)">下载全量备份</button>
-          <button type="button" class="sec" id="dataBackupImport" onclick="document.getElementById('dataBackupFile').click()">导入备份</button>
-          <input type="file" id="dataBackupFile" accept=".zip,application/zip" hidden onchange="importDataBackup(this)">
-          <button type="button" class="sec" id="dataBackupConfirm" hidden onclick="chooseDataBackup(true)">安排恢复</button>
-          <button type="button" class="sec" id="dataBackupCancel" hidden onclick="chooseDataBackup(false)">取消恢复</button>
+        <div class="tw-section-head">
+          <div>
+            <h2 class="tw-section-title">数据备份与恢复</h2>
+            <p class="tw-help">备份包含账号、设置、用量历史和订阅桥数据。请妥善保管含凭证的 ZIP。</p>
+          </div>
+          <div class="tw-form-actions">
+            <button type="button" id="dataBackupExport" onclick="exportDataBackup(this)">下载全量备份</button>
+            <button type="button" class="sec" id="dataBackupImport" onclick="document.getElementById('dataBackupFile').click()">导入备份</button>
+            <input type="file" id="dataBackupFile" accept=".zip,application/zip" hidden onchange="importDataBackup(this)">
+            <button type="button" class="sec" id="dataBackupConfirm" hidden onclick="chooseDataBackup(true)">安排恢复</button>
+            <button type="button" class="sec" id="dataBackupCancel" hidden onclick="chooseDataBackup(false)">取消恢复</button>
+          </div>
         </div>
         <div id="dataBackupStatus" class="layout-muted" role="status" aria-live="polite"></div>
       </section>
@@ -16115,7 +16537,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <div>Docker 部署请先备份数据，再在 Compose 项目目录依次执行以下命令，完成后重新登录。</div>
           <code>docker compose pull</code><br><code>docker compose up -d</code>
         </div>
-        <table>
+        <table class="settings-kv-table">
           <tbody>
             <tr><td>当前版本</td><td class="mono" id="setUpdateCurrent">-</td></tr>
             <tr><td>最新版本</td><td class="mono" id="setUpdateLatest">-</td></tr>
@@ -16126,44 +16548,47 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div id="setUpdateConnection" role="status" class="tw-warn-help tw-mt-1.5"></div>
         <div id="setUpdateError" class="tw-warn-help tw-mt-1.5"></div>
         <div id="setUpdateInstallHint" class="tw-help tw-mt-1.5" aria-live="polite"></div>
-        <label class="tw-check-row tw-mt-3">
-          <input id="setUpdateCheckEnabled" type="checkbox" class="tw-check">
-          每天自动检查更新
-        </label>
-        <div class="tw-help">
-          默认关闭。开启后最多每 24 小时自动检查一次；安装仍需手动点击。
-        </div>
-        <div class="tw-mt-2.5">
-          <button onclick="saveUpdateCheckEnabled(this)">保存</button>
-        </div>
-        <div class="tw-separator tw-mt-3">
-          <div class="tw-field-label">检查更新使用的出口</div>
-          <div class="tw-form-actions">
-            <select id="setUpdateProxySlot"
-                    class="tw-control tw-field-lg">
-              <option value="">直连（不使用代理槽）</option>
-              <option value="__system__">根据系统代理（环境变量 / 系统设置）</option>
-            </select>
-            <button onclick="saveUpdateProxySlot(this)">保存</button>
+        <div class="settings-update-rows">
+          <div class="settings-update-row">
+            <div class="settings-update-copy">
+              <div class="tw-field-label">自动检查更新</div>
+              <div class="tw-help">默认关闭。开启后最多每 24 小时自动检查一次；安装仍需手动点击。</div>
+            </div>
+            <div class="settings-update-ctrl">
+              <label class="tw-check-row">
+                <input id="setUpdateCheckEnabled" type="checkbox" class="tw-check">
+                每天自动检查
+              </label>
+              <button class="sec" onclick="saveUpdateCheckEnabled(this)">保存</button>
+            </div>
           </div>
-          <div class="tw-help">
-            仅影响 GitHub 更新检查，不会改变账号请求或媒体请求的出口。代理槽停用或删除后自动回退直连。
+          <div class="settings-update-row">
+            <div class="settings-update-copy">
+              <div class="tw-field-label">检查更新使用的出口</div>
+              <div class="tw-help">仅影响 GitHub 更新检查，不会改变账号请求或媒体请求的出口。代理槽停用或删除后自动回退直连。</div>
+            </div>
+            <div class="settings-update-ctrl">
+              <select id="setUpdateProxySlot" class="tw-control tw-field-lg">
+                <option value="">直连（不使用代理槽）</option>
+                <option value="__system__">根据系统代理（环境变量 / 系统设置）</option>
+              </select>
+              <button class="sec" onclick="saveUpdateProxySlot(this)">保存</button>
+            </div>
           </div>
-        </div>
-        <div class="tw-separator tw-mt-3">
-          <div class="tw-field-label">保留历史版本备份</div>
-          <div class="tw-form-actions">
-            <select id="setKeepBackups"
-                    class="tw-control tw-control-compact">
-              <option value="0">不保留（无法回退）</option>
-              <option value="1">1 份</option>
-              <option value="2">2 份</option>
-              <option value="3">3 份</option>
-            </select>
-            <button onclick="saveKeepBackups(this)">保存</button>
-          </div>
-          <div class="tw-help">
-            每次更新成功后把旧版本的程序文件留在 updates/ 下，回退用它恢复，不会下载旧安装包。0 = 与旧版本行为一致（不留备份，回退不可用）；1 = 只能回退一步；每份约 5 MB。
+          <div class="settings-update-row">
+            <div class="settings-update-copy">
+              <div class="tw-field-label">保留历史版本备份</div>
+              <div class="tw-help">每次更新成功后把旧版本的程序文件留在 updates/ 下，回退用它恢复，每份约 5 MB；0 表示不留备份。</div>
+            </div>
+            <div class="settings-update-ctrl">
+              <select id="setKeepBackups" class="tw-control tw-control-compact">
+                <option value="0">不保留（无法回退）</option>
+                <option value="1">1 份</option>
+                <option value="2">2 份</option>
+                <option value="3">3 份</option>
+              </select>
+              <button class="sec" onclick="saveKeepBackups(this)">保存</button>
+            </div>
           </div>
         </div>
       </section>
@@ -16176,38 +16601,42 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
               回退用更新时留在本机的备份恢复旧版本，不下载安装包；回退会重启网关，账号与用量数据会保留。
             </div>
           </div>
-          <div>
+          <div class="tw-form-actions">
             <button class="sec" onclick="loadUpdateBackups(true)">刷新备份列表</button>
           </div>
         </div>
-        <table>
+        <table class="settings-table-left">
           <thead>
             <tr><th>备份版本</th><th>备份时间</th><th>文件数</th><th>完整性</th><th>操作</th></tr>
           </thead>
           <tbody id="setRollbackRows">
-            <tr><td colspan="5" style="color:var(--dim)">正在读取备份…</td></tr>
+            <tr><td colspan="5" class="tw-inline-note">正在读取备份…</td></tr>
           </tbody>
         </table>
-        <div id="setRollbackHint" style="font-size:12px;color:var(--dim);margin-top:8px"></div>
+        <div id="setRollbackHint" class="tw-help tw-mt-2"></div>
       </section>
 
       <section data-cat="system" data-settings-group="system">
-        <h2>运行信息</h2>
-      <table class="runtime-info-table">
-        <tbody>
-          <tr><td>项目</td><td class="mono" id="setProject">WorkBuddy</td></tr>
-          <tr><td>当前版本</td><td class="mono" id="setVersion">-</td></tr>
-          <tr><td>更新源</td><td class="mono" id="setUpdateRepo">-</td></tr>
-          <tr><td>账号存储目录</td><td class="mono" id="setAccountsDir">-</td></tr>
-          <tr><td>用量日志目录</td><td class="mono" id="setUsageDir">-</td></tr>
-          <tr><td>设置文件</td><td class="mono" id="setFile">-</td></tr>
-        </tbody>
-      </table>
-      <div class="tw-form-actions tw-mt-3">
-        <button class="sec" onclick="loadSettings(true)">刷新</button>
-        <button class="sec" onclick="panelLogout()">退出面板登录</button>
-      </div>
-    </section>
+        <div class="tw-section-head">
+          <div>
+            <h2 class="tw-section-title">运行信息</h2>
+          </div>
+          <div class="tw-form-actions">
+            <button class="sec" onclick="loadSettings(true)">刷新</button>
+            <button class="sec settings-logout-btn" onclick="panelLogout()">退出面板登录</button>
+          </div>
+        </div>
+        <table class="runtime-info-table settings-kv-table">
+          <tbody>
+            <tr><td>项目</td><td class="mono" id="setProject">WorkBuddy</td></tr>
+            <tr><td>当前版本</td><td class="mono" id="setVersion">-</td></tr>
+            <tr><td>更新源</td><td class="mono" id="setUpdateRepo">-</td></tr>
+            <tr><td>账号存储目录</td><td class="mono" id="setAccountsDir">-</td></tr>
+            <tr><td>用量日志目录</td><td class="mono" id="setUsageDir">-</td></tr>
+            <tr><td>设置文件</td><td class="mono" id="setFile">-</td></tr>
+          </tbody>
+        </table>
+      </section>
 
   </div>
 
@@ -30773,6 +31202,7 @@ async function loadSettings(showToast, opts){
       }
       applyDeviceTokenStatus(data.device_token_status);
       applyDesktopChatCompat(data.desktop_chat_compat === true);
+      applySessionHeartbeat(data.session_heartbeat);
       const usageBox = document.getElementById('usageDbEnabled');
       if(usageBox){
         usageBox.checked = data.usage_db_enabled === true;
@@ -31781,16 +32211,17 @@ function renderIdentityVersions(){
       const key = item[0], label = item[1];
       const defaultValue = IDENTITY_VERSION_DEFAULTS[key] || '-';
       const cnDefault = key === 'desktop_cli' && IDENTITY_VERSION_DEFAULTS.desktop_cli_cn;
-      const fallback = cnDefault ? 'CN ' + cnDefault + ' / INTL ' + defaultValue : defaultValue;
+      const fallback = (cnDefault && cnDefault !== defaultValue)
+        ? 'CN ' + cnDefault + ' / INTL ' + defaultValue
+        : defaultValue;
       const override = IDENTITY_VERSION_CURRENT[key];
       const current = override || fallback;
       const changed = override && (override !== defaultValue || (cnDefault && override !== cnDefault));
-      return '<div>' + esc(label) + '：<span class="mono" style="color:var(--fg)">'
-        + esc(current) + '</span> '
-        + (changed
-            ? '<span class="badge warn" style="font-size:10px">已修改（默认 ' + esc(fallback) + '）</span>'
-            : '<span style="color:var(--dim-light)">默认</span>')
-        + '</div>';
+      return '<span class="idver-pill' + (changed ? ' is-custom' : '') + '">'
+        + '<span class="idver-label">' + esc(label) + '</span>'
+        + '<b class="mono">' + esc(current) + '</b>'
+        + (changed ? '<span class="idver-tag" title="默认 ' + esc(fallback) + '">已改</span>' : '')
+        + '</span>';
     }).join('');
   }
   IDENTITY_VERSION_FIELDS.forEach(function(item){
@@ -32911,7 +33342,8 @@ async function saveBodyTimeout(btn){
 /* ---- 设备 Token 与桌面 chat 兼容 ---- */
 function applyDeviceTokenStatus(status){
   status = status || {};
-  const source = status.source === 'literal' || status.source === 'file'
+  const source = (status.source === 'literal' || status.source === 'file'
+    || status.source === 'directory' || status.source === 'push')
     ? status.source : 'none';
   const length = Number(status.length) || 0;
   const loaded = status.loaded === true;
@@ -32960,12 +33392,92 @@ function applyDeviceTokenStatus(status){
     } else if(source === 'literal'){
       meta.textContent = '来源：settings.json 中的 device_token 全局兜底；配置了文件/目录或推送时优先级更高。';
     } else if(source === 'file' && loaded){
-      meta.textContent = '来源：文件（双内核 5s 热读，上限 4KB）；值已脱敏，只显示长度与加载状态。';
+      meta.textContent = '来源：文件（双内核 5s 热读，上限 128KB）；值已脱敏，只显示长度与加载状态。';
     } else if(source === 'file'){
-      meta.textContent = '文件路径已配置，但当前没有读到有效内容（需单行可见 ASCII 且 ≤ 4KB）；请检查路径、权限和内容。';
+      meta.textContent = '文件路径已配置，但当前没有读到有效内容（需单行可见 ASCII 且 ≤ 128KB）；请检查路径、权限和内容。';
     } else {
       meta.textContent = '未配置设备 token，桌面端不会发送 X-Device-Token。支持单文件、按号目录或 PUT /settings/device-token 推送。';
     }
+  }
+
+  const badges = document.getElementById('setDeviceTokenBadges');
+  if(badges){
+    const pills = [];
+    const pill = (text, color) => '<span style="display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid ' + color + ';color:' + color + '">' + esc(text) + '</span>';
+    const ready = status.ready === true || loaded;
+    if(source === 'none'){
+      pills.push(pill('未配置', 'var(--dim)'));
+    } else if(stale){
+      pills.push(pill('已陈旧', 'var(--warn)'));
+    } else if(ready){
+      pills.push(pill('已就绪', 'var(--accent2)'));
+    } else {
+      pills.push(pill('未就绪', 'var(--warn)'));
+    }
+    const modeLabel = {directory:'按号目录', file:'单文件', push:'HTTP 推送', literal:'全局静态', none:'无'}[status.mode || source] || source;
+    pills.push(pill('模式：' + modeLabel, 'var(--dim)'));
+    if(typeof status.token_prefix === 'string' && status.token_prefix){
+      pills.push(pill(status.token_prefix + ' (' + length + 'B)', 'var(--dim)'));
+    } else if(length > 0){
+      pills.push(pill(length + 'B', 'var(--dim)'));
+    }
+    if(pushedCount > 0){
+      pills.push(pill('按号推送：' + pushedCount, 'var(--accent2)'));
+    }
+    if(Number(status.expires_at) > 0){
+      const dt = new Date(Number(status.expires_at) * 1000);
+      pills.push(pill('TTL 至 ' + dt.toLocaleTimeString(), 'var(--dim)'));
+    }
+    pills.push(pill(status.intl_enabled === true ? '国际版：已开启' : '国际版：默认关闭', 'var(--dim)'));
+    badges.innerHTML = pills.join('');
+  }
+
+  const clearBtn = document.getElementById('btnClearDeviceTokenPushes');
+  if(clearBtn){
+    clearBtn.hidden = !(pushedCount > 0 || source === 'push');
+  }
+}
+
+async function copyDeviceTokenCurl(){
+  const origin = (typeof location !== 'undefined' && location.origin) ? location.origin : 'http://127.0.0.1:8788';
+  const cmd = 'curl -fsS -X PUT "' + origin + '/settings/device-token" -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" -d \'{"token":"v3:...","ttl_seconds":600}\'';
+  try {
+    if(typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function'){
+      await navigator.clipboard.writeText(cmd);
+    } else if(typeof document !== 'undefined' && document.createElement){
+      const ta = document.createElement('textarea');
+      ta.value = cmd;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      if(document.execCommand) document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    toast('已复制推送命令模板（不含真实密钥）', 'ok');
+  } catch(e) {
+    toast('复制失败，请手动复制', 'warn');
+  }
+}
+
+async function clearAllDeviceTokenPushes(btn){
+  if(typeof confirm === 'function' && !confirm('确定清空全局和全部按号 HTTP 推送的设备令牌吗？')) return;
+  if(btn) btn.disabled = true;
+  try {
+    const hdrs = (typeof authHeaders === 'function') ? authHeaders() : {};
+    const r = await fetch('/settings/device-token?all=1', {method: 'DELETE', headers: hdrs});
+    const parsed = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error((parsed && parsed.error && parsed.error.message) || ('HTTP ' + r.status));
+    if(parsed && parsed.device_token_status){
+      applyDeviceTokenStatus(parsed.device_token_status);
+    } else {
+      loadSettings();
+    }
+    toast('已清空全部推送设备令牌', 'ok');
+  } catch(e) {
+    toast('清空失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
   }
 }
 
@@ -33016,6 +33528,51 @@ function applyDesktopChatCompat(enabled){
   if(state){
     state.textContent = enabled ? '(已启用)' : '(默认关闭)';
     state.style.color = enabled ? 'var(--accent2)' : 'var(--dim)';
+  }
+}
+
+function applySessionHeartbeat(cfg){
+  cfg = (cfg && typeof cfg === 'object') ? cfg : {};
+  const enabled = cfg.enabled === true;
+  const interval = Math.max(30, Math.min(3600, parseInt(cfg.interval_seconds, 10) || 300));
+  const cnOnly = cfg.cn_only !== false;
+  const enEl = document.getElementById('setSessionHeartbeatEnabled');
+  const intEl = document.getElementById('setSessionHeartbeatInterval');
+  const cnEl = document.getElementById('setSessionHeartbeatCnOnly');
+  if(enEl) enEl.checked = enabled;
+  if(intEl) intEl.value = String(interval);
+  if(cnEl) cnEl.checked = cnOnly;
+  const state = document.getElementById('setSessionHeartbeatState');
+  if(state){
+    state.textContent = enabled ? `(已启用 · ${interval}s)` : '(默认关闭)';
+    state.style.color = enabled ? 'var(--accent2)' : 'var(--dim)';
+  }
+}
+
+async function saveSessionHeartbeat(btn){
+  const enEl = document.getElementById('setSessionHeartbeatEnabled');
+  const intEl = document.getElementById('setSessionHeartbeatInterval');
+  const cnEl = document.getElementById('setSessionHeartbeatCnOnly');
+  const interval = parseInt(intEl && intEl.value, 10);
+  if(!Number.isFinite(interval) || interval < 30 || interval > 3600){
+    toast('最小心跳间隔必须是 30~3600 的整数（秒）', 'bad');
+    return;
+  }
+  const payload = {
+    enabled: !!(enEl && enEl.checked),
+    interval_seconds: interval,
+    cn_only: !!(cnEl && cnEl.checked),
+  };
+  if(btn) btn.disabled = true;
+  try {
+    const res = await postJSON('/settings/save', { session_heartbeat: payload });
+    const stored = (res && res.session_heartbeat) ? res.session_heartbeat : payload;
+    applySessionHeartbeat(stored);
+    toast(stored.enabled ? '已保存并启用桌面端会话心跳' : '已保存并关闭桌面端会话心跳', 'ok');
+  } catch(e) {
+    toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
   }
 }
 
@@ -41978,6 +42535,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     setLoginOnboardingState: 1,
     setIdentityVersionsState: 1,
     setDeviceTokenState: 1,
+    setSessionHeartbeatState: 1,
     setDailyChatWebState: 1,
     setGlobalPromptState: 1,
     setWebGatewayState: 1,
@@ -42005,9 +42563,6 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     setRealmFallbackState: 1,
     setWindowProbeState: 1,
     setEgressBackoffState: 1,
-    setIpBlacklistState: 1,
-    setModelFallbackState: 1,
-    setRestrictionHoldState: 1,
     setMaxPayloadMB: 1,
     setHeaderTimeoutState: 1,
     setAffinityStableKeyState: 1,
@@ -42199,7 +42754,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
       } else {
         wrapLooseControls(section, heading);
       }
-    } else if(copy && copy.parentElement === section){
+    } else if(copy && copy.parentElement === section && !copy.classList.contains('tw-section-head')){
       addClassOnce(copy, 'next-setting-compact-copy');
       var main = copy.parentElement;
       addClassOnce(main, 'next-setting-compact-main');
@@ -43440,6 +43995,28 @@ function groupLogAlerts(entries){
           <span>参与自动签到与每日任务</span>
         </label>
       </div>
+      <div class="a2-edit-field is-full" id="a2EditDeviceTokenBox" style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span style="font-weight:600;color:var(--fg)">外部设备令牌（X-Device-Token）</span>
+          <span id="a2EditDevTokBadge" style="font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--dim)">检测中…</span>
+        </div>
+        <div id="a2EditDevTokSummary" style="font-size:12px;color:var(--dim);margin-top:4px;line-height:1.5">正在检查该账号命中来源…</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+          <button type="button" class="sec mini" onclick="a2CheckAccountDeviceToken()">立即检查</button>
+          <button type="button" class="sec mini" onclick="a2CopyAccountDeviceTokenCurl()">复制按号推送 curl</button>
+          <button type="button" class="sec mini" id="a2EditDevTokClearBtn" onclick="a2ClearAccountDeviceToken(this)" hidden>清除该号推送</button>
+        </div>
+      </div>
+      <div class="a2-edit-field is-full" id="a2EditSessionBox" style="padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span style="font-weight:600;color:var(--fg)">会话生命周期与状态探测</span>
+          <span id="a2EditSessionBadge" style="font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--dim)">未探测</span>
+        </div>
+        <div id="a2EditSessionSummary" style="font-size:12px;color:var(--dim);margin-top:4px;line-height:1.5">尚未探测该账号的桌面端会话状态。</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+          <button type="button" class="sec mini" id="a2EditSessionProbeBtn" onclick="a2ProbeAccountSession(this)">探测会话状态</button>
+        </div>
+      </div>
     </div>
     <div class="a2-edit-foot">
       <button type="button" class="sec" id="a2EditModelsBtn" onclick="a2EditOpenDisabledModels()">禁用模型…</button>
@@ -44482,7 +45059,134 @@ function quickMatches(items, query){
     var tasksBox = document.getElementById('a2EditTasksEnabled');
     if(tasksRow) tasksRow.hidden = !!acct.apiKey;
     if(tasksBox) tasksBox.checked = !!acct.tasksEnabled;
+    var dtBadge = document.getElementById('a2EditDevTokBadge');
+    var dtSummary = document.getElementById('a2EditDevTokSummary');
+    var dtClear = document.getElementById('a2EditDevTokClearBtn');
+    if(dtBadge){ dtBadge.textContent = '检测中…'; dtBadge.style.color = 'var(--dim)'; dtBadge.style.borderColor = 'var(--border)'; }
+    if(dtSummary) dtSummary.textContent = '正在检查该账号命中来源…';
+    if(dtClear) dtClear.hidden = true;
     if(typeof dlg.showModal === 'function') dlg.showModal();
+    a2RenderAccountSessionLifecycle(acct.sessionLifecycle || null);
+    a2CheckAccountDeviceToken(uid);
+  }
+  function a2RenderAccountDeviceToken(status){
+    var badge = document.getElementById('a2EditDevTokBadge');
+    var summary = document.getElementById('a2EditDevTokSummary');
+    var clearBtn = document.getElementById('a2EditDevTokClearBtn');
+    if(!status || typeof status !== 'object'){
+      if(badge){ badge.textContent = '未知'; badge.style.color = 'var(--warn)'; badge.style.borderColor = 'var(--warn)'; }
+      if(summary) summary.textContent = '未能读取设备令牌状态';
+      if(clearBtn) clearBtn.hidden = true;
+      return;
+    }
+    var srcNames = {
+      account_push: '按号 HTTP 推送',
+      directory: '按号目录',
+      file: '全局文件',
+      global_push: '全局 HTTP 推送',
+      account_saved: '账号已存 deviceToken',
+      literal: '全局静态兜底',
+      none: '未命中来源'
+    };
+    var label = '未配置';
+    var color = 'var(--dim)';
+    if(status.allowed === false){
+      label = '国际版默认关';
+      color = 'var(--dim)';
+    } else if(status.stale === true){
+      label = '已陈旧';
+      color = 'var(--warn)';
+    } else if(status.ready === true){
+      label = '已就绪';
+      color = 'var(--accent2)';
+    } else if(status.effective_source && status.effective_source !== 'none'){
+      label = '未就绪';
+      color = 'var(--warn)';
+    }
+    if(badge){
+      badge.textContent = label;
+      badge.style.color = color;
+      badge.style.borderColor = color;
+    }
+    if(summary){
+      var parts = [];
+      parts.push('来源：' + (srcNames[status.effective_source] || status.effective_source || '未知'));
+      if(status.token_prefix){
+        parts.push(status.token_prefix + ' (' + (Number(status.length) || 0) + 'B)');
+      } else if(Number(status.length) > 0){
+        parts.push((Number(status.length) || 0) + 'B');
+      }
+      if(Number(status.expires_at) > 0){
+        parts.push('TTL 至 ' + new Date(Number(status.expires_at) * 1000).toLocaleTimeString());
+      }
+      if(status.hint){
+        parts.push(String(status.hint));
+      }
+      summary.textContent = parts.join(' · ');
+    }
+    if(clearBtn){
+      clearBtn.hidden = status.has_account_push !== true;
+    }
+  }
+  async function a2CheckAccountDeviceToken(explicitUid){
+    var uid = explicitUid || (document.getElementById('a2EditUid') && document.getElementById('a2EditUid').value) || '';
+    if(!uid) return;
+    try {
+      var hdrs = (typeof window.authHeaders === 'function') ? window.authHeaders() : {};
+      var r = await fetch('/settings/device-token/accounts/' + encodeURIComponent(uid), {cache: 'no-store', headers: hdrs});
+      var data = await r.json().catch(function(){ return {}; });
+      if(!r.ok) throw new Error((data && data.error && data.error.message) || ('HTTP ' + r.status));
+      if((document.getElementById('a2EditUid') && document.getElementById('a2EditUid').value) !== uid) return;
+      a2RenderAccountDeviceToken(data);
+    } catch(e) {
+      var badge = document.getElementById('a2EditDevTokBadge');
+      var summary = document.getElementById('a2EditDevTokSummary');
+      if(badge){ badge.textContent = '检查失败'; badge.style.color = 'var(--bad)'; badge.style.borderColor = 'var(--bad)'; }
+      if(summary) summary.textContent = '检查失败: ' + (e && e.message ? e.message : String(e));
+    }
+  }
+  async function a2CopyAccountDeviceTokenCurl(){
+    var uid = (document.getElementById('a2EditUid') && document.getElementById('a2EditUid').value) || '';
+    if(!uid) return;
+    var origin = (typeof location !== 'undefined' && location.origin) ? location.origin : 'http://127.0.0.1:8788';
+    var cmd = 'curl -fsS -X PUT "' + origin + '/settings/device-token/accounts/' + encodeURIComponent(uid) + '" -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" -d \'{"token":"v3:...","ttl_seconds":600}\'';
+    try {
+      if(typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function'){
+        await navigator.clipboard.writeText(cmd);
+      } else if(typeof document !== 'undefined' && document.createElement){
+        var ta = document.createElement('textarea');
+        ta.value = cmd;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        if(document.execCommand) document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      if(typeof window.toast === 'function') window.toast('已复制按号推送 curl（不含真实密钥）', 'ok');
+    } catch(e) {
+      if(typeof window.toast === 'function') window.toast('复制失败，请手动复制', 'warn');
+    }
+  }
+  async function a2ClearAccountDeviceToken(btn){
+    var uid = (document.getElementById('a2EditUid') && document.getElementById('a2EditUid').value) || '';
+    if(!uid) return;
+    if(btn) btn.disabled = true;
+    try {
+      var hdrs = (typeof window.authHeaders === 'function') ? window.authHeaders() : {};
+      var r = await fetch('/settings/device-token/accounts/' + encodeURIComponent(uid), {method: 'DELETE', headers: hdrs});
+      var data = await r.json().catch(function(){ return {}; });
+      if(!r.ok) throw new Error((data && data.error && data.error.message) || ('HTTP ' + r.status));
+      if(typeof window.toast === 'function') window.toast('已清除该账号推送令牌', 'ok');
+      await a2CheckAccountDeviceToken(uid);
+      if(typeof window.applyDeviceTokenStatus === 'function' && data && data.device_token_status){
+        window.applyDeviceTokenStatus(data.device_token_status);
+      }
+    } catch(e) {
+      if(typeof window.toast === 'function') window.toast('清除失败: ' + (e && e.message ? e.message : String(e)), 'bad');
+    } finally {
+      if(btn) btn.disabled = false;
+    }
   }
   function a2EditOpenDisabledModels(){
     var uid = document.getElementById('a2EditUid').value;
@@ -44554,6 +45258,72 @@ function quickMatches(items, query){
   window.a2OpenEditAccount = a2OpenEditAccount;
   window.a2EditOpenDisabledModels = a2EditOpenDisabledModels;
   window.a2SaveEditAccount = a2SaveEditAccount;
+  window.a2CheckAccountDeviceToken = a2CheckAccountDeviceToken;
+  window.a2CopyAccountDeviceTokenCurl = a2CopyAccountDeviceTokenCurl;
+  window.a2ClearAccountDeviceToken = a2ClearAccountDeviceToken;
+  function a2RenderAccountSessionLifecycle(lc){
+    var badge = document.getElementById('a2EditSessionBadge');
+    var summary = document.getElementById('a2EditSessionSummary');
+    if(!lc || typeof lc !== 'object'){
+      if(badge){ badge.textContent = '未探测'; badge.style.color = 'var(--dim)'; badge.style.borderColor = 'var(--border)'; }
+      if(summary) summary.textContent = '尚未探测该账号的桌面端会话状态。';
+      return;
+    }
+    var map = {
+      active: {text: '活跃', color: 'var(--accent2)'},
+      revoked: {text: '已吊销', color: 'var(--bad)'},
+      unsupported: {text: '暂不支持', color: 'var(--dim)'},
+      error: {text: '探测异常', color: 'var(--warn)'},
+      idle: {text: '未探测', color: 'var(--dim)'}
+    };
+    var info = map[lc.state] || map.idle;
+    if(badge){
+      badge.textContent = info.text;
+      badge.style.color = info.color;
+      badge.style.borderColor = info.color;
+    }
+    if(summary){
+      var parts = [];
+      parts.push(lc.reported ? '已上报会话' : '未上报会话');
+      if(Number(lc.lastHeartbeatAt) > 0){
+        parts.push('上次心跳 ' + new Date(Number(lc.lastHeartbeatAt) * 1000).toLocaleTimeString());
+      }
+      if(Number(lc.nextHeartbeatAt) > 0){
+        parts.push('下次心跳 ' + new Date(Number(lc.nextHeartbeatAt) * 1000).toLocaleTimeString());
+      }
+      if(lc.lastProbeDetail){
+        parts.push(String(lc.lastProbeDetail));
+      }
+      summary.textContent = parts.join(' · ');
+    }
+  }
+  async function a2ProbeAccountSession(btn){
+    var uidEl = document.getElementById('a2EditUid');
+    var uid = uidEl ? String(uidEl.value || '').trim() : '';
+    if(!uid) return;
+    if(btn) btn.disabled = true;
+    var badge = document.getElementById('a2EditSessionBadge');
+    if(badge){ badge.textContent = '探测中…'; badge.style.color = 'var(--dim)'; badge.style.borderColor = 'var(--border)'; }
+    try{
+      var res = await window.postJSON('/accounts/session-probe', {uid: uid});
+      var item = (res && Array.isArray(res.results) && res.results[0]) ? res.results[0] : null;
+      var lc = item && item.lifecycle ? item.lifecycle : null;
+      a2RenderAccountSessionLifecycle(lc);
+      if(typeof window.toast === 'function'){
+        if(item && item.state === 'active') window.toast('会话正常', 'ok');
+        else if(item && item.state === 'revoked') window.toast('会话已失效或被上游吊销，请重新登录', 'bad');
+        else window.toast((item && item.detail) || '探测完成', 'warn');
+      }
+    }catch(e){
+      if(typeof window.toast === 'function') window.toast('探测失败: ' + (e && e.message ? e.message : String(e)), 'bad');
+      a2RenderAccountSessionLifecycle({state: 'error', lastProbeDetail: (e && e.message ? e.message : String(e))});
+    }finally{
+      if(btn) btn.disabled = false;
+    }
+  }
+  window.a2RenderAccountDeviceToken = a2RenderAccountDeviceToken;
+  window.a2RenderAccountSessionLifecycle = a2RenderAccountSessionLifecycle;
+  window.a2ProbeAccountSession = a2ProbeAccountSession;
 })();
 </script>
 <script>

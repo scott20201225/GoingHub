@@ -79,6 +79,8 @@ def accounts(app, handler, path, payload):
         return handler._route_accounts_refresh(payload)
     if path == "/accounts/sync-profile":
         return handler._route_accounts_sync_profile(payload)
+    if path == "/accounts/session-probe":
+        return handler._route_accounts_session_probe(payload)
     if path == "/accounts/test":
         return handler._route_accounts_test(payload)
     if path == "/accounts/set":
@@ -516,6 +518,45 @@ def accounts_import_desktop(app, payload):
         "accounts": app.account_views(),
         "pool_uids": [a.uid for a in app.POOL.accounts],
         "atrest": wb_atrest.status(),
+    }
+
+
+def accounts_session_probe(app, payload):
+    """Probe desktop session presence/revocation status for one or all accounts."""
+    cfg = wb_settings.session_heartbeat_config(app.ACCOUNTS_DIR)
+    uid = str(payload.get("uid") or "").strip()
+    realm_filter = str(payload.get("realm") or "").strip().lower()
+    force_report = bool(payload.get("force_report"))
+    if uid:
+        acct = app.POOL.get(uid)
+        if acct is None:
+            raise AccountRequestError(404, "account not found", "invalid_request_error")
+        res = acct.send_session_heartbeat(
+            probe=True, min_interval=cfg["interval_seconds"], force_report=force_report
+        )
+        return {
+            "ok": bool(res.get("ok")),
+            "probed": 1,
+            "active": 1 if res.get("state") == "active" else 0,
+            "revoked": 1 if res.get("state") == "revoked" else 0,
+            "results": [res],
+        }
+    targets = [
+        a for a in app.POOL.all()
+        if a.enabled and not a.is_api_key
+        and (not realm_filter or a.realm == realm_filter)
+    ]
+    results = []
+    for acct in targets:
+        results.append(acct.send_session_heartbeat(
+            probe=True, min_interval=cfg["interval_seconds"], force_report=force_report
+        ))
+    return {
+        "ok": True,
+        "probed": len(results),
+        "active": sum(1 for r in results if r.get("state") == "active"),
+        "revoked": sum(1 for r in results if r.get("state") == "revoked"),
+        "results": results,
     }
 
 

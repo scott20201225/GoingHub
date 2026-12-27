@@ -52,6 +52,7 @@ def panel_options(app):
                          daily_chat_random=not bool(
                              wb_settings.daily_chat_times(app.ACCOUNTS_DIR))),
         "token_keepalive": wb_settings.token_keepalive(app.ACCOUNTS_DIR),
+        "session_heartbeat": wb_settings.session_heartbeat_config(app.ACCOUNTS_DIR),
         "ui_language": wb_settings.ui_language(app.ACCOUNTS_DIR),
         "pricing_variant_inherit": wb_settings.pricing_variant_inherit(app.ACCOUNTS_DIR),
         "pricing_enabled": wb_settings.pricing_enabled(app.ACCOUNTS_DIR),
@@ -219,7 +220,7 @@ def panel_options(app):
     }
 
 
-DEVICE_TOKEN_PUT_MAX_BYTES = 16 * 1024
+DEVICE_TOKEN_PUT_MAX_BYTES = 256 * 1024
 
 
 def device_token_get(app, handler):
@@ -227,19 +228,27 @@ def device_token_get(app, handler):
     return handler._json(200, app._panel_device_token_status(app.ACCOUNTS_DIR))
 
 
+def device_token_account_get(app, handler, uid):
+    """Return redacted per-account X-Device-Token resolution diagnostics."""
+    acct = app.POOL.get(uid) if getattr(app, "POOL", None) is not None else None
+    if acct is None:
+        return handler._error(404, "account not found", "invalid_request_error")
+    return handler._json(200, wb_accounts.account_device_token_status(app.ACCOUNTS_DIR, acct))
+
+
 def device_token_put(app, handler, uid=""):
-    """Accept a pushed global or per-UID device token (max 16 KiB body)."""
+    """Accept a pushed global or per-UID device token (max 256 KiB body)."""
     import json as _json
     try:
         length = int(handler.headers.get("Content-Length") or 0)
     except (TypeError, ValueError):
         return handler._error(400, "invalid Content-Length", "invalid_request_error")
     if length < 0 or length > DEVICE_TOKEN_PUT_MAX_BYTES:
-        return handler._error(400, "invalid body (max 16 KiB)", "invalid_request_error")
+        return handler._error(400, "invalid body (max 256 KiB)", "invalid_request_error")
     try:
         raw = handler.rfile.read(length) if length > 0 else b""
         if len(raw) > DEVICE_TOKEN_PUT_MAX_BYTES:
-            return handler._error(400, "invalid body (max 16 KiB)", "invalid_request_error")
+            return handler._error(400, "invalid body (max 256 KiB)", "invalid_request_error")
         payload = _json.loads(raw.decode("utf-8")) if raw else {}
     except Exception:
         return handler._error(400, "invalid json", "invalid_request_error")
@@ -534,6 +543,12 @@ def _limits_and_schedule(app, handler, payload, reply):
         try:
             reply["token_keepalive"] = wb_settings.set_token_keepalive(
                 app.ACCOUNTS_DIR, payload.get("token_keepalive"))
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
+    if "session_heartbeat" in payload:
+        try:
+            reply["session_heartbeat"] = wb_settings.set_session_heartbeat_config(
+                app.ACCOUNTS_DIR, payload.get("session_heartbeat"))
         except ValueError as exc:
             return handler._error(400, str(exc), "invalid_request_error")
     if "ui_language" in payload:

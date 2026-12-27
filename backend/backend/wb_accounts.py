@@ -430,6 +430,29 @@ AUTH_STATE_PATH = "/v2/plugin/auth/state"
 AUTH_TOKEN_PATH = "/v2/plugin/auth/token"
 LOGIN_ACCOUNT_PATH = "/v2/plugin/login/account"
 REFRESH_PATH = "/v2/plugin/auth/token/refresh"
+AUTH_SESSIONS_REPORT_PATH = "/v2/plugin/auth/sessions/report"
+AUTH_SESSIONS_HEARTBEAT_PATH = "/v2/plugin/auth/sessions/heartbeat"
+SESSION_HEARTBEAT_MIN_SERVER_SEC = 10
+SESSION_HEARTBEAT_MAX_SERVER_SEC = 3600
+SESSION_HEARTBEAT_UNSUPPORTED_BACKOFF_SEC = 1800
+SESSION_HEARTBEAT_TRANSIENT_BASE_SEC = 30
+SESSION_HEARTBEAT_TRANSIENT_MAX_SEC = 300
+SESSION_DEVICE_NAME_DEFAULT = "WorkBuddy-Desktop"
+
+
+def device_report_headers(device_id, device_name=SESSION_DEVICE_NAME_DEFAULT):
+    """Official desktop device-report headers (auth/state, sessions/report)."""
+    clean_id = sanitize_header_value(str(device_id or "").strip())
+    if not clean_id:
+        return {}
+    headers = {
+        "X-Device-Id": clean_id,
+        "X-Channel-Device-Id": clean_id,
+    }
+    raw_name = str(device_name or "").strip()[:64]
+    if raw_name:
+        headers["X-Device-Name"] = urllib.parse.quote(raw_name, safe="")
+    return headers
 CHECKIN_PATH = "/v2/billing/meter/daily-checkin"
 GET_RESOURCE_PATH = "/v2/billing/meter/get-user-resource"
 RESOURCE_SUMMARY_PATH = "/billing/meter/get-user-resource-summary"
@@ -796,9 +819,9 @@ _DEVICE_TOKEN_FILE_CACHE = {}
 _DEVICE_TOKEN_PUSH_CACHE = {}
 _DEVICE_TOKEN_LOCK = threading.Lock()
 _DEVICE_TOKEN_TTL = 5
-# 官方 native/turing-sdk 产出的 v3 设备令牌实测 1054–1250 字节（Linux/Wine 与
-# Windows 桌面端各不相同），1024 的上限会把文件整份判空（#264）。放宽到 4096。
-_DEVICE_TOKEN_MAX_BYTES = 4096
+# 官方 native/turing-sdk 产出的 v3 设备令牌实测常见 1054–1250 字节，Windows
+# 官方 WorkBuddy 5.13.2 实测可达 28–38 KB，放宽到 128 KiB（131072 字节）。
+_DEVICE_TOKEN_MAX_BYTES = 131072
 _DEVICE_TOKEN_PUSH_FILE = ".wb-device-tokens.state"
 _DEVICE_TOKEN_MAX_PUSHED_UIDS = 2048
 _DEVICE_TOKEN_STALE_SECONDS = 300
@@ -870,7 +893,7 @@ def device_token_allowed_for_realm(accounts_dir, realm):
 
 
 def _read_device_token_file(path):
-    """Read a trimmed visible-ASCII device token (<=4KB), cached for 5s."""
+    """Read a trimmed visible-ASCII device token (<=64KB), cached for 5s."""
     path = str(path or "").strip()
     if not path:
         return ""
@@ -1217,6 +1240,105 @@ def device_token_status(accounts_dir):
         "pushed_accounts": pushed_count,
         "intl_enabled": intl_enabled,
         "cached_at": cached_at,
+    }
+
+
+def account_device_token_status(accounts_dir, account):
+    """Redacted per-account X-Device-Token resolution diagnostics (5-layer order)."""
+    uid = str(getattr(account, "uid", "") or "").strip()
+    realm = str(getattr(account, "realm", "") or "").strip()
+    product = str(getattr(account, "product", "") or "workbuddy").strip()
+    acct_saved_raw = str(getattr(account, "device_token", "") or "").strip()
+    has_account_saved = valid_device_token(acct_saved_raw)
+
+    clean_uid = sanitize_device_token_uid(uid)
+    pushed = _load_pushed_device_tokens(accounts_dir) if accounts_dir else {"global": None, "accounts": {}}
+    per_entry = pushed["accounts"].get(clean_uid) if clean_uid else None
+    has_account_push = bool(per_entry and per_entry.get("token"))
+
+    # 2.192.0 起官方 CodeBuddy CLI 也会采集并发送 X-Device-Token；CLI 身份与
+    # workbuddy/vscode 使用同一套五层解析和区域边界（CN 默认开、Intl 默认关）。
+    allowed = device_token_allowed_for_realm(accounts_dir, realm)
+    blocked_reason = ""
+    if not allowed:
+        blocked_reason = "intl_disabled"
+
+    now = time.time()
+    effective_source = "none"
+    token = ""
+    updated_at = 0
+    expires_at = 0
+    stale = False
+    hint = ""
+
+    if not allowed:
+        hint = "国际版默认关闭 X-Device-Token（upstream.device_token_intl=false）"
+    else:
+        try:
+            cfg = wb_settings.upstream_config(accounts_dir) if accounts_dir else {}
+        except Exception:
+            cfg = {}
+        path = str(cfg.get("device_token_file") or "").strip()
+        glob_entry = pushed.get("global")
+        per_uid_only = bool(pushed["accounts"]) and not glob_entry
+
+        if has_account_push:
+            effective_source = "account_push"
+            token = per_entry["token"]
+            updated_at = int(per_entry.get("updated_at") or 0)
+            expires_at = int(per_entry.get("expires_at") or 0)
+            stale = bool(updated_at > 0 and now - updated_at > _DEVICE_TOKEN_STALE_SECONDS)
+            hint = "命中按号 HTTP 推送（%d 字节）" % len(token) + ("，已超过 5 分钟未更新" if stale else "")
+        else:
+            file_tok, is_dir = _read_device_token_source(path, clean_uid) if path else ("", False)
+            if is_dir:
+                effective_source = "directory"
+                token = file_tok
+                if token:
+                    hint = "命中按号目录文件（%d 字节）" % len(token)
+                else:
+                    hint = "目录模式未找到该账号文件（<dir>/%s.txt），严格不回退全局" % (clean_uid or "<uid>")
+            elif path and file_tok:
+                effective_source = "file"
+                token = file_tok
+                hint = "命中全局 device_token_file（%d 字节）" % len(token)
+            elif glob_entry and glob_entry.get("token"):
+                effective_source = "global_push"
+                token = glob_entry["token"]
+                updated_at = int(glob_entry.get("updated_at") or 0)
+                expires_at = int(glob_entry.get("expires_at") or 0)
+                stale = bool(updated_at > 0 and now - updated_at > _DEVICE_TOKEN_STALE_SECONDS)
+                hint = "命中全局 HTTP 推送（%d 字节）" % len(token) + ("，已超过 5 分钟未更新" if stale else "")
+            elif has_account_saved:
+                effective_source = "account_saved"
+                token = acct_saved_raw
+                hint = "命中账号凭据里保存的 deviceToken（%d 字节）" % len(token)
+            elif not per_uid_only and valid_device_token(str(cfg.get("device_token") or "").strip()):
+                effective_source = "literal"
+                token = str(cfg.get("device_token") or "").strip()
+                hint = "命中全局静态 upstream.device_token（%d 字节）" % len(token)
+            else:
+                hint = ("存在其他账号的按号推送且无全局推送，未回退全局静态兜底"
+                        if per_uid_only
+                        else "未命中任何设备令牌来源，出站将省略 X-Device-Token")
+
+    prefix = (token[:6] + "...") if len(token) >= 10 else ""
+    return {
+        "uid": uid,
+        "realm": realm,
+        "product": product,
+        "allowed": allowed,
+        "blocked_reason": blocked_reason,
+        "effective_source": effective_source,
+        "ready": bool(allowed and token),
+        "stale": stale,
+        "length": len(token),
+        "token_prefix": prefix,
+        "updated_at": updated_at,
+        "expires_at": expires_at,
+        "has_account_push": has_account_push,
+        "has_account_saved": has_account_saved,
+        "hint": hint,
     }
 
 
@@ -1879,6 +2001,20 @@ class Account(object):
         # 国内版每天一次的「对话活跃上报」（点亮官方 growth 连登/热力墙）上次
         # 成功的时刻；与 lastCheckin 同款：只按「今天成功过没有」做闸门。
         self.last_activity_report = data.get("lastActivityReport") or None
+        self.device_id = str(data.get("deviceId") or "").strip()
+        self.session_reported_fp = str(data.get("sessionReportedFp") or "")
+        self.session_reported_at = float(data.get("sessionReportedAt") or 0.0)
+        self.last_heartbeat_at = float(data.get("lastHeartbeatAt") or 0.0)
+        self.next_heartbeat_at = 0.0
+        self.heartbeat_interval = int(data.get("heartbeatInterval") or 0)
+        self.heartbeat_failures = 0
+        self.heartbeat_stopped = bool(data.get("refreshRevoked"))
+        self.session_state = (
+            "revoked" if data.get("refreshRevoked")
+            else ("active" if self.last_heartbeat_at > 0 else "idle")
+        )
+        self.last_probe_at = 0.0
+        self.last_probe_detail = ""
         # 上游「窗口额度用满」的记录（429 / code 6004）：model -> {"at": 撞线时刻,
         # "reset": 上游给的恢复时刻}。**持久化**（与其它节流窗口不同）：重启后
         # 仍然知道这个组合在恢复时间内，不用等下一次撞线才重新发现。
@@ -2043,6 +2179,16 @@ class Account(object):
         }
         if self.warmup_until > 0:
             out["warmupUntil"] = self.warmup_until
+        if self.device_id:
+            out["deviceId"] = self.device_id
+        if self.session_reported_fp:
+            out["sessionReportedFp"] = self.session_reported_fp
+        if self.session_reported_at > 0:
+            out["sessionReportedAt"] = self.session_reported_at
+        if self.last_heartbeat_at > 0:
+            out["lastHeartbeatAt"] = self.last_heartbeat_at
+        if self.heartbeat_interval > 0:
+            out["heartbeatInterval"] = self.heartbeat_interval
         return out
 
     def in_login_warmup(self, now=None):
@@ -2240,6 +2386,242 @@ class Account(object):
                                   and not self.uses_enterprise_billing()),
             "machineId": derive_id(self.uid, "machine"),
             "sessionId": session_id(self.uid),
+            "sessionLifecycle": self.session_lifecycle_snapshot(),
+        }
+
+    def session_device_id(self):
+        """Per-account device id used for official session presence reporting."""
+        return (str(getattr(self, "device_id", "") or "").strip()
+                or derive_id(self.uid, "device"))
+
+    def session_report_fingerprint(self):
+        return "%s %s %s %s" % (
+            self.session_device_id(),
+            SESSION_DEVICE_NAME_DEFAULT,
+            self.uid or "",
+            self.enterprise_id or "",
+        )
+
+    def session_lifecycle_snapshot(self):
+        """Redacted session lifecycle view exposed to the dashboard."""
+        revoked = bool(self.refresh_revoked) or self.heartbeat_stopped
+        state = "revoked" if revoked else (self.session_state or "idle")
+        return {
+            "state": state,
+            "reported": bool(self.session_reported_fp),
+            "reportedAt": int(self.session_reported_at) if self.session_reported_at > 0 else None,
+            "lastHeartbeatAt": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else None,
+            "nextHeartbeatAt": int(self.next_heartbeat_at) if self.next_heartbeat_at > 0 else None,
+            "intervalSeconds": int(self.heartbeat_interval) if self.heartbeat_interval > 0 else None,
+            "failures": int(self.heartbeat_failures),
+            "stopped": bool(self.heartbeat_stopped),
+            "lastProbeAt": int(self.last_probe_at) if self.last_probe_at > 0 else None,
+            "lastProbeDetail": self.last_probe_detail or "",
+            "supported": not bool(self.is_api_key),
+        }
+
+    def _session_presence_headers(self, include_report_headers=False):
+        cfg = get_realm_config(self.realm)
+        accounts_dir = (getattr(self, "accounts_dir", "")
+                        or (os.path.dirname(self.path) if self.path else ""))
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + str(self.access_token or ""),
+            "User-Agent": cfg["billing_ua"],
+        }
+        domain = str(self.domain or cfg.get("domain") or "").strip()
+        if domain:
+            headers["X-Domain"] = domain
+        headers.update(wb_identity.desktop_client_headers(self.realm))
+        if device_token_allowed_for_realm(accounts_dir, self.realm):
+            dev_tok = self._device_token()
+            if dev_tok:
+                headers["X-Device-Token"] = dev_tok
+        if include_report_headers:
+            headers.update(device_report_headers(self.session_device_id()))
+        return headers
+
+    def report_session_if_needed(self, force=False, timeout=15):
+        """Send one-time official desktop session report when fingerprint changes."""
+        if self.is_api_key or not self.access_token:
+            return {"ok": False, "skipped": True, "reported": False}
+        fp = self.session_report_fingerprint()
+        if not force and self.session_reported_fp == fp:
+            return {"ok": True, "skipped": True, "reported": True}
+        cfg = get_realm_config(self.realm)
+        url = cfg["chat_upstream"] + AUTH_SESSIONS_REPORT_PATH
+        headers = self._session_presence_headers(include_report_headers=True)
+        payload = http_json(url, data=b"{}", method="POST", headers=headers,
+                            timeout=timeout, retries=0, proxy=self.proxy)
+        if isinstance(payload, dict):
+            code = payload.get("code")
+            if code is not None and code != 0:
+                return {"ok": False, "skipped": False, "reported": False, "code": code}
+        self.session_reported_fp = fp
+        self.session_reported_at = time.time()
+        if self.path and os.path.exists(os.path.dirname(self.path)):
+            self.save(os.path.dirname(self.path))
+        return {"ok": True, "skipped": False, "reported": True}
+
+    def send_session_heartbeat(self, probe=False, min_interval=30, force_report=False, timeout=15):
+        """Report session if needed, send official desktop heartbeat, and classify state."""
+        now = time.time()
+        if self.is_api_key:
+            self.last_probe_at = now
+            self.last_probe_detail = "API Key 账号不支持桌面端会话心跳"
+            return {
+                "uid": self.uid, "ok": False, "state": "unsupported", "http_status": 0,
+                "reported": False, "next_heartbeat_seconds": 0,
+                "last_heartbeat_at": 0, "next_heartbeat_at": 0,
+                "detail": self.last_probe_detail,
+                "lifecycle": self.session_lifecycle_snapshot(),
+            }
+        if not self.access_token or self.refresh_revoked:
+            self.heartbeat_stopped = True
+            self.session_state = "revoked"
+            self.next_heartbeat_at = 0.0
+            self.last_probe_at = now
+            self.last_probe_detail = "凭证已吊销或缺失，请重新登录"
+            return {
+                "uid": self.uid, "ok": False, "state": "revoked", "http_status": 0,
+                "reported": bool(self.session_reported_fp), "next_heartbeat_seconds": 0,
+                "last_heartbeat_at": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else 0,
+                "next_heartbeat_at": 0, "detail": self.last_probe_detail,
+                "lifecycle": self.session_lifecycle_snapshot(),
+            }
+
+        reported = bool(self.session_reported_fp)
+        try:
+            rep = self.report_session_if_needed(force=force_report, timeout=timeout)
+            reported = bool(rep.get("reported"))
+        except urllib.error.HTTPError as exc:
+            err_text = _format_http_error(exc, limit=400)
+            if exc.code == 401 or _refresh_revocation_diagnostic(err_text):
+                self.heartbeat_stopped = True
+                self.session_state = "revoked"
+                self.auth_failed_401 = True
+                self.last_auth_error = "会话上报返回 401（上游已吊销或未授权）"
+                self.last_auth_error_at = now
+                self.next_heartbeat_at = 0.0
+                self.last_probe_at = now
+                self.last_probe_detail = "HTTP 401：会话已失效或被上游吊销，请重新登录"
+                if self.path and os.path.exists(os.path.dirname(self.path)):
+                    self.save(os.path.dirname(self.path))
+                return {
+                    "uid": self.uid, "ok": False, "state": "revoked", "http_status": 401,
+                    "reported": reported, "next_heartbeat_seconds": 0,
+                    "last_heartbeat_at": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else 0,
+                    "next_heartbeat_at": 0, "detail": self.last_probe_detail,
+                    "lifecycle": self.session_lifecycle_snapshot(),
+                }
+        except Exception:
+            pass
+
+        cfg = get_realm_config(self.realm)
+        url = cfg["chat_upstream"] + AUTH_SESSIONS_HEARTBEAT_PATH
+        headers = self._session_presence_headers(include_report_headers=False)
+        try:
+            payload = http_json(url, data=b"{}", method="POST", headers=headers,
+                                timeout=timeout, retries=0, proxy=self.proxy)
+        except urllib.error.HTTPError as exc:
+            status = int(getattr(exc, "code", 0) or 0)
+            err_text = _format_http_error(exc, limit=400)
+            if status in (404, 501):
+                self.session_state = "unsupported"
+                self.next_heartbeat_at = now + SESSION_HEARTBEAT_UNSUPPORTED_BACKOFF_SEC
+                self.last_probe_at = now
+                self.last_probe_detail = "上游返回 HTTP %d（暂不支持心跳接口）" % status
+                return {
+                    "uid": self.uid, "ok": False, "state": "unsupported", "http_status": status,
+                    "reported": reported,
+                    "next_heartbeat_seconds": SESSION_HEARTBEAT_UNSUPPORTED_BACKOFF_SEC,
+                    "last_heartbeat_at": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else 0,
+                    "next_heartbeat_at": int(self.next_heartbeat_at),
+                    "detail": self.last_probe_detail,
+                    "lifecycle": self.session_lifecycle_snapshot(),
+                }
+            if status == 401 or _refresh_revocation_diagnostic(err_text):
+                self.heartbeat_stopped = True
+                self.session_state = "revoked"
+                self.auth_failed_401 = True
+                self.last_auth_error = "会话探测返回 401（上游已吊销或未授权）"
+                self.last_auth_error_at = now
+                self.next_heartbeat_at = 0.0
+                self.last_probe_at = now
+                self.last_probe_detail = "HTTP 401：会话已失效或被上游吊销，请重新登录"
+                if self.path and os.path.exists(os.path.dirname(self.path)):
+                    self.save(os.path.dirname(self.path))
+                return {
+                    "uid": self.uid, "ok": False, "state": "revoked", "http_status": status or 401,
+                    "reported": reported, "next_heartbeat_seconds": 0,
+                    "last_heartbeat_at": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else 0,
+                    "next_heartbeat_at": 0, "detail": self.last_probe_detail,
+                    "lifecycle": self.session_lifecycle_snapshot(),
+                }
+            self.heartbeat_failures += 1
+            step = min(self.heartbeat_failures - 1, 4)
+            backoff = min(SESSION_HEARTBEAT_TRANSIENT_MAX_SEC,
+                          SESSION_HEARTBEAT_TRANSIENT_BASE_SEC * (2 ** step))
+            self.session_state = "error"
+            self.next_heartbeat_at = now + backoff
+            self.last_probe_at = now
+            self.last_probe_detail = err_text[:180]
+            return {
+                "uid": self.uid, "ok": False, "state": "error", "http_status": status,
+                "reported": reported, "next_heartbeat_seconds": int(backoff),
+                "last_heartbeat_at": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else 0,
+                "next_heartbeat_at": int(self.next_heartbeat_at),
+                "detail": self.last_probe_detail,
+                "lifecycle": self.session_lifecycle_snapshot(),
+            }
+        except Exception as exc:
+            self.heartbeat_failures += 1
+            step = min(self.heartbeat_failures - 1, 4)
+            backoff = min(SESSION_HEARTBEAT_TRANSIENT_MAX_SEC,
+                          SESSION_HEARTBEAT_TRANSIENT_BASE_SEC * (2 ** step))
+            self.session_state = "error"
+            self.next_heartbeat_at = now + backoff
+            self.last_probe_at = now
+            self.last_probe_detail = _format_http_error(exc, limit=180)
+            return {
+                "uid": self.uid, "ok": False, "state": "error", "http_status": 0,
+                "reported": reported, "next_heartbeat_seconds": int(backoff),
+                "last_heartbeat_at": int(self.last_heartbeat_at) if self.last_heartbeat_at > 0 else 0,
+                "next_heartbeat_at": int(self.next_heartbeat_at),
+                "detail": self.last_probe_detail,
+                "lifecycle": self.session_lifecycle_snapshot(),
+            }
+
+        server_sec = 0
+        if isinstance(payload, dict):
+            raw_next = payload.get("next_heartbeat_seconds")
+            if raw_next is None and isinstance(payload.get("data"), dict):
+                raw_next = payload["data"].get("next_heartbeat_seconds")
+            if isinstance(raw_next, (int, float)) and not isinstance(raw_next, bool):
+                if math.isfinite(float(raw_next)) and float(raw_next) > 0:
+                    server_sec = max(SESSION_HEARTBEAT_MIN_SERVER_SEC,
+                                     min(SESSION_HEARTBEAT_MAX_SERVER_SEC, int(raw_next)))
+        floor_sec = max(SESSION_HEARTBEAT_MIN_SERVER_SEC,
+                        min(SESSION_HEARTBEAT_MAX_SERVER_SEC, int(min_interval or 30)))
+        delay = max(floor_sec, server_sec) if server_sec else floor_sec
+        self.heartbeat_failures = 0
+        self.heartbeat_stopped = False
+        self.session_state = "active"
+        self.last_heartbeat_at = now
+        self.next_heartbeat_at = now + delay
+        self.heartbeat_interval = int(server_sec or delay)
+        self.last_probe_at = now
+        self.last_probe_detail = "会话正常（下次心跳 %ds）" % delay
+        if self.path and os.path.exists(os.path.dirname(self.path)):
+            self.save(os.path.dirname(self.path))
+        return {
+            "uid": self.uid, "ok": True, "state": "active", "http_status": 200,
+            "reported": reported, "next_heartbeat_seconds": int(delay),
+            "last_heartbeat_at": int(self.last_heartbeat_at),
+            "next_heartbeat_at": int(self.next_heartbeat_at),
+            "detail": self.last_probe_detail,
+            "lifecycle": self.session_lifecycle_snapshot(),
         }
 
     def credential_mask(self):
@@ -3144,11 +3526,10 @@ class Account(object):
                     # 与 chat / billing 两条路口径一致：静态 Key 两个鉴权头都发。
                     headers["X-API-Key"] = self.access_token
                 # 国内版默认发送设备 token，国际版默认关闭（可通过
-                # upstream.device_token_intl=true 显式开启）；CLI 身份一律不发。
+                # upstream.device_token_intl=true 显式开启）；CLI 2.192.0+ 同样发送。
                 device_token = (
                     self._device_token()
-                    if (not self.is_cli_identity()
-                        and device_token_allowed_for_realm(accounts_dir, self.realm))
+                    if device_token_allowed_for_realm(accounts_dir, self.realm)
                     else ""
                 )
                 if device_token:
@@ -3183,15 +3564,16 @@ class Account(object):
                 headers["X-Product"] = "SaaS"
             if wb_identity.normalize_product(self.product) == wb_identity.PRODUCT_DESKTOP:
                 headers.update(wb_identity.desktop_client_headers(self.realm))
-            # 官方 CLI 全包没有设备 token 逻辑，国际版默认关闭。
+            # 真实 X-Device-Token 与派生 X-Machine-ID / X-Session-ID 互斥。
             device_token = (
                 self._device_token()
-                if (not self.is_cli_identity()
-                    and device_token_allowed_for_realm(accounts_dir, self.realm))
+                if device_token_allowed_for_realm(accounts_dir, self.realm)
                 else ""
             )
             if device_token:
                 headers["X-Device-Token"] = device_token
+                headers.pop("X-Machine-ID", None)
+                headers.pop("X-Session-ID", None)
             return headers
 
         identity = wb_identity.build_identity_headers(
@@ -3232,11 +3614,10 @@ class Account(object):
             }
         headers.update(identity)
         # 国内版默认发送 X-Device-Token，国际版需 upstream.device_token_intl=true；
-        # VSCode 非企业号仍按官方 token || error 的失败态发占位（#431）。
+        # CLI 2.192.0+ 同样发送；VSCode 非企业号仍按官方 token || error 的失败态发占位（#431）。
         device_token = (
             self._device_token()
-            if (not self.is_cli_identity()
-                and device_token_allowed_for_realm(accounts_dir, self.realm))
+            if device_token_allowed_for_realm(accounts_dir, self.realm)
             else ""
         )
         if device_token:
@@ -3332,7 +3713,7 @@ class Account(object):
             "Origin": cfg["origin"],
             "Referer": cfg["origin"] + "/",
             "X-Refresh-Token": self.refresh_token,
-            "X-Auth-Refresh-Source": "workbuddy" if self.realm == "cn" else "plugin",
+            "X-Auth-Refresh-Source": "plugin",
             "X-User-Id": self.uid,
             "X-Domain": self.domain or cfg["domain"],
             "X-CodeBuddy-Request": "1",
@@ -3346,8 +3727,7 @@ class Account(object):
                         or (os.path.dirname(self.path) if self.path else ""))
         device_token = (
             self._device_token()
-            if (not self.is_cli_identity()
-                and device_token_allowed_for_realm(accounts_dir, self.realm))
+            if device_token_allowed_for_realm(accounts_dir, self.realm)
             else ""
         )
         if device_token:
@@ -3401,6 +3781,8 @@ class Account(object):
         self.refresh_token = data.get("refreshToken") or self.refresh_token
         self.expires_at = jwt_exp(token) or self.expires_at
         self.refresh_revoked = False
+        self.heartbeat_stopped = False
+        self.heartbeat_failures = 0
         self.auth_failed_401 = False
         self.token_expired = False
         self.last_auth_error = ""
@@ -7373,6 +7755,8 @@ class AccountPool(object):
         login_device_token = self._login_device_token(realm)
         if login_device_token:
             headers["X-Device-Token"] = login_device_token
+        login_device_id = str(uuid.uuid4())
+        headers.update(device_report_headers(login_device_id))
         payload = http_json(url, data=b"{}", method="POST", headers=headers,
                             timeout=30, retries=3, log=self.log, proxy=proxy_url)
         data = payload.get("data") or {}
@@ -7384,7 +7768,8 @@ class AccountPool(object):
             self.logins[state] = {"created": time.time(), "platform": platform,
                                   "realm": realm, "proxy_slot": slot_id,
                                   "proxy": proxy_url, "auto_slot": auto_slot,
-                                  "device_token": login_device_token}
+                                  "device_token": login_device_token,
+                                  "device_id": login_device_id}
         return {"state": state, "authUrl": auth_url, "realm": realm,
                 "platform": platform, "proxySlot": slot_id, "proxy": proxy_url}
 
@@ -7479,6 +7864,8 @@ class AccountPool(object):
         }
         if login_device_token:
             acct_data["deviceToken"] = login_device_token
+        if info.get("device_id"):
+            acct_data["deviceId"] = str(info["device_id"])
         if warmup_minutes > 0:
             acct_data["warmupUntil"] = time.time() + warmup_minutes * 60.0
         elif explicit_warmup:
@@ -7520,6 +7907,8 @@ class AccountPool(object):
         result = {"status": "ok", "account": account.public()}
         if login_device_token:
             acct_data["deviceToken"] = login_device_token
+        if info.get("device_id"):
+            acct_data["deviceId"] = str(info["device_id"])
         if warmup_minutes > 0:
             result["warmupMinutes"] = warmup_minutes
             result["warmupUntil"] = account.warmup_until

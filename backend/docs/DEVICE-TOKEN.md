@@ -12,7 +12,7 @@
 | --- | --- |
 | **仅使用国际版（Intl）** | **不需要**（`upstream.device_token_intl` 默认为 `false`） |
 | **使用国内版（CN）且遇到 20 次请求后 401 / `12153`** | **需要** |
-| **仅使用 `product=cli` 身份** | **不需要**（CLI 身份无论哪个区域均不发送 `X-Device-Token`） |
+| **使用 `product=cli` 身份** | **默认按区域生效**（官方 CLI **`2.192.0`** 已集成 `TuringShield 2.82.1`，CN 默认透传，Intl 仍遵循 `upstream.device_token_intl`，未配置时安全省略请求头） |
 
 ### 五层优先级与校验规则（Python + Go 双内核完全一致）
 
@@ -27,10 +27,21 @@
 5. **全局静态 `upstream.device_token`**（当存在按号推送且没有全局推送时，已知 `uid` **不回退**本项）
 
 校验与区域边界：
-- **长度与字符**：上限 **4096 字节（4KB）**（官方 SDK 实测完整 `v3:` 令牌约 **1054–1250 字节**；读文件留 64B 换行余量），仅接受**单行可见 ASCII**（`0x21..0x7e`）。
+- **长度与字符**：上限 **131072 字节（128 KiB）**（官方 SDK 实测完整 `v3:` 令牌常见 **1054–1250 字节**，Windows 官方 `5.13.2` 实测可达 **28–38 KB**；读文件留 64B 换行余量；若未来上游或反向代理单头上限低于 128 KiB，请留意 `431` / `400`），仅接受**单行可见 ASCII**（`0x21..0x7e`）。
 - **国内版（CN）**：默认开启。
 - **国际版（Intl）**：默认关闭（`upstream.device_token_intl: false`），避免多号共用同一设备 token 被关联。
-- **CLI 身份（`product=cli`）**：无论哪个区域均不发送。
+- **CLI 身份（`product=cli`）**：自 CLI `2.192.0` 起不再跳过，与 WorkBuddy / VSCode 共用五层解析与 CN/Intl 区域边界（无令牌时安全省略请求头，不伪造 `X-Device-Token-Error`）。
+
+### 官方四套 SDK 变体与渠道号对照（不可混用）
+
+| 渠道 | SDK 包 / 形态 | `turing-sdk-variant.json` | 默认 `channelId` | 备注 |
+| --- | --- | --- | --- | --- |
+| **WorkBuddy 桌面端（CN `5.13.2`）** | `native/turing-sdk`（`.node` + `TuringShieldSDK.dll`） | `{"variant":"domestic"}` | **`109144`** | 国内版桌面账号**必须**用此变体 |
+| **WorkBuddy AI 桌面端（Intl `5.13.4`）** | `native/turing-sdk`（`.node` + `TuringShieldSDK.dll`） | `{"variant":"overseas"}` | **`400111`** | 需传 `--tmf-url https://www.turingfraud.net` |
+| **VSCode `5.1.46889733` / IDE CN `5.1.1`** | `@tencent/turing-shield-sdk@1.6.3`（单 `.node`） | 国内版 npm 包 | CN **`109137`** / 海外 **`400101`** | 与桌面端 DLL 二进制完全不同 |
+| **CodeBuddy CLI `2.192.0`** | `vendor/turing/win32-x64`（`TuringShield 2.82.1`） | 独立构建 | **`400101`**（`product.json`） | 国内需按渠道配置 `CODEBUDDY_TURING_CHANNEL_ID` |
+
+> **防呆校验与三产品模式**：`scripts/device-token/generate.cjs` 支持 `--client workbuddy|cli|vscode`（WorkBuddy 桌面 `109144`、CLI `2.192.0` `109137`、VSCode `5.1.46889733` `@tencent/turing-shield-sdk@1.6.3` `109137`）。当 SDK 目录存在 `turing-sdk-variant.json` 时会自动拒绝渠道号错配（可用 `--allow-mismatch` 覆盖），并支持 `--tmf-url` / `WB_TURING_TMF_URL` 传入海外/自定义网关地址。
 
 ---
 
@@ -76,6 +87,37 @@ $env:ELECTRON_RUN_AS_NODE = "1"
 
 ---
 
+## 1.5 懒人方式：直接交给 AI 编程助手自动配置（可选）
+
+> **说明与安全边界**：
+> - 官方 WorkBuddy 安装目录里**没有现成的静态 `device-token.txt`** 可供复制，令牌必须通过本仓库的 `scripts/device-token/generate.cjs` 调用**你本机已合法安装的官方客户端 `native/turing-sdk`** 动态签发，并每 3–4 分钟刷新一次。
+> - 本仓库与 Docker 镜像**不内置、不分发**任何官方闭源 SDK 二进制。
+> - 把任务交给 AI 编程助手（如 Claude Code / Cursor / Codex 等）时，**请先审阅 AI 列出的待执行命令与定时任务再放行**，且不要把面板密码、API Key 或令牌正文发到公网日志或群聊。
+
+### 模板 A：本机部署（定时写入 `device_token_file`）
+
+```text
+请先阅读本仓库的 docs/DEVICE-TOKEN.md，然后按以下要求帮我完成 X-Device-Token 本机自动刷新配置（先列出你要执行的全部命令和计划，等我确认后再运行）：
+1. 检测我本机已安装的官方 WorkBuddy（或 CLI / VSCode）客户端目录，找到其 native/turing-sdk（注意不要去翻不存在的静态 device-token.txt）。
+2. 使用本仓库自带的 scripts/device-token/generate.cjs（优先复用官方客户端 Electron 的 ELECTRON_RUN_AS_NODE=1 或本机 Node），先手动测试生成一次单行 v3:... 令牌到 <本机路径>/device-token.txt（只报告字节长度，绝不要打印令牌正文）。
+3. 配置系统定时任务（Windows 任务计划程序 / Linux systemd.timer / macOS launchd 或 cron）每 3–4 分钟原子刷新一次该文件。
+4. 帮我把 upstream.device_token_file 填入网关配置（或指导我在看板「设置 → 网络 → 设备 Token 文件」保存并重新加载），验证脱敏状态为 ready / loaded。
+5. 完成后提醒我对受影响的国内版（CN）账号重新执行一次 OAuth 登录。
+```
+
+### 模板 B：Docker / NAS / 远程部署（使用 `--push` 推送 API）
+
+```text
+请先阅读本仓库的 docs/DEVICE-TOKEN.md，然后按以下要求帮我在装有官方 WorkBuddy 客户端的这台机器上配置远程 X-Device-Token 推送（先列出你要执行的全部命令，等我确认后再运行）：
+1. 找到本机已安装的官方 WorkBuddy 目录下的 native/turing-sdk。
+2. 使用本仓库的 scripts/device-token/generate.cjs，配合 --push http://<网关地址>:8788 --api-key <我的管理API Key> --ttl 600（如需按号隔离再加 --uid <账号UID>），先测试推送一次（只输出状态和字节长度，绝不要回显 API Key 或令牌正文）。
+3. 配置每 3–4 分钟自动执行一次的定时任务持续推送。
+4. 调用 GET http://<网关地址>:8788/settings/device-token（带 Authorization: Bearer 头）确认脱敏状态已就绪。
+5. 完成后提醒我对受影响的国内版（CN）账号重新执行一次 OAuth 登录。
+```
+
+---
+
 ## 2. 第二步：在网关配置路径或使用推送 API
 
 ### 方式 1：网页看板配置单文件 / 按号目录（推荐，免重启）
@@ -99,7 +141,7 @@ $env:ELECTRON_RUN_AS_NODE = "1"
 ### 方式 3：HTTP 推送 API（鉴权支持面板会话 `X-Panel-Token` 或 `Authorization: Bearer <api_key>`）
 
 ```bash
-# 全局推送（ttl_seconds 可选 0..86400，0 = 不设硬过期；请求体上限 16 KiB）
+# 全局推送（ttl_seconds 可选 0..86400，0 = 不设硬过期；请求体上限 256 KiB）
 curl -fsS -X PUT "http://127.0.0.1:8788/settings/device-token" \
   -H "Authorization: Bearer <key>" -H "Content-Type: application/json" \
   -d '{"token":"v3:...","ttl_seconds":600}'
@@ -137,6 +179,6 @@ curl -fsS -X DELETE "http://127.0.0.1:8788/settings/device-token?all=1" -H "Auth
 
 ## 4. 常见排查
 
-- **显示未加载 / 长度为 0**：检查路径权限、是否为单行可见 ASCII 且 **≤ 4096 字节**（`v2.9.0` 的 1024B 上限已修复）。
+- **显示未加载 / 长度为 0**：检查路径权限、是否为单行可见 ASCII 且 **≤ 131072 字节**（`128 KiB`，兼容 28–38 KB 完整 `v3:` 令牌及后续扩容）。
 - **Docker 文件更新后容器内不变**：请改用**目录只读挂载**或直接使用 `--push` HTTP 推送 API。
 - **多号隔离提示**：全局单文件 / 全局推送会让全部非 `cli` 的 CN 账号共享同一设备令牌；需要隔离请使用按号目录或按号推送（同一台机器跑同一 SDK 生成的仍是同一底层设备画像）。

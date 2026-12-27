@@ -1010,5 +1010,24 @@ class UpdateRouteAccessTests(unittest.TestCase):
         self.assertIs(body["ok"], True)
 
 
+class BuildMetadataVersionTests(unittest.TestCase):
+    def test_strip_build_metadata_handles_valid_and_malformed(self):
+        self.assertEqual(wb_updates.strip_build_metadata("2.9.2+abc1234"), "2.9.2")
+        self.assertEqual(wb_updates.strip_build_metadata("v2.9.2+build.1"), "v2.9.2")
+        self.assertEqual(wb_updates.strip_build_metadata("2.9.2-rc.1+sha.9f8a"), "2.9.2-rc.1")
+        # Malformed suffixes are left untouched so is_newer safely rejects them
+        self.assertEqual(wb_updates.strip_build_metadata("2.9.2+"), "2.9.2+")
+        self.assertEqual(wb_updates.strip_build_metadata("2.9.2+bad space"), "2.9.2+bad space")
+
+    def test_is_newer_accepts_local_build_metadata(self):
+        self.assertTrue(wb_updates.is_newer("v2.9.3", "2.9.2+abc1234"))
+        self.assertFalse(wb_updates.is_newer("v2.9.2", "2.9.2+abc1234"))
+        self.assertTrue(wb_updates.is_newer("v2.9.2", "2.9.2-rc.1+git.9f8a"))
+        self.assertFalse(wb_updates.is_newer("v2.9.3", "2.9.2+"))
+        self.assertFalse(wb_updates.is_newer("v2.9.3", "2.9.2+bad space"))
+        # Remote tags with build metadata stay ignored by parse_version
+        self.assertIsNone(wb_updates.parse_version("v2.9.3+meta"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

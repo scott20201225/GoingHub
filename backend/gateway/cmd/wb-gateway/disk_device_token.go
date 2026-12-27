@@ -13,9 +13,9 @@ import (
 
 const (
 	diskDeviceTokenTTL          = 5 * time.Second
-	diskDeviceTokenMaxBytes     = 4096
+	diskDeviceTokenMaxBytes     = 131072
 	diskDeviceTokenPushFile     = ".wb-device-tokens.state"
-	diskDeviceTokenPushMaxBytes = 4 << 20
+	diskDeviceTokenPushMaxBytes = 32 << 20
 )
 
 type diskUpstreamDeviceConfig struct {

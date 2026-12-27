@@ -134,7 +134,7 @@ func TestDiskIdentityCLIAndStainlessHeaders(t *testing.T) {
 	if !ok || profile != "cli" {
 		t.Fatalf("diskIdentity cli failed: ok=%v profile=%s", ok, profile)
 	}
-	if h["X-IDE-Version"] != "2.191.9" || h["User-Agent"] != "CLI/2.191.9 CodeBuddy/2.191.9" {
+	if h["X-IDE-Version"] != "2.192.0" || h["User-Agent"] != "CLI/2.192.0 CodeBuddy/2.192.0" {
 		t.Fatalf("unexpected CLI version headers: %v", h)
 	}
 	want := map[string]string{

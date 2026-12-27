@@ -313,8 +313,8 @@ func TestDiskDeviceTokenAcceptsSDKLengthTokens(t *testing.T) {
 	t.Cleanup(resetDiskDeviceTokenCache)
 	dir := t.TempDir()
 	tokFile := filepath.Join(dir, "device-token.txt")
-	// #264: 官方 native/turing-sdk 产出的 v3 令牌 1054-1222 字节，不能被旧 1KB 上限判空。
-	for _, length := range []int{1054, 1222} {
+	// #264 / 128 KiB: 官方 native/turing-sdk 产出的 v3 令牌常见 1054-1222 字节，Windows 5.13.2 实测可达 28-38 KB。
+	for _, length := range []int{1054, 1222, 38322, 98304} {
 		token := "v3:" + strings.Repeat("A", length-3)
 		if err := os.WriteFile(tokFile, []byte(token+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -324,7 +324,7 @@ func TestDiskDeviceTokenAcceptsSDKLengthTokens(t *testing.T) {
 			t.Fatalf("expected %d-byte token to load, got len=%d", length, len(got))
 		}
 	}
-	if err := os.WriteFile(tokFile, []byte("v3:"+strings.Repeat("B", 5000)), 0o600); err != nil {
+	if err := os.WriteFile(tokFile, []byte("v3:"+strings.Repeat("B", diskDeviceTokenMaxBytes)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	resetDiskDeviceTokenCache()
@@ -381,5 +381,53 @@ func TestDiskDeviceTokenDirectoryPushAndValidation(t *testing.T) {
 	}
 	if got := resolveDiskDeviceToken(dir, cfgNoDir, "cn", "exp", "", ""); got != "" {
 		t.Fatalf("expected expired pushed token to be dropped, got %q", got)
+	}
+}
+
+func TestDiskDeviceTokenCLIDefaultAndIntlGate(t *testing.T) {
+	dir := t.TempDir()
+	cfg := diskUpstreamDeviceConfig{DeviceToken: "v3:cli-tok"}
+	if !diskDeviceTokenAllowed(cfg, "cn") {
+		t.Fatal("expected CN device token enabled by default")
+	}
+	if diskDeviceTokenAllowed(cfg, "intl") {
+		t.Fatal("expected Intl device token disabled by default")
+	}
+	opts := &diskAccountOptions{AccountsDir: dir, Upstream: cfg}
+	doc := diskCredential{UID: "u-cli", Realm: "cn", AccessToken: "tok-1"}
+	info := diskAccountDetails{Product: "cli", Domain: "copilot.tencent.com"}
+	if _, _, h, _, ok := diskIdentity(doc, info, opts); !ok || h["X-Device-Token"] != "v3:cli-tok" {
+		t.Fatalf("expected X-Device-Token for CN CLI by default, ok=%v tok=%q", ok, h["X-Device-Token"])
+	}
+	docIntl := diskCredential{UID: "u-cli-intl", Realm: "intl", AccessToken: "tok-2"}
+	infoIntl := diskAccountDetails{Product: "cli", Domain: "www.workbuddy.ai"}
+	if _, _, h, _, ok := diskIdentity(docIntl, infoIntl, opts); !ok || h["X-Device-Token"] != "" {
+		t.Fatalf("expected no X-Device-Token for Intl CLI when DeviceTokenIntl=false, ok=%v tok=%q", ok, h["X-Device-Token"])
+	}
+	opts.Upstream.DeviceTokenIntl = true
+	if _, _, h, _, ok := diskIdentity(docIntl, infoIntl, opts); !ok || h["X-Device-Token"] != "v3:cli-tok" {
+		t.Fatalf("expected X-Device-Token for Intl CLI when DeviceTokenIntl=true, ok=%v tok=%q", ok, h["X-Device-Token"])
+	}
+}
+
+func TestDiskDeviceTokenLargeV3Limit(t *testing.T) {
+	dir := t.TempDir()
+	tokFile := filepath.Join(dir, "device-token.txt")
+	large := "v3:" + strings.Repeat("A", 38319)
+	if err := os.WriteFile(tokFile, []byte(large+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetDiskDeviceTokenCache()
+	cfg := diskUpstreamDeviceConfig{DeviceTokenFile: tokFile}
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "", ""); got != large {
+		t.Fatalf("expected 38KB token accepted, got len=%d", len(got))
+	}
+	tooBig := "v3:" + strings.Repeat("B", diskDeviceTokenMaxBytes)
+	if err := os.WriteFile(tokFile, []byte(tooBig+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetDiskDeviceTokenCache()
+	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "", ""); got != "" {
+		t.Fatalf("expected >64KB token rejected, got len=%d", len(got))
 	}
 }

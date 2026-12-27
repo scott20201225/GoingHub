@@ -221,7 +221,7 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		}
 	case "cli":
 		profile = "cli"
-		cliVer := identityVersion(opts, "cli", "2.191.9")
+		cliVer := identityVersion(opts, "cli", "2.192.0")
 		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "CLI", "CLI", cliVer
 		h["User-Agent"] = "CLI/" + cliVer + " CodeBuddy/" + cliVer
 		h["X-Agent-Runtime"] = "other"
@@ -233,8 +233,8 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 	case "vscode":
 		profile = "vscode"
 		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "VSCode", "VSCode", "1.151.1"
-		h["X-Product-Version"], h["X-Env-ID"] = "4.12.44272834", "production"
-		h["User-Agent"] = "VSCode/1.151.1 CodeBuddy/4.12.44272834"
+		h["X-Product-Version"], h["X-Env-ID"] = "5.1.46889733", "production"
+		h["User-Agent"] = "VSCode/1.151.1 CodeBuddy/5.1.46889733"
 		h["X-Request-ID"], h["X-Request-Trace-Id"], h["X-Model-ID"] = turn, newChatID("", 16), "snapshot"
 		if realm == "intl" {
 			h["X-Private-Data"] = "true"
@@ -263,7 +263,10 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["X-Requested-With"], h["X-CodeBuddy-Request"] = "XMLHttpRequest", "1"
 	}
 	devTok := resolveDiskDeviceToken(opts.AccountsDir, opts.Upstream, realm, doc.UID, info.DeviceToken, info.Device)
-	if profile != "cli" && devTok != "" {
+	// Since CodeBuddy CLI 2.192.0 the official CLI also sends X-Device-Token
+	// (TuringShield) on model/auth requests; CLI, VSCode and WorkBuddy share the
+	// same five-layer resolver and realm boundary.
+	if devTok != "" {
 		h["X-Device-Token"] = devTok
 	} else if profile == "vscode" && info.EnterpriseID == "" {
 		h["X-Device-Token-Error"] = "sdk_not_initialized"

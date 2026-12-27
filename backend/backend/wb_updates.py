@@ -78,6 +78,14 @@ POLL_SECONDS = 300
 # 只认 vX.Y.Z 这种能排序的稳定版本号。带后缀的（-rc1）、日期 tag、移动分支名
 # 一律跳过：猜一个顺序比不报更糟。
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+# SemVer 2.0 构建元数据后缀（仅用于剥离本机版本号进行比较，不改变远端 tag 过滤）。
+BUILD_META_RE = re.compile(r"\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$")
+
+
+def strip_build_metadata(text):
+    """剥离合法的 SemVer 2.0 `+build.meta` 后缀；畸形后缀保持原样以便拒绝。"""
+    cleaned = str(text or "").strip()
+    return BUILD_META_RE.sub("", cleaned)
 
 
 def parse_version(text):
@@ -90,11 +98,12 @@ def parse_version(text):
 
 def is_newer(candidate, current):
     """candidate 是否严格新于 current；任一边不可解析就是 False。"""
-    left, right = parse_version(candidate), parse_version(current)
+    clean_current = strip_build_metadata(current)
+    left, right = parse_version(candidate), parse_version(clean_current)
     if left and right:
         return left > right
     # Only the installed version may be an RC. Never offer a remote RC.
-    rc = re.fullmatch(r"(v?[0-9]+\.[0-9]+\.[0-9]+)-rc\.[1-9][0-9]*", str(current or "").strip())
+    rc = re.fullmatch(r"(v?[0-9]+\.[0-9]+\.[0-9]+)-rc\.[1-9][0-9]*", clean_current)
     return bool(left and rc and left >= parse_version(rc.group(1)))
 
 

@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.1-2496ED?style=flat-square" alt="Version 2.9.1"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.2-2496ED?style=flat-square" alt="Version 2.9.2"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -202,10 +202,22 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 412 个套件：309 个 Python + 103 个 JS（`node` 须在 `PATH` 上）。
+- 414 个套件：309 个 Python + 105 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.2
+
+- **桌面端会话上报、定时心跳、状态探测与构建元数据版本号兼容**：对齐官方桌面端 `5.13.x` 的 `/v2/plugin/auth/sessions/report` 与 `/heartbeat` 协议（默认关闭，按指纹上报、动态间隔调度、`404/501` 退避、`401/12153` 自动停机直至重登）；设置页新增「桌面端会话上报与心跳」配置卡，账号编辑弹窗新增生命周期状态与一键探测（`POST /accounts/session-probe`）；`wb_updates.is_newer()` 支持剥离本机合法 SemVer 2.0 `+build.meta` 后缀。
+- **Desktop session reporting, heartbeat, revocation probe & build-metadata SemVer compatibility**: Clean-room implementation of official desktop `5.13.x` `/v2/plugin/auth/sessions/report` and `/heartbeat` (opt-in, default off; per-account device headers, dynamic `next_heartbeat_seconds`, `404/501` backoff, auto-stop on `401/12153` until re-login), Settings heartbeat card, account lifecycle probe UI (`POST /accounts/session-probe`), and SemVer `+build.meta` stripping for local version comparisons in `wb_updates.is_newer()`.
+- **模型清单页移动端精简顶部（PR #268）**：`frontend/dashboard.html` 在手机壳断点（≤860px）隐藏重复的「模型清单」标题（`h2.next-models-heading > span`）、版本后缀 `#modelsRealmTag`、标题下的说明文字（`.tw-inline-actions`）与数据来源横幅 `#modelsSourceLine`，只保留已选计数 `#availModelCount`、搜索框与操作按钮；测试 `tests/_test_model_catalog_mobile.js` 增加 4 项断言。
+- **Trim the model catalogue header on phones (PR #268)**: Hides the duplicated 模型清单 heading, `#modelsRealmTag`, description line and `#modelsSourceLine` at ≤860px while keeping count badge, search box and action buttons (`tests/_test_model_catalog_mobile.js` 24 → 28 checks).
+- **CLI 身份默认支持 `X-Device-Token` 与三产品供给脚本（整合 PR #270 + `128 KiB / 256 KiB` 上限放宽）**：移除 Python/Go 中 CLI 身份跳过 `X-Device-Token` 的旧限制（CN 默认开启、Intl 仍由 `upstream.device_token_intl` 控制，未配置时不发头且不伪造错误头）；`scripts/device-token/generate.cjs` 新增 `--client workbuddy|cli|vscode`（含 VSCode `@tencent/turing-shield-sdk@1.6.3` `initialize`/`fetchRiskDetect`）并保留变体防呆校验；令牌上限放宽至 **`128 KiB`（131072 字节）**、HTTP 推送请求体放宽至 **`256 KiB`**、Go 状态文件上限放宽至 **`32 MiB`**。新增 `tests/_test_device_token_generator.js` 与 Go `disk_cli_device_token_test.go`。
+- **Enable `X-Device-Token` for CLI by default, 3-client feeder script & 128 KiB / 256 KiB caps (integrates PR #270)**: Removed the legacy CLI exemption in Python and Go (CN enabled by default; Intl still gated by `upstream.device_token_intl`; missing tokens omit headers cleanly); expanded `scripts/device-token/generate.cjs` with `--client workbuddy|cli|vscode` while preserving `turing-sdk-variant.json` guardrails; raised token cap to `128 KiB`, push body cap to `256 KiB`, and Go state file cap to `32 MiB`. Adds `tests/_test_device_token_generator.js` and `disk_cli_device_token_test.go`.
+
+- **外部设备令牌面板可视化、单账号诊断接口与国内版 401/12153 说明**：新增脱敏单账号诊断接口 `GET /settings/device-token/accounts/<uid>`（严格按五层优先级与 CLI/国际版边界返回命中来源、前缀、字节数与提示，绝不回显原文）；设置页「设备 Token 文件」卡片新增脱敏状态徽章、一键复制推送 curl 模板、一键「清空推送」（`DELETE /settings/device-token?all=1`）及可折叠的国内版 401/12153 本地说明块；账号详情编辑弹窗新增「外部设备令牌」区域（支持逐号立即检查、复制按号推送 curl 与清除该号推送）。新增 `tests/_test_device_token_panel_ui.js`。
+- **External device-token dashboard visualization, per-account status API & CN 401/12153 notice**: Added redacted `GET /settings/device-token/accounts/<uid>` diagnostics mirroring the 5-layer precedence and CLI/Intl gates (never echoing full tokens); enhanced the Settings card with status pills, placeholder push `curl` copy, one-click clear-pushes (`DELETE /settings/device-token?all=1`), and a collapsible local CN 401/12153 notice; added an External Device Token section to the account edit dialog with per-account check, push `curl` copy, and per-account clear. Adds `tests/_test_device_token_panel_ui.js`.
 
 ### v2.9.1
 

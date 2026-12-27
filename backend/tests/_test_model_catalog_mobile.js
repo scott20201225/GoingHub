@@ -145,4 +145,21 @@ check('账户类型徽章有桌面/窄屏两份副本',
   && /class="rate-cell" data-label="消费倍率">' \+ credBadge \+ realmBadgeMobile/.test(script),
   'rate cell must render the mobile realm badge');
 
+/* 5. 手机壳（≤860px）隐藏重复的「模型清单」标题、说明与数据来源横幅。 */
+const mobile860 = blockAfter('@media (max-width:860px){\n  html[data-ui="next"] #pageGateway #gatewayModelsSection > .model-catalog-toolbar{');
+check('≤860px 隐藏重复的「模型清单」标题',
+  /#gatewayModelsSection > \.tw-section-head > h2\.next-models-heading > span[\s\S]*?display:\s*none!important/.test(mobile860)
+  && /#gatewayModelsSection > \.tw-section-head > h2\.next-models-heading > #modelsRealmTag[\s\S]*?display:\s*none!important/.test(mobile860),
+  'the topbar already shows 模型目录; hide the duplicated heading and realm suffix');
+check('≤860px 隐藏标题下的说明文字',
+  /#gatewayModelsSection > \.tw-section-head > \.tw-inline-actions[\s\S]*?display:\s*none!important/.test(mobile860),
+  'the long description is redundant on phones');
+check('≤860px 隐藏数据来源横幅',
+  /#gatewayModelsSection > #modelsSourceLine[\s\S]*?display:\s*none!important/.test(mobile860),
+  'the source badge is redundant on phones');
+check('≤860px 保留已选计数与工具栏',
+  !/#availModelCount[^{]*\{[^}]*display:\s*none/.test(mobile860)
+  && !/#modelCatalogFilter[^{]*\{[^}]*display:\s*none/.test(mobile860),
+  'count badge and search box must remain visible on phones');
+
 console.log('ok - model catalog mobile (' + checks + ' checks)');

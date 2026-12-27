@@ -322,7 +322,44 @@ class Scheduler:
             # 模型额度定时主动查询：同样不受 enabled 影响——它是「哪些配额线
             # 已经打满」的唯一主动信息源，跟签到/保活不是一回事。
             self._run_quota_scans()
+            # 桌面端会话上报与心跳（默认关闭；每轮最多 3 个到期账号，401 自动停机）。
+            try:
+                self._run_session_heartbeats(time.time())
+            except Exception as exc:
+                self.log(f"会话心跳巡检异常: {exc}")
             self._stop_event.wait(self._next_wait())
+
+    def _run_session_heartbeats(self, now):
+        """对齐官方桌面端 SessionPresenceService 的可选定时心跳（默认关闭）。"""
+        if self._stop_event.is_set():
+            return 0
+        cfg = wb_settings.session_heartbeat_config(self.pool.dir)
+        if not cfg.get("enabled"):
+            return 0
+        cn_only = bool(cfg.get("cn_only", True))
+        interval = int(cfg.get("interval_seconds") or 300)
+        due = []
+        for acct in self.pool.all():
+            if (not acct.enabled or acct.is_api_key or acct.account_banned
+                    or acct.refresh_revoked or acct.heartbeat_stopped
+                    or acct.token_expired):
+                continue
+            if cn_only and acct.realm != "cn":
+                continue
+            if float(getattr(acct, "next_heartbeat_at", 0.0) or 0.0) <= now:
+                due.append(acct)
+        due = due[:3]
+        done = 0
+        for idx, acct in enumerate(due):
+            if self._stop_event.is_set():
+                break
+            if idx > 0 and self._stop_event.wait(1):
+                break
+            res = acct.send_session_heartbeat(probe=False, min_interval=interval)
+            done += 1
+            if res.get("state") == "revoked":
+                self.log(f"会话心跳检测到 {acct.uid[:8]} 已失效（401），已暂停直至重登")
+        return done
 
     def _run_window_probes(self):
         """在独立线程里执行到点的窗口探针。

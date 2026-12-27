@@ -1,3 +1,34 @@
+## v2.9.2
+
+- **桌面端会话上报、定时心跳、吊销状态探测与构建元数据版本号兼容**：
+  - **对齐官方桌面端 `5.13.x` 会话在线协议**（默认关闭，洁净室实现）：新增 `POST /v2/plugin/auth/sessions/report`（附带每号独立 `X-Device-Id` / `X-Channel-Device-Id` / `X-Device-Name`，按指纹一次性上报）与 `/v2/plugin/auth/sessions/heartbeat`（遵守服务端 `next_heartbeat_seconds` 范围 `10..3600s`、遇 `404/501` 退避 `1800s`、遇 `401` 或 `12153` 自动停机直至重新登录）；OAuth `/auth/state` 同步携带每号 `deviceId` 头并落盘。
+  - **面板配置与生命周期探测**：设置页「网络与伪装」新增「桌面端会话上报与心跳」卡片（`session_heartbeat`，默认关闭，支持开关/最小间隔/仅国内版）；账号编辑弹窗新增「会话生命周期与状态探测」区域，并新增 `POST /accounts/session-probe` 支持单号/批量主动探测。
+  - **本机版本号兼容构建元数据后缀**：`wb_updates.is_newer()` 剥离合法的 SemVer 2.0 `+build.meta` 后缀后再做版本比较（远端 tag 仍严格只认 `vX.Y.Z`）。
+- **模型清单页移动端精简顶部（PR #268）**：`frontend/dashboard.html` 在手机壳断点（≤860px）隐藏重复的「模型清单」标题、版本后缀、说明文字与数据来源横幅，只保留已选计数、搜索框与操作按钮；测试 `tests/_test_model_catalog_mobile.js`（24 → 28 项）。
+- **CLI 身份默认支持 `X-Device-Token` 与三产品供给脚本（整合 PR #270）**：移除 Python/Go 中 CLI 身份跳过 `X-Device-Token` 的旧限制（CN 默认生效、Intl 仍由 `upstream.device_token_intl` 控制，无令牌时省略请求头且不伪造错误头）；`scripts/device-token/generate.cjs` 新增 `--client workbuddy|cli|vscode` 支持（含 VSCode `@tencent/turing-shield-sdk@1.6.3` 的 `initialize`/`fetchRiskDetect`），保留变体防呆校验与可选 `--tmf-url`；新增 `tests/_test_device_token_generator.js` 与 Go `disk_cli_device_token_test.go`。
+- **放宽 `X-Device-Token` 长度与推送体上限**：兼容 Windows 官方 WorkBuddy `5.13.2` 实测 **28–38 KB** 的完整 `v3:` 令牌及后续扩容需求，Python（`wb_accounts.py`）、Go（`disk_device_token.go`）与 `scripts/device-token/generate.cjs` 的令牌上限统一从 `4 KiB` 放宽至 **`128 KiB`（131072 字节）**，HTTP 推送请求体上限从 `16 KiB` 放宽至 **`256 KiB`**，Go 推送状态文件读取上限从 `4 MiB` 放宽至 **`32 MiB`**，并同步更新看板提示、文档与回归测试（注：部分上游或反向代理单头阈值仍可能为 `64 KiB`）。
+- **设置页视觉与布局全面整理**：
+  - 消除 Next UI 下的重复页头标题与 `decorateCompactSection` 和 `.tw-section-head` 之间的横向布局冲突；统一各卡片右上角操作区高度、按钮与开关间距。
+  - 将 `CodeArts 接入`、`小浣熊接入`、`入站 IP 黑名单`、`出站提示词双向脱敏`、`模型 6004 降级链`、`风控连坐暂停保护`、`上游正文响应超时`（2×2 思考强度网格）、`用量聚合保留窗口`、`请求列表与明细保留`、`数据备份与恢复`、`版本回退` 与 `运行信息` 等卡片内的大量内联样式迁移为语义化 CSS 类。
+  - 清理高密度拥挤卡片：`模型价格估算` 拆分为单行主操作 + 工具栏 + 可折叠策略说明，去除双「保存」按钮混用；`临期积分优先` 折叠权重数学细节并给开关加独立子面板；`积分保护` 三栏严格对齐并统一数字左对齐；`设备 Token 文件` / `网页工具网关` / `模型额度窗口探针` / `剩余用量优先调度` 折叠条改为满宽显示；`更新` 子设置整合为三行对称列表并收紧键值表列宽；`运行信息` 的 `退出面板登录` 增加危险色描边区分；修复 `网关内核 → 请求去向` 表头与数字对齐及 `会话粘滞键` 圆圈 `!` 提示徽标。
+  - 精简文案：去除 `全局提示词` 中暴露的内部编号 `11-128`，修复 `账号代理槽` 单字孤行换行。
+- **精简「账号代理槽」界面（移除易误导的订阅转换 UI）**：主界面移除依赖外部 Linux `mihomo` + `systemd` + `PyYAML` 的订阅桥输入框与按钮，仅保留开箱即用的 HTTP / HTTPS / SOCKS5 / SOCKS5H 代理槽管理与「自动发现 mihomo 端口」；后端 `wb_subbridge.py` 与 `/proxy/subbridge` 接口保留以兼容既有部署与备份。
+- **六渠道官方包横向审计对齐（Python + Go + Feeder）**：
+  - **统一刷新来源头**：Python（`wb_accounts.py`）与 Go（`disk_refresh_http.go`）国内版 `POST /v2/plugin/auth/token/refresh` 的 `X-Auth-Refresh-Source` 由 `"workbuddy"` 统一改为 **`"plugin"`**（与桌面 CN `5.13.2`、桌面 Intl `5.13.4`、CLI `2.192.0`、VSCode `5.1.46889733`、IDE CN/Intl `5.1.1` 全部 6 渠道一致）。
+  - **计费请求设备头互斥**：Python 计费请求在发送真实 `X-Device-Token` 时自动省去派生的 `X-Machine-ID` / `X-Session-ID`，避免设备标识冲突。
+  - **版本对齐**：CLI `2.191.9` → **`2.192.0`**（Python + Go `disk_accounts_identity.go` / `deep_wire.go`），VSCode 扩展 `4.12.44272834` → **`5.1.46889733`**（Python + Go）。
+  - **`generate.cjs` 变体防呆与参数补齐**：自动校验 `build/Release/turing-sdk-variant.json` 与渠道号（拒绝误将 `overseas` SDK 配 `109144`/`109137` 或将 `domestic` SDK 配 `400111`/`400101`，可用 `--allow-mismatch` 覆盖）；`binding.configure(...)` 补传第 4 个布尔参数 `false` 并支持 `--tmf-url` / `WB_TURING_TMF_URL`。
+  - **识别无连字符 `11128` 渠道拦截码**：`wb_classic_limits.is_channel_rejection()` 新增匹配 JSON `"code": 11128`（不误匹配 `111280`）。
+  - 更新 [docs/DEVICE-TOKEN.md](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/DEVICE-TOKEN.md) 四套官方 SDK 变体与渠道号对照表。
+- **外部设备令牌面板可视化、单账号诊断接口与国内版 401/12153 说明**：新增脱敏单账号诊断接口 `GET /settings/device-token/accounts/<uid>`（严格按五层优先级与 CLI/国际版边界返回命中来源、脱敏前缀、字节数与提示）；设置页「设备 Token 文件」卡片新增脱敏状态徽章、一键复制推送 curl 模板、一键「清空推送」及可折叠的国内版 401/12153 本地说明块；账号详情编辑弹窗新增「外部设备令牌」区域（支持逐号立即检查、复制按号推送 curl 与清除该号推送）。新增 `tests/_test_device_token_panel_ui.js`。
+- **测试**：全套 414 个套件（309 Python + 105 JS）与 Go 全量测试全部通过。
+
+### 附：不想手动折腾命令？直接交给 AI 助手代配（可选）
+
+> 官方客户端里没有现成的静态 `device-token.txt`，需通过本仓库的 `scripts/device-token/generate.cjs` 调用你本机已合法安装的官方 `native/turing-sdk` 动态生成（本仓库不内置任何闭源 SDK）。完整本机 / Docker `--push` 模板见 [**docs/DEVICE-TOKEN.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/DEVICE-TOKEN.md)。可直接把下面这段话发给你的 AI 编程助手：
+>
+> 「请按本仓库 `docs/DEVICE-TOKEN.md` 的说明，检测我本机已安装的官方 WorkBuddy（其 `native/turing-sdk` 目录），使用 `scripts/device-token/generate.cjs` 配置每 3–4 分钟自动刷新 `X-Device-Token`（本机部署写 `device_token_file`，Docker/远程部署用 `--push`），并在执行前先列出全部命令供我确认。注意不要打印或泄露我的管理密码、API Key 或令牌正文。」
+
 ## v2.9.1
 
 - **修复 `device_token_file` 的 1KB 上限导致完整 `v3:` 令牌被静默拒收（合入 PR #265，关闭 #264）**：官方 `native/turing-sdk` 生成的完整 `v3:` 设备令牌实测 **1054–1250 字节**，Python 与 Go 双内核上限统一从 `1024` 放宽到 **`4096` 字节**（读文件预留 64B 换行余量），并严格校验**单行可见 ASCII**（`0x21..0x7e`）。

@@ -732,15 +732,6 @@ html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row {
 html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row:has(#setPwdCurrent) {
   margin-top: 16px; max-width: 850px;
 }
-html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section:not([hidden], [data-next-hidden="1"]):has(#setIpBlacklist) {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
-}
-html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section:has(#setIpBlacklist) .tw-section-head {
-  display: contents !important;
-}
-html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent section:has(#setIpBlacklist) .tw-form-actions {
-  order: 1;
-}
 html[data-ui="next"][data-ink] #pageSettings #nextSettingsContent .tw-form-row:has(#setIpBlacklist) {
   width: 100%; margin: 0 !important;
 }

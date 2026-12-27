@@ -1239,10 +1239,15 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				}
 			}
 		}
-		if p.AccountsDir != "" && !provider && p.Profiles[a.UID] != "cli" && plan.Upstream.Headers != nil {
-			freshDevTok := resolveDiskDeviceToken(p.AccountsDir, readDiskUpstreamDeviceConfig(p.AccountsDir), a.Realm, a.UID, p.AccountDeviceTokens[a.UID], "")
-			if freshDevTok != "" {
-				plan.Upstream.Headers["X-Device-Token"] = freshDevTok
+		if p.AccountsDir != "" && !provider && plan.Upstream.Headers != nil {
+			upCfg := readDiskUpstreamDeviceConfig(p.AccountsDir)
+			if diskDeviceTokenAllowed(upCfg, a.Realm) {
+				freshDevTok := resolveDiskDeviceToken(p.AccountsDir, upCfg, a.Realm, a.UID, p.AccountDeviceTokens[a.UID], "")
+				if freshDevTok != "" {
+					plan.Upstream.Headers["X-Device-Token"] = freshDevTok
+				} else {
+					delete(plan.Upstream.Headers, "X-Device-Token")
+				}
 			} else {
 				delete(plan.Upstream.Headers, "X-Device-Token")
 			}

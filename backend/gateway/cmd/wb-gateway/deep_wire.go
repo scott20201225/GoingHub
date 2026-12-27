@@ -99,7 +99,7 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		cliVer := ideVer
 		if cliVer == "" {
 			if profile == "cli" {
-				cliVer = "2.191.9"
+				cliVer = "2.192.0"
 			} else {
 				cliVer = "2.185.0"
 			}

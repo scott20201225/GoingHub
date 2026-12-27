@@ -99,6 +99,13 @@ class GatewayDispatch:
             if not self._device_token_api_ok():
                 return self._error(401, "panel password or api key required", "invalid_request_error")
             return self._route_device_token_get()
+        if path.startswith("/settings/device-token/accounts/"):
+            uid = unquote(path[len("/settings/device-token/accounts/"):]).strip()
+            if not uid or "/" in uid:
+                return self._error(400, "invalid account uid", "invalid_request_error")
+            if not self._device_token_api_ok():
+                return self._error(401, "panel password or api key required", "invalid_request_error")
+            return self._route_device_token_account_get(uid)
         if self._is_panel_route(path) and not self._panel_ok():
             return self._error(401, "panel password required", "invalid_request_error")
         if path == app.MCP_PATH:
@@ -490,10 +497,6 @@ class GatewayDispatch:
             return self._handle_agents_restore(payload)
         if path in ("/panel/login", "/panel/logout", "/panel/password"):
             return self._handle_panel(path)
-        if path == "/settings/device-token":
-            if not self._device_token_api_ok():
-                return self._error(401, "panel password or api key required", "invalid_request_error")
-            return self._route_device_token_get()
         if self._is_panel_route(path) and not self._panel_ok():
             return self._error(401, "panel password required", "invalid_request_error")
         if path == app.MCP_PATH:

@@ -28,8 +28,8 @@ var (
 )
 
 type refreshAccount struct {
-	UID, Realm, Domain, EnterpriseID, Source string
-	AccessToken, RefreshToken                string
+	UID, Realm, Domain, EnterpriseID, Source, Product string
+	AccessToken, RefreshToken                         string
 	DeviceToken                              string
 	Device                                   string `json:"device_token"`
 	APIKey, AccountBanned, RefreshRevoked    bool
@@ -216,7 +216,12 @@ func diskRefreshOptionsWith(ctx context.Context, dir, uid string, tr http.RoundT
 	if !current() {
 		return errRefreshChanged
 	}
-	a.DeviceToken = resolveDiskDeviceToken(dir, readDiskUpstreamDeviceConfig(dir), a.Realm, a.UID, a.DeviceToken, a.Device)
+	upCfg := readDiskUpstreamDeviceConfig(dir)
+	if diskDeviceTokenAllowed(upCfg, a.Realm) {
+		a.DeviceToken = resolveDiskDeviceToken(dir, upCfg, a.Realm, a.UID, a.DeviceToken, a.Device)
+	} else {
+		a.DeviceToken = ""
+	}
 	a.Device = ""
 	access, refresh, expires, exchangeErr := exchangeRefresh(ctx, a, proxy, tr)
 	if revoked, ok := exchangeErr.(refreshRevocation); ok {

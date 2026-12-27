@@ -643,7 +643,9 @@ def is_channel_rejection(status, detail):
             return False
     text = detail if isinstance(detail, str) else ""
     low = text.lower()
-    return "11-128" in low or "unapproved channel" in low
+    return ("11-128" in low
+            or "unapproved channel" in low
+            or bool(re.search(r'"code"\s*:\s*"?11128(?![0-9])', low)))
 
 
 def _dump_sha12(value):

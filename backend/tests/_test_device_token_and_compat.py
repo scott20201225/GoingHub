@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO_ROOT, "backend"))
 
 import wb_accounts
 import wb_identity
@@ -131,7 +132,8 @@ class AccountDeviceTokenTests(unittest.TestCase):
             deviceToken="cli-account-token",
         )
         self.assertNotIn("X-Device-Token", intl.headers())
-        self.assertNotIn("X-Device-Token", cli.headers())
+        # 2.192.0+ official CLI also sends X-Device-Token; CLI is no longer exempt.
+        self.assertEqual(cli.headers()["X-Device-Token"], "file-token")
 
     def test_device_token_file_accepts_sdk_length_tokens(self):
         """#264: 官方 SDK 产出的 v3 令牌 1054-1222 字节，不能被旧 1KB 上限判空。"""
@@ -139,8 +141,8 @@ class AccountDeviceTokenTests(unittest.TestCase):
         wb_settings.set_upstream_config(
             self.directory, {"device_token_file": token_file}
         )
-        # 实测长度：Windows 桌面端 1222 字符，Linux/Wine 1054-1066 字符。
-        for length in (1054, 1222):
+        # 实测长度：Windows/Linux 常见 1054–1222 字符，Windows 官方 5.13.2 可达 28–38 KB。
+        for length in (1054, 1222, 38322):
             token = "v3:" + "A" * (length - 3)
             with open(token_file, "w", encoding="utf-8") as fh:
                 fh.write(token + "\n")
@@ -151,14 +153,60 @@ class AccountDeviceTokenTests(unittest.TestCase):
             self.assertEqual(
                 wb_accounts.resolve_device_token(self.directory), token
             )
-        # 超过上限（> 4096 字节）仍整份判空，不回退到半截内容。
+        # 超过上限（> 128 KiB / 131072 字节）仍整份判空，不回退到半截内容。
         with open(token_file, "w", encoding="utf-8") as fh:
-            fh.write("v3:" + "B" * 5000)
+            fh.write("v3:" + "B" * (wb_accounts._DEVICE_TOKEN_MAX_BYTES + 1))
         wb_accounts.reload_device_token(self.directory)
         self.assertEqual(wb_accounts.resolve_device_token(self.directory), "")
         self.assertFalse(
             wb_accounts.device_token_status(self.directory)["loaded"]
         )
+
+    def test_cli_identity_sends_token_for_chat_media_billing_and_refresh(self):
+        """CLI 2.192.0+ also sends X-Device-Token; CLI is no longer exempt."""
+        token_file = os.path.join(self.directory, "device-token.txt")
+        with open(token_file, "w", encoding="utf-8") as fh:
+            fh.write("cli-file-token\n")
+        wb_settings.set_upstream_config(
+            self.directory, {"device_token_file": token_file}
+        )
+        cli = make_account(
+            self.directory,
+            uid="uid-cli-promoted",
+            product="cli",
+            realm="cn",
+            refreshToken="refresh-fixture",
+        )
+        for purpose in ("chat", "media", "billing"):
+            headers = cli.headers(purpose=purpose)
+            self.assertEqual(headers.get("X-Device-Token"), "cli-file-token", purpose)
+            self.assertNotIn("X-Device-Token-Error", headers, purpose)
+        with mock.patch.object(
+            wb_accounts, "http_json", side_effect=RuntimeError("stop")
+        ) as http_call:
+            self.assertFalse(cli.refresh())
+            self.assertEqual(
+                http_call.call_args.kwargs["headers"].get("X-Device-Token"),
+                "cli-file-token",
+            )
+        # Missing token on a CN CLI account: allowed identity, but not ready,
+        # and no invented X-Device-Token-Error header.
+        wb_settings.set_upstream_config(self.directory, {"device_token_file": ""})
+        wb_accounts.clear_device_token_cache()
+        missing = make_account(
+            self.directory,
+            uid="uid-cli-missing",
+            product="cli",
+            realm="cn",
+        )
+        headers = missing.headers(purpose="chat")
+        self.assertNotIn("X-Device-Token", headers)
+        self.assertNotIn("X-Device-Token-Error", headers)
+        status = wb_accounts.account_device_token_status(self.directory, missing)
+        self.assertTrue(status["allowed"])
+        self.assertEqual(status["blocked_reason"], "")
+        self.assertFalse(status["ready"])
+        self.assertEqual(status["product"], "cli")
 
     def test_reload_and_status_are_redacted_diagnostics(self):
         token_file = os.path.join(self.directory, "device-token.txt")
@@ -630,8 +678,39 @@ class DeviceTokenV291Tests(unittest.TestCase):
         self.assertEqual(h.reply[0], 200)
         self.assertNotIn("v3:from-api", json.dumps(h.reply[1]))
 
-        # Oversized body (> 16 KiB) rejected (400)
-        big = b'{"token":"' + b"x" * (17 * 1024) + b'"}'
+        # Real 38 KB v3 token accepted (200)
+        long_tok = "v3:" + "a" * 38000
+        long_body = json.dumps({"token": long_tok, "ttl_seconds": 600}).encode("utf-8")
+        h = FakeHandler("PUT", "/settings/device-token", {
+            "Authorization": "Bearer push-secret-key",
+            "Content-Length": str(len(long_body)),
+        }, long_body)
+        h.do_PUT()
+        self.assertEqual(h.reply[0], 200)
+        self.assertEqual(h.reply[1]["device_token_status"]["length"], len(long_tok))
+
+        # 96 KB v3 token accepted under 128 KiB cap (200)
+        huge_tok = "v3:" + "a" * 98000
+        huge_body = json.dumps({"token": huge_tok, "ttl_seconds": 600}).encode("utf-8")
+        h = FakeHandler("PUT", "/settings/device-token", {
+            "Authorization": "Bearer push-secret-key",
+            "Content-Length": str(len(huge_body)),
+        }, huge_body)
+        h.do_PUT()
+        self.assertEqual(h.reply[0], 200)
+        self.assertEqual(h.reply[1]["device_token_status"]["length"], len(huge_tok))
+
+        # Token > 128 KiB rejected (400)
+        too_long = json.dumps({"token": "v3:" + "x" * 131072}).encode("utf-8")
+        h = FakeHandler("PUT", "/settings/device-token", {
+            "Authorization": "Bearer push-secret-key",
+            "Content-Length": str(len(too_long)),
+        }, too_long)
+        h.do_PUT()
+        self.assertEqual(h.reply[0], 400)
+
+        # Oversized body (> 256 KiB) rejected (400)
+        big = b'{"token":"' + b"x" * (257 * 1024) + b'"}'
         h = FakeHandler("PUT", "/settings/device-token", {
             "Authorization": "Bearer push-secret-key",
             "Content-Length": str(len(big)),
@@ -646,6 +725,318 @@ class DeviceTokenV291Tests(unittest.TestCase):
         h.do_DELETE()
         self.assertEqual(h.reply[0], 200)
         self.assertEqual(h.reply[1]["device_token_status"]["pushed_accounts"], 0)
+
+    def test_account_device_token_status_and_get_route(self):
+        import io
+        import types
+        import wb_http_auth
+        import wb_http_dispatch
+        import wb_management_http
+        import wb_management_storage
+
+        acct_cn = wb_accounts.Account({
+            "uid": "u-cn-1", "accessToken": "tok-1", "realm": "cn", "product": "workbuddy",
+            "deviceToken": "v3:saved-secret-token",
+        })
+        acct_cli = wb_accounts.Account({
+            "uid": "u-cli-1", "accessToken": "tok-2", "realm": "cn", "product": "cli",
+        })
+        acct_intl = wb_accounts.Account({
+            "uid": "u-intl-1", "accessToken": "tok-3", "realm": "intl", "product": "workbuddy",
+        })
+
+        # CLI 2.192.0+ uses the same five-layer resolver and CN/Intl boundaries.
+        st_cli = wb_accounts.account_device_token_status(self.directory, acct_cli)
+        self.assertTrue(st_cli["allowed"])
+        self.assertEqual(st_cli["blocked_reason"], "")
+        self.assertFalse(st_cli["ready"])
+        acct_cli_token = wb_accounts.Account({
+            "uid": "u-cli-2", "accessToken": "tok-4", "realm": "cn", "product": "cli",
+            "deviceToken": "v3:cli-secret-token",
+        })
+        st_cli_token = wb_accounts.account_device_token_status(self.directory, acct_cli_token)
+        self.assertTrue(st_cli_token["allowed"])
+        self.assertTrue(st_cli_token["ready"])
+        self.assertEqual(st_cli_token["effective_source"], "account_saved")
+        self.assertNotIn("v3:cli-secret-token", json.dumps(st_cli_token))
+
+        # Intl default off
+        st_intl = wb_accounts.account_device_token_status(self.directory, acct_intl)
+        self.assertFalse(st_intl["allowed"])
+        self.assertEqual(st_intl["blocked_reason"], "intl_disabled")
+        self.assertFalse(st_intl["ready"])
+
+        # Account saved fallback
+        st_saved = wb_accounts.account_device_token_status(self.directory, acct_cn)
+        self.assertTrue(st_saved["ready"])
+        self.assertEqual(st_saved["effective_source"], "account_saved")
+        self.assertNotIn("v3:saved-secret-token", json.dumps(st_saved))
+
+        # Per-UID push beats everything
+        wb_accounts.set_pushed_device_token(self.directory, "v3:per-uid-push-secret", uid="u-cn-1", ttl_seconds=600)
+        st_push = wb_accounts.account_device_token_status(self.directory, acct_cn)
+        self.assertEqual(st_push["effective_source"], "account_push")
+        self.assertTrue(st_push["has_account_push"])
+        self.assertNotIn("v3:per-uid-push-secret", json.dumps(st_push))
+
+        # Directory strict no-fallback
+        wb_accounts.clear_pushed_device_token(self.directory, clear_all=True)
+        tok_dir = os.path.join(self.directory, "dt-dir")
+        os.makedirs(tok_dir)
+        wb_settings.set_upstream_config(self.directory, {"device_token_file": tok_dir})
+        st_dir_miss = wb_accounts.account_device_token_status(self.directory, acct_cn)
+        self.assertEqual(st_dir_miss["effective_source"], "directory")
+        self.assertFalse(st_dir_miss["ready"])
+        self.assertIn("不回退", st_dir_miss["hint"])
+
+        # GET /settings/device-token/accounts/<uid> route
+        pool = types.SimpleNamespace(get=lambda u: acct_cn if u == "u-cn-1" else None)
+        wb_settings.set_api_key(self.directory, "diag-key")
+        fake_app = types.SimpleNamespace(
+            ACCOUNTS_DIR=self.directory,
+            USAGE_DIR=self.directory,
+            MCP_PATH="/mcp",
+            POOL=pool,
+            PANEL=types.SimpleNamespace(valid=lambda tok: tok == "panel-ok"),
+            identify_key=lambda k: None,
+            auth_required=lambda: True,
+            cors_origin_allowed=lambda p: False,
+            _ip_blacklist_networks=lambda: [],
+            log=lambda *a, **kw: None,
+            _panel_device_token_status=wb_management_storage._panel_device_token_status,
+        )
+        wb_management_storage.initialize(fake_app)
+        wb_http_auth.initialize(fake_app)
+        wb_http_dispatch.initialize(fake_app)
+        wb_management_http.initialize(fake_app)
+
+        class FakeHandler(wb_http_dispatch.GatewayDispatch,
+                          wb_management_http.ManagementRoutes,
+                          wb_http_auth.RequestAuth):
+            def __init__(self, path, headers=None):
+                self.command = "GET"
+                self.path = path
+                self.headers = dict(headers or {})
+                self.rfile = io.BytesIO(b"")
+                self.server = types.SimpleNamespace(managed_panel=True)
+                self.reply = None
+                self.client_address = ("127.0.0.1", 12345)
+            def _apply_pinned_route(self): return True
+            def _json(self, code, data): self.reply = (code, data)
+            def _error(self, code, msg, kind=""): self.reply = (code, {"error": msg, "kind": kind})
+
+        # 401 unauthenticated
+        h = FakeHandler("/settings/device-token/accounts/u-cn-1")
+        h.do_GET()
+        self.assertEqual(h.reply[0], 401)
+        # 404 missing account
+        h = FakeHandler("/settings/device-token/accounts/nope", {"Authorization": "Bearer diag-key"})
+        h.do_GET()
+        self.assertEqual(h.reply[0], 404)
+        # 200 redacted status
+        h = FakeHandler("/settings/device-token/accounts/u-cn-1", {"Authorization": "Bearer diag-key"})
+        h.do_GET()
+        self.assertEqual(h.reply[0], 200)
+        self.assertEqual(h.reply[1]["uid"], "u-cn-1")
+        self.assertEqual(h.reply[1]["effective_source"], "directory")
+        self.assertNotIn("v3:saved-secret-token", json.dumps(h.reply[1]))
+
+    def test_six_channel_audit_p0_p1_regressions(self):
+        import subprocess
+        import wb_classic_limits
+
+        # 1. X-Auth-Refresh-Source == "plugin" on both CN and Intl
+        for realm in ("cn", "intl"):
+            acct = wb_accounts.Account(
+                {"uid": "u-ref-" + realm, "accessToken": "at", "refreshToken": "rt", "realm": realm},
+                os.path.join(self.directory, f"u-ref-{realm}.json"),
+            )
+            seen = {}
+            def fake_refresh(url, data=None, method="POST", headers=None, timeout=30, proxy=""):
+                seen.update(headers or {})
+                return {"code": 0, "data": {"accessToken": "at-new", "refreshToken": "rt-new"}}
+            with mock.patch.object(wb_accounts, "http_json", side_effect=fake_refresh), \
+                    mock.patch.object(wb_accounts, "jwt_exp", return_value=0):
+                self.assertTrue(acct.refresh())
+            self.assertEqual(seen.get("X-Auth-Refresh-Source"), "plugin", realm)
+
+        # 2. Billing mutual exclusion: X-Device-Token suppresses X-Machine-ID / X-Session-ID
+        cn_no_tok = wb_accounts.Account(
+            {"uid": "u-bill-empty", "accessToken": "at", "realm": "cn"},
+            os.path.join(self.directory, "u-bill-empty.json"),
+        )
+        hb_empty = cn_no_tok.headers("billing")
+        self.assertIn("X-Machine-ID", hb_empty)
+        self.assertIn("X-Session-ID", hb_empty)
+
+        wb_settings.set_upstream_config(self.directory, {"device_token": "v3:bill-tok"})
+        clear_device_token_cache()
+        hb_tok = cn_no_tok.headers("billing")
+        self.assertEqual(hb_tok.get("X-Device-Token"), "v3:bill-tok")
+        self.assertNotIn("X-Machine-ID", hb_tok)
+        self.assertNotIn("X-Session-ID", hb_tok)
+
+        # 3. CLI 2.192.0+ uses the 5-layer chain by default on CN
+        cli_acct = wb_accounts.Account(
+            {"uid": "u-cli-1", "accessToken": "at", "refreshToken": "rt", "realm": "cn", "product": "cli"},
+            os.path.join(self.directory, "u-cli-1.json"),
+        )
+        clear_device_token_cache()
+        self.assertEqual(cli_acct.headers("chat").get("X-Device-Token"), "v3:bill-tok")
+        self.assertEqual(cli_acct.headers("billing").get("X-Device-Token"), "v3:bill-tok")
+        self.assertNotIn("X-Machine-ID", cli_acct.headers("billing"))
+        seen_cli_ref = {}
+        def fake_cli_refresh(url, data=None, method="POST", headers=None, timeout=30, proxy=""):
+            seen_cli_ref.update(headers or {})
+            return {"code": 0, "data": {"accessToken": "at2", "refreshToken": "rt2"}}
+        with mock.patch.object(wb_accounts, "http_json", side_effect=fake_cli_refresh), \
+                mock.patch.object(wb_accounts, "jwt_exp", return_value=0):
+            self.assertTrue(cli_acct.refresh())
+        self.assertEqual(seen_cli_ref.get("X-Device-Token"), "v3:bill-tok")
+        diag_on = wb_accounts.account_device_token_status(self.directory, cli_acct)
+        self.assertTrue(diag_on["allowed"])
+        self.assertTrue(diag_on["ready"])
+
+        # 4. Hyphen-less 11128 detection (exact code match, no 111280 false positive)
+        self.assertTrue(wb_classic_limits.is_channel_rejection(400, '{"code":11128,"msg":"blocked"}'))
+        self.assertTrue(wb_classic_limits.is_channel_rejection(403, '{"code":"11128"}'))
+        self.assertFalse(wb_classic_limits.is_channel_rejection(400, '{"code":111280,"msg":"other"}'))
+
+        # 5. generate.cjs variant guardrail + configure 4th bool arg
+        script_path = os.path.join(REPO_ROOT, "scripts", "device-token", "generate.cjs")
+        sdk_overseas = os.path.join(self.directory, "sdk-overseas")
+        os.makedirs(os.path.join(sdk_overseas, "build", "Release"), exist_ok=True)
+        with open(os.path.join(sdk_overseas, "build", "Release", "turing-sdk-variant.json"), "w", encoding="utf-8") as fh:
+            json.dump({"variant": "overseas"}, fh)
+        sdk_domestic = os.path.join(self.directory, "sdk-domestic")
+        os.makedirs(os.path.join(sdk_domestic, "build", "Release"), exist_ok=True)
+        with open(os.path.join(sdk_domestic, "build", "Release", "turing-sdk-variant.json"), "w", encoding="utf-8") as fh:
+            json.dump({"variant": "domestic"}, fh)
+        with open(os.path.join(sdk_domestic, "index.cjs"), "w", encoding="utf-8") as fh:
+            fh.write(
+                "module.exports = {"
+                " isSupported: () => true,"
+                " configure: (...args) => { global.__cfgArgs = args; },"
+                " fetchDeviceToken: async () => 'v3:test-token'"
+                "};"
+            )
+        node_code = (
+            "const assert = require('node:assert/strict');"
+            "const g = require(process.argv[1]);"
+            "assert.throws(() => g.validateSdkVariant(process.argv[2], 109144, false), /overseas/);"
+            "assert.throws(() => g.validateSdkVariant(process.argv[3], 400111, false), /domestic/);"
+            "g.validateSdkVariant(process.argv[2], 109144, true);"
+            "g.validateSdkVariant(process.argv[3], 109144, false);"
+            "(async () => {"
+            "  const tok = await g.fetchToken({ sdkDir: process.argv[3], channel: '109144', product: 'WorkBuddy', version: '5.13.2', tmfUrl: '', allowMismatch: false, timeoutMs: 1000 });"
+            "  assert.equal(tok, 'v3:test-token');"
+            "  assert.deepEqual(global.__cfgArgs, [109144, 'WorkBuddy', '5.13.2']);"
+            "  const tok2 = await g.fetchToken({ sdkDir: process.argv[3], channel: '109144', product: 'WorkBuddy', version: '5.13.2', tmfUrl: 'https://www.turingfraud.net', allowMismatch: false, timeoutMs: 1000 });"
+            "  assert.equal(tok2, 'v3:test-token');"
+            "  assert.deepEqual(global.__cfgArgs, [109144, 'WorkBuddy', '5.13.2', false, 'https://www.turingfraud.net']);"
+            "})().catch((e) => { console.error(e); process.exit(1); });"
+        )
+        proc = subprocess.run(
+            ["node", "-e", node_code, script_path, sdk_overseas, sdk_domestic],
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_session_presence_report_heartbeat_and_revocation(self):
+        import io
+        import threading
+        import time
+        import urllib.error
+        import wb_scheduler
+        import wb_management_accounts
+
+        # 1. device_report_headers encoding & auth/state wiring
+        hdrs = wb_accounts.device_report_headers("dev-123", "My Desktop")
+        self.assertEqual(hdrs["X-Device-Id"], "dev-123")
+        self.assertEqual(hdrs["X-Channel-Device-Id"], "dev-123")
+        self.assertEqual(hdrs["X-Device-Name"], "My%20Desktop")
+        self.assertEqual(wb_accounts.device_report_headers(""), {})
+
+        # 2. Settings validation & defaults (default off)
+        self.assertEqual(
+            wb_settings.session_heartbeat_config(self.directory),
+            {"enabled": False, "interval_seconds": 300, "cn_only": True},
+        )
+        with self.assertRaises(ValueError):
+            wb_settings.set_session_heartbeat_config(self.directory, {"interval_seconds": 5})
+        with self.assertRaises(ValueError):
+            wb_settings.set_session_heartbeat_config(self.directory, {"unknown": True})
+        saved = wb_settings.set_session_heartbeat_config(
+            self.directory, {"enabled": True, "interval_seconds": 120, "cn_only": True}
+        )
+        self.assertEqual(saved, {"enabled": True, "interval_seconds": 120, "cn_only": True})
+
+        # 3. Report once + heartbeat 200 -> active + next_heartbeat_seconds honored
+        acct = wb_accounts.Account(
+            {"uid": "u-hb-1", "accessToken": "tok-hb", "refreshToken": "rt-hb", "realm": "cn"},
+            os.path.join(self.directory, "u-hb-1.json"),
+        )
+        calls = []
+        def fake_post(url, data=None, method="POST", headers=None, timeout=15, retries=0, proxy=""):
+            calls.append((url, dict(headers or {})))
+            if url.endswith(wb_accounts.AUTH_SESSIONS_REPORT_PATH):
+                return {"code": 0}
+            return {"code": 0, "data": {"next_heartbeat_seconds": 180}}
+
+        with mock.patch.object(wb_accounts, "http_json", side_effect=fake_post):
+            res1 = acct.send_session_heartbeat(min_interval=120)
+            res2 = acct.send_session_heartbeat(min_interval=120)
+        self.assertTrue(res1["ok"])
+        self.assertEqual(res1["state"], "active")
+        self.assertEqual(res1["next_heartbeat_seconds"], 180)
+        self.assertEqual(calls[0][0].endswith(wb_accounts.AUTH_SESSIONS_REPORT_PATH), True)
+        self.assertIn("X-Device-Id", calls[0][1])
+        self.assertIn("X-Channel-Device-Id", calls[0][1])
+        self.assertEqual(calls[1][0].endswith(wb_accounts.AUTH_SESSIONS_HEARTBEAT_PATH), True)
+        # Second call skips duplicate report when fingerprint is unchanged
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(calls[2][0].endswith(wb_accounts.AUTH_SESSIONS_HEARTBEAT_PATH))
+        self.assertTrue(res2["reported"])
+
+        # 4. 404 -> unsupported with 1800s backoff
+        err404 = urllib.error.HTTPError("https://x", 404, "Not Found", {}, io.BytesIO(b"nope"))
+        with mock.patch.object(wb_accounts, "http_json", side_effect=err404):
+            res404 = acct.send_session_heartbeat(min_interval=120)
+        self.assertFalse(res404["ok"])
+        self.assertEqual(res404["state"], "unsupported")
+        self.assertEqual(res404["next_heartbeat_seconds"], wb_accounts.SESSION_HEARTBEAT_UNSUPPORTED_BACKOFF_SEC)
+
+        # 5. 401 -> revoked & heartbeat_stopped until next login
+        err401 = urllib.error.HTTPError("https://x", 401, "Unauthorized", {}, io.BytesIO(b'{"code":12153}'))
+        with mock.patch.object(wb_accounts, "http_json", side_effect=err401):
+            res401 = acct.send_session_heartbeat(min_interval=120)
+        self.assertFalse(res401["ok"])
+        self.assertEqual(res401["state"], "revoked")
+        self.assertTrue(acct.heartbeat_stopped)
+        self.assertEqual(acct.public()["sessionLifecycle"]["state"], "revoked")
+
+        # 6. Probe route & scheduler tick (stopped account skipped, active account ticked)
+        acct_ok = wb_accounts.Account(
+            {"uid": "u-hb-2", "accessToken": "tok-ok", "refreshToken": "rt-ok", "realm": "cn"},
+            os.path.join(self.directory, "u-hb-2.json"),
+        )
+        fake_pool = type("Pool", (), {
+            "dir": self.directory,
+            "get": lambda _s, uid: {"u-hb-1": acct, "u-hb-2": acct_ok}.get(uid),
+            "all": lambda _s: [acct, acct_ok],
+        })()
+        fake_app = type("App", (), {"ACCOUNTS_DIR": self.directory, "POOL": fake_pool})()
+        with mock.patch.object(wb_accounts, "http_json", side_effect=fake_post):
+            probe = wb_management_accounts.accounts_session_probe(fake_app, {"uid": "u-hb-2"})
+        self.assertTrue(probe["ok"])
+        self.assertEqual(probe["active"], 1)
+        acct_ok.next_heartbeat_at = 0.0
+        sched = wb_scheduler.Scheduler.__new__(wb_scheduler.Scheduler)
+        sched.pool = fake_pool
+        sched._stop_event = threading.Event()
+        sched.log = lambda _m: None
+        with mock.patch.object(wb_accounts, "http_json", side_effect=fake_post):
+            self.assertEqual(sched._run_session_heartbeats(time.time()), 1)
 
 
 if __name__ == "__main__":
