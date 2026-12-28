@@ -1039,5 +1039,310 @@ class DeviceTokenV291Tests(unittest.TestCase):
             self.assertEqual(sched._run_session_heartbeats(time.time()), 1)
 
 
+class TestLocalDeviceTokenFeeder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.directory = self.tmp.name
+        wb_accounts.clear_device_token_cache()
+
+    def tearDown(self):
+        wb_accounts.clear_device_token_cache()
+        self.tmp.cleanup()
+
+    def test_settings_defaults_and_strict_validation(self):
+        cfg = wb_settings.device_token_feeder_config(self.directory)
+        self.assertEqual(cfg, {
+            "enabled": False,
+            "interval_seconds": 240,
+            "ttl_seconds": 900,
+            "sdk_dir": "",
+            "client": "workbuddy",
+        })
+        for bad in (
+            "nope",
+            {"unknown": 1},
+            {"enabled": "yes"},
+            {"interval_seconds": True},
+            {"interval_seconds": 30},
+            {"interval_seconds": 2000},
+            {"ttl_seconds": 60},
+            {"ttl_seconds": 90000},
+            {"sdk_dir": 123},
+            {"client": "invalid"},
+        ):
+            with self.assertRaises(ValueError):
+                wb_settings.validate_device_token_feeder_patch(bad)
+        saved = wb_settings.set_device_token_feeder_config(self.directory, {
+            "enabled": True,
+            "interval_seconds": 180,
+            "ttl_seconds": 600,
+            "sdk_dir": " C:/sdk ",
+            "client": "CLI",
+        })
+        self.assertEqual(saved["enabled"], True)
+        self.assertEqual(saved["interval_seconds"], 180)
+        self.assertEqual(saved["ttl_seconds"], 600)
+        self.assertEqual(saved["sdk_dir"], "C:/sdk")
+        self.assertEqual(saved["client"], "cli")
+
+    def test_detect_local_sdk_versions_variants_and_electron_runtime(self):
+        import wb_device_token_feeder as feeder_mod
+
+        # Non-Windows returns unsupported cleanly.
+        lin = feeder_mod.detect_local_sdk(platform_name="linux")
+        self.assertFalse(lin["supported"])
+        self.assertFalse(lin["found"])
+
+        # Mocked Windows layout with outer Squirrel WorkBuddy.exe + two versions.
+        root = os.path.join(self.directory, "LocalAppData", "Programs", "WorkBuddy")
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "WorkBuddy.exe"), "wb") as fh:
+            fh.write(b"stub")
+
+        def make_ver(ver, variant, app_exe=True):
+            ver_dir = os.path.join(root, "versions", ver)
+            sdk_dir = os.path.join(ver_dir, "resources", "app.asar.unpacked", "native", "turing-sdk")
+            rel_dir = os.path.join(sdk_dir, "build", "Release")
+            os.makedirs(rel_dir, exist_ok=True)
+            with open(os.path.join(sdk_dir, "index.cjs"), "w", encoding="utf-8") as fh:
+                fh.write("module.exports = {};\n")
+            if variant:
+                with open(os.path.join(rel_dir, "turing-sdk-variant.json"), "w", encoding="utf-8") as fh:
+                    json.dump({"variant": variant}, fh)
+            if app_exe:
+                with open(os.path.join(ver_dir, "WorkBuddy-app.exe"), "wb") as fh:
+                    fh.write(b"electron")
+            return ver_dir, sdk_dir
+
+        fake_script = os.path.join(self.directory, "generate.cjs")
+        with open(fake_script, "w", encoding="utf-8") as fh:
+            fh.write("// stub\n")
+        env = {"LOCALAPPDATA": os.path.join(self.directory, "LocalAppData")}
+
+        # Overseas-only must be refused for workbuddy CN.
+        make_ver("5.13.4", "overseas")
+        res_only_intl = feeder_mod.detect_local_sdk(
+            env=env, platform_name="win32", which_fn=lambda _n: "", script_override=fake_script
+        )
+        self.assertFalse(res_only_intl["found"])
+        self.assertIn("overseas", res_only_intl["reason"])
+
+        # Add older domestic + newer domestic; must pick newer domestic & WorkBuddy-app.exe.
+        make_ver("5.13.1", "domestic")
+        v5132_dir, v5132_sdk = make_ver("5.13.2", "domestic")
+        det = feeder_mod.detect_local_sdk(
+            env=env, platform_name="win32", which_fn=lambda _n: "", script_override=fake_script
+        )
+        self.assertTrue(det["found"])
+        self.assertEqual(det["app_version"], "5.13.2")
+        self.assertEqual(det["variant"], "domestic")
+        self.assertEqual(det["sdk_dir"], v5132_sdk)
+        self.assertEqual(det["runtime_path"], os.path.join(v5132_dir, "WorkBuddy-app.exe"))
+        self.assertTrue(det["use_electron_node"])
+
+    def test_refresh_once_writes_shared_state_and_sanitizes_errors(self):
+        import types
+        import wb_device_token_feeder as feeder_mod
+
+        fake_det = {
+            "supported": True,
+            "found": True,
+            "sdk_dir": "C:/fake/turing-sdk",
+            "runtime_path": "C:/fake/WorkBuddy-app.exe",
+            "runtime_kind": "electron",
+            "use_electron_node": True,
+            "variant": "domestic",
+            "app_version": "5.13.2",
+            "script_path": "C:/fake/generate.cjs",
+            "reason": "",
+        }
+        tok = "v3:" + "Z" * 38000
+        seen = {}
+
+        def fake_ok_runner(cmd, env, timeout):
+            seen["cmd"] = list(cmd)
+            seen["electron"] = env.get("ELECTRON_RUN_AS_NODE")
+            out_idx = cmd.index("--out") + 1
+            with open(cmd[out_idx], "w", encoding="utf-8") as fh:
+                fh.write(tok + "\n")
+            return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+        feeder = feeder_mod.LocalDeviceTokenFeeder(
+            self.directory, runner=fake_ok_runner, detect_fn=lambda **_k: dict(fake_det)
+        )
+        ok, st = feeder.refresh_once(force=True)
+        self.assertTrue(ok)
+        self.assertEqual(seen["electron"], "1")
+        self.assertEqual(st["state"], "ok")
+        self.assertEqual(st["last_length"], len(tok))
+        self.assertNotIn(tok, json.dumps(st))
+        self.assertEqual(wb_accounts.resolve_device_token(self.directory), tok)
+        self.assertEqual(
+            [n for n in os.listdir(self.directory) if n.startswith(".wb-autofeed-")],
+            [],
+        )
+
+        # Error stderr containing a v3:... token must be redacted.
+        def fake_bad_runner(_cmd, _env, _timeout):
+            return types.SimpleNamespace(
+                returncode=1, stdout="", stderr="boom v3:SECRETTOKENPAYLOAD1234567890"
+            )
+
+        bad_feeder = feeder_mod.LocalDeviceTokenFeeder(
+            self.directory, runner=fake_bad_runner, detect_fn=lambda **_k: dict(fake_det)
+        )
+        ok2, st2 = bad_feeder.refresh_once(force=True)
+        self.assertFalse(ok2)
+        self.assertEqual(st2["state"], "error")
+        self.assertEqual(st2["consecutive_failures"], 1)
+        self.assertNotIn("SECRETTOKENPAYLOAD", st2["last_error"])
+        self.assertIn("<redacted>", st2["last_error"])
+
+    def test_feeder_routes_require_panel_auth_and_save_wakes(self):
+        import types
+        import wb_device_token_feeder as feeder_mod
+        import wb_management_settings
+
+        woke = []
+        fake_feeder = types.SimpleNamespace(
+            accounts_dir=self.directory,
+            wake=lambda: woke.append(True),
+            status=lambda redetect=False: {
+                "enabled": wb_settings.device_token_feeder_config(self.directory)["enabled"],
+                "interval_seconds": 240, "ttl_seconds": 900, "sdk_dir": "",
+                "client": "workbuddy", "supported": True, "found": True,
+                "detected_sdk_dir": "C:/fake", "detected_runtime_kind": "electron",
+                "detected_app_version": "5.13.2", "detected_variant": "domestic",
+                "reason": "", "state": "ok", "running": False, "last_ok_at": 0,
+                "last_error": "", "last_length": 1222, "last_prefix": "v3:abc...",
+                "consecutive_failures": 0, "next_run_at": 0,
+            },
+            refresh_once=lambda force=False: (True, {
+                "enabled": False, "interval_seconds": 240, "ttl_seconds": 900,
+                "sdk_dir": "", "client": "workbuddy", "supported": True, "found": True,
+                "detected_sdk_dir": "C:/fake", "detected_runtime_kind": "electron",
+                "detected_app_version": "5.13.2", "detected_variant": "domestic",
+                "reason": "", "state": "ok", "running": False, "last_ok_at": 1760000000,
+                "last_error": "", "last_length": 1222, "last_prefix": "v3:abc...",
+                "consecutive_failures": 0, "next_run_at": 0,
+            }),
+        )
+        fake_app = types.SimpleNamespace(
+            ACCOUNTS_DIR=self.directory,
+            DEVICE_TOKEN_FEEDER=fake_feeder,
+            _panel_device_token_status=lambda d: wb_accounts.device_token_status(d),
+            _panel_device_token_feeder_status=lambda d, redetect=False: fake_feeder.status(redetect=redetect),
+            log=lambda *_a, **_k: None,
+        )
+        replies = []
+        fake_handler = types.SimpleNamespace(
+            _json=lambda code, body: replies.append((code, body)) or body,
+            _error=lambda code, msg, etype: replies.append((code, {"error": {"message": msg, "type": etype}})),
+        )
+        wb_management_settings.device_token_feeder_detect(fake_app, fake_handler)
+        self.assertEqual(replies[-1][0], 200)
+        self.assertTrue(replies[-1][1]["device_token_feeder"]["found"])
+        wb_management_settings.device_token_feeder_refresh(fake_app, fake_handler)
+        self.assertEqual(replies[-1][0], 200)
+        self.assertTrue(replies[-1][1]["ok"])
+        reply = {}
+        wb_management_settings._upstreams_and_media(
+            fake_app, fake_handler, {"device_token_feeder": {"enabled": True}}, reply
+        )
+        self.assertEqual(woke, [True])
+        self.assertTrue(reply["device_token_feeder"]["enabled"])
+        import wb_http_cache
+        cache_app = types.SimpleNamespace()
+        wb_http_cache.initialize(cache_app)
+        self.assertIn("/settings/device-token/feeder/detect", cache_app.BODYLESS_PANEL_POSTS)
+        self.assertIn("/settings/device-token/feeder/refresh", cache_app.BODYLESS_PANEL_POSTS)
+        # Check dispatch source explicitly guards both routes with _panel_ok()
+        import wb_http_dispatch
+        with open(os.path.join(os.path.dirname(wb_http_dispatch.__file__), "wb_http_dispatch.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('if path == "/settings/device-token/feeder/detect":', src)
+        self.assertIn('if path == "/settings/device-token/feeder/refresh":', src)
+
+    def test_python_parity_fixes_redact_billing_raccoon_and_push_cap(self):
+        import wb_redact
+        import wb_classic_content
+        import wb_raccoon
+
+        # 1. Push state file cap matches Go (32 MiB).
+        self.assertEqual(wb_accounts._DEVICE_TOKEN_PUSH_MAX_BYTES, 32 * 1024 * 1024)
+
+        # 2. Streaming SSE placeholder restore for Messages and Responses.
+        sess = wb_redact.RedactSession({"enabled": True, "words": ["SecretBrand"]})
+        sample_in = sess.redact_text("hello SecretBrand")
+        ph = sample_in.replace("hello ", "")
+        self.assertNotEqual(ph, "SecretBrand")
+        restorers = {}
+        f1 = wb_redact.restore_sse_frame(
+            sess,
+            b'event: content_block_delta\ndata: ' + json.dumps({
+                "type": "content_block_delta", "index": 0,
+                "delta": {"type": "text_delta", "text": ph[:5]},
+            }).encode("utf-8") + b"\n\n",
+            restorers,
+        )
+        f2 = wb_redact.restore_sse_frame(
+            sess,
+            b'event: content_block_delta\ndata: ' + json.dumps({
+                "type": "content_block_delta", "index": 0,
+                "delta": {"type": "text_delta", "text": ph[5:] + "!"},
+            }).encode("utf-8") + b"\n\n",
+            restorers,
+        )
+        self.assertIn(b"SecretBrand!", f2)
+        self.assertNotIn(ph.encode("utf-8"), f1 + f2)
+
+        # 3. Billing header sanitizer allows empty cch= in strict mode and strips glued prose in loose mode.
+        import wb_proxy
+        wb_classic_content.initialize(wb_proxy)
+        empty_cch = "x-anthropic-billing-header: cc_version=2.1.345; cch=\nReal prompt."
+        self.assertEqual(wb_classic_content.sanitize_billing_metadata_prefix(empty_cch), "Real prompt.")
+        glued = "x-anthropic-billing-header: cc_version=2.1.345; cch=; cc_entrypoint=cli;You are helpful."
+        with mock.patch.object(wb_proxy, "SANITIZE_LOOSE_BILLING", True):
+            self.assertEqual(wb_classic_content.sanitize_billing_metadata_prefix(glued), "You are helpful.")
+
+        # 4. Raccoon DEFAULTS preserves hourly_limit.
+        self.assertIn("hourly_limit", wb_raccoon.DEFAULTS)
+        self.assertEqual(wb_raccoon.DEFAULTS["hourly_limit"], 0)
+
+    def test_messages_tool_use_stop_reason_and_policy_allow_unlisted(self):
+        import wb_classic_messages
+        import wb_gateway_policy
+        import wb_proxy
+
+        wb_classic_messages.initialize(wb_proxy)
+        # Non-streaming chat_to_messages normalizes stop -> tool_use when tool_calls exist.
+        msg = wb_classic_messages.chat_to_messages({
+            "id": "c1", "model": "m",
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [{"id": "t1", "type": "function", "function": {"name": "ping", "arguments": "{}"}}],
+                },
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        })
+        self.assertEqual(msg["stop_reason"], "tool_use")
+
+        # Streaming stream_messages_events normalizes stop -> tool_use when tool block opened.
+        raw_sse = [
+            b'data: {"id":"c2","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"t2","function":{"name":"ping","arguments":"{}"}}]}}]}\n\n',
+            b'data: {"id":"c2","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
+            b'data: [DONE]\n\n',
+        ]
+        frames = b"".join(wb_classic_messages.stream_messages_events(raw_sse, "m")).decode("utf-8")
+        self.assertIn('"stop_reason":"tool_use"', frames)
+
+        # Managed policy snapshot includes allow_unlisted_chat=True for cn/intl accounts.
+        with open(os.path.join(os.path.dirname(wb_gateway_policy.__file__), "wb_gateway_policy.py"), encoding="utf-8") as fh:
+            pol_src = fh.read()
+        self.assertIn("allow_unlisted_chat=True", pol_src)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

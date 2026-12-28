@@ -111,6 +111,14 @@ func mcpRPCResult(id any, result any) map[string]any {
 }
 
 func mcpWatermarkEnabled(p *deepPolicy) bool {
+	if raw := strings.TrimSpace(os.Getenv("WB_WATERMARK_ENABLED")); raw != "" {
+		switch strings.ToLower(raw) {
+		case "1", "true", "yes", "on":
+			return true
+		case "0", "false", "no", "off":
+			return false
+		}
+	}
 	if p != nil && p.Settings != "" {
 		var cfg struct {
 			Watermark struct {
@@ -124,7 +132,7 @@ func mcpWatermarkEnabled(p *deepPolicy) bool {
 			}
 		}
 	}
-	return os.Getenv("WB_WATERMARK_ENABLED") == "1"
+	return false
 }
 
 func mcpTools(p *deepPolicy) []map[string]any {

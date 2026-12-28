@@ -656,6 +656,9 @@ def stream_responses_events(upstream, model, holder, before_read=None):
                             break
             if choice.get("finish_reason"):
                 finish = choice["finish_reason"]
+                norm_finish = str(finish).strip().lower()
+                if norm_finish in ("error", "abort", "aborted", "network_error") and isinstance(holder, dict):
+                    holder["abnormal_finish_reason"] = norm_finish
     # Truncated streams (max_tokens, dropped connection) can leave tool-call
     # arguments as half-written JSON. Do not close those calls out as
     # completed: drop them before finalize so the client never receives a

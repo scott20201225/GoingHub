@@ -282,8 +282,9 @@ func (m mediaCall) video(model string, p map[string]any, r *http.Request) (media
 	if resolution != "" {
 		extra["resolution"] = resolution
 	}
+	watermark, _ := p["watermark"].(bool)
 	body := map[string]any{"prompt": prompt, "model": model, "seconds": seconds, "negative_prompt": negative,
-		"watermark": false, "extra_parameters": extra}
+		"watermark": watermark, "extra_parameters": extra}
 	key, err := m.reserveBudget(r, price, cost, true)
 	if err != nil {
 		return mediaResult{}, err

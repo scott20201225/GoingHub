@@ -73,3 +73,33 @@ func TestAutoRouteIgnoresDisabledAccounts(t *testing.T) {
 		t.Fatalf("disabled account should not sway routing, got %q", got)
 	}
 }
+
+func TestRouteCandidatesSupportsUnlistedWorkBuddyModels(t *testing.T) {
+	p := &deepPolicy{
+		Default:       "cn",
+		routingPolicy: routingPolicy{AutoRoute: true},
+		Config: dispatch.Config{
+			Keys: []dispatch.Key{{ID: "k1", Secret: "s1", Enabled: true}},
+			Accounts: []dispatch.Account{
+				{UID: "cn-1", Realm: "cn", Enabled: true, Models: []string{"hy4.1-flash"}, AllowUnlistedChat: true},
+				{UID: "intl-1", Realm: "intl", Enabled: true, Models: []string{"gpt-6-sol"}, AllowUnlistedChat: true},
+				{UID: "ca-1", Realm: "codearts", Enabled: true, Models: []string{"deepseek-v4.1-flash-1017"}},
+			},
+		},
+	}
+	if got := routeCandidates(p, p.Config, "s1", "hy4flash-free", ""); len(got) != 1 || got[0] != "cn" {
+		t.Fatalf("expected unlisted hy4flash-free to route to cn, got %v", got)
+	}
+	if got := routeCandidates(p, p.Config, "s1", "future-promo-free", ""); len(got) == 0 || got[0] != "cn" {
+		t.Fatalf("expected arbitrary unlisted model to respect default cn, got %v", got)
+	}
+	// When default intl has no accounts, unlisted model falls back to cn.
+	pCNOnly := *p
+	pCNOnly.Default = "intl"
+	pCNOnly.Accounts = []dispatch.Account{
+		{UID: "cn-1", Realm: "cn", Enabled: true, Models: []string{"hy4.1-flash"}, AllowUnlistedChat: true},
+	}
+	if got := routeCandidates(&pCNOnly, pCNOnly.Config, "s1", "future-promo-free", ""); len(got) == 0 || got[0] != "cn" {
+		t.Fatalf("expected unlisted model to fall back to cn when default intl empty, got %v", got)
+	}
+}

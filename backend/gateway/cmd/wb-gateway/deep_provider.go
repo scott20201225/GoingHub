@@ -146,7 +146,7 @@ func clampCodeArtsMaxTokens(payload providerObject, meta map[string]any) {
 		}
 	}
 	if limit <= 0 {
-		return
+		limit = 65536
 	}
 	switch v := payload["max_tokens"].(type) {
 	case float64:
@@ -265,9 +265,9 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	if g.deep != nil {
 		policy = g.deep.policy.Load()
 	}
-	if realm == "raccoon" && policy != nil && body["raccoon_thinking_level"] == nil {
+	if (realm == "raccoon" || realm == "codearts") && policy != nil && body["raccoon_thinking_level"] == nil {
 		if rule, force := strings.CutPrefix(strings.ToLower(strings.TrimSpace(policy.ModelEfforts[strings.ToLower(strings.TrimSpace(model))])), "!"); rule != "" {
-			if force || (body["reasoning_effort"] == nil && body["reasoningEffort"] == nil && body["thinking"] == nil && chatMap(body["reasoning"])["effort"] == nil) {
+			if force || (body["reasoning_effort"] == nil && body["reasoningEffort"] == nil && body["thinking"] == nil && chatMap(body["reasoning"])["effort"] == nil && chatMap(body["output_config"])["effort"] == nil) {
 				body = maps.Clone(body)
 				body["reasoning_effort"] = rule
 			}
@@ -291,13 +291,11 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		}
 		payload, err = providerChatBodyPlanForDir(realm, route, model, accountsDir, body, responsePlan)
 		if err == nil && realm == "codearts" {
-			accountsDir := ""
-			if policy != nil {
-				accountsDir = policy.AccountsDir
-			}
+			var modelMeta map[string]any
 			if meta, _ := readProviderCatalogMetadata(accountsDir, "codearts"); meta != nil {
-				clampCodeArtsMaxTokens(payload, meta[strings.ToLower(strings.TrimSpace(model))])
+				modelMeta = meta[strings.ToLower(strings.TrimSpace(model))]
 			}
+			clampCodeArtsMaxTokens(payload, modelMeta)
 		}
 	}
 	if err != nil {
@@ -374,10 +372,14 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		if policy.Upstream.HeaderSeconds > 0 {
 			headerTimeout = time.Duration(policy.Upstream.HeaderSeconds * float64(time.Second))
 		}
-		if policy.Upstream.IdleSeconds > 0 {
+		if ms := policy.Upstream.idleMS(model, ""); ms > 0 {
+			idleTimeout = time.Duration(ms) * time.Millisecond
+		} else if policy.Upstream.IdleSeconds > 0 {
 			idleTimeout = time.Duration(policy.Upstream.IdleSeconds * float64(time.Second))
 		}
-		if policy.Upstream.BodySeconds > 0 {
+		if ms := policy.Upstream.bodyMS(model, ""); ms > 0 {
+			bodyTimeout = time.Duration(ms) * time.Millisecond
+		} else if policy.Upstream.BodySeconds > 0 {
 			bodyTimeout = time.Duration(policy.Upstream.BodySeconds * float64(time.Second))
 		}
 	}
@@ -439,16 +441,23 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 		if logSnippet != "" {
 			log.Printf("Go provider %s HTTP %d (uid=%s model=%s): %s", realm, status, account.UID, model, logSnippet)
 		}
-		if realm == "raccoon" && (errCode == "200109" || errCode == "200108" || strings.Contains(string(rawErrBody), "200109")) && g.deep != nil && g.deep.pool != nil {
-			// Account-level risk control, not a normal rate limit: retries are
-			// counted as new abnormal calls and extend the ban. Park the whole
-			// account and never probe during the window. 200109's wording is
-			// "几小时" (>=4h), 200108 is measured at 12h.
-			delay := 4 * time.Hour
-			if errCode == "200108" {
-				delay = 12 * time.Hour
+		if realm == "raccoon" && g.deep != nil && g.deep.pool != nil {
+			combined := errCode + " " + string(rawErrBody) + " " + errMsg
+			rcCode := ""
+			switch {
+			case errCode == "200108" || strings.Contains(combined, "200108"):
+				rcCode = "200108"
+			case errCode == "200109" || strings.Contains(combined, "200109") ||
+				strings.Contains(combined, "存在异常调用") || strings.Contains(combined, "检测到异常调用") || strings.Contains(combined, "非官方客户端"):
+				rcCode = "200109"
 			}
-			g.deep.pool.CooldownAccount(account.UID, delay)
+			if rcCode != "" {
+				delay := 4 * time.Hour
+				if rcCode == "200108" {
+					delay = 12 * time.Hour
+				}
+				g.deep.pool.CooldownAccount(account.UID, delay)
+			}
 		}
 		if status < 400 || status > 599 {
 			status = 502

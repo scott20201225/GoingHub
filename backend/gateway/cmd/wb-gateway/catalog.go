@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,7 +19,7 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 	if !p.current() {
 		return nil, "", nil, 503, "policy unavailable"
 	}
-	if p.denied(r.RemoteAddr) {
+	if p.deniedRequest(r) {
 		return nil, "", nil, 403, "access denied"
 	}
 	realm := r.Header.Get("X-Realm")
@@ -39,6 +40,15 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 		if byRoute, ok := p.RouteModels[a.UID]; ok {
 			a.Models = byRoute["chat"]
 		}
+		if allow := p.ExposedModels[a.Realm]; len(allow) > 0 && len(a.Models) > 0 {
+			filtered := make([]string, 0, len(a.Models))
+			for _, id := range a.Models {
+				if slices.Contains(allow, strings.ToLower(strings.TrimSpace(id))) {
+					filtered = append(filtered, id)
+				}
+			}
+			a.Models = filtered
+		}
 		if len(a.Models) > 0 {
 			cfg.Accounts = append(cfg.Accounts, a)
 		}
@@ -53,9 +63,52 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 	realm = routeLower(realm)
 	aliases := catalogAliases(p, realm)
 	local := panelLoopbackAllowed(r)
-	models, ok := visibleCatalog(cfg, secret, realm, aliases, local)
+	catalogCfg := cfg
+	if p.FilterModelsByKey != nil && !*p.FilterModelsByKey {
+		keys := make([]dispatch.Key, len(cfg.Keys))
+		for i, k := range cfg.Keys {
+			k.Models = nil
+			keys[i] = k
+		}
+		catalogCfg.Keys = keys
+	}
+	models, ok := visibleCatalog(catalogCfg, secret, realm, aliases, local)
 	if !ok {
 		return nil, "", nil, 401, "invalid API key"
+	}
+	if p.ModelsOnlyAvailable && d.pool != nil {
+		now := time.Now()
+		available := make([]string, 0, len(models))
+		for _, id := range models {
+			target := id
+			for step := 0; step < 8; step++ {
+				next, found := aliases[strings.ToLower(strings.TrimSpace(target))]
+				if !found || next == "" || strings.EqualFold(next, target) {
+					break
+				}
+				target = next
+			}
+			ready := false
+			for _, a := range cfg.Accounts {
+				if !a.Enabled || (a.Expires > 0 && a.Expires <= now.Unix()) {
+					continue
+				}
+				if realm != "" && a.Realm != realm {
+					continue
+				}
+				if !a.AllowsModel(target) && !a.AllowsModel(id) {
+					continue
+				}
+				if !d.pool.AccountCooling(a.UID, target, now) {
+					ready = true
+					break
+				}
+			}
+			if ready {
+				available = append(available, id)
+			}
+		}
+		models = available
 	}
 	if realm != "codearts" && realm != "raccoon" && !(local && secret == "") {
 		models = filterCatalogSelection(models, p.AgentModels, aliases)
@@ -102,7 +155,11 @@ func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	payload := map[string]any{"object": "list", "data": data, "realm": realm}
+	replyRealm := realm
+	if replyRealm == "" {
+		replyRealm = "all"
+	}
+	payload := map[string]any{"object": "list", "data": data, "realm": replyRealm}
 	if source != nil {
 		payload["catalog"] = source
 	}

@@ -212,6 +212,7 @@ DEFAULTS = {
     "image_timeout_seconds": 300.0,
     "models_ttl_seconds": CATALOG_TTL,
     "max_concurrent": 2,
+    "hourly_limit": 0,
     "busy_wait_seconds": BUSY_WAIT_SECONDS,
     "client_version": DEFAULT_CLIENT_VERSION,
     "min_output_tokens": 2048,

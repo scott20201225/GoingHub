@@ -301,6 +301,8 @@ class ResponsesRoutes:
                     holder.pop("reasoning_content", None)
                     holder.pop("suppress_completion", None)
                     holder["suppress_lifecycle"] = rounds > 0
+                    redact_session = getattr(self, "_redact_session", None)
+                    redact_restorers = {}
                     disconnect = app.Handler._ChatDisconnect(
                         getattr(self, "connection", None), upstream)
 
@@ -315,7 +317,10 @@ class ResponsesRoutes:
                                 upstream, model, holder, before_read=before_read):
                             if first_ms is None:
                                 first_ms = int((time.time() - t_start) * 1000)
-                            out_buf.append(app.clean_responses_frame(frame))
+                            cleaned_frame = app.clean_responses_frame(frame)
+                            if redact_session is not None and redact_session.has_entries():
+                                cleaned_frame = wb_redact.restore_sse_frame(redact_session, cleaned_frame, redact_restorers)
+                            out_buf.append(cleaned_frame)
                         flush_out()
                     # 每一轮的 token 都是真的花掉的，记帐要加总
                     total_usage = app.sum_usage(total_usage, holder.get("usage"))
@@ -389,6 +394,15 @@ class ResponsesRoutes:
                     gen_ms=(wall - first_ms) if first_ms is not None else None,
                     fp=fp, outcome="failed", realm=realm,
                     key=self._key_id())
+            elif holder.get("abnormal_finish_reason"):
+                abn = holder["abnormal_finish_reason"]
+                app.record_upstream_usage(
+                    upstream, model, holder.get("usage"), stream=True, elapsed_ms=wall,
+                    ttft_ms=first_ms,
+                    gen_ms=(wall - first_ms) if first_ms is not None else None,
+                    fp=fp, account=account.uid, realm=realm,
+                    outcome=("failed" if abn == "error" else "upstream_aborted"),
+                    key=self._key_id(), effort=effort)
             else:
                 app.record_upstream_usage(upstream, model, holder.get("usage"), stream=True, elapsed_ms=wall,
                              ttft_ms=first_ms,

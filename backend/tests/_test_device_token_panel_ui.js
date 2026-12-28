@@ -24,6 +24,13 @@ assert(html.includes('id="setSessionHeartbeatCnOnly"'), 'missing #setSessionHear
 assert(html.includes('id="a2EditSessionBox"'), 'missing #a2EditSessionBox');
 assert(html.includes('id="a2EditSessionBadge"'), 'missing #a2EditSessionBadge');
 assert(html.includes('id="a2EditSessionProbeBtn"'), 'missing #a2EditSessionProbeBtn');
+assert(html.includes('id="setDeviceTokenFeederEnabled"'), 'missing #setDeviceTokenFeederEnabled');
+assert(html.includes('id="setDeviceTokenFeederInterval"'), 'missing #setDeviceTokenFeederInterval');
+assert(html.includes('id="setDeviceTokenFeederTtl"'), 'missing #setDeviceTokenFeederTtl');
+assert(html.includes('id="setDeviceTokenFeederSdkDir"'), 'missing #setDeviceTokenFeederSdkDir');
+assert(html.includes('id="btnDetectLocalSdk"'), 'missing #btnDetectLocalSdk');
+assert(html.includes('id="btnRefreshLocalSdk"'), 'missing #btnRefreshLocalSdk');
+assert(html.includes('id="btnSaveLocalFeeder"'), 'missing #btnSaveLocalFeeder');
 
 const script = dashboardScript();
 const calls = [];
@@ -79,6 +86,53 @@ dom.installDom({
         }),
       });
     }
+    if (target === '/settings/device-token/feeder/detect' && method === 'POST') {
+      const body = {
+        ok: true,
+        device_token_feeder: {
+          enabled: false, interval_seconds: 240, ttl_seconds: 900, sdk_dir: '',
+          found: true, detected_app_version: '5.13.2', detected_variant: 'domestic',
+          detected_runtime_kind: 'electron', state: 'disabled', last_ok_at: 0,
+          last_length: 0, last_prefix: '', last_error: '', reason: '',
+        },
+      };
+      return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body });
+    }
+    if (target === '/settings/device-token/feeder/refresh' && method === 'POST') {
+      const body = {
+        ok: true,
+        error: '',
+        device_token_feeder: {
+          enabled: false, interval_seconds: 240, ttl_seconds: 900, sdk_dir: '',
+          found: true, detected_app_version: '5.13.2', detected_variant: 'domestic',
+          detected_runtime_kind: 'electron', state: 'ok', last_ok_at: 1760000100,
+          last_length: 1274, last_prefix: 'v3:AAA...', last_error: '', reason: '',
+        },
+        device_token_status: {
+          source: 'push', mode: 'push', configured_file: '', loaded: true,
+          ready: true, stale: false, length: 1274, token_prefix: 'v3:AAA...',
+          updated_at: 1760000100, expires_at: 1760001000, pushed_accounts: 0, intl_enabled: false, cached_at: 1760000100,
+        },
+      };
+      return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body });
+    }
+    if (target === '/settings/save' && method === 'POST') {
+      const body = {
+        ok: true,
+        device_token_feeder: {
+          enabled: true, interval_seconds: 180, ttl_seconds: 600, sdk_dir: '',
+          found: true, detected_app_version: '5.13.2', detected_variant: 'domestic',
+          detected_runtime_kind: 'electron', state: 'ok', last_ok_at: 1760000100,
+          last_length: 1274, last_prefix: 'v3:AAA...', last_error: '', reason: '',
+        },
+        device_token_status: {
+          source: 'push', mode: 'push', configured_file: '', loaded: true,
+          ready: true, stale: false, length: 1274, token_prefix: 'v3:AAA...',
+          updated_at: 1760000100, expires_at: 1760001000, pushed_accounts: 0, intl_enabled: false, cached_at: 1760000100,
+        },
+      };
+      return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body });
+    }
     return Promise.resolve({ok: true, status: 200, json: async () => ({})});
   },
 });
@@ -100,6 +154,10 @@ const api = new Function(script + `
     a2ClearAccountDeviceToken: window.a2ClearAccountDeviceToken,
     a2RenderAccountSessionLifecycle: window.a2RenderAccountSessionLifecycle,
     a2ProbeAccountSession: window.a2ProbeAccountSession,
+    applyDeviceTokenFeeder: applyDeviceTokenFeeder,
+    detectLocalDeviceTokenSdk: detectLocalDeviceTokenSdk,
+    refreshLocalDeviceTokenFeeder: refreshLocalDeviceTokenFeeder,
+    saveDeviceTokenFeeder: saveDeviceTokenFeeder,
   };
 `)();
 global.__dtToasts = toasts;
@@ -184,7 +242,35 @@ const byId = id => dom.byId(id);
   });
   assert.strictEqual(byId('a2EditSessionBadge').textContent, '已吊销');
 
-  console.log('device token panel UI assertions passed (24 checks)');
+  // 7. Windows local official turing-sdk auto-feeder card
+  api.applyDeviceTokenFeeder({
+    enabled: false, interval_seconds: 240, ttl_seconds: 900, sdk_dir: '',
+    found: true, detected_app_version: '5.13.2', detected_variant: 'domestic',
+    detected_runtime_kind: 'electron', state: 'disabled', last_ok_at: 0,
+    last_length: 0, last_prefix: '', last_error: '', reason: '',
+  });
+  assert.strictEqual(byId('setDeviceTokenFeederEnabled').checked, false);
+  assert.strictEqual(byId('setDeviceTokenFeederState').textContent, '(默认关闭)');
+  assert(byId('setDeviceTokenFeederMeta').textContent.includes('WorkBuddy 5.13.2'));
+  assert(byId('setDeviceTokenFeederMeta').textContent.includes('domestic'));
+  assert(byId('setDeviceTokenFeederMeta').textContent.includes('Electron Node'));
+
+  await api.detectLocalDeviceTokenSdk({});
+  assert(calls.some(c => c.method === 'POST' && c.url === '/settings/device-token/feeder/detect'));
+
+  await api.refreshLocalDeviceTokenFeeder({});
+  assert(calls.some(c => c.method === 'POST' && c.url === '/settings/device-token/feeder/refresh'));
+  assert(byId('setDeviceTokenFeederMeta').textContent.includes('1274B'));
+  assert(byId('setDeviceTokenBadges').innerHTML.includes('v3:AAA... (1274B)'));
+
+  byId('setDeviceTokenFeederEnabled').checked = true;
+  byId('setDeviceTokenFeederInterval').value = '180';
+  byId('setDeviceTokenFeederTtl').value = '600';
+  await api.saveDeviceTokenFeeder({});
+  assert(calls.some(c => c.method === 'POST' && c.url === '/settings/save'));
+  assert(byId('setDeviceTokenFeederState').textContent.includes('已启用'));
+
+  console.log('device token panel UI assertions passed (40 checks)');
 })().catch(err => {
   console.error(err);
   process.exit(1);

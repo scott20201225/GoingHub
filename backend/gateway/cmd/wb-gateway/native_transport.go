@@ -52,6 +52,7 @@ type upstreamPlan struct {
 	URL        string            `json:"url"`
 	Headers    map[string]string `json:"headers"`
 	Body       []byte            `json:"body_b64"`
+	RawBody    []byte            `json:"-"`
 	Encoding   string            `json:"body_encoding"`
 	Proxy      string            `json:"proxy"`
 	HeaderMS   int               `json:"header_timeout_ms"`

@@ -39,7 +39,7 @@ type refreshAccount struct {
 }
 
 func refreshHeader(s string) bool {
-	if len(s) == 0 || len(s) > 32768 {
+	if len(s) == 0 || len(s) > diskDeviceTokenMaxBytes {
 		return false
 	}
 	for i := 0; i < len(s); i++ {

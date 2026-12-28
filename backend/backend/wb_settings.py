@@ -5580,3 +5580,117 @@ def set_session_heartbeat_config(accounts_dir, value):
         data[SESSION_HEARTBEAT_KEY] = dict(clean)
         save(accounts_dir, data)
     return clean
+
+
+#: Optional Windows local official Turing SDK auto-feeder (default OFF).
+DEVICE_TOKEN_FEEDER_KEY = "device_token_feeder"
+DEVICE_TOKEN_FEEDER_MIN_INTERVAL = 60
+DEVICE_TOKEN_FEEDER_MAX_INTERVAL = 1800
+DEVICE_TOKEN_FEEDER_MIN_TTL = 120
+DEVICE_TOKEN_FEEDER_MAX_TTL = 86400
+DEVICE_TOKEN_FEEDER_CLIENTS = ("workbuddy", "cli", "vscode")
+DEVICE_TOKEN_FEEDER_DEFAULTS = {
+    "enabled": False,
+    "interval_seconds": 240,
+    "ttl_seconds": 900,
+    "sdk_dir": "",
+    "client": "workbuddy",
+}
+DEVICE_TOKEN_FEEDER_FIELDS = frozenset(DEVICE_TOKEN_FEEDER_DEFAULTS)
+
+
+def _feeder_int_in_range(value, lo, hi):
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if not lo <= value <= hi:
+        return None
+    return value
+
+
+def device_token_feeder_config(accounts_dir):
+    """Normalized device_token_feeder settings with safe per-field fallbacks."""
+    raw = load(accounts_dir).get(DEVICE_TOKEN_FEEDER_KEY) if accounts_dir else None
+    if not isinstance(raw, dict):
+        raw = {}
+    out = dict(DEVICE_TOKEN_FEEDER_DEFAULTS)
+    if isinstance(raw.get("enabled"), bool):
+        out["enabled"] = raw["enabled"]
+    interval = _feeder_int_in_range(
+        raw.get("interval_seconds"),
+        DEVICE_TOKEN_FEEDER_MIN_INTERVAL,
+        DEVICE_TOKEN_FEEDER_MAX_INTERVAL,
+    )
+    if interval is not None:
+        out["interval_seconds"] = interval
+    ttl = _feeder_int_in_range(
+        raw.get("ttl_seconds"),
+        DEVICE_TOKEN_FEEDER_MIN_TTL,
+        DEVICE_TOKEN_FEEDER_MAX_TTL,
+    )
+    if ttl is not None:
+        out["ttl_seconds"] = ttl
+    if isinstance(raw.get("sdk_dir"), str):
+        out["sdk_dir"] = raw["sdk_dir"].strip()
+    if isinstance(raw.get("client"), str):
+        client = raw["client"].strip().lower()
+        if client in DEVICE_TOKEN_FEEDER_CLIENTS:
+            out["client"] = client
+    return out
+
+
+def validate_device_token_feeder_patch(raw):
+    """Strict validation for a device_token_feeder settings patch."""
+    if not isinstance(raw, dict):
+        raise ValueError("device_token_feeder 必须是 JSON 对象")
+    unknown = sorted(str(k) for k in raw.keys() if k not in DEVICE_TOKEN_FEEDER_FIELDS)
+    if unknown:
+        raise ValueError("不支持的自动供给器设置项: %s" % ", ".join(unknown))
+    out = {}
+    if "enabled" in raw:
+        if not isinstance(raw["enabled"], bool):
+            raise ValueError("enabled 必须是 true 或 false")
+        out["enabled"] = raw["enabled"]
+    if "interval_seconds" in raw:
+        interval = _feeder_int_in_range(
+            raw["interval_seconds"],
+            DEVICE_TOKEN_FEEDER_MIN_INTERVAL,
+            DEVICE_TOKEN_FEEDER_MAX_INTERVAL,
+        )
+        if interval is None:
+            raise ValueError("interval_seconds 必须是 %d~%d 的整数（秒）"
+                             % (DEVICE_TOKEN_FEEDER_MIN_INTERVAL, DEVICE_TOKEN_FEEDER_MAX_INTERVAL))
+        out["interval_seconds"] = interval
+    if "ttl_seconds" in raw:
+        ttl = _feeder_int_in_range(
+            raw["ttl_seconds"],
+            DEVICE_TOKEN_FEEDER_MIN_TTL,
+            DEVICE_TOKEN_FEEDER_MAX_TTL,
+        )
+        if ttl is None:
+            raise ValueError("ttl_seconds 必须是 %d~%d 的整数（秒）"
+                             % (DEVICE_TOKEN_FEEDER_MIN_TTL, DEVICE_TOKEN_FEEDER_MAX_TTL))
+        out["ttl_seconds"] = ttl
+    if "sdk_dir" in raw:
+        if not isinstance(raw["sdk_dir"], str):
+            raise ValueError("sdk_dir 必须是字符串")
+        out["sdk_dir"] = raw["sdk_dir"].strip()
+    if "client" in raw:
+        if not isinstance(raw["client"], str):
+            raise ValueError("client 必须是字符串")
+        client = raw["client"].strip().lower()
+        if client not in DEVICE_TOKEN_FEEDER_CLIENTS:
+            raise ValueError("client 必须是 workbuddy、cli 或 vscode")
+        out["client"] = client
+    return out
+
+
+def set_device_token_feeder_config(accounts_dir, value):
+    """Validate and atomically merge a device_token_feeder patch."""
+    patch = validate_device_token_feeder_patch(value)
+    clean = device_token_feeder_config(accounts_dir)
+    clean.update(patch)
+    with _lock:
+        data = load(accounts_dir)
+        data[DEVICE_TOKEN_FEEDER_KEY] = dict(clean)
+        save(accounts_dir, data)
+    return clean

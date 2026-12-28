@@ -53,6 +53,7 @@ def panel_options(app):
                              wb_settings.daily_chat_times(app.ACCOUNTS_DIR))),
         "token_keepalive": wb_settings.token_keepalive(app.ACCOUNTS_DIR),
         "session_heartbeat": wb_settings.session_heartbeat_config(app.ACCOUNTS_DIR),
+        "device_token_feeder": app._panel_device_token_feeder_status(app.ACCOUNTS_DIR),
         "ui_language": wb_settings.ui_language(app.ACCOUNTS_DIR),
         "pricing_variant_inherit": wb_settings.pricing_variant_inherit(app.ACCOUNTS_DIR),
         "pricing_enabled": wb_settings.pricing_enabled(app.ACCOUNTS_DIR),
@@ -295,6 +296,33 @@ def device_token_reload(app, handler):
                            "invalid_request_error")
     return handler._json(200, {
         "ok": True,
+        "device_token_status": app._panel_device_token_status(app.ACCOUNTS_DIR),
+    })
+
+
+def device_token_feeder_detect(app, handler):
+    """Redetect a local official Turing SDK without running any subprocess."""
+    status = app._panel_device_token_feeder_status(app.ACCOUNTS_DIR, redetect=True)
+    return handler._json(200, {
+        "ok": True,
+        "device_token_feeder": status,
+    })
+
+
+def device_token_feeder_refresh(app, handler):
+    """Run one immediate refresh using the local official Turing SDK."""
+    import wb_device_token_feeder
+    feeder = getattr(app, "DEVICE_TOKEN_FEEDER", None)
+    if feeder is None or getattr(feeder, "accounts_dir", None) != app.ACCOUNTS_DIR:
+        feeder = wb_device_token_feeder.LocalDeviceTokenFeeder(
+            app.ACCOUNTS_DIR,
+            log=lambda msg: app.log("[设备令牌供给] %s" % msg, tag="settings"),
+        )
+    ok, fstatus = feeder.refresh_once(force=True)
+    return handler._json(200, {
+        "ok": bool(ok),
+        "error": "" if ok else (fstatus.get("last_error") or "刷新失败"),
+        "device_token_feeder": fstatus,
         "device_token_status": app._panel_device_token_status(app.ACCOUNTS_DIR),
     })
 
@@ -1191,6 +1219,18 @@ def _upstreams_and_media(app, handler, payload, reply):
         except ValueError as exc:
             return handler._error(400, str(exc), "invalid_request_error")
         reply["upstream"] = app._panel_upstream_config(app.ACCOUNTS_DIR)
+        reply["device_token_status"] = app._panel_device_token_status(app.ACCOUNTS_DIR)
+    if "device_token_feeder" in payload:
+        try:
+            wb_settings.set_device_token_feeder_config(
+                app.ACCOUNTS_DIR, payload.get("device_token_feeder"))
+        except ValueError as exc:
+            return handler._error(400, str(exc), "invalid_request_error")
+        feeder = getattr(app, "DEVICE_TOKEN_FEEDER", None)
+        if feeder is not None:
+            feeder.wake()
+        reply["device_token_feeder"] = app._panel_device_token_feeder_status(
+            app.ACCOUNTS_DIR, redetect=True)
         reply["device_token_status"] = app._panel_device_token_status(app.ACCOUNTS_DIR)
     if "desktop_chat_compat" in payload:
         raw = payload.get("desktop_chat_compat")

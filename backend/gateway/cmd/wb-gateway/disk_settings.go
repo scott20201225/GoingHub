@@ -53,6 +53,40 @@ func diskSettings(raw []byte, p *deepPolicy) error {
 		return errors.New("invalid gateway model aliases")
 	}
 	next.AgentModels = diskAgentModels(m)
+	next.ModelsOnlyAvailable = false
+	if !m.read("models_only_available", &next.ModelsOnlyAvailable) {
+		return errors.New("invalid gateway models_only_available flag")
+	}
+	filterByKey := true
+	if !m.read("filter_models_by_key", &filterByKey) {
+		return errors.New("invalid gateway filter_models_by_key flag")
+	}
+	next.FilterModelsByKey = &filterByKey
+	next.ExposedModels = nil
+	if rawExposed, exists := m["exposed_models"]; exists && string(rawExposed) != "null" {
+		var exposed map[string][]string
+		if json.Unmarshal(rawExposed, &exposed) != nil {
+			return errors.New("invalid gateway exposed_models policy")
+		}
+		if len(exposed) > 0 {
+			next.ExposedModels = make(map[string][]string, len(exposed))
+			for r, items := range exposed {
+				rk := strings.ToLower(strings.TrimSpace(r))
+				if rk == "" {
+					continue
+				}
+				var cleaned []string
+				for _, item := range items {
+					if v := strings.ToLower(strings.TrimSpace(item)); v != "" {
+						cleaned = append(cleaned, v)
+					}
+				}
+				if len(cleaned) > 0 {
+					next.ExposedModels[rk] = cleaned
+				}
+			}
+		}
+	}
 	if !diskRouting(m, &next) {
 		return errors.New("invalid gateway routing policy")
 	}
@@ -104,7 +138,8 @@ func diskSupportedGuards(m diskFields) bool {
 		case "launcher_key", "auth_disabled", "api_keys", "api_key_set", "api_key", "ip_blacklist", "account_max_concurrent", "chat_concurrency", "limits",
 			"daily_token_limit", "daily_credit_limit", "model_daily_token_limit", "reserve_credits",
 			"enable_anthropic_messages", "model_aliases_enabled", "model_aliases", "default_realm", "prompt", "upstream",
-			"expiring_today_first", "prompt_redact", "strict_settlement", "identity_versions":
+			"expiring_today_first", "prompt_redact", "strict_settlement", "identity_versions",
+			"models_only_available", "filter_models_by_key", "exposed_models":
 			continue
 		}
 		n := strings.ToLower(strings.TrimSpace(name))

@@ -249,11 +249,15 @@ class MessagesRoutes:
                 raise ConnectionAbortedError("messages client disconnected")
 
         try:
+            redact_session = getattr(self, "_redact_session", None)
+            redact_restorers = {}
             with heartbeat, disconnect:
                 for frame in app.stream_messages_events(
                         upstream, model, holder, web_meta=web_meta, before_read=before_read):
                     if first_ms is None:
                         first_ms = int((time.time() - t_start) * 1000)
+                    if redact_session is not None and redact_session.has_entries():
+                        frame = wb_redact.restore_sse_frame(redact_session, frame, redact_restorers)
                     out_buf.append(frame)
                 flush_out()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -307,6 +311,15 @@ class MessagesRoutes:
                     gen_ms=(wall - first_ms) if first_ms is not None else None,
                     fp=fp, outcome="failed", realm=realm,
                     key=self._key_id())
+            elif holder.get("abnormal_finish_reason"):
+                abn = holder["abnormal_finish_reason"]
+                app.record_upstream_usage(
+                    upstream, model, holder.get("usage"), stream=True, elapsed_ms=wall,
+                    ttft_ms=first_ms,
+                    gen_ms=(wall - first_ms) if first_ms is not None else None,
+                    fp=fp, account=account.uid, realm=realm,
+                    outcome=("failed" if abn == "error" else "upstream_aborted"),
+                    key=self._key_id(), effort=effort)
             else:
                 app.record_upstream_usage(upstream, model, holder.get("usage"), stream=True, elapsed_ms=wall,
                              ttft_ms=first_ms,

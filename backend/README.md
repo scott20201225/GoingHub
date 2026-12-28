@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.2-2496ED?style=flat-square" alt="Version 2.9.2"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.3-2496ED?style=flat-square" alt="Version 2.9.3"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -206,6 +206,15 @@ python -X utf8 tests/run_all.py
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.3
+
+- **Windows 本机可选官方 `turing-sdk` 自动供给器（默认关闭）**：新增 `backend/wb_device_token_feeder.py` 与设置组 `device_token_feeder`，支持自动探测本机最高版本 `domestic` 官方 SDK 并通过同目录 `WorkBuddy-app.exe`（`ELECTRON_RUN_AS_NODE=1` + `CREATE_NO_WINDOW`）静默签发，原子写入共享 `0600` `.wb-device-tokens.state` 供 Python / Go 双内核 5 秒热读；面板新增一键探测/立即刷新与 `docs/DEVICE-TOKEN.md` 方案 0 说明。
+- **Opt-in Windows local official `turing-sdk` auto-feeder (default off)**: Adds `backend/wb_device_token_feeder.py` and the `device_token_feeder` settings group to detect the highest-version domestic SDK under `%LOCALAPPDATA%\Programs\WorkBuddy`, silently invoke sibling `WorkBuddy-app.exe` (`ELECTRON_RUN_AS_NODE=1`, `CREATE_NO_WINDOW`), and write tokens into the shared `0600` `.wb-device-tokens.state` store hot-read by both Python and Go, with panel detect/refresh controls and `docs/DEVICE-TOKEN.md` Option 0.
+- **修复 Go 网关未列明聊天模型报 `admission denied`（修复 #272）**：仅为 WorkBuddy `cn`/`intl` 聊天账号开启未列明聊天模型兜底（如 `hy4flash-free` 等未出现在缓存 `/v1/models` 中的模型），保持 `/v1/models` 清洁无通配符、严格保留禁用/冷却/白名单与 API Key 权限，并将笼统的 `admission denied` 替换为具体可读拒绝原因；同步托管快照 `wb_gateway_policy.py`。
+- **Allow unlisted chat models on Go gateway (fixes #272)**: Enables unlisted chat fallback strictly on WorkBuddy `cn`/`intl` chat accounts (e.g. `hy4flash-free`) while keeping `/v1/models` clean, preserving disabled/cooldown/allowlist and API key guards, replacing generic `"admission denied"` messages with explicit reasons, and forwarding `allow_unlisted_chat=True` in `wb_gateway_policy.py`.
+- **两轮 Go 网关 ↔ Python 经典内核口径对齐与缺陷修复**：修复 Go gzip 压缩体 `11-128` 救援与数字码 `11128`、桌面 `harnessVersion: 2.185.0`、双向 `prompt_redact`、异常 `finish_reason` 与计费头剥离、`/v1/messages` 流式 `stop_reason: "tool_use"` / `delta.function_call` / DSML 恢复、Gemini chunked 传输与 4xx 状态保留；修复 Go `model_fallback`（`6004`）运行时切换与 Key 权限校验、反代 `ip_blacklist`、`403/11140` 默认禁用与域级波次熔断、`429/14018` 至次日 04:00 CST、`X-Device-Token` 上限与 VSCode 互斥、`deepSecret` 鉴权头；修复 CodeArts `max_tokens` 65536 兜底/默认并发与 Raccoon/CodeArts 的 `/v1/messages` & `/v1/responses` 多轮兼容及 `protocolResponses` 空指针；补齐 `/v1/balance-summary` 实时扣减与 `realm=all`、`/v1/models` 过滤开关、TTS `stream_format` 校验、常驻模式 CORS `OPTIONS` 预检、生图 `quality` 与生视频 `watermark`、账本时区与 `cost_policy`。
+- **Two-round Go ↔ Python parity & bug-fix sweep**: Fixes Go gzip `11-128` rescue & numeric `11128`, desktop `harnessVersion: 2.185.0`, bidirectional `prompt_redact`, abnormal `finish_reason` & billing-header stripping, `/v1/messages` streaming `stop_reason: "tool_use"` / `delta.function_call` / DSML recovery, chunked Gemini + 4xx pass-through, Go `model_fallback` (`6004`) runtime switching & key checks, reverse-proxy `ip_blacklist`, `403/11140` default ban + wave hold, `429/14018` CST reset, `X-Device-Token` caps & VSCode header mutex, `deepSecret` auth headers, CodeArts 65536 `max_tokens` fallback & concurrency, CodeArts/Raccoon `/v1/messages` & `/v1/responses` compatibility + `protocolResponses` nil guard, `/v1/balance-summary` live spend deduction & `realm=all`, `/v1/models` catalog flags, TTS `stream_format` validation, resident CORS `OPTIONS`, image `quality` & video `watermark` forwarding, and ledger TZ/`cost_policy`.
 
 ### v2.9.2
 

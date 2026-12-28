@@ -92,7 +92,9 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 		// Still compute TodayUntil even when expiring_window_days is 0.
 		days = 0
 	}
-	endOfToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
+	cst := time.FixedZone("CST", 8*3600)
+	nowCST := now.In(cst)
+	endOfToday := time.Date(nowCST.Year(), nowCST.Month(), nowCST.Day(), 23, 59, 59, 0, cst)
 	window := min(max(days, 0), 30) * 86400
 	var risk, soonest float64
 	for _, pkg := range c.Packages {

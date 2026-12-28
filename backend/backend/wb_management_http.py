@@ -1068,6 +1068,12 @@ class ManagementRoutes:
     def _route_device_token_reload(self):
         return wb_management_settings.device_token_reload(app, self)
 
+    def _route_device_token_feeder_detect(self):
+        return wb_management_settings.device_token_feeder_detect(app, self)
+
+    def _route_device_token_feeder_refresh(self):
+        return wb_management_settings.device_token_feeder_refresh(app, self)
+
     def _handle_settings_save(self):
         """Persist panel-managed settings cleanly, refusing writes to corrupt settings.json."""
         payload = self._payload_or_error()

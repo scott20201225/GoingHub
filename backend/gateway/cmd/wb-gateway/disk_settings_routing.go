@@ -7,16 +7,25 @@ import (
 	"unicode/utf8"
 )
 
+type modelFallbackConfig struct {
+	Enabled   bool                `json:"enabled"`
+	Chains    map[string][]string `json:"chains"`
+	AutoChain bool                `json:"auto_chain"`
+}
+
 type routingPolicy struct {
-	UnifiedModelsEnabled  bool                         `json:"unified_models_enabled"`
-	UnifiedModels         map[string]map[string]string `json:"unified_models"`
-	AutoRoute             bool                         `json:"auto_route_enabled"`
-	RealmPriority         []string                     `json:"realm_priority"`
-	RealmFallbackChain    string                       `json:"realm_fallback_chain"`
-	RealmFallbackEnabled  bool                         `json:"realm_fallback_enabled"`
-	RealmFallbackKeyRealm string                       `json:"realm_fallback_key_realm"`
-	RemainingPriority     bool                         `json:"remaining_priority_enabled"`
-	ExpiringTodayFirst    bool                         `json:"expiring_today_first"`
+	UnifiedModelsEnabled   bool                         `json:"unified_models_enabled"`
+	UnifiedModels          map[string]map[string]string `json:"unified_models"`
+	AutoRoute              bool                         `json:"auto_route_enabled"`
+	RealmPriority          []string                     `json:"realm_priority"`
+	RealmFallbackChain     string                       `json:"realm_fallback_chain"`
+	RealmFallbackEnabled   bool                         `json:"realm_fallback_enabled"`
+	RealmFallbackKeyRealm  string                       `json:"realm_fallback_key_realm"`
+	RemainingPriority      bool                         `json:"remaining_priority_enabled"`
+	ExpiringTodayFirst     bool                         `json:"expiring_today_first"`
+	AffinityStableKey      *bool                        `json:"affinity_stable_key_enabled,omitempty"`
+	RestrictionHoldSeconds *int                         `json:"restriction_hold_seconds,omitempty"`
+	ModelFallback          modelFallbackConfig          `json:"model_fallback,omitempty"`
 }
 
 func diskRouting(m diskFields, p *deepPolicy) bool {
@@ -72,6 +81,42 @@ func diskRouting(m diskFields, p *deepPolicy) bool {
 			}
 		}
 	}
+	var stableKey bool
+	if _, has := m["affinity_stable_key_enabled"]; has && m.read("affinity_stable_key_enabled", &stableKey) {
+		q.AffinityStableKey = &stableKey
+	}
+	var holdSec int
+	if _, has := m["restriction_hold_seconds"]; has && m.read("restriction_hold_seconds", &holdSec) && holdSec >= 0 && holdSec <= 86400 {
+		q.RestrictionHoldSeconds = &holdSec
+	}
+	var mfRaw struct {
+		Enabled   bool                `json:"enabled"`
+		Chains    map[string][]string `json:"chains"`
+		AutoChain bool                `json:"auto_chain"`
+	}
+	if _, has := m["model_fallback"]; has && m.read("model_fallback", &mfRaw) {
+		q.ModelFallback.Enabled = mfRaw.Enabled
+		q.ModelFallback.AutoChain = mfRaw.AutoChain
+		if len(mfRaw.Chains) > 0 {
+			q.ModelFallback.Chains = make(map[string][]string, len(mfRaw.Chains))
+			for k, vals := range mfRaw.Chains {
+				lk := strings.ToLower(strings.TrimSpace(k))
+				if lk == "" {
+					continue
+				}
+				var cleaned []string
+				for _, v := range vals {
+					lv := strings.ToLower(strings.TrimSpace(v))
+					if lv != "" && lv != lk && !slices.Contains(cleaned, lv) {
+						cleaned = append(cleaned, lv)
+					}
+				}
+				if len(cleaned) > 0 {
+					q.ModelFallback.Chains[lk] = cleaned
+				}
+			}
+		}
+	}
 	p.routingPolicy = q
 	diskSchedule(m, p)
 	p.KeyFallback = nil
@@ -92,7 +137,7 @@ func (q routingPolicy) fallbacks() map[string][]string {
 			}
 		}
 	}
-	if q.RealmFallbackEnabled && !slices.Contains(result["intl"], "cn") {
+	if q.RealmFallbackEnabled && len(result["intl"]) == 0 {
 		result["intl"] = append(result["intl"], "cn")
 	}
 	return result

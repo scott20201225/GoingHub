@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
 )
 
 func diskFixtureAccount(t *testing.T, dir, id string, fields map[string]any) {
@@ -429,5 +434,82 @@ func TestDiskDeviceTokenLargeV3Limit(t *testing.T) {
 	resetDiskDeviceTokenCache()
 	if got := resolveDiskDeviceToken(dir, cfg, "cn", "u1", "", ""); got != "" {
 		t.Fatalf("expected >64KB token rejected, got len=%d", len(got))
+	}
+}
+
+func TestDiskAccountsAllowUnlistedChatModelsSafely(t *testing.T) {
+	dir := t.TempDir()
+	// Catalog omits hy4flash-free completely (neither agents[].models nor models[]).
+	catDir := filepath.Join(dir, "catalog")
+	if err := os.MkdirAll(catDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WB_PROXY_CATALOG_DIR", catDir)
+	cat := `{"data":{"agents":[{"name":"cli","models":["hy4.1-flash","deepseek-v4.1-flash"]}],"models":[{"id":"hy4.1-flash"},{"id":"deepseek-v4.1-flash"}]}}`
+	if err := os.WriteFile(filepath.Join(catDir, "product-config-cn.json"), []byte(cat), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exp := time.Now().Add(time.Hour).Unix()
+	future := time.Now().Add(30 * time.Minute).Unix()
+	writeAcct := func(uid, extra string) {
+		body := fmt.Sprintf(`{"uid":%q,"accessToken":"tok-%s","domain":"copilot.tencent.com","expiresAt":%d%s}`, uid, uid, exp, extra)
+		if err := os.WriteFile(filepath.Join(dir, uid+".json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeAcct("cn-open", "")
+	writeAcct("cn-cool", fmt.Sprintf(`,"modelCooldowns":{"hy4flash-free":%d}`, future))
+	writeAcct("cn-allow", `,"allowedModels":["hy4.1-flash"]`)
+
+	p := &deepPolicy{}
+	if err := diskAccounts(dir, []byte(`{}`), p); err != nil {
+		t.Fatalf("diskAccounts failed: %v", err)
+	}
+	byUID := map[string]dispatch.Account{}
+	for _, a := range p.Accounts {
+		byUID[a.UID] = a
+	}
+	openAcct := byUID["cn-open"]
+	if slices.Contains(openAcct.Models, "*") || slices.Contains(openAcct.Models, "hy4flash-free") {
+		t.Fatalf("catalog Models must stay clean without wildcard or removed IDs: %v", openAcct.Models)
+	}
+	if !openAcct.AllowUnlistedChat {
+		t.Fatal("expected WorkBuddy cn account to have AllowUnlistedChat=true")
+	}
+
+	pool := dispatch.New()
+	cfg := dispatch.Config{
+		Accounts: p.Accounts,
+		Keys: []dispatch.Key{
+			{ID: "k-all", Secret: "s-all", Enabled: true},
+			{ID: "k-only", Secret: "s-only", Enabled: true, Models: []string{"hy4.1-flash"}},
+		},
+	}
+	// Unrestricted key succeeds on unlisted hy4flash-free and future promo model, and picks cn-open only.
+	for _, unlisted := range []string{"hy4flash-free", "future-promo-free"} {
+		lease, code, err := pool.Acquire(context.Background(), cfg, dispatch.Input{Secret: "s-all", Model: unlisted, Realm: "cn"}, nil)
+		if err != nil || code != 200 {
+			t.Fatalf("expected unlisted model %q admitted, got code=%d err=%v", unlisted, code, err)
+		}
+		if unlisted == "hy4flash-free" && lease.Account.UID != "cn-open" {
+			t.Fatalf("expected cooling/allowlist accounts skipped for hy4flash-free, got %s", lease.Account.UID)
+		}
+		lease.Release(200)
+	}
+	// Restricted API key is still rejected with 403.
+	if _, code, err := pool.Acquire(context.Background(), cfg, dispatch.Input{Secret: "s-only", Model: "hy4flash-free", Realm: "cn"}, nil); code != 403 || err == nil {
+		t.Fatalf("expected restricted key rejected with 403, got code=%d err=%v", code, err)
+	}
+	// CodeArts/non-WorkBuddy accounts without AllowUnlistedChat must still reject unlisted models.
+	ca := dispatch.Account{UID: "ca-1", Realm: "codearts", Enabled: true, URL: "https://example.com/v2/chat/completions", Models: []string{"glm-5.2"}}
+	if ca.AllowsModel("hy4flash-free") {
+		t.Fatal("codearts account must not accept unlisted models")
+	}
+	// Clear error message helper check.
+	if msg := admissionRejectMessage(403, errors.New("model not permitted")); msg != "model not permitted for this api key" {
+		t.Fatalf("unexpected error message: %q", msg)
+	}
+	if msg := admissionRejectMessage(503, errors.New("no eligible account")); msg != "no eligible account for requested model" {
+		t.Fatalf("unexpected error message: %q", msg)
 	}
 }

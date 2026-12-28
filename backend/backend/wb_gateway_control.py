@@ -335,6 +335,11 @@ class GatewayControl:
             except Exception as exc:
                 self.proxy.log("account restriction save failed (%s)" % type(exc).__name__, level="ERROR")
                 return handler._error(503, "restriction save failed", "server_error")
+            if hasattr(self.proxy, "note_account_restriction"):
+                try:
+                    self.proxy.note_account_restriction(realm, uid)
+                except Exception:
+                    pass
             self.proxy.log("WorkBuddy 403 / 11140: account %s disabled" % uid[:8], tag="accounts")
             return handler._json(200, {"ok": True})
         if path == "/_internal/gateway/activate-trial" and self.managed_panel:

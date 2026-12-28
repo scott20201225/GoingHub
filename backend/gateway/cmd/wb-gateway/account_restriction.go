@@ -4,11 +4,84 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"time"
 )
 
 func workBuddyRestriction(realm string, out attemptResult) bool {
-	return (realm == "cn" || realm == "intl") && out.kind == "http_error" && out.status == 403 && out.errCode == 11140
+	if (realm != "cn" && realm != "intl") || out.kind != "http_error" || out.status != 403 {
+		return false
+	}
+	if out.errCode == 11140 {
+		return true
+	}
+	low := strings.ToLower(out.errDetail)
+	return strings.Contains(low, "unusual activity") ||
+		strings.Contains(low, "账号存在异常行为") ||
+		strings.Contains(low, "已被限制")
+}
+
+const (
+	restrictionWaveMin     = 2
+	restrictionWaveWindow  = 15 * time.Minute
+	defaultRestrictionHold = 30 * time.Minute
+)
+
+func (d *deepEngine) noteRestrictionWave(realm, uid string, hold time.Duration, now time.Time) bool {
+	if d == nil || (realm != "cn" && realm != "intl") || hold <= 0 {
+		return false
+	}
+	d.waveMu.Lock()
+	defer d.waveMu.Unlock()
+	if d.waveHits == nil {
+		d.waveHits = map[string]map[string]time.Time{}
+	}
+	if d.realmHoldUntil == nil {
+		d.realmHoldUntil = map[string]time.Time{}
+	}
+	hits := d.waveHits[realm]
+	if hits == nil {
+		hits = map[string]time.Time{}
+		d.waveHits[realm] = hits
+	}
+	cutoff := now.Add(-restrictionWaveWindow)
+	for id, ts := range hits {
+		if ts.Before(cutoff) {
+			delete(hits, id)
+		}
+	}
+	hits[uid] = now
+	if len(hits) >= restrictionWaveMin {
+		until := now.Add(hold)
+		if until.After(d.realmHoldUntil[realm]) {
+			d.realmHoldUntil[realm] = until
+		}
+		return true
+	}
+	return false
+}
+
+func (d *deepEngine) restrictionHoldRemaining(realm string, now time.Time) time.Duration {
+	if d == nil || (realm != "cn" && realm != "intl") {
+		return 0
+	}
+	d.waveMu.Lock()
+	defer d.waveMu.Unlock()
+	until := d.realmHoldUntil[realm]
+	if !until.After(now) {
+		return 0
+	}
+	return until.Sub(now)
+}
+
+func nextCSTReset(now time.Time) time.Time {
+	cst := time.FixedZone("CST", 8*3600)
+	local := now.In(cst)
+	reset := time.Date(local.Year(), local.Month(), local.Day(), 4, 0, 0, 0, cst)
+	if !reset.After(local) {
+		reset = reset.Add(24 * time.Hour)
+	}
+	return reset
 }
 
 func workBuddyTrialNotActivated(realm string, out attemptResult) bool {

@@ -382,6 +382,14 @@ class GatewayDispatch:
             if not self._panel_ok():
                 return self._error(401, "panel password required", "invalid_request_error")
             return self._route_device_token_reload()
+        if path == "/settings/device-token/feeder/detect":
+            if not self._panel_ok():
+                return self._error(401, "panel password required", "invalid_request_error")
+            return self._route_device_token_feeder_detect()
+        if path == "/settings/device-token/feeder/refresh":
+            if not self._panel_ok():
+                return self._error(401, "panel password required", "invalid_request_error")
+            return self._route_device_token_feeder_refresh()
         if path == "/settings/restriction/reset":
             if not self._panel_ok():
                 return self._error(401, "panel password required", "invalid_request_error")

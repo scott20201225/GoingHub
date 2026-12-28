@@ -15,7 +15,7 @@ func (s *Store) DailyAccounts(since int64, model string) (map[string]DailyUsage,
 	result := make(map[string]DailyUsage)
 	err := s.transaction(readTx, func(tx *sql.Tx) error {
 		rows, err := tx.Query(`SELECT account, sum(total_tokens), total(credit),
-   sum(CASE WHEN model=? THEN total_tokens ELSE 0 END)
+   sum(CASE WHEN LOWER(model)=LOWER(?) THEN total_tokens ELSE 0 END)
    FROM events WHERE at>=? AND outcome!='client_aborted' AND account!='' GROUP BY account`, model, since)
 		if err != nil {
 			return err

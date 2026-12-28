@@ -197,7 +197,16 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["X-Client-Platform"], h["X-Client-Product"], h["X-Client-Version"] = clientPlatform(), name, ver
 		h["User-Agent"] = "WorkBuddy/" + ver + " WorkBuddy/" + ver + " CLI/" + cli
 		h["X-Private-Data"] = "true"
-		if opts.Compat {
+		compat := opts.Compat
+		if raw := strings.ToLower(strings.TrimSpace(os.Getenv("WB_DESKTOP_CHAT_COMPAT"))); raw != "" {
+			switch raw {
+			case "1", "true", "yes", "on":
+				compat = true
+			case "0", "false", "no", "off":
+				compat = false
+			}
+		}
+		if compat {
 			profile = "desktop_compat"
 			h["X-Agent-Runtime"] = "local-agent"
 			h["X-Agent-Core"] = "agent-cli"

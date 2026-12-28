@@ -61,8 +61,12 @@ func (w *geminiWriter) WriteHeader(code int) {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		}
 	}
-	if code >= 400 && code != 401 {
-		code = 502
+	if code >= 400 {
+		switch code {
+		case 400, 401, 403, 404, 413, 429:
+		default:
+			code = 502
+		}
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
@@ -164,7 +168,7 @@ func (g *gateway) tryGemini(w http.ResponseWriter, r *http.Request) bool {
 			limit = int64(p.MaxPayloadMB) << 20
 		}
 	}
-	if !strings.HasPrefix(r.URL.Path, prefix) || r.Method != "POST" || r.ContentLength <= 0 || r.ContentLength > limit || r.URL.RawPath != "" || r.Header.Get("Content-Encoding") != "" || r.Header.Get("Authorization") == "" || (r.URL.RawQuery != "" && r.URL.RawQuery != "alt=sse") {
+	if !strings.HasPrefix(r.URL.Path, prefix) || r.Method != "POST" || r.ContentLength > limit || r.URL.RawPath != "" || r.Header.Get("Content-Encoding") != "" || r.Header.Get("Authorization") == "" || (r.URL.RawQuery != "" && r.URL.RawQuery != "alt=sse") {
 		return false
 	}
 	model, action, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, prefix), ":")
@@ -172,7 +176,12 @@ func (g *gateway) tryGemini(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-	if err != nil || int64(len(raw)) != r.ContentLength {
+	if int64(len(raw)) > limit {
+		g.hit("rejected", "other")
+		http.Error(w, "body too large", 413)
+		return true
+	}
+	if err != nil || len(raw) == 0 || (r.ContentLength > 0 && int64(len(raw)) != r.ContentLength) {
 		g.hit("rejected", "other")
 		http.Error(w, "invalid body", 400)
 		return true

@@ -49,7 +49,18 @@
 
 仓库附带了无外部依赖的纯 Node 脚本 `scripts/device-token/generate.cjs`，可调用你本机已安装官方客户端里的 `native/turing-sdk`，支持 **`--out` 原子写文件** 和 **`--push` 直接推送 HTTP API**（可同时使用），且日志只输出长度、绝不打印令牌正文。
 
-### 方案 A：Windows 宿主机（无需单独装 Node）
+### 方案 0（最省心）：Windows 本机一键开启内置自动供给器（默认关闭）
+
+如果你在装有官方 WorkBuddy 桌面端的 **Windows 本机**运行网关（便携版 / 源码 / Go 内核均可），无需手动配置计划任务或填路径：
+
+1. 打开看板 **「设置 → 网络 → 设备 Token 文件 → Windows 本机自动供给器」**；
+2. 点击 **「检测本机 SDK」**（优先匹配国内版 `domestic` 变体及同目录 Electron Node `WorkBuddy-app.exe`，避免误调外层启动器）；
+3. 点一次 **「立即刷新」** 验证脱敏状态变为已就绪；
+4. 勾选 **「启用自动供给」** 并点 **「保存供给器」**（默认每 240 秒在隔离子进程刷新一次，令牌 TTL 900 秒，写入双内核共享的 `0600` `.wb-device-tokens.state`，Python / Go 5 秒热读，绝不回显或打印明文）。
+
+> 仍遵循五层优先级（按号推送与 `device_token_file` 优先级高于内置全局自动供给）。Linux / Docker / NAS 部署请继续使用下方的 `--push` 或 `wine64` 伴生容器方案。
+
+### 方案 A：Windows 宿主机（手动脚本 / 任务计划程序）
 
 可直接复用官方 WorkBuddy 桌面端自带 Electron 的 Node 模式：
 

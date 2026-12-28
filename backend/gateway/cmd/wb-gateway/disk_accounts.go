@@ -212,11 +212,59 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 		}
 		a := dispatch.Account{UID: uid, Realm: realm, Enabled: true, URL: base + "/v2/chat/completions", Proxy: proxy, Headers: h, Priority: info.Priority, WarmupUntil: int64(info.WarmupUntil), Weight: max(1, min(100, doc.Weight))}
 		a.Guard = opts.accountGuard(info, realm, free[realm])
+		if len(info.Credits) > 0 {
+			rem := diskMediaNumber(info.Credits)
+			var upd float64
+			var cobj struct {
+				Remain, Updated json.RawMessage
+				At              json.RawMessage `json:"updated_at"`
+			}
+			if json.Unmarshal(info.Credits, &cobj) == nil {
+				rem = diskMediaNumber(cobj.Remain)
+				stamp := cobj.At
+				if len(stamp) == 0 {
+					stamp = cobj.Updated
+				}
+				if at := diskMediaNumber(stamp); at != nil && *at > 0 {
+					upd = *at
+				}
+			}
+			if rem != nil && *rem >= 0 {
+				a.CachedRemain = rem
+				if upd > 1e11 {
+					upd /= 1000
+				}
+				a.CachedUpdated = upd
+			}
+		}
 		stamp, ok := doc.bind(localSource(p, a), a, p, now)
 		if !ok {
 			continue
 		}
 		a.Expires = stamp.until
+		denied := make(map[string]bool, len(stamp.denied))
+		for m, blocked := range stamp.denied {
+			if blocked {
+				denied[strings.ToLower(strings.TrimSpace(m))] = true
+			}
+		}
+		for m, until := range info.ModelCooldowns {
+			if until > float64(now) {
+				denied[strings.ToLower(strings.TrimSpace(m))] = true
+			}
+		}
+		if realm == "intl" {
+			for src, target := range p.IntlModels {
+				if denied[strings.ToLower(strings.TrimSpace(target))] {
+					denied[strings.ToLower(strings.TrimSpace(src))] = true
+				}
+			}
+		}
+		a.AllowUnlistedChat = true
+		if len(denied) > 0 {
+			a.DeniedModels = denied
+		}
+		a.AllowedModels = diskAccountModelAllowlist(info.Models, info.AllowedModels)
 		for _, model := range chatModels[realm] {
 			target := model
 			if realm == "intl" && p.IntlModels[model] != "" {
@@ -252,6 +300,33 @@ func diskAllowsModel(list []string, model string) bool {
 		}
 	}
 	return false
+}
+
+func diskAccountModelAllowlist(models, allowed []string) []string {
+	clean := func(list []string) []string {
+		var out []string
+		for _, item := range list {
+			if name := strings.TrimSpace(item); name != "" {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	m := clean(models)
+	a := clean(allowed)
+	if len(m) == 0 {
+		return a
+	}
+	if len(a) == 0 {
+		return m
+	}
+	var out []string
+	for _, item := range m {
+		if diskAllowsModel(a, item) {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func (o *diskAccountOptions) permits(info diskAccountDetails, realm string) bool {

@@ -109,6 +109,8 @@ type msgStream struct {
 	next, thinking, text int
 	tools                map[int]int
 	order                []int
+	printed              printedCallFilter
+	recovered            []map[string]any
 }
 
 func msgFrame(event string, data msgObject) ([]byte, error) {
@@ -211,11 +213,25 @@ func (s *msgStream) consume(chunk msgObject) error {
 	if err := s.fragment(&s.thinking, "thinking", chatString(delta["reasoning_content"])); err != nil {
 		return err
 	}
-	if err := s.fragment(&s.text, "text", chatString(delta["content"])); err != nil {
-		return err
+	if piece := chatString(delta["content"]); piece != "" {
+		if err := s.printed.feed(piece,
+			func(t string) error { return s.fragment(&s.text, "text", t) },
+			func(call map[string]any) error { s.recovered = append(s.recovered, call); return nil },
+		); err != nil {
+			return err
+		}
 	}
 	for _, call := range chatList(delta["tool_calls"]) {
 		if err := s.tool(chatMap(call)); err != nil {
+			return err
+		}
+	}
+	if fn := chatMap(delta["function_call"]); chatString(fn["name"]) != "" || chatString(fn["arguments"]) != "" {
+		callFn := fn
+		if _, opened := s.tools[0]; opened {
+			callFn = msgObject{"arguments": fn["arguments"]}
+		}
+		if err := s.tool(msgObject{"index": 0, "function": callFn}); err != nil {
 			return err
 		}
 	}
@@ -229,19 +245,34 @@ func (s *msgStream) end(usage msgObject) ([]byte, error) {
 	if err := s.start(""); err != nil {
 		return nil, err
 	}
+	if err := s.printed.flush(func(t string) error { return s.fragment(&s.text, "text", t) }); err != nil {
+		return nil, err
+	}
 	if err := s.closeBlock(&s.thinking); err != nil {
 		return nil, err
 	}
 	if err := s.closeBlock(&s.text); err != nil {
 		return nil, err
 	}
+	if len(s.order) == 0 && len(s.recovered) > 0 {
+		for idx, call := range s.recovered {
+			call["index"] = idx
+			if err := s.tool(call); err != nil {
+				return nil, err
+			}
+		}
+	}
 	for _, i := range s.order {
 		if err := s.closeBlock(&i); err != nil {
 			return nil, err
 		}
 	}
+	finish := s.finish
+	if len(s.order) > 0 && (finish == "" || finish == "stop") {
+		finish = "tool_calls"
+	}
 	// The transport releases both terminal events only after finish commits.
-	delta, err := msgFrame("message_delta", msgObject{"delta": msgObject{"stop_reason": msgStop(s.finish), "stop_sequence": nil}, "usage": msgUsage(usage)})
+	delta, err := msgFrame("message_delta", msgObject{"delta": msgObject{"stop_reason": msgStop(finish), "stop_sequence": nil}, "usage": msgUsage(usage)})
 	if err != nil {
 		return nil, err
 	}

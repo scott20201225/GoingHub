@@ -166,7 +166,10 @@ func protocolResponses(body, out protocolObject, names *protocolToolNames) ([]pr
 				args = protocolObject{"input": s}
 			}
 			name, tool := names.resolve(chatString(item["name"]), chatString(item["namespace"]))
-			_, declared := names.byWire[name]
+			declared := false
+			if names != nil {
+				_, declared = names.byWire[name]
+			}
 			if item["namespace"] != nil && (chatString(item["namespace"]) == "" || declared && item["namespace"] != tool.namespace) {
 				return nil, errProtocolTool
 			}

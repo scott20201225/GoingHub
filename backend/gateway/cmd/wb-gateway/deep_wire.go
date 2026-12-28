@@ -96,12 +96,12 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 				break
 			}
 		}
-		cliVer := ideVer
-		if cliVer == "" {
-			if profile == "cli" {
-				cliVer = "2.192.0"
+		cliVer := "2.185.0"
+		if profile == "cli" {
+			if ideVer != "" {
+				cliVer = ideVer
 			} else {
-				cliVer = "2.185.0"
+				cliVer = "2.192.0"
 			}
 		}
 		convForWin := newConv
@@ -118,19 +118,28 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		}
 		u.Body = raw
 	}
+	u.RawBody = u.Body
 	if profile == "cli" || profile == "vscode" || profile == "desktop_compat" {
-		var buf bytes.Buffer
-		zw := gzip.NewWriter(&buf)
-		if _, err := zw.Write(u.Body); err != nil {
+		gz, err := gzipBytes(u.Body)
+		if err != nil {
 			return err
 		}
-		if err := zw.Close(); err != nil {
-			return err
-		}
-		u.Body = buf.Bytes()
+		u.Body = gz
 		u.Encoding = "gzip"
 	}
 	return nil
+}
+
+func gzipBytes(raw []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(raw); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func deepContextWindowID(seed string) string {

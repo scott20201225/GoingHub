@@ -38,6 +38,13 @@ func (m mediaCall) speech(p map[string]any) (mediaResult, error) {
 	if format == "" && (p["response_format"] == nil || p["response_format"] == "") {
 		format = "wav"
 	}
+	if p["stream_format"] != nil {
+		sf, ok := p["stream_format"].(string)
+		sf = strings.ToLower(strings.TrimSpace(sf))
+		if !ok || (sf != "" && sf != "audio") {
+			return mediaResult{}, mediaFail(400, "unsupported stream_format: only audio is supported")
+		}
+	}
 	if text == "" || voice == "" || (format != "wav" && format != "pcm") {
 		return mediaResult{}, mediaFail(400, "speech requires input, voice and wav or pcm format")
 	}

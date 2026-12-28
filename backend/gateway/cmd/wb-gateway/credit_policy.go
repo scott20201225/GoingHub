@@ -142,7 +142,7 @@ func (o *diskAccountOptions) accountGuard(info diskAccountDetails, realm string,
 // A settings reload must not restore funds already charged since a persisted
 // balance snapshot. Managed snapshots already reflect the Python observer.
 func (d *deepEngine) loadCreditSpend(p *deepPolicy) error {
-	if d.store == nil || !d.standalone {
+	if d.store == nil || (!d.standalone && !d.resident) {
 		return nil
 	}
 	for _, a := range p.Accounts {

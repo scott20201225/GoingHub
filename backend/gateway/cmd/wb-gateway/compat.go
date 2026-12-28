@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
+	"math"
 	"net/http"
 
 	"path"
@@ -45,7 +45,7 @@ func (g *gateway) serveCompat(w http.ResponseWriter, r *http.Request) bool {
 	if !p.current() {
 		return reject(503, "Go policy or ledger unavailable")
 	}
-	if p.denied(r.RemoteAddr) {
+	if p.deniedRequest(r) {
 		return reject(403, "access denied")
 	}
 	secret := deepSecret(r)
@@ -122,65 +122,54 @@ func (g *gateway) compatCount(w http.ResponseWriter, r *http.Request, p *deepPol
 	d := g.deep
 	requested := strings.TrimSpace(chatString(body["model"]))
 	realm := requestRealm(r)
-	candidates := routeCandidates(p, p.Config, deepSecret(r), requested, realm)
-	if d.blocked.Load() {
-		filtered := candidates[:0]
-		for _, cand := range candidates {
-			if isFreeModelPolicyRealm(p, routeModel(p, requested, cand), cand) {
-				filtered = append(filtered, cand)
-			}
-		}
-		candidates = filtered
-	}
-	if len(candidates) == 0 {
-		nativeError(streamWriter{w}, "messages", 403, false, "admission denied")
+	key, ok := dispatch.RouteKey(p.Config, deepSecret(r))
+	if !ok {
+		nativeError(streamWriter{w}, "messages", 401, false, "invalid api key")
 		return
 	}
-	owner, _ := r.Context().Value(pinnedAccount{}).(string)
-	model := routeModel(p, requested, candidates[0])
-	in := dispatch.Input{Secret: deepSecret(r), Model: model, Requested: requested, Realm: candidates[0], SkipCreditGuard: true, SkipSessionGuard: true}
-	load := func() (dispatch.Config, dispatch.Input, error) {
-		cfg := p.Config
-		cfg.Accounts = nil
-		if d.policy.Load() != p || !p.current() || (d.blocked.Load() && !isFreeModelPolicyRealm(p, model, candidates[0])) {
-			return cfg, in, errors.New("policy changed")
-		}
-		for _, a := range p.Accounts {
-			if a.Realm == "embeddings" || owner != "" && owner != a.UID {
-				continue
-			}
-			if routes, ok := p.RouteModels[a.UID]; ok {
-				a.Models = routes["chat"]
-				if len(a.Models) == 0 {
-					continue
-				}
-			}
-			cfg.Accounts = append(cfg.Accounts, a)
-		}
-		var err error
-		if p.local != nil {
-			cfg = p.local.filter(p, cfg)
-			cfg.Accounts, err = d.dailyAllowed(p, cfg.Accounts, model)
-		}
-		return cfg, in, err
-	}
-	quota := func(id string) (int64, float64, error) {
-		tokens, _, err := d.store.Quota(id, p.dayStart(time.Now()))
+	if key.DailyTokens > 0 || key.DailyCredit > 0 {
+		tokens, _, err := d.store.Quota(key.ID, p.dayStart(time.Now()))
 		if err != nil {
-			return 0, 0, err
+			nativeError(streamWriter{w}, "messages", 503, false, "quota unavailable")
+			return
 		}
-		_, credit, err := d.store.Quota(id, 0)
-		return tokens, credit, err
+		_, credit, err := d.store.Quota(key.ID, 0)
+		if err != nil {
+			nativeError(streamWriter{w}, "messages", 503, false, "quota unavailable")
+			return
+		}
+		if key.DailyTokens > 0 && tokens >= key.DailyTokens {
+			nativeError(streamWriter{w}, "messages", 403, false, "daily token quota exhausted")
+			return
+		}
+		if key.DailyCredit > 0 && math.RoundToEven(credit*1e8)/1e8 >= key.DailyCredit {
+			nativeError(streamWriter{w}, "messages", 403, false, "daily credit quota exhausted")
+			return
+		}
 	}
-	lease, status, err := d.pool.AcquireLive(r.Context(), load, quota)
-	if err != nil {
-		if status < 400 || status > 599 {
-			status = 503
-		}
-		nativeError(streamWriter{w}, "messages", status, false, "admission denied")
+	candidates := routeCandidates(p, p.Config, deepSecret(r), requested, realm)
+	model := requested
+	if len(candidates) > 0 {
+		model = routeModel(p, requested, candidates[0])
+	}
+	if p.deniedRequest(r) {
+		nativeError(streamWriter{w}, "messages", 403, false, "client blocked")
 		return
 	}
-	defer lease.Release(0)
+	if len(candidates) == 0 && key.Realm != "" {
+		nativeError(streamWriter{w}, "messages", 403, false, "no eligible account for requested model")
+		return
+	}
+	in := dispatch.Input{Secret: deepSecret(r), Model: model, Requested: requested, Realm: key.Realm}
+	_ = in
+	if !dispatch.AllowsModelPattern(key.Models, model) && !dispatch.AllowsModelPattern(key.Models, requested) {
+		nativeError(streamWriter{w}, "messages", 403, false, "model not permitted for this api key")
+		return
+	}
+	if d.blocked.Load() && (len(candidates) == 0 || !isFreeModelPolicyRealm(p, model, candidates[0])) {
+		nativeError(streamWriter{w}, "messages", 503, false, "gateway paused")
+		return
+	}
 	if p.ReplacePrompt {
 		removeSystem(body)
 	}

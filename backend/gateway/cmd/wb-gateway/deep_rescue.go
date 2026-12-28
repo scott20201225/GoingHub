@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,8 @@ var rescueStageLabels = map[int]string{
 	3: "neutral_minimal",
 }
 
+var channelRejectCodeRe = regexp.MustCompile(`"code"\s*:\s*"?11128([^0-9]|$)`)
+
 func isChannelRejection(status int, detail []byte) bool {
 	if status != http.StatusBadRequest && status != http.StatusForbidden {
 		return false
@@ -35,7 +38,9 @@ func isChannelRejection(status int, detail []byte) bool {
 		return false
 	}
 	low := bytes.ToLower(detail)
-	return bytes.Contains(low, []byte("11-128")) || bytes.Contains(low, []byte("unapproved channel"))
+	return bytes.Contains(low, []byte("11-128")) ||
+		bytes.Contains(low, []byte("unapproved channel")) ||
+		channelRejectCodeRe.Match(low)
 }
 
 func rescueContentToText(content any) string {

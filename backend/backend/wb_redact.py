@@ -318,3 +318,105 @@ class RedactSession:
 
     def make_stream_restorer(self, json_escape=False):
         return StreamRestorer(self, json_escape=json_escape)
+
+
+def restore_sse_frame(session, frame, restorers):
+    """Restore redaction placeholders inside an Anthropic/Responses SSE frame.
+
+    ``restorers`` is a per-stream dict mapping stream key -> StreamRestorer so
+    placeholders split across adjacent delta frames are buffered and restored
+    safely without modifying upstream event state machines.
+    """
+    if not session or not session.has_entries() or not frame:
+        return frame
+    try:
+        raw = frame.decode("utf-8") if isinstance(frame, (bytes, bytearray)) else str(frame)
+    except UnicodeDecodeError:
+        return frame
+    if not raw or "data:" not in raw:
+        return frame
+    lines = raw.splitlines(keepends=True)
+    changed = False
+    for idx, line in enumerate(lines):
+        if not line.startswith("data:"):
+            continue
+        payload_text = line[5:].strip()
+        if not payload_text or payload_text == "[DONE]":
+            continue
+        try:
+            obj = json.loads(payload_text)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ev_type = str(obj.get("type") or "")
+        local_changed = False
+
+        def _feed(key, text, json_escape=False):
+            r = restorers.get(key)
+            if r is None:
+                r = session.make_stream_restorer(json_escape=json_escape)
+                restorers[key] = r
+            return r.feed(text)
+
+        def _flush(key):
+            r = restorers.pop(key, None)
+            return r.flush() if r is not None else ""
+
+        if ev_type == "content_block_delta":
+            delta = obj.get("delta")
+            if isinstance(delta, dict):
+                bidx = obj.get("index", 0)
+                dt = str(delta.get("type") or "")
+                if dt == "text_delta" and isinstance(delta.get("text"), str):
+                    out = _feed(("m_text", bidx), delta["text"])
+                    if out != delta["text"]:
+                        delta["text"] = out
+                        local_changed = True
+                elif dt == "thinking_delta" and isinstance(delta.get("thinking"), str):
+                    out = _feed(("m_think", bidx), delta["thinking"])
+                    if out != delta["thinking"]:
+                        delta["thinking"] = out
+                        local_changed = True
+                elif dt == "input_json_delta" and isinstance(delta.get("partial_json"), str):
+                    out = _feed(("m_json", bidx), delta["partial_json"], json_escape=True)
+                    if out != delta["partial_json"]:
+                        delta["partial_json"] = out
+                        local_changed = True
+        elif ev_type == "content_block_stop":
+            bidx = obj.get("index", 0)
+            for k in (("m_text", bidx), ("m_think", bidx), ("m_json", bidx)):
+                _flush(k)
+        elif ev_type in ("response.output_text.delta", "response.reasoning_summary_text.delta",
+                         "response.function_call_arguments.delta", "response.custom_tool_call_input.delta"):
+            if isinstance(obj.get("delta"), str):
+                is_json = ev_type == "response.function_call_arguments.delta"
+                key = (ev_type, obj.get("item_id", ""), obj.get("output_index", 0), obj.get("content_index", 0))
+                out = _feed(key, obj["delta"], json_escape=is_json)
+                if out != obj["delta"]:
+                    obj["delta"] = out
+                    local_changed = True
+        elif ev_type in ("response.output_text.done", "response.reasoning_summary_text.done",
+                         "response.function_call_arguments.done", "response.custom_tool_call_input.done"):
+            base_delta = ev_type[:-5] + ".delta"
+            _flush((base_delta, obj.get("item_id", ""), obj.get("output_index", 0), obj.get("content_index", 0)))
+            for field in ("text", "arguments", "input"):
+                if isinstance(obj.get(field), str):
+                    is_json = field == "arguments"
+                    out = session.restore_json_string(obj[field]) if is_json else session.restore_text(obj[field])
+                    if out != obj[field]:
+                        obj[field] = out
+                        local_changed = True
+        elif ev_type in ("response.output_item.done", "response.completed", "response.incomplete"):
+            restored = session._restore_json_value(obj)
+            if restored != obj:
+                obj = restored
+                local_changed = True
+        if local_changed:
+            eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+            lines[idx] = "data: " + json.dumps(obj, ensure_ascii=False) + eol
+            changed = True
+    if not changed:
+        return frame
+    text = "".join(lines)
+    return text.encode("utf-8") if isinstance(frame, (bytes, bytearray)) else text

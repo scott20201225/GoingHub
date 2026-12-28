@@ -12698,6 +12698,10 @@ html[data-ui="next"] #pageSettings #nextSettingsContent > .tw-page-head{display:
 .dt-file-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 .dt-file-row .tw-field-label{margin:0;white-space:nowrap}
 .dt-file-row input{flex:1 1 280px;min-width:220px}
+.dt-feeder-box{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.dt-feeder-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.dt-feeder-title{font-size:13px;font-weight:600;color:var(--fg);display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dt-feeder-title em{font-style:normal;font-size:12px;font-weight:500}
 #a2AcctEditDialog{
   background:var(--panel);color:var(--fg);border:1px solid var(--line);box-shadow:var(--shadow-md);
   border-radius:16px;width:min(460px,94vw);max-height:86dvh;padding:18px 20px;margin:8vh auto auto;box-sizing:border-box;
@@ -15760,6 +15764,38 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           <span class="tw-field-label">Token 文件或目录路径</span>
           <input id="setDeviceTokenFile" type="text" placeholder="例如 /etc/workbuddy/device-token"
                  class="tw-control tw-control-compact">
+        </div>
+        <div id="setDeviceTokenFeederBox" class="dt-feeder-box">
+          <div class="dt-feeder-head">
+            <div class="dt-feeder-title">Windows 本机自动供给器 <em id="setDeviceTokenFeederState"></em></div>
+            <div class="tw-form-actions">
+              <label class="tw-check-row">
+                <input id="setDeviceTokenFeederEnabled" type="checkbox" class="tw-check">
+                启用自动供给
+              </label>
+              <button class="sec" id="btnDetectLocalSdk" onclick="detectLocalDeviceTokenSdk(this)">检测本机 SDK</button>
+              <button class="sec" id="btnRefreshLocalSdk" onclick="refreshLocalDeviceTokenFeeder(this)">立即刷新</button>
+              <button id="btnSaveLocalFeeder" onclick="saveDeviceTokenFeeder(this)">保存供给器</button>
+            </div>
+          </div>
+          <div class="tw-help tw-mt-1.5">
+            仅扫描本机已合法安装的官方 WorkBuddy <code>native/turing-sdk</code>（不内置闭源二进制），按设定间隔在隔离子进程刷新并写入双内核共享状态（Python / Go 5s 热读，优先级低于按号推送与 <code>device_token_file</code>）。默认关闭。
+          </div>
+          <div id="setDeviceTokenFeederMeta" class="tw-help tw-mt-1.5"></div>
+          <div class="tw-form-row tw-mt-2">
+            <div class="tw-field tw-field-sm">
+              <div class="tw-field-label">刷新间隔（秒，60–1800）</div>
+              <input id="setDeviceTokenFeederInterval" type="number" min="60" max="1800" step="30" value="240" class="tw-control tw-control-compact">
+            </div>
+            <div class="tw-field tw-field-sm">
+              <div class="tw-field-label">令牌 TTL（秒，120–86400）</div>
+              <input id="setDeviceTokenFeederTtl" type="number" min="120" max="86400" step="60" value="900" class="tw-control tw-control-compact">
+            </div>
+            <div class="tw-field">
+              <div class="tw-field-label">可选手动指定 SDK 目录（留空自动探测）</div>
+              <input id="setDeviceTokenFeederSdkDir" type="text" placeholder="留空自动探测 %LOCALAPPDATA%\Programs\WorkBuddy" class="tw-control tw-control-compact">
+            </div>
+          </div>
         </div>
       </section>
 
@@ -31201,6 +31237,7 @@ async function loadSettings(showToast, opts){
           .map(function(k){ return k + '=' + upstreamCfg.body_timeout_by_model_effort[k]; }).join('\n');
       }
       applyDeviceTokenStatus(data.device_token_status);
+      applyDeviceTokenFeeder(data.device_token_feeder);
       applyDesktopChatCompat(data.desktop_chat_compat === true);
       applySessionHeartbeat(data.session_heartbeat);
       const usageBox = document.getElementById('usageDbEnabled');
@@ -33515,6 +33552,132 @@ async function reloadDeviceToken(btn){
     }
   } catch(e) {
     toast('重新加载失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+}
+
+function applyDeviceTokenFeeder(cfg){
+  cfg = (cfg && typeof cfg === 'object') ? cfg : {};
+  const enabled = cfg.enabled === true;
+  const interval = Math.max(60, Math.min(1800, parseInt(cfg.interval_seconds, 10) || 240));
+  const ttl = Math.max(120, Math.min(86400, parseInt(cfg.ttl_seconds, 10) || 900));
+  const sdkDir = typeof cfg.sdk_dir === 'string' ? cfg.sdk_dir : '';
+  const enEl = document.getElementById('setDeviceTokenFeederEnabled');
+  const intEl = document.getElementById('setDeviceTokenFeederInterval');
+  const ttlEl = document.getElementById('setDeviceTokenFeederTtl');
+  const dirEl = document.getElementById('setDeviceTokenFeederSdkDir');
+  if(enEl) enEl.checked = enabled;
+  if(intEl) intEl.value = String(interval);
+  if(ttlEl) ttlEl.value = String(ttl);
+  if(dirEl) dirEl.value = sdkDir;
+
+  const stateEl = document.getElementById('setDeviceTokenFeederState');
+  if(stateEl){
+    if(cfg.state === 'ok' && enabled){
+      stateEl.textContent = '(已启用 · 已刷新 ' + (Number(cfg.last_length) || 0) + 'B)';
+      stateEl.style.color = 'var(--accent2)';
+    } else if(cfg.state === 'error' || cfg.state === 'unavailable'){
+      stateEl.textContent = enabled ? '(已启用 · 待排查)' : '(不可用)';
+      stateEl.style.color = 'var(--warn)';
+    } else if(enabled){
+      stateEl.textContent = '(已启用 · 等待首轮刷新)';
+      stateEl.style.color = 'var(--accent2)';
+    } else {
+      stateEl.textContent = '(默认关闭)';
+      stateEl.style.color = 'var(--dim)';
+    }
+  }
+
+  const metaEl = document.getElementById('setDeviceTokenFeederMeta');
+  if(metaEl){
+    const parts = [];
+    if(cfg.found === true){
+      const ver = cfg.detected_app_version ? ('WorkBuddy ' + cfg.detected_app_version) : '官方 SDK';
+      const variant = cfg.detected_variant ? (' · ' + cfg.detected_variant) : '';
+      const rt = cfg.detected_runtime_kind === 'electron' ? 'Electron Node' : (cfg.detected_runtime_kind === 'node' ? '系统 Node' : '无运行时');
+      parts.push('已检测到：' + ver + variant + '（' + rt + '）');
+    } else if(cfg.reason){
+      parts.push('检测结果：' + cfg.reason);
+    } else {
+      parts.push('点击「检测本机 SDK」确认本机官方 WorkBuddy 是否可用。');
+    }
+    if(Number(cfg.last_ok_at) > 0){
+      const dt = new Date(Number(cfg.last_ok_at) * 1000);
+      parts.push('上次成功：' + dt.toLocaleTimeString() + '（' + (cfg.last_prefix || '') + ' ' + (Number(cfg.last_length) || 0) + 'B）');
+    }
+    if(cfg.last_error){
+      parts.push('最近异常：' + cfg.last_error);
+    }
+    metaEl.textContent = parts.join(' ｜ ');
+  }
+}
+
+async function detectLocalDeviceTokenSdk(btn){
+  if(btn) btn.disabled = true;
+  try {
+    const res = await postJSON('/settings/device-token/feeder/detect', {});
+    const st = (res && res.device_token_feeder) || {};
+    applyDeviceTokenFeeder(st);
+    if(st.found === true){
+      toast('已检测到本机官方 SDK' + (st.detected_app_version ? (' (' + st.detected_app_version + ')') : ''), 'ok');
+    } else {
+      toast(st.reason || '未检测到可用的本机官方 SDK', 'warn');
+    }
+  } catch(e) {
+    toast('检测失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function refreshLocalDeviceTokenFeeder(btn){
+  if(btn) btn.disabled = true;
+  try {
+    const res = await postJSON('/settings/device-token/feeder/refresh', {});
+    if(res && res.device_token_feeder) applyDeviceTokenFeeder(res.device_token_feeder);
+    if(res && res.device_token_status) applyDeviceTokenStatus(res.device_token_status);
+    if(res && res.ok === true){
+      toast('本机自动供给刷新成功（' + ((res.device_token_feeder && res.device_token_feeder.last_length) || 0) + 'B）', 'ok');
+    } else {
+      toast('刷新失败: ' + ((res && res.error) || '请检查本机 SDK 状态'), 'warn');
+    }
+  } catch(e) {
+    toast('刷新失败: ' + e.message, 'bad');
+  } finally {
+    if(btn) btn.disabled = false;
+  }
+}
+
+async function saveDeviceTokenFeeder(btn){
+  const enEl = document.getElementById('setDeviceTokenFeederEnabled');
+  const intEl = document.getElementById('setDeviceTokenFeederInterval');
+  const ttlEl = document.getElementById('setDeviceTokenFeederTtl');
+  const dirEl = document.getElementById('setDeviceTokenFeederSdkDir');
+  const interval = parseInt(intEl && intEl.value, 10);
+  const ttl = parseInt(ttlEl && ttlEl.value, 10);
+  if(!Number.isFinite(interval) || interval < 60 || interval > 1800){
+    toast('刷新间隔必须是 60~1800 的整数（秒）', 'bad');
+    return;
+  }
+  if(!Number.isFinite(ttl) || ttl < 120 || ttl > 86400){
+    toast('令牌 TTL 必须是 120~86400 的整数（秒）', 'bad');
+    return;
+  }
+  const payload = {
+    enabled: !!(enEl && enEl.checked),
+    interval_seconds: interval,
+    ttl_seconds: ttl,
+    sdk_dir: String(dirEl && dirEl.value || '').trim(),
+  };
+  if(btn) btn.disabled = true;
+  try {
+    const res = await postJSON('/settings/save', { device_token_feeder: payload });
+    if(res && res.device_token_feeder) applyDeviceTokenFeeder(res.device_token_feeder);
+    if(res && res.device_token_status) applyDeviceTokenStatus(res.device_token_status);
+    toast(payload.enabled ? '已保存并启用本机自动供给器' : '已保存并关闭本机自动供给器', 'ok');
+  } catch(e) {
+    toast('保存失败: ' + e.message, 'bad');
   } finally {
     if(btn) btn.disabled = false;
   }

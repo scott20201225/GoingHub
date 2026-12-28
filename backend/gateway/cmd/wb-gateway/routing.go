@@ -99,16 +99,46 @@ func routeCandidates(p *deepPolicy, cfg dispatch.Config, secret, requested, expl
 			}
 		}
 	}
+	unlisted := false
+	if len(supported) == 0 {
+		unlisted = true
+		for _, realm := range []string{"cn", "intl"} {
+			model := routeModel(p, requested, realm)
+			for _, a := range cfg.Accounts {
+				if a.Realm != realm {
+					continue
+				}
+				if routes, ok := p.RouteModels[a.UID]; ok {
+					a.Models = routes["chat"]
+				}
+				if key.ServesUnlisted(a, model, requested) {
+					supported[realm] = true
+					break
+				}
+			}
+		}
+	}
 	if auto {
-		if isCNOnlyModel(routeLower(routeModel(p, requested, ""))) {
+		hasCN := false
+		for _, a := range cfg.Accounts {
+			if a.Enabled && a.Realm == "cn" {
+				hasCN = true
+				break
+			}
+		}
+		if hasCN && isCNOnlyModel(routeLower(routeModel(p, requested, ""))) {
 			return []string{"cn"}
 		}
-		order := slices.Clone(p.RealmPriority)
-		order = append(order, p.Default, "cn", "intl", "codearts", "raccoon")
-		for _, realm := range order {
-			if supported[realm] {
-				primary = realm
-				break
+		if unlisted && supported[p.Default] {
+			primary = p.Default
+		} else {
+			order := slices.Clone(p.RealmPriority)
+			order = append(order, p.Default, "cn", "intl", "codearts", "raccoon")
+			for _, realm := range order {
+				if supported[realm] {
+					primary = realm
+					break
+				}
 			}
 		}
 	}
@@ -163,10 +193,20 @@ func requestSessionWithCarry(r *http.Request, body map[string]any) (string, stri
 	// Hash through the first user turn; optionally also the first assistant
 	// reply that follows it (and only that one, so later turns keep the key).
 	for _, field := range []string{"messages", "input", "contents"} {
+		if field == "input" {
+			if rawText, ok := body[field].(string); ok && strings.TrimSpace(rawText) != "" {
+				key := hashHead([]any{map[string]any{"role": "user", "content": rawText}})
+				return key, key
+			}
+		}
 		msgs, _ := body[field].([]any)
 		for i, msg := range msgs {
 			obj, _ := msg.(map[string]any)
-			if chatString(obj["role"]) != "user" {
+			role := chatString(obj["role"])
+			if role == "" && field == "input" && obj != nil && (obj["type"] == "message" || obj["content"] != nil) {
+				role = "user"
+			}
+			if role != "user" {
 				continue
 			}
 			baseEnd := i + 1
@@ -221,14 +261,23 @@ func catalogAliases(p *deepPolicy, realm string) map[string]string {
 	names := map[string]string{}
 	if p.UnifiedModelsEnabled {
 		for name, row := range p.UnifiedModels {
-			if row[realm] == "" {
-				continue
+			if realm != "" {
+				if row[realm] == "" {
+					continue
+				}
+				target := routeModel(p, name, realm)
+				if target == "" || strings.EqualFold(target, name) {
+					continue
+				}
+				names[name] = target
+			} else {
+				for _, r := range []string{"cn", "intl", "codearts", "raccoon"} {
+					if target := strings.TrimSpace(row[r]); target != "" && !strings.EqualFold(target, name) {
+						names[name] = target
+						break
+					}
+				}
 			}
-			target := routeModel(p, name, realm)
-			if target == "" || strings.EqualFold(target, name) {
-				continue
-			}
-			names[name] = target
 		}
 	}
 	for name := range p.Aliases {

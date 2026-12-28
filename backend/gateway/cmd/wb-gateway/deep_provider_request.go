@@ -42,7 +42,11 @@ func providerContent(value any) (any, error) {
 				url := chatString(p["image_url"])
 				src := chatMap(p["source"])
 				if src["type"] == "base64" {
-					url = "data:" + chatString(src["media_type"]) + ";base64," + chatString(src["data"])
+					mediaType := chatString(src["media_type"])
+					if mediaType == "" {
+						mediaType = "image/png"
+					}
+					url = "data:" + mediaType + ";base64," + chatString(src["data"])
 				}
 				if src["type"] == "url" {
 					url = chatString(src["url"])
@@ -57,6 +61,12 @@ func providerContent(value any) (any, error) {
 			}
 			images = true
 			blocks = append(blocks, providerObject{"type": "image_url", "image_url": image})
+		case "document":
+			docText := providerDocumentText(p)
+			text.WriteString(docText)
+			blocks = append(blocks, providerObject{"type": "text", "text": docText})
+		case "web_search_tool_result":
+			continue
 		default:
 			return nil, errProviderInput
 		}
@@ -137,20 +147,33 @@ func providerMessages(route string, body providerObject) ([]any, error) {
 			for _, part := range chatList(content) {
 				block := chatMap(part)
 				switch block["type"] {
-				case "tool_use":
+				case "tool_use", "server_tool_use":
 					args, err := json.Marshal(block["input"])
 					if err != nil {
 						return nil, errProviderInput
 					}
 					calls = append(calls, providerObject{"id": block["id"], "type": "function", "function": providerObject{"name": block["name"], "arguments": string(args)}})
 				case "tool_result":
-					result, err := providerContent(block["content"])
-					if err != nil {
-						return nil, err
+					var result any
+					if block["content"] == nil {
+						result = ""
+					} else {
+						var err error
+						result, err = providerContent(block["content"])
+						if err != nil {
+							return nil, err
+						}
+					}
+					if block["is_error"] == true {
+						if s, ok := result.(string); ok {
+							result = "error: " + s
+						} else if list, ok := result.([]any); ok {
+							result = append([]any{providerObject{"type": "text", "text": "error:"}}, list...)
+						}
 					}
 					out = append(out, providerObject{"role": "tool", "tool_call_id": block["tool_use_id"], "content": result})
-				case "thinking", "redacted_thinking":
-					// Prior private reasoning is not an instruction for the next turn.
+				case "thinking", "redacted_thinking", "web_search_tool_result":
+					// Prior private reasoning or server search wrappers are not instructions for the next turn.
 				default:
 					parts = append(parts, part)
 				}
@@ -161,12 +184,18 @@ func providerMessages(route string, body providerObject) ([]any, error) {
 			content = parts
 		}
 		msg := providerObject{"role": role, "content": nil}
-		if content != nil || len(calls) == 0 {
+		if content != nil {
 			normalized, err := providerContent(content)
 			if err != nil {
 				return nil, err
 			}
 			msg["content"] = normalized
+		} else if len(calls) == 0 {
+			if role == "assistant" {
+				msg["content"] = ""
+			} else {
+				return nil, errProviderInput
+			}
 		}
 		if len(calls) > 0 {
 			msg["tool_calls"] = calls
@@ -263,20 +292,98 @@ func providerChatBodyPlan(realm, route, model string, body, plan providerObject)
 	return providerChatBodyPlanForDir(realm, route, model, "", body, plan)
 }
 
+func providerDocumentText(block providerObject) string {
+	title := chatString(block["title"])
+	src := chatMap(block["source"])
+	stype := strings.TrimSpace(chatString(src["type"]))
+	body := ""
+	switch stype {
+	case "text":
+		body = chatString(src["data"])
+	case "content":
+		if v, err := providerContent(src["content"]); err == nil {
+			if s, ok := v.(string); ok {
+				body = s
+			} else if blocks, ok := v.([]any); ok {
+				var b strings.Builder
+				for _, item := range blocks {
+					if m := chatMap(item); m["type"] == "text" {
+						b.WriteString(chatString(m["text"]))
+					}
+				}
+				body = b.String()
+			}
+		}
+	case "base64":
+		mediaType := chatString(src["media_type"])
+		if mediaType == "" {
+			mediaType = "application/octet-stream"
+		}
+		body = "[document " + mediaType + " omitted]"
+	case "url":
+		body = chatString(src["url"])
+	case "file":
+		body = chatString(src["file_id"])
+		if body == "" {
+			body = chatString(src["url"])
+		}
+	}
+	if title != "" {
+		return title + "\n" + body
+	}
+	return body
+}
+
+func providerAnthropicEffort(body providerObject) string {
+	if outCfg := chatMap(body["output_config"]); outCfg != nil {
+		if effort := strings.TrimSpace(chatString(outCfg["effort"])); effort != "" {
+			return effort
+		}
+	}
+	thinking := chatMap(body["thinking"])
+	if thinking == nil {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(chatString(thinking["type"]))) {
+	case "disabled":
+		return "none"
+	case "enabled":
+		if rawBudget, ok := thinking["budget_tokens"]; ok && rawBudget != nil {
+			if n, ok := protocolNumber(rawBudget); ok && n > 0 {
+				switch {
+				case n >= 32000:
+					return "xhigh"
+				case n >= 16000:
+					return "high"
+				case n >= 8000:
+					return "medium"
+				default:
+					return "low"
+				}
+			}
+		}
+		return "medium"
+	default:
+		return ""
+	}
+}
+
 func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, plan providerObject) (providerObject, error) {
 	if route == "responses" && body["previous_response_id"] != nil {
 		return nil, errProviderInput
 	}
 	var messages []any
 	toolBody := body
-	if route == "responses" && (body["tools"] != nil || body["tool_choice"] != nil) {
-		// Use the same tool identities for history and outgoing SSE events.
-		toolBody = providerObject{}
-		if err := protocolTools(route, body, toolBody, plan); err != nil {
-			return nil, err
+	if route == "responses" {
+		if body["tools"] != nil || body["tool_choice"] != nil {
+			// Use the same tool identities for history and outgoing SSE events.
+			toolBody = providerObject{}
+			if err := protocolTools(route, body, toolBody, plan); err != nil {
+				return nil, err
+			}
 		}
 		names, _ := plan["tool_names"].(*protocolToolNames)
-		rows, err := protocolResponses(body, toolBody, names)
+		rows, err := protocolResponses(body, providerObject{}, names)
 		if err != nil || len(rows) == 0 {
 			return nil, errProviderInput
 		}
@@ -303,6 +410,11 @@ func providerChatBodyPlanForDir(realm, route, model, accountsDir string, body, p
 	}
 	if v := chatMap(body["reasoning"])["effort"]; v != nil {
 		dst["reasoning_effort"] = v
+	}
+	if dst["reasoning_effort"] == nil {
+		if effort := providerAnthropicEffort(body); effort != "" {
+			dst["reasoning_effort"] = effort
+		}
 	}
 	if v := body["stop_sequences"]; v != nil {
 		dst["stop"] = v

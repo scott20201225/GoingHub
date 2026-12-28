@@ -47,7 +47,9 @@ def initialize(runtime):
                             "/updates/install", "/quota-scan/run",
                             "/settings/restriction/reset",
                             "/settings/rescue/reset",
-                            "/settings/device-token/reload")
+                            "/settings/device-token/reload",
+                            "/settings/device-token/feeder/detect",
+                            "/settings/device-token/feeder/refresh")
 
 
 # ---------------------------------------------------------------------------

@@ -541,13 +541,16 @@ def chat_to_messages(obj):
                 "name": app._anthropic_text(fn.get("name")),
                 "input": app._anthropic_parse_tool_input(fn.get("arguments")),
             })
+    stop_reason = app._anthropic_stop_reason(finish)
+    if stop_reason == "end_turn" and any(isinstance(b, dict) and b.get("type") == "tool_use" for b in content):
+        stop_reason = "tool_use"
     return {
         "id": app._anthropic_message_id(obj.get("id")),
         "type": "message",
         "role": "assistant",
         "model": app._anthropic_text(obj.get("model")),
         "content": content,
-        "stop_reason": app._anthropic_stop_reason(finish),
+        "stop_reason": stop_reason,
         "stop_sequence": None,
         "usage": app._anthropic_usage(obj.get("usage")),
     }
@@ -814,6 +817,9 @@ def stream_messages_events(raw_iter, model, holder=None, web_meta=None, before_r
                 })
         finish = choice.get("finish_reason")
         if finish:
+            norm_finish = str(finish).strip().lower()
+            if norm_finish in ("error", "abort", "aborted", "network_error") and isinstance(holder, dict):
+                holder["abnormal_finish_reason"] = norm_finish
             state["stop"] = app._anthropic_stop_reason(finish)
     if state["failed"]:
         if isinstance(holder, dict):
@@ -828,11 +834,15 @@ def stream_messages_events(raw_iter, model, holder=None, web_meta=None, before_r
     if state["text_open"]:
         state["text_open"] = False
         yield app.anthropic_sse_frame("content_block_stop", {"index": state["text_idx"]})
+    has_opened_tool = False
     for idx in state["tool_order"]:
         entry = state["tools"][idx]
         if not entry["opened"]:
             continue
+        has_opened_tool = True
         yield app.anthropic_sse_frame("content_block_stop", {"index": entry["block"]})
+    if has_opened_tool and state["stop"] == "end_turn":
+        state["stop"] = "tool_use"
     state["done"] = True
     # Hand the raw upstream usage block back to the caller: the stream
     # response records it on the usage row, and without this every streamed

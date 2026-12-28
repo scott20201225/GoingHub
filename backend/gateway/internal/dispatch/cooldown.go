@@ -20,6 +20,17 @@ type cooldownEntry struct {
 	UntilMS int64  `json:"until_ms"`
 }
 
+// AccountCooling reports whether the account (globally or for model) is held
+// in cooldown at now. Read-only snapshot for /v1/models discovery filtering.
+func (p *Pool) AccountCooling(uid, model string, now time.Time) bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.holdUntil(uid, strings.ToLower(strings.TrimSpace(model))).After(now)
+}
+
 // SnapshotCooldown returns only live holds. Absolute UTC deadlines prevent a
 // restart from extending a hold. No key, header, proxy or session is included.
 func (p *Pool) SnapshotCooldown() []byte {

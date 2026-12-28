@@ -75,6 +75,7 @@ def snapshot(p):
         elif a.product == wb_identity.PRODUCT_DESKTOP and wb_identity.desktop_chat_compat_enabled(directory):
             profiles[a.uid] = "desktop_compat"
         accounts.append(dict(uid=a.uid, realm=a.realm, enabled=True,
+                             allow_unlisted_chat=True,
                              url=a.chat_base_url().rstrip("/") + p.CHAT_PATH,
                              headers=a.headers("chat", model="snapshot"), proxy=a.proxy or "",
                              priority=int(getattr(a, "priority", 0) or 0),

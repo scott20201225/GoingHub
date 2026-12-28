@@ -71,7 +71,16 @@ type Account struct {
 	Headers       map[string]string `json:"headers"`
 	Enabled       bool              `json:"enabled"`
 	Models        []string          `json:"models"`
-	Priority      int               `json:"priority"`
+	// AllowUnlistedChat allows WorkBuddy cn/intl chat accounts to serve chat
+	// model IDs omitted from the cached /v1/models catalog (e.g. hy4flash-free
+	// or newly launched promo models), matching Python classic kernel behavior
+	// while keeping Models clean for /v1/models and auto-routing.
+	AllowUnlistedChat bool            `json:"allow_unlisted_chat,omitempty"`
+	DeniedModels      map[string]bool `json:"-"`
+	AllowedModels     []string        `json:"-"`
+	Priority          int             `json:"priority"`
+	CachedRemain      *float64        `json:"-"`
+	CachedUpdated     float64         `json:"-"`
 	WarmupUntil   int64             `json:"warmup_until,omitempty"`
 	Expires       int64             `json:"expires"`
 	Weight        int               `json:"weight,omitempty"`
@@ -318,6 +327,11 @@ func decrement(m map[string]int, id string) {
 	}
 }
 
+// AllowsModelPattern reports whether model matches the API key allowlist patterns.
+func AllowsModelPattern(patterns []string, model string) bool {
+	return allows(patterns, strings.ToLower(strings.TrimSpace(model)))
+}
+
 // Match the panel's case-insensitive shell globs, including '*' across a
 // provider/model slash. Account IDs never use this matcher.
 func allows(patterns []string, model string) bool {
@@ -386,6 +400,29 @@ func validTarget(raw string, proxy bool) bool {
 	return u.Scheme == "https" || u.Scheme == "http" || proxy && (u.Scheme == "socks5" || u.Scheme == "socks5h")
 }
 
+// AllowsModel reports whether this account can serve model. Cataloged models
+// always pass; unlisted models pass only when AllowUnlistedChat is set and
+// neither DeniedModels nor an explicit AllowedModels allowlist blocks them.
+func (a Account) AllowsModel(model string) bool {
+	if allows(a.Models, model) {
+		return true
+	}
+	if !a.AllowUnlistedChat || model == "" {
+		return false
+	}
+	low := strings.ToLower(strings.TrimSpace(model))
+	if low == "" || strings.ContainsRune(low, 0) {
+		return false
+	}
+	if a.DeniedModels[low] {
+		return false
+	}
+	if len(a.AllowedModels) > 0 && !allows(a.AllowedModels, low) {
+		return false
+	}
+	return true
+}
+
 func candidates(cfg Config, k Key, in Input) []Account {
 	var result []Account
 	seen := make(map[string]bool)
@@ -400,7 +437,7 @@ func candidates(cfg Config, k Key, in Input) []Account {
 		if in.Realm != "" && in.Realm != a.Realm || slices.Contains(in.Exclude, a.UID) {
 			continue
 		}
-		if len(k.Accounts) > 0 && !slices.Contains(k.Accounts, a.UID) || !allows(a.Models, in.Model) {
+		if len(k.Accounts) > 0 && !slices.Contains(k.Accounts, a.UID) || !a.AllowsModel(in.Model) {
 			continue
 		}
 		if !validTarget(a.URL, false) || a.Proxy != "" && !validTarget(a.Proxy, true) {
@@ -919,6 +956,8 @@ func (p *Pool) admit(ctx context.Context, k Key, a Account, in Input, id session
 	a.Guard = a.Guard.clone()
 	a.Signing = maps.Clone(a.Signing)
 	a.Models = slices.Clone(a.Models)
+	a.DeniedModels = maps.Clone(a.DeniedModels)
+	a.AllowedModels = slices.Clone(a.AllowedModels)
 	k.Accounts = slices.Clone(k.Accounts)
 	k.Models = slices.Clone(k.Models)
 	// Keep only the release identity and session key alive, not the client input.

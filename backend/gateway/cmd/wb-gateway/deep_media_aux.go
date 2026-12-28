@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"workbuddy2api-hub/wb-gateway/internal/dispatch"
+	"workbuddy2api-hub/wb-gateway/internal/ledger"
 )
 
 // serveAux precedes panelPath. A recognized path never falls back to panel auth.
@@ -52,7 +53,7 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 	if !p.current() {
 		return fail(503, "policy unavailable")
 	}
-	if p.denied(r.RemoteAddr) {
+	if p.deniedRequest(r) {
 		return fail(403, "access denied")
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -135,14 +136,14 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 		if !a.Enabled || a.Expires > 0 && a.Expires <= now || len(key.Accounts) > 0 && !slices.Contains(key.Accounts, a.UID) {
 			continue
 		}
-		if realm != "" && a.Realm != realm && !(balance && realm == "all" && key.Realm == "" && (a.Realm == "cn" || a.Realm == "intl")) {
+		if realm != "" && a.Realm != realm && !(balance && realm == "all" && key.Realm == "" && a.Realm != "embeddings") {
 			continue
 		}
 		accounts = append(accounts, a)
 	}
 	var result any
 	if balance {
-		result = auxBalance(accounts, realm)
+		result = auxBalanceWithStore(accounts, realm, d.store)
 	} else {
 		if realm != "" && realm != "cn" && realm != "intl" {
 			return fail(400, "invalid media realm")
@@ -158,6 +159,10 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func auxBalance(accounts []dispatch.Account, realm string) map[string]any {
+	return auxBalanceWithStore(accounts, realm, nil)
+}
+
+func auxBalanceWithStore(accounts []dispatch.Account, realm string, store *ledger.Store) map[string]any {
 	var balance, updated any
 	var total, latest float64
 	known := 0
@@ -168,12 +173,31 @@ func auxBalance(accounts []dispatch.Account, realm string) map[string]any {
 		}
 		seen[a.UID] = true
 		g := a.Guard
-		if g == nil || g.Remain == nil || !(*g.Remain >= 0) || math.IsInf(*g.Remain, 0) {
+		var rem *float64
+		var upd float64
+		if g != nil && g.Remain != nil {
+			rem = g.Remain
+			upd = g.Updated
+		} else if a.CachedRemain != nil {
+			rem = a.CachedRemain
+			upd = a.CachedUpdated
+		}
+		if rem == nil || !(*rem >= 0) || math.IsInf(*rem, 0) {
 			continue
 		}
+		spent := 0.0
+		if g != nil && g.Spent > 0 {
+			spent = g.Spent
+		}
+		if store != nil && upd > 0 {
+			if liveSpent, err := store.AccountSpend(a.UID, upd); err == nil && liveSpent > spent {
+				spent = liveSpent
+			}
+		}
+		eff := max(0.0, *rem-spent)
 		known++
-		total += *g.Remain
-		latest = max(latest, g.Updated)
+		total += eff
+		latest = max(latest, upd)
 	}
 	if known > 0 {
 		balance = math.Round(total*100) / 100

@@ -1,3 +1,13 @@
+## v2.9.3
+
+- **Windows 本机可选官方 `turing-sdk` 自动供给器（默认关闭，洁净室实现）**：新增 `backend/wb_device_token_feeder.py`（已注册进 `release/portable.txt`）与设置组 `device_token_feeder`（默认关闭，`interval_seconds=240`、`ttl_seconds=900`），支持自动探测 `%LOCALAPPDATA%\Programs\WorkBuddy` 最高版本 `domestic` SDK 并通过同目录 `WorkBuddy-app.exe` 以 `ELECTRON_RUN_AS_NODE=1` + `CREATE_NO_WINDOW` 静默签发，写入共享 `0600` `.wb-device-tokens.state` 供 Python / Go 双内核 5 秒热读，临时文件 `finally` 清理且错误脱敏；面板新增 `POST /settings/device-token/feeder/detect` 与 `/refresh` 一键探测/立即刷新，并补充 `docs/DEVICE-TOKEN.md` 方案 0 说明。
+- **修复 Go 网关未列明聊天模型报 `admission denied`（修复 #272）**：仅为 WorkBuddy `cn`/`intl` 聊天账号开启未列明聊天模型兜底（如 `hy4flash-free` 等未出现在缓存 `/v1/models` 中的模型），保持 `/v1/models` 清洁无通配符、严格保留账号禁用/冷却/白名单与 API Key 权限，并将笼统的 `admission denied` 替换为具体可读拒绝原因；同步托管快照 `wb_gateway_policy.py`（`allow_unlisted_chat=True`）。
+- **Go 网关与 Python 经典内核全面口径对齐与缺陷修复（两轮深度审计）**：
+  - **协议与流式**：修复 Go gzip 压缩体 `11-128` 救援与 JSON 数字码 `11128`，对齐桌面端 `harnessVersion: "2.185.0"`；补齐 Go/Python 双向 `prompt_redact`（Anthropic `tool_use.input`、Responses `custom_tool_call.input` 与 Python SSE 跨帧还原）；Python 补齐异常 `finish_reason` 归类及计费头空 `cch=` / loose 正文粘连剥离；Go & Python `/v1/messages` 流式工具调用 `stop_reason: "tool_use"` 修正（Go 同步补齐旧版 `delta.function_call` 与 DSML 恢复）；Gemini `/v1beta/models/...` 支持 chunked 传输并保留 `400`/`401`/`403`/`404`/`413`/`429` 状态码。
+  - **风控、降级与鉴权**：修复 Go `model_fallback`（`6004` 降级链）运行时切换（引入 `fallbackActive` 防止 `load()` 覆写回原模型）与 API Key 模型白名单校验；Go 补齐反代 `ip_blacklist`（仅信 loopback 与 `WB_TRUSTED_PROXIES`）、`403/11140` 默认禁用 + 15 分钟域级波次熔断、`429/14018` 冷却至次日 04:00 CST；`X-Device-Token` 刷新头 `128 KiB` / Python 推送状态 `32 MiB` / VSCode 头互斥；`deepSecret` 补齐 `Api-Key`、`X-Auth-Token`、裸 `Authorization` 与外层引号剥离。
+  - **多 Provider、余额、目录与账本**：修复 CodeArts `max_tokens` `65536` 兜底（无目录元数据也生效）与默认 `max_concurrent=1`、按模型超时与 `ModelEfforts`；修复 CodeArts / Raccoon 对 `/v1/messages`（空/`is_error` `tool_result`、`document`、`server_tool_use`、`output_config.effort`、`thinking.budget_tokens`）与无 `tools` `/v1/responses` 的兼容及 `protocolResponses` 空指针防护；Raccoon 识别 `200108`/`200109`/中文风控冷却并补齐 Python `hourly_limit: 0` 默认值；`/v1/balance-summary` 与 MCP `get_credit_balance` 补齐未开 `credit_guard` 快照、实时扣除账本 `AccountSpend` 与 `realm=all` 全出口汇总；`/v1/models` 对齐 `models_only_available` / `filter_models_by_key` / `exposed_models` / `realm: "all"` 且不广告禁用别名；`/v1/messages/count_tokens` 改为本地估算；`expiring_today_first` 统一 UTC+8；TTS 校验 `stream_format`、常驻模式支持 CORS `OPTIONS` 预检、生图透传 `quality` 与生视频遵循显式 `watermark`；账本对齐时区 `iso`、`cost_policy` 标记、大小写无关 `model_daily_token_limit` 及环境变量 `WB_WATERMARK_ENABLED` / `WB_DESKTOP_CHAT_COMPAT`。
+- **测试**：全套 414 个套件（309 Python + 105 JS）与 Go 4/4 包全量测试全部通过。
+
 ## v2.9.2
 
 - **桌面端会话上报、定时心跳、吊销状态探测与构建元数据版本号兼容**：

@@ -87,6 +87,9 @@ func (m mediaCall) image(path, model string, p map[string]any) (mediaResult, err
 		return mediaResult{}, mediaFail(400, "invalid or oversized image size")
 	}
 	body := map[string]any{"model": model, "prompt": prompt, "size": fmt.Sprintf("%dx%d", width, height)}
+	if quality := mediaText(p["quality"]); quality != "" {
+		body["quality"] = quality
+	}
 	switch {
 	case strings.HasPrefix(model, "hunyuan-"):
 		body["n"] = 1

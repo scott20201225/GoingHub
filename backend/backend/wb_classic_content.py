@@ -432,9 +432,46 @@ def _billing_payload_is_metadata(value):
             return False
         if key != "cch" and not key.startswith("cc_"):
             return False
-        if not item.strip():
+        if key != "cch" and not item.strip():
             return False
     return True
+
+
+def _billing_payload_glued_prose(value):
+    """True when leading cc_*/cch pairs are glued onto prose (Claude Code 2.1.345)."""
+    parts = [part.strip() for part in str(value or "").strip().split(";") if part.strip()]
+    valid = 0
+    for pair in parts:
+        if "=" not in pair:
+            return valid > 0
+        key, item = pair.split("=", 1)
+        key = key.strip().lower()
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", key):
+            return False
+        if key != "cch" and not key.startswith("cc_"):
+            return False
+        if key != "cch" and not item.strip():
+            return False
+        valid += 1
+    return False
+
+
+def _strip_billing_glued_prose(value):
+    """Strip only leading cc_*/cch pairs, keeping trailing glued prose intact."""
+    parts = str(value or "").split(";")
+    idx = 0
+    while idx < len(parts):
+        pair = parts[idx].strip()
+        if not pair:
+            idx += 1
+            continue
+        if "=" not in pair:
+            break
+        key = pair.split("=", 1)[0].strip().lower()
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", key) or (key != "cch" and not key.startswith("cc_")):
+            break
+        idx += 1
+    return ";".join(parts[idx:]).strip()
 
 
 def sanitize_billing_metadata_prefix(text):
@@ -458,6 +495,10 @@ def sanitize_billing_metadata_prefix(text):
         # 整段前缀打掉；宁可误删一行元数据，也不要静默贡献 0% 命中。
         if not app.SANITIZE_LOOSE_BILLING:
             return text
+        if match is not None and _billing_payload_glued_prose(match.group(1)):
+            rest = _strip_billing_glued_prose(match.group(1))
+            eol = lines[0][len(first):]
+            return (rest + eol + "".join(lines[1:])).strip()
         if not app._looks_like_billing_line(first):
             if match is None:
                 return text

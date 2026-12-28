@@ -296,6 +296,10 @@ func (s *redactSession) redactContent(content any) any {
 				if txt, ok := cp["text"].(string); ok {
 					cp["text"] = s.redactText(txt)
 				}
+			case "tool_use":
+				if inp, has := cp["input"]; has {
+					cp["input"] = s.redactAny(inp)
+				}
 			case "tool_result":
 				if sub, has := cp["content"]; has {
 					cp["content"] = s.redactContent(sub)
@@ -303,6 +307,9 @@ func (s *redactSession) redactContent(content any) any {
 			case "function_call", "custom_tool_call":
 				if args, ok := cp["arguments"].(string); ok {
 					cp["arguments"] = s.redactJSONString(args)
+				}
+				if inp, has := cp["input"]; has {
+					cp["input"] = s.redactAny(inp)
 				}
 			case "function_call_output":
 				if o, ok := cp["output"].(string); ok {
@@ -314,6 +321,27 @@ func (s *redactSession) redactContent(content any) any {
 		return out
 	default:
 		return content
+	}
+}
+
+func (s *redactSession) redactAny(v any) any {
+	switch x := v.(type) {
+	case string:
+		return s.redactText(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = s.redactAny(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			out[k] = s.redactAny(val)
+		}
+		return out
+	default:
+		return v
 	}
 }
 
@@ -385,6 +413,9 @@ func (s *redactSession) redactBody(route string, body map[string]any) map[string
 				}
 				if args, ok := cp["arguments"].(string); ok {
 					cp["arguments"] = s.redactJSONString(args)
+				}
+				if inp, has := cp["input"]; has {
+					cp["input"] = s.redactAny(inp)
 				}
 				if o, ok := cp["output"].(string); ok {
 					cp["output"] = s.redactText(o)

@@ -84,7 +84,10 @@ import urllib.error
 import urllib.request
 import uuid
 import wb_accounts
+import wb_device_token_feeder
 import wb_go_outbound
+
+DEVICE_TOKEN_FEEDER = None
 import wb_activity
 import wb_audio
 import wb_atrest
@@ -305,8 +308,8 @@ from wb_usage_cache import (
     _usage_cache_signature_pending, _usage_cache_maybe_save, initialize as _init_usage_cache,
 )
 from wb_management_storage import (
-    _panel_upstream_config, _panel_device_token_status, _init_usage_index, _decide_usage_upgrade, initialize
-    as _init_management_storage,
+    _panel_upstream_config, _panel_device_token_status, _panel_device_token_feeder_status,
+    _init_usage_index, _decide_usage_upgrade, initialize as _init_management_storage,
 )
 from wb_classic_affinity import (
     current_account, _representative_text_scope, representative_account, quota_scan_interval_hours,
@@ -473,7 +476,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.9.2"
+    server_version = "wb-proxy/2.9.3"
 
 
 def agents_module():
@@ -538,7 +541,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.9.2",
+        "version": "2.9.3",
     }
 
 
@@ -751,6 +754,13 @@ def _bootstrap_runtime(args):
     )
     if not managed:
         UPDATES.start()
+    global DEVICE_TOKEN_FEEDER
+    DEVICE_TOKEN_FEEDER = wb_device_token_feeder.LocalDeviceTokenFeeder(
+        ACCOUNTS_DIR,
+        log=lambda msg: add_log_entry("[设备令牌供给] %s" % msg, tag="settings"),
+    )
+    if not managed:
+        DEVICE_TOKEN_FEEDER.start()
     return api_key_generated
 
 
@@ -773,7 +783,7 @@ class GatewayServer(ThreadingHTTPServer):
                 and _GATEWAY_MANAGER is not None and _GATEWAY_MANAGER.listener is self
                 and _GATEWAY_MANAGER.state == "running" and _HYBRID_CONTROL is not None
                 and _HYBRID_CONTROL.managed_panel):
-            self._background = tuple(job for job in (SCHEDULER, CREDITS_REFRESHER, PRICING, CREDIT_AUTO_SYNC)
+            self._background = tuple(job for job in (SCHEDULER, CREDITS_REFRESHER, PRICING, CREDIT_AUTO_SYNC, DEVICE_TOKEN_FEEDER)
                                      if job is not None)
             try:
                 for job in self._background:

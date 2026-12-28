@@ -48,7 +48,7 @@ func Catalog(cfg Config, secret, realm string, aliases map[string]string) ([]str
 		concrete[strings.ToLower(id)] = true
 	}
 	for alias, target := range aliases {
-		if alias != "" && concrete[strings.ToLower(target)] {
+		if alias != "" && concrete[strings.ToLower(target)] && allows(k.Models, strings.ToLower(alias)) {
 			ids[alias] = true
 		}
 	}

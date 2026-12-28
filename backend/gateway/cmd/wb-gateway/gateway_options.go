@@ -26,8 +26,17 @@ func loadGoOptions(m diskFields, p *deepPolicy) bool {
 	p.RetryTransient = goOption("RETRY_TRANSIENT", p.RetryTransient)
 	p.EffortAliases = nil
 	var efforts diskFields
-	if (aliases && !m.read("effort_aliases", &p.EffortAliases)) || !m.read("model_reasoning_efforts", &efforts) {
+	var customAliases map[string]string
+	if (aliases && !m.read("effort_aliases", &customAliases)) || !m.read("model_reasoning_efforts", &efforts) {
 		return false
+	}
+	if aliases {
+		p.EffortAliases = map[string]string{"xhigh": "max", "ultra": "max"}
+		for k, v := range customAliases {
+			if lk := strings.ToLower(strings.TrimSpace(k)); lk != "" && strings.TrimSpace(v) != "" {
+				p.EffortAliases[lk] = strings.ToLower(strings.TrimSpace(v))
+			}
+		}
 	}
 	p.ModelEfforts = make(map[string]string, len(efforts))
 	for model, raw := range efforts {

@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import wb_accounts
+import wb_device_token_feeder
 import wb_ledger
 import wb_settings
 import wb_usage_io
@@ -45,6 +46,41 @@ def _panel_device_token_status(accounts_dir):
             "pushed_accounts": 0,
             "intl_enabled": False,
             "cached_at": 0,
+        }
+
+
+def _panel_device_token_feeder_status(accounts_dir, redetect=False):
+    """Redacted local Turing SDK auto-feeder status; never exposes tokens."""
+    try:
+        feeder = getattr(app, "DEVICE_TOKEN_FEEDER", None)
+        if feeder is not None and getattr(feeder, "accounts_dir", None) == accounts_dir:
+            return feeder.status(redetect=redetect)
+        return wb_device_token_feeder.LocalDeviceTokenFeeder(accounts_dir).status(redetect=redetect)
+    except Exception as exc:
+        app.log("could not read device token feeder status: %s" % type(exc).__name__,
+                level="WARN", tag="settings")
+        cfg = wb_settings.device_token_feeder_config(accounts_dir)
+        return {
+            "enabled": bool(cfg["enabled"]),
+            "interval_seconds": int(cfg["interval_seconds"]),
+            "ttl_seconds": int(cfg["ttl_seconds"]),
+            "sdk_dir": str(cfg["sdk_dir"]),
+            "client": str(cfg["client"]),
+            "supported": False,
+            "found": False,
+            "detected_sdk_dir": "",
+            "detected_runtime_kind": "none",
+            "detected_app_version": "",
+            "detected_variant": "",
+            "reason": type(exc).__name__,
+            "state": "error",
+            "running": False,
+            "last_ok_at": 0,
+            "last_error": type(exc).__name__,
+            "last_length": 0,
+            "last_prefix": "",
+            "consecutive_failures": 0,
+            "next_run_at": 0,
         }
 
 
