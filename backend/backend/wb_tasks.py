@@ -604,10 +604,18 @@ def _report_desktop_events(account, events, base=None):
     keeping the base parameter makes the endpoint testable and preserves the
     ``WB_CN_CHAT_UPSTREAM`` override.
     """
+    accounts_dir = getattr(account, "accounts_dir", None)
+    cn_linux = wb_identity.cn_linux_client_enabled(
+        accounts_dir,
+        realm=getattr(account, "realm", "cn"),
+        product=getattr(account, "product", wb_identity.PRODUCT_DESKTOP),
+    )
     envelope = wb_fingerprint.get_desktop_fingerprint(
-        account.uid, getattr(account, "nickname", ""))
-    envelope["ideVersion"] = wb_identity.DESKTOP_VERSION_CN
-    envelope["extVersion"] = wb_identity.DESKTOP_VERSION_CN
+        account.uid,
+        getattr(account, "nickname", ""),
+        os_name="linux" if cn_linux else "win32",
+        version=wb_identity.desktop_version("cn", accounts_dir=accounts_dir),
+    )
     arr = []
     for event in events:
         item = dict(envelope)

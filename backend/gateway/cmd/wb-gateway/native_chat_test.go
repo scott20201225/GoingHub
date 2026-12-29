@@ -702,3 +702,39 @@ func TestStreamToolCallTracker(t *testing.T) {
 		t.Fatalf("expected index=1 continuation merged cleanly, got truncated=%s", name)
 	}
 }
+
+func TestCleanChatDeltaOmitsOnlyEmptyFunctionNames(t *testing.T) {
+	delta := map[string]any{
+		"tool_calls": []any{
+			map[string]any{"index": float64(0), "function": map[string]any{"name": "", "arguments": `{"city":`}},
+			map[string]any{"index": float64(1), "id": "call_1", "type": "function", "function": map[string]any{"name": "get_weather", "arguments": ""}},
+			map[string]any{"index": float64(2), "function": map[string]any{"arguments": "}"}},
+		},
+	}
+	cleanChatDelta(delta)
+	calls := chatList(delta["tool_calls"])
+	if len(calls) != 3 {
+		t.Fatalf("expected 3 tool calls preserved, got %d", len(calls))
+	}
+	fn0 := chatMap(chatMap(calls[0])["function"])
+	if _, exists := fn0["name"]; exists {
+		t.Fatalf("expected empty function.name removed, got %#v", fn0)
+	}
+	if fn0["arguments"] != `{"city":` {
+		t.Fatalf("expected arguments preserved, got %#v", fn0)
+	}
+	fn1 := chatMap(chatMap(calls[1])["function"])
+	if fn1["name"] != "get_weather" {
+		t.Fatalf("expected non-empty function.name preserved, got %#v", fn1)
+	}
+	fn2 := chatMap(chatMap(calls[2])["function"])
+	if fn2["arguments"] != "}" {
+		t.Fatalf("expected omitted name entry intact, got %#v", fn2)
+	}
+
+	emptyDelta := map[string]any{"tool_calls": []any{}}
+	cleanChatDelta(emptyDelta)
+	if _, exists := emptyDelta["tool_calls"]; exists {
+		t.Fatalf("expected empty tool_calls array deleted, got %#v", emptyDelta)
+	}
+}

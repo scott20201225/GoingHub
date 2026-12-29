@@ -25,6 +25,7 @@ type gateway struct {
 	queued, queueLimit                            int
 	wait                                          time.Duration
 	upstream                                      *http.Transport
+	accountPools                                  *accountTransportPool
 	mode                                          string
 	pending                                       int
 	attempts, unacked                             uint64
@@ -116,6 +117,7 @@ func newGateway(b bootstrap) *gateway {
 	g.metrics.transport = make(map[string]uint64)
 	g.mode = "native"
 	g.upstream = newUpstreamTransport()
+	g.accountPools = newAccountTransportPool(accountTransportPoolMax)
 	if g.grace == 0 {
 		g.grace = 30 * time.Second
 	}

@@ -11,6 +11,18 @@ import wb_proxy
 import wb_codearts
 
 class GatewayFixesTest(unittest.TestCase):
+    def test_stream_tool_calls_omit_only_empty_function_names(self):
+        calls = [
+            {"index": 0, "function": {"name": "", "arguments": '{"city":'}},
+            {"index": 1, "id": "call_1", "type": "function",
+             "function": {"name": "get_weather", "arguments": ""}},
+            {"index": 2, "function": {"arguments": "}"}},
+        ]
+        raw = json.dumps({"choices": [{"delta": {"tool_calls": calls}}]})
+        del calls[0]["function"]["name"]
+        for cleaned in (wb_proxy.clean_chunk(raw), wb_proxy.clean_chunk_dict(json.loads(raw))):
+            self.assertEqual(json.loads(cleaned)["choices"][0]["delta"]["tool_calls"], calls)
+
     def test_gateway_hint_413(self):
         hint = wb_proxy.gateway_hint(413, "payload too large (20375735 bytes > 16777216 limit)")
         self.assertIn("WB_MAX_PAYLOAD_BYTES", hint)

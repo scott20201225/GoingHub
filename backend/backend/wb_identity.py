@@ -88,6 +88,13 @@ DESKTOP_CLI_CN = "2.185.0"
 DESKTOP_UA_CN = (
     f"WorkBuddy/{DESKTOP_VERSION_CN} WorkBuddy/{DESKTOP_VERSION_CN} CLI/{DESKTOP_CLI_CN}"
 )
+# Experimental CN Linux desktop identity (official Linux deb latest 5.11.8 / CLI 2.176.0).
+# turing-sdk only ships darwin/win32 binaries, so official Linux emits this 64-char
+# truncated X-Device-Token-Error instead of X-Device-Token.
+LINUX_DESKTOP_VERSION_CN = "5.11.8"
+LINUX_DESKTOP_CLI_CN = "2.176.0"
+LINUX_SDK_VERSION = "6.25.0"
+LINUX_DEVICE_TOKEN_ERROR = "Turing SDK is only supported on desktop macOS and Windows (curre"
 
 #: 官方 CodeBuddy CLI 的版本号：npm 包 @tencent-ai/codebuddy-code 的 package
 #: version。product.json 没有覆盖 platformVersion / productVersion，所以
@@ -242,22 +249,57 @@ def _version(key):
     return str(_VERSION_OVERRIDES.get(key) or _VERSION_DEFAULTS[key])
 
 
-def desktop_version(realm):
+def cn_client_platform(accounts_dir=None):
+    """Return 'linux' if experimental CN Linux outbound platform is enabled, else ''."""
+    env = str(os.environ.get("WB_CN_CLIENT_PLATFORM") or "").strip().lower()
+    if env:
+        return "linux" if env == "linux" else ""
+    if accounts_dir:
+        try:
+            return wb_settings.normalize_client_platform(
+                wb_settings.upstream_config(accounts_dir).get("client_platform", ""))
+        except Exception:
+            return ""
+    return ""
+
+
+def cn_linux_client_enabled(accounts_dir=None, realm="cn", product="workbuddy"):
+    """Experimental Linux 5.11.8 outbound identity applies ONLY to CN desktop."""
+    return (
+        realm == "cn"
+        and normalize_product(product) == PRODUCT_DESKTOP
+        and cn_client_platform(accounts_dir) == "linux"
+    )
+
+
+def desktop_version(realm, accounts_dir=None):
+    if (realm == "cn" and "desktop_cn" not in _VERSION_OVERRIDES
+            and cn_linux_client_enabled(accounts_dir, realm)):
+        return LINUX_DESKTOP_VERSION_CN
     return _version("desktop_cn" if realm == "cn" else "desktop_intl")
 
 
-def desktop_ua(realm):
-    app = desktop_version(realm)
+def desktop_ua(realm, accounts_dir=None):
+    app = desktop_version(realm, accounts_dir=accounts_dir)
     if realm == "cn" and "desktop_cli" not in _VERSION_OVERRIDES:
-        cli = DESKTOP_CLI_CN
+        if cn_linux_client_enabled(accounts_dir, realm):
+            cli = LINUX_DESKTOP_CLI_CN
+        else:
+            cli = DESKTOP_CLI_CN
     else:
         cli = _version("desktop_cli")
     return "WorkBuddy/%s WorkBuddy/%s CLI/%s" % (app, app, cli)
 
 
-def checkin_ua(realm):
-    """Electron full browser UA sent by desktop 5.13.4/5.13.2 on checkin endpoints."""
-    ver = desktop_version(realm)
+def checkin_ua(realm, accounts_dir=None):
+    """Electron full browser UA sent by desktop 5.13.4/5.13.2 (or CN Linux 5.11.8) on checkin endpoints."""
+    ver = desktop_version(realm, accounts_dir=accounts_dir)
+    if realm == "cn" and cn_linux_client_enabled(accounts_dir, realm):
+        return (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) WorkBuddy/%s Chrome/138.0.7204.251 Electron/37.10.3 Safari/537.36"
+            % ver
+        )
     if realm == "cn":
         brand = "WorkBuddy/%s" % ver
     else:
@@ -279,11 +321,12 @@ def _client_platform():
     return name or "linux"
 
 
-def desktop_client_headers(realm):
+def desktop_client_headers(realm, accounts_dir=None):
     """Outbound X-Client-* trio shared by CN (5.11.3+) and Intl (5.11.7+) desktop captures."""
+    cn_linux = cn_linux_client_enabled(accounts_dir, realm)
     return {
-        "X-Client-Version": desktop_version(realm),
-        "X-Client-Platform": _client_platform(),
+        "X-Client-Version": desktop_version(realm, accounts_dir=accounts_dir),
+        "X-Client-Platform": "linux" if cn_linux else _client_platform(),
         "X-Client-Product": "WorkBuddy" if realm == "cn" else "workbuddy-ai",
     }
 
@@ -557,8 +600,9 @@ def build_identity_headers(product, realm, uid, token,
         conv_req_id = str(turn_request_id or "").strip() or new_message_id()
 
     if product == PRODUCT_DESKTOP:
-        client_ver = desktop_version(realm)
-        chat_ua = desktop_ua(realm)
+        cn_linux = cn_linux_client_enabled(accounts_dir, realm, product)
+        client_ver = desktop_version(realm, accounts_dir=accounts_dir)
+        chat_ua = desktop_ua(realm, accounts_dir=accounts_dir)
         headers = {
             "X-Agent-Intent": "craft",
             "X-Agent-Purpose": "conversation",
@@ -578,7 +622,7 @@ def build_identity_headers(product, realm, uid, token,
             "X-Conversation-Message-ID": msg_id,
             "X-Request-ID": msg_id,
         }
-        headers.update(desktop_client_headers(realm))
+        headers.update(desktop_client_headers(realm, accounts_dir=accounts_dir))
         compat = desktop_chat_compat_enabled(accounts_dir)
         headers.update(trace_headers(with_parent=compat))
         if compat:
@@ -589,22 +633,38 @@ def build_identity_headers(product, realm, uid, token,
             sdk_headers.pop("x-stainless-timeout", None)
             headers.update(sdk_headers)
             headers["X-Agent-Runtime"] = "local-agent"
-            headers["X-Agent-Core"] = "agent-cli"
-            if str(token or "").startswith(("ck_", "pt_")):
-                headers["X-Auth-Method"] = "api_key"
-            else:
-                headers["X-Auth-Method"] = "bearer"
-                userinfo = {"uin": str(uid or "")}
-                if enterprise_id:
-                    userinfo["owner_uin"] = str(enterprise_id)
-                userinfo["token_source"] = "bearer"
-                raw_ui = json.dumps(userinfo, separators=(",", ":")).encode("utf-8")
-                headers["X-Userinfo"] = base64.b64encode(raw_ui).decode("ascii")
-            headers["X-Feature-Module"] = "chat"
+            if not cn_linux:
+                headers["X-Agent-Core"] = "agent-cli"
+                if str(token or "").startswith(("ck_", "pt_")):
+                    headers["X-Auth-Method"] = "api_key"
+                else:
+                    headers["X-Auth-Method"] = "bearer"
+                    userinfo = {"uin": str(uid or "")}
+                    if enterprise_id:
+                        userinfo["owner_uin"] = str(enterprise_id)
+                    userinfo["token_source"] = "bearer"
+                    raw_ui = json.dumps(userinfo, separators=(",", ":")).encode("utf-8")
+                    headers["X-Userinfo"] = base64.b64encode(raw_ui).decode("ascii")
+                headers["X-Feature-Module"] = "chat"
             headers["baggage"] = (
                 "buddyId=,buddyName=,codebuddy.session_id=%s,"
                 "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
             )
+        if cn_linux:
+            headers["acp-connection-id"] = _ACP_CONNECTION_ID
+            headers["X-Requested-With"] = "XMLHttpRequest"
+            headers["X-CodeBuddy-Request"] = "1"
+            headers["baggage"] = (
+                "buddyId=,buddyName=,codebuddy.session_id=%s,"
+                "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
+            )
+            if compat:
+                headers["x-stainless-os"] = "Linux"
+                headers["x-stainless-package-version"] = LINUX_SDK_VERSION
+            headers.pop("X-Agent-Core", None)
+            headers.pop("X-Feature-Module", None)
+            headers.pop("X-Userinfo", None)
+            headers.pop("X-Auth-Method", None)
     elif product == PRODUCT_VSCODE:
         # 官方 VSCode 扩展 5.1.46889733 的 chat 请求头（解包源码实锤）：
         #   - 全局拦截器：UA / X-IDE-* / X-Product-Version（UserAgent +
@@ -715,6 +775,7 @@ def build_identity_headers(product, realm, uid, token,
 
 
 _PROC_START_MS = int(time.time() * 1000)
+_ACP_CONNECTION_ID = str(uuid7())
 
 
 def _context_window_id(seed):

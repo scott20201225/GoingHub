@@ -31,6 +31,10 @@ assert(html.includes('id="setDeviceTokenFeederSdkDir"'), 'missing #setDeviceToke
 assert(html.includes('id="btnDetectLocalSdk"'), 'missing #btnDetectLocalSdk');
 assert(html.includes('id="btnRefreshLocalSdk"'), 'missing #btnRefreshLocalSdk');
 assert(html.includes('id="btnSaveLocalFeeder"'), 'missing #btnSaveLocalFeeder');
+assert(html.includes('id="cnClientPlatformBar"'), 'missing #cnClientPlatformBar');
+assert(html.includes('id="btnCnPlatformDefault"'), 'missing #btnCnPlatformDefault');
+assert(html.includes('id="btnCnPlatformLinux"'), 'missing #btnCnPlatformLinux');
+assert(html.includes('id="setCnClientPlatformState"'), 'missing #setCnClientPlatformState');
 
 const script = dashboardScript();
 const calls = [];
@@ -117,8 +121,13 @@ dom.installDom({
       return Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body });
     }
     if (target === '/settings/save' && method === 'POST') {
+      let reqPayload = {};
+      try { reqPayload = JSON.parse((opts && opts.body) || '{}'); } catch (_) {}
+      const reqPlatform = (reqPayload.upstream && typeof reqPayload.upstream.client_platform === 'string')
+        ? reqPayload.upstream.client_platform : '';
       const body = {
         ok: true,
+        upstream: { client_platform: reqPlatform },
         device_token_feeder: {
           enabled: true, interval_seconds: 180, ttl_seconds: 600, sdk_dir: '',
           found: true, detected_app_version: '5.13.2', detected_variant: 'domestic',
@@ -158,6 +167,8 @@ const api = new Function(script + `
     detectLocalDeviceTokenSdk: detectLocalDeviceTokenSdk,
     refreshLocalDeviceTokenFeeder: refreshLocalDeviceTokenFeeder,
     saveDeviceTokenFeeder: saveDeviceTokenFeeder,
+    applyCnClientPlatform: applyCnClientPlatform,
+    setCnClientPlatform: setCnClientPlatform,
   };
 `)();
 global.__dtToasts = toasts;
@@ -270,7 +281,22 @@ const byId = id => dom.byId(id);
   assert(calls.some(c => c.method === 'POST' && c.url === '/settings/save'));
   assert(byId('setDeviceTokenFeederState').textContent.includes('已启用'));
 
-  console.log('device token panel UI assertions passed (40 checks)');
+  // 8. Experimental CN Linux 5.11.8 client platform toggle buttons
+  api.applyCnClientPlatform('');
+  assert.strictEqual(byId('setCnClientPlatformState').textContent, '(默认 Windows)');
+  assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'true');
+  assert.strictEqual(byId('btnCnPlatformLinux').getAttribute('aria-pressed'), 'false');
+
+  await api.setCnClientPlatform('linux', byId('btnCnPlatformLinux'));
+  assert.strictEqual(byId('setCnClientPlatformState').textContent, '(实验性 · Linux 5.11.8)');
+  assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(byId('btnCnPlatformLinux').getAttribute('aria-pressed'), 'true');
+
+  await api.setCnClientPlatform('', byId('btnCnPlatformDefault'));
+  assert.strictEqual(byId('setCnClientPlatformState').textContent, '(默认 Windows)');
+  assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'true');
+
+  console.log('device token panel UI assertions passed (47 checks)');
 })().catch(err => {
   console.error(err);
   process.exit(1);

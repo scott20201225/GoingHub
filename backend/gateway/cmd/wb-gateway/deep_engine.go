@@ -1367,7 +1367,10 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 		if p.AccountsDir != "" && !provider && plan.Upstream.Headers != nil {
 			upCfg := readDiskUpstreamDeviceConfig(p.AccountsDir)
-			if diskDeviceTokenAllowed(upCfg, a.Realm) {
+			if diskLinuxCNClient(upCfg, a.Realm, p.Profiles[a.UID]) {
+				delete(plan.Upstream.Headers, "X-Device-Token")
+				plan.Upstream.Headers["X-Device-Token-Error"] = linuxDeviceTokenError
+			} else if diskDeviceTokenAllowed(upCfg, a.Realm) {
 				freshDevTok := resolveDiskDeviceToken(p.AccountsDir, upCfg, a.Realm, a.UID, p.AccountDeviceTokens[a.UID], "")
 				if freshDevTok != "" {
 					plan.Upstream.Headers["X-Device-Token"] = freshDevTok
@@ -1376,10 +1379,15 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					delete(plan.Upstream.Headers, "X-Device-Token")
 					if p.Profiles[a.UID] == "vscode" && plan.Upstream.Headers["X-Enterprise-Id"] == "" {
 						plan.Upstream.Headers["X-Device-Token-Error"] = "sdk_not_initialized"
+					} else {
+						delete(plan.Upstream.Headers, "X-Device-Token-Error")
 					}
 				}
 			} else {
 				delete(plan.Upstream.Headers, "X-Device-Token")
+				if p.Profiles[a.UID] != "vscode" {
+					delete(plan.Upstream.Headers, "X-Device-Token-Error")
+				}
 			}
 		}
 		out := g.attempt(r.Context(), plan, emitFrame)

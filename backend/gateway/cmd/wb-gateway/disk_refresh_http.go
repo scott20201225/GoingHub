@@ -148,6 +148,8 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 			return "", "", 0, err
 		}
 	}
+	cnLinux := a.Realm == "cn" && strings.EqualFold(strings.TrimSpace(a.ClientPlatform), "linux") &&
+		!strings.EqualFold(strings.TrimSpace(a.Product), "cli") && !strings.EqualFold(strings.TrimSpace(a.Product), "vscode")
 	var base, domain, origin, ua, source, lang, clientVer, clientProduct string
 	switch a.Realm {
 	case "cn":
@@ -160,6 +162,10 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 			return "", "", 0, errRefreshProxy
 		}
 		domain, origin, ua, source, lang, clientVer, clientProduct = "copilot.tencent.com", "https://www.codebuddy.cn", "WorkBuddy/5.13.2", "plugin", "zh-CN", "5.13.2", "WorkBuddy"
+		if cnLinux {
+			clientVer = linuxClientVersionCN
+			ua = "WorkBuddy/" + linuxClientVersionCN + " WorkBuddy/" + linuxClientVersionCN + " CLI/" + linuxCLIVersionCN
+		}
 	case "intl":
 		base = "https://www.workbuddy.ai"
 		domain, origin, ua, source, lang, clientVer, clientProduct = "www.workbuddy.ai", base, "WorkBuddy/5.13.4", "plugin", "en-US", "5.13.4", "workbuddy-ai"
@@ -189,8 +195,12 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	req.Header.Set("X-Domain", domain)
 	req.Header.Set("X-CodeBuddy-Request", "1")
 	req.Header.Set("Accept-Language", lang)
+	platform := clientPlatform()
+	if cnLinux {
+		platform = "linux"
+	}
 	req.Header.Set("X-Client-Version", clientVer)
-	req.Header.Set("X-Client-Platform", clientPlatform())
+	req.Header.Set("X-Client-Platform", platform)
 	req.Header.Set("X-Client-Product", clientProduct)
 	trace := newChatID("", 16)
 	span := newChatID("", 8)
@@ -203,12 +213,14 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	if a.EnterpriseID != "" {
 		req.Header.Set("X-Enterprise-Id", a.EnterpriseID)
 	}
-	devTok := strings.TrimSpace(a.DeviceToken)
-	if devTok == "" {
-		devTok = strings.TrimSpace(a.Device)
-	}
-	if devTok != "" && refreshHeader(devTok) {
-		req.Header.Set("X-Device-Token", devTok)
+	if !cnLinux {
+		devTok := strings.TrimSpace(a.DeviceToken)
+		if devTok == "" {
+			devTok = strings.TrimSpace(a.Device)
+		}
+		if devTok != "" && refreshHeader(devTok) {
+			req.Header.Set("X-Device-Token", devTok)
+		}
 	}
 	// One exchange, no Client redirect policy, no retries on ambiguous failures.
 	var resp *http.Response

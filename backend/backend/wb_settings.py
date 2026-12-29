@@ -2582,7 +2582,18 @@ UPSTREAM_DEFAULTS = {
     "device_token": "",
     "device_token_file": "",
     "device_token_intl": False,
+    "client_platform": "",
 }
+
+
+def normalize_client_platform(value):
+    """Normalize upstream.client_platform ('', 'windows'/'default' -> '', 'linux' -> 'linux')."""
+    raw = str(value or "").strip().lower()
+    if raw in ("", "default", "windows", "win32"):
+        return ""
+    if raw == "linux":
+        return "linux"
+    return ""
 
 
 def _clean_timeout_map(raw):
@@ -2645,6 +2656,16 @@ def validate_upstream_patch(raw):
             if not isinstance(value, bool):
                 raise ValueError("%s must be a boolean" % key)
             out[key] = value
+        elif key == "client_platform":
+            if not isinstance(value, str):
+                raise ValueError("%s must be a string" % key)
+            norm = value.strip().lower()
+            if norm in ("", "default", "windows", "win32"):
+                out[key] = ""
+            elif norm == "linux":
+                out[key] = "linux"
+            else:
+                raise ValueError("%s must be '' or 'linux'" % key)
         else:
             raise ValueError("unknown upstream setting %r" % key)
     return out
@@ -2666,6 +2687,8 @@ def upstream_config(accounts_dir):
             out[key] = _clean_timeout_map(value)
         elif key == "device_token_intl":
             out[key] = value if isinstance(value, bool) else default
+        elif key == "client_platform":
+            out[key] = normalize_client_platform(value) if isinstance(value, str) else default
         else:
             out[key] = value.strip() if isinstance(value, str) else default
     return out

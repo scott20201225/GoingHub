@@ -30,12 +30,13 @@ var (
 type refreshAccount struct {
 	UID, Realm, Domain, EnterpriseID, Source, Product string
 	AccessToken, RefreshToken                         string
-	DeviceToken                              string
-	Device                                   string `json:"device_token"`
-	APIKey, AccountBanned, RefreshRevoked    bool
-	Enabled                                  *bool
-	ExpiresAt                                json.RawMessage
-	Proxy, ProxySlot                         string
+	DeviceToken                                       string
+	Device                                            string `json:"device_token"`
+	ClientPlatform                                    string `json:"-"`
+	APIKey, AccountBanned, RefreshRevoked             bool
+	Enabled                                           *bool
+	ExpiresAt                                         json.RawMessage
+	Proxy, ProxySlot                                  string
 }
 
 func refreshHeader(s string) bool {
@@ -217,7 +218,10 @@ func diskRefreshOptionsWith(ctx context.Context, dir, uid string, tr http.RoundT
 		return errRefreshChanged
 	}
 	upCfg := readDiskUpstreamDeviceConfig(dir)
-	if diskDeviceTokenAllowed(upCfg, a.Realm) {
+	if diskLinuxCNClient(upCfg, a.Realm, a.Product) {
+		a.ClientPlatform = "linux"
+		a.DeviceToken = ""
+	} else if diskDeviceTokenAllowed(upCfg, a.Realm) {
 		a.DeviceToken = resolveDiskDeviceToken(dir, upCfg, a.Realm, a.UID, a.DeviceToken, a.Device)
 	} else {
 		a.DeviceToken = ""

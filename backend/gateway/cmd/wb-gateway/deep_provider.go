@@ -385,8 +385,11 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	}
 	timer := time.AfterFunc(headerTimeout, func() { cancel(errHeader) })
 	headerStarted := time.Now()
-	res, err := g.upstream.RoundTrip(g.trace(req))
+	res, err := g.upstreamFor(account.UID).RoundTrip(g.trace(req))
 	timer.Stop()
+	if err != nil && account.UID != "" {
+		g.dropAccountIdle(account.UID)
+	}
 	if err == nil && g.deep != nil && g.deep.pool != nil && account.UID != "" {
 		switch res.StatusCode {
 		case http.StatusOK:

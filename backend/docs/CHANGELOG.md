@@ -1,3 +1,13 @@
+## v2.9.4
+
+- **账号表表头多选筛选（WPS / Excel 风格）**：为 WorkBuddy（`档位 / 标签 / 调用 / 状态 / 任务 / 活动 / 出口`）、CodeArts（`状态 / 出口 / 签到`）与小浣熊（`标签 / 状态 / 活动 / 出口`）三张账号表添加表头漏斗多选筛选（列内 OR、跨列 AND、联动计数、保留 0 命中已选项、搜索/全选/反选/清空/仅选），点击漏斗不触发排序且保持 `th.textContent` 清洁；新增 `tests/_test_account_col_filter.js`。
+- **Go 网关按账号 UID 隔离上游 TCP/TLS 连接池**：新增线程安全 LRU `accountTransportPool`（上限 `256` 槽，单号 `MaxIdleConns=16` / `MaxIdleConnsPerHost=6`），覆盖聊天、媒体与 Provider 请求，避免多账号在直连或同代理槽下复用同一条 TLS keep-alive 连接，传输故障仅清理故障账号空闲连接；新增 `gateway/cmd/wb-gateway/account_transport_pool_test.go`。
+- **修复桌面指纹旧版本与统一硬件参数硬编码**：`backend/wb_fingerprint.py` 移除硬编码 `5.8.4` 与全池统一的 `10.0.26220` / `20 核 24G`，新增 `derive_hardware_profile(uid, os_name)` 按账号 UID 确定性派生 Windows / macOS / Linux 系统与硬件规格并默认同步当前出站版本（`wb_tasks.py` 同步接入）；新增 `tests/_test_fingerprint_and_linux_platform.py`。
+- **实验性 CN Linux `5.11.8` 出站身份（默认关闭，仅 CN 桌面端）**：新增 `upstream.client_platform`（`""` 默认 Windows / `"linux"` Linux 5.11.8，支持环境变量 `WB_CN_CLIENT_PLATFORM` 覆盖），Python 与 Go 双内核同步对齐 5.11.8 / CLI `2.176.0` / SDK `6.25.0` / 进程级 UUIDv7 `acp-connection-id` / 4 成员 `baggage`，对话与媒体请求改发 64 字符官方报错原文 `X-Device-Token-Error` 且不发 `X-Device-Token`（刷新同时省略两头），国际版 / CLI / VSCode 不受影响；设置页「出站身份版本号」卡片内新增紧凑切换按钮。
+- **流式 `tool_calls` 省略空 `function.name`（整合 PR #276 + Go 对齐）**：Python `wb_classic_content.py::_clean_chunk_obj` 与 Go `native_chat.go::cleanChatDelta` 仅删除 `delta.tool_calls[].function.name == ""` 的空占位字段，保留有效工具名、索引、ID 与参数分片，避免客户端覆盖已收到的工具名；同步补齐 Go `TestCleanChatDeltaOmitsOnlyEmptyFunctionNames` 与 Python 用例。
+- **防止旋转 `refresh_token` 响应丢失后重放并合并并发续期（整合 PR #277）**：Python 刷新区分「确认尚未发送（`RefreshNotSent`）」与「发出后响应丢失 / 5xx / 重定向 / 残缺回包（`_RefreshUncertain`）」，强制刷新连接 `Connection: close` 且不跟随 3xx，未知结果按 `uncertainRefreshDigest` 落盘跨重启保护并保留未过期 `accessToken`；`Account.refresh()` 与各刷新入口统一 `RLock` + `prepare_refresh()` 单飞合并；新增 `tests/_test_refresh_coordination.py`、Go `refresh_contract_test.go` 与 `docs/REFRESH-ENGINE-PARITY.md`（已登记进 `release/portable.txt`）。
+- **测试**：全套 **417 个套件（311 Python + 106 JS）** 与 Go 4/4 包全量测试全部通过。
+
 ## v2.9.3
 
 - **Windows 本机可选官方 `turing-sdk` 自动供给器（默认关闭，洁净室实现）**：新增 `backend/wb_device_token_feeder.py`（已注册进 `release/portable.txt`）与设置组 `device_token_feeder`（默认关闭，`interval_seconds=240`、`ttl_seconds=900`），支持自动探测 `%LOCALAPPDATA%\Programs\WorkBuddy` 最高版本 `domestic` SDK 并通过同目录 `WorkBuddy-app.exe` 以 `ELECTRON_RUN_AS_NODE=1` + `CREATE_NO_WINDOW` 静默签发，写入共享 `0600` `.wb-device-tokens.state` 供 Python / Go 双内核 5 秒热读，临时文件 `finally` 清理且错误脱敏；面板新增 `POST /settings/device-token/feeder/detect` 与 `/refresh` 一键探测/立即刷新，并补充 `docs/DEVICE-TOKEN.md` 方案 0 说明。

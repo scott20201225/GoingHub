@@ -183,18 +183,27 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["X-Enterprise-Id"] = info.EnterpriseID
 		h["X-Tenant-Id"] = info.EnterpriseID
 	}
+	cnLinux := false
 	switch info.Product {
 	case "", "workbuddy":
+		cnLinux = diskLinuxCNClient(opts.Upstream, realm, "")
 		ver := identityVersion(opts, "desktop_intl", "5.13.4")
 		name := "workbuddy-ai"
 		cli := identityVersion(opts, "desktop_cli", "2.185.0")
+		platform := clientPlatform()
 		if realm == "cn" {
-			ver = identityVersion(opts, "desktop_cn", "5.13.2")
 			name = "WorkBuddy"
-			cli = identityVersion(opts, "desktop_cli", "2.185.0")
+			if cnLinux {
+				ver = identityVersion(opts, "desktop_cn", linuxClientVersionCN)
+				cli = identityVersion(opts, "desktop_cli", linuxCLIVersionCN)
+				platform = "linux"
+			} else {
+				ver = identityVersion(opts, "desktop_cn", "5.13.2")
+				cli = identityVersion(opts, "desktop_cli", "2.185.0")
+			}
 		}
 		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "WorkBuddy", "WorkBuddy", ver
-		h["X-Client-Platform"], h["X-Client-Product"], h["X-Client-Version"] = clientPlatform(), name, ver
+		h["X-Client-Platform"], h["X-Client-Product"], h["X-Client-Version"] = platform, name, ver
 		h["User-Agent"] = "WorkBuddy/" + ver + " WorkBuddy/" + ver + " CLI/" + cli
 		h["X-Private-Data"] = "true"
 		compat := opts.Compat
@@ -209,24 +218,32 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		if compat {
 			profile = "desktop_compat"
 			h["X-Agent-Runtime"] = "local-agent"
-			h["X-Agent-Core"] = "agent-cli"
-			if staticKey(token) {
-				h["X-Auth-Method"] = "api_key"
-			} else {
-				h["X-Auth-Method"] = "bearer"
-				ui := map[string]string{
-					"uin":          doc.UID,
-					"token_source": "bearer",
+			if !cnLinux {
+				h["X-Agent-Core"] = "agent-cli"
+				if staticKey(token) {
+					h["X-Auth-Method"] = "api_key"
+				} else {
+					h["X-Auth-Method"] = "bearer"
+					ui := map[string]string{
+						"uin":          doc.UID,
+						"token_source": "bearer",
+					}
+					if info.EnterpriseID != "" {
+						ui["owner_uin"] = info.EnterpriseID
+					}
+					if rawUI, err := json.Marshal(ui); err == nil {
+						h["X-Userinfo"] = base64.StdEncoding.EncodeToString(rawUI)
+					}
 				}
-				if info.EnterpriseID != "" {
-					ui["owner_uin"] = info.EnterpriseID
-				}
-				if rawUI, err := json.Marshal(ui); err == nil {
-					h["X-Userinfo"] = base64.StdEncoding.EncodeToString(rawUI)
-				}
+				h["X-Feature-Module"] = "chat"
 			}
-			h["X-Feature-Module"] = "chat"
 			h["baggage"] = "buddyId=,buddyName=,codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
+		}
+		if cnLinux {
+			h["acp-connection-id"] = acpConnectionID()
+			h["baggage"] = "buddyId=,buddyName=,codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
+			h["X-Requested-With"] = "XMLHttpRequest"
+			h["X-CodeBuddy-Request"] = "1"
 		}
 	case "cli":
 		profile = "cli"
@@ -266,19 +283,28 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		if profile == "cli" {
 			h["x-stainless-timeout"] = "1200"
 		}
+		if cnLinux {
+			h["x-stainless-os"] = "Linux"
+			h["x-stainless-package-version"] = linuxSDKVersionCN
+		}
 	} else {
 		h["Accept"] = "application/json, text/plain, */*"
 		h["Origin"], h["Referer"], h["Accept-Language"] = origin, origin+"/", lang
 		h["X-Requested-With"], h["X-CodeBuddy-Request"] = "XMLHttpRequest", "1"
 	}
-	devTok := resolveDiskDeviceToken(opts.AccountsDir, opts.Upstream, realm, doc.UID, info.DeviceToken, info.Device)
-	// Since CodeBuddy CLI 2.192.0 the official CLI also sends X-Device-Token
-	// (TuringShield) on model/auth requests; CLI, VSCode and WorkBuddy share the
-	// same five-layer resolver and realm boundary.
-	if devTok != "" {
-		h["X-Device-Token"] = devTok
-	} else if profile == "vscode" && info.EnterpriseID == "" {
-		h["X-Device-Token-Error"] = "sdk_not_initialized"
+	if cnLinux {
+		delete(h, "X-Device-Token")
+		h["X-Device-Token-Error"] = linuxDeviceTokenError
+	} else {
+		devTok := resolveDiskDeviceToken(opts.AccountsDir, opts.Upstream, realm, doc.UID, info.DeviceToken, info.Device)
+		// Since CodeBuddy CLI 2.192.0 the official CLI also sends X-Device-Token
+		// (TuringShield) on model/auth requests; CLI, VSCode and WorkBuddy share the
+		// same five-layer resolver and realm boundary.
+		if devTok != "" {
+			h["X-Device-Token"] = devTok
+		} else if profile == "vscode" && info.EnterpriseID == "" {
+			h["X-Device-Token-Error"] = "sdk_not_initialized"
+		}
 	}
 	if opts.Identity.Private == "true" || opts.Identity.Private == "false" {
 		h["X-Private-Data"] = opts.Identity.Private

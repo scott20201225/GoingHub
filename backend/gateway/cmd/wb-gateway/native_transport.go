@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -18,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -346,6 +348,162 @@ func dialUpstream(dial dialFunc) dialFunc {
 	}
 }
 
+const (
+	accountTransportPoolMax    = 256
+	accountMaxIdleConns        = 16
+	accountMaxIdleConnsPerHost = 6
+)
+
+type accountTransportEntry struct {
+	uid  string
+	base *http.Transport
+	tr   *http.Transport
+}
+
+type accountTransportPool struct {
+	mu      sync.Mutex
+	max     int
+	entries map[string]*list.Element
+	order   *list.List
+}
+
+func newAccountTransportPool(maxEntries int) *accountTransportPool {
+	if maxEntries <= 0 {
+		maxEntries = accountTransportPoolMax
+	}
+	return &accountTransportPool{
+		max:     maxEntries,
+		entries: make(map[string]*list.Element),
+		order:   list.New(),
+	}
+}
+
+func (p *accountTransportPool) get(uid string, base *http.Transport) *http.Transport {
+	p.mu.Lock()
+	var evicted []*http.Transport
+	if elem, ok := p.entries[uid]; ok {
+		entry := elem.Value.(*accountTransportEntry)
+		if entry.base == base {
+			p.order.MoveToFront(elem)
+			tr := entry.tr
+			p.mu.Unlock()
+			return tr
+		}
+		// Base transport was replaced (e.g. in tests): retire stale clone.
+		evicted = append(evicted, entry.tr)
+		p.order.Remove(elem)
+		delete(p.entries, uid)
+	}
+	tr := base.Clone()
+	tr.MaxIdleConns = accountMaxIdleConns
+	tr.MaxIdleConnsPerHost = accountMaxIdleConnsPerHost
+	elem := p.order.PushFront(&accountTransportEntry{uid: uid, base: base, tr: tr})
+	p.entries[uid] = elem
+	limit := p.max
+	if limit <= 0 {
+		limit = accountTransportPoolMax
+	}
+	for p.order.Len() > limit {
+		back := p.order.Back()
+		if back == nil {
+			break
+		}
+		old := back.Value.(*accountTransportEntry)
+		p.order.Remove(back)
+		delete(p.entries, old.uid)
+		evicted = append(evicted, old.tr)
+	}
+	p.mu.Unlock()
+	for _, old := range evicted {
+		old.CloseIdleConnections()
+	}
+	return tr
+}
+
+func (p *accountTransportPool) drop(uid string) {
+	if p == nil || uid == "" {
+		return
+	}
+	p.mu.Lock()
+	elem, ok := p.entries[uid]
+	var tr *http.Transport
+	if ok {
+		tr = elem.Value.(*accountTransportEntry).tr
+		p.order.Remove(elem)
+		delete(p.entries, uid)
+	}
+	p.mu.Unlock()
+	if tr != nil {
+		tr.CloseIdleConnections()
+	}
+}
+
+func (p *accountTransportPool) closeIdle() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	trs := make([]*http.Transport, 0, len(p.entries))
+	for _, elem := range p.entries {
+		trs = append(trs, elem.Value.(*accountTransportEntry).tr)
+	}
+	p.mu.Unlock()
+	for _, tr := range trs {
+		tr.CloseIdleConnections()
+	}
+}
+
+func (g *gateway) upstreamFor(uid string) *http.Transport {
+	if g == nil || g.upstream == nil {
+		return nil
+	}
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		return g.upstream
+	}
+	g.mu.Lock()
+	pool := g.accountPools
+	if pool == nil {
+		pool = newAccountTransportPool(accountTransportPoolMax)
+		g.accountPools = pool
+	}
+	base := g.upstream
+	g.mu.Unlock()
+	return pool.get(uid, base)
+}
+
+func (g *gateway) dropAccountIdle(uid string) {
+	if g == nil {
+		return
+	}
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		return
+	}
+	g.mu.Lock()
+	pool := g.accountPools
+	g.mu.Unlock()
+	if pool != nil {
+		pool.drop(uid)
+	}
+}
+
+func (g *gateway) closeUpstreamIdle() {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	base := g.upstream
+	pool := g.accountPools
+	g.mu.Unlock()
+	if pool != nil {
+		pool.closeIdle()
+	}
+	if base != nil {
+		base.CloseIdleConnections()
+	}
+}
+
 func newUpstreamTransport() *http.Transport {
 	return &http.Transport{
 		// Direct, CONNECT and SOCKS pools already include the target.
@@ -621,8 +779,11 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 	g.mu.Unlock()
 	timer := time.AfterFunc(budget(u.HeaderMS, defaultHeaderTimeoutSeconds*time.Second), func() { cancel(errHeader) })
 	started = time.Now()
-	res, err := g.upstream.RoundTrip(g.trace(req))
+	res, err := g.upstreamFor(u.AccountUID).RoundTrip(g.trace(req))
 	timer.Stop()
+	if err != nil && u.AccountUID != "" {
+		g.dropAccountIdle(u.AccountUID)
+	}
 	var retryAfterSec int
 	if err == nil {
 		switch res.StatusCode {

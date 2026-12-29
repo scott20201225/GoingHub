@@ -639,7 +639,9 @@ def remote_config_headers(account, realm, ua=None):
     }
     if wb_identity.normalize_product(
             getattr(account, "product", wb_identity.PRODUCT_DESKTOP)) == wb_identity.PRODUCT_DESKTOP:
-        headers.update(wb_identity.desktop_client_headers(realm))
+        _acct_dir = (getattr(account, "accounts_dir", "")
+                     or (os.path.dirname(account.path) if getattr(account, "path", "") else ""))
+        headers.update(wb_identity.desktop_client_headers(realm, accounts_dir=_acct_dir))
     # 静态 API Key 必须额外带 X-API-Key：只发 Authorization 时上游下发 54 条
     # 而不是 56 条，且 HTTP 仍是 200、没有任何提示（实测）。少的四条正是
     # glm-5.2-aicc / glm-5.3-flashx / kimi-k3-2 / minimax-m3-pay。

@@ -408,7 +408,7 @@ func run(ctx context.Context, stdin io.Reader) error {
 		defer g.deep.store.Close()
 	}
 	defer g.transport.CloseIdleConnections()
-	defer g.upstream.CloseIdleConnections()
+	defer g.closeUpstreamIdle()
 	quiet := log.New(io.Discard, "", 0)
 	admin := &http.Server{
 		Handler: http.HandlerFunc(g.admin), ErrorLog: quiet, DisableGeneralOptionsHandler: true,

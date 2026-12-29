@@ -286,6 +286,126 @@ th.sortable:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .sort-arrow.idle{color:var(--dim);opacity:0}
 th.sortable:hover .sort-arrow.idle,
 th.sortable:focus-visible .sort-arrow.idle{opacity:1}
+/* WPS/Excel 风格表头多选筛选：漏斗按钮绝对定位在右端，仅含 SVG 图标（计数通过
+   data-count + ::after 绘制，不污染 th.textContent）。 */
+th.has-col-filter{position:relative;padding-right:24px}
+th.has-col-filter.sortable{padding-right:34px}
+th.has-col-filter.sortable .sort-arrow{right:21px}
+.col-filter-btn{
+  position:absolute;right:2px;top:50%;transform:translateY(-50%);
+  display:inline-flex;align-items:center;justify-content:center;
+  width:18px;height:18px;padding:0;margin:0;
+  border:1px solid transparent;border-radius:4px;
+  background:transparent;color:var(--dim);cursor:pointer;
+  opacity:.52;transition:opacity .12s,color .12s,background .12s,border-color .12s;
+  line-height:1;z-index:2;
+}
+.col-filter-btn svg{width:11px;height:11px;display:block;pointer-events:none}
+th.has-col-filter:hover .col-filter-btn,
+.col-filter-btn:hover,
+.col-filter-btn:focus-visible{opacity:1;color:var(--fg);background:var(--panel2);border-color:var(--line)}
+.col-filter-btn.is-active{
+  opacity:1;color:var(--accent);background:var(--accent-soft);
+  border-color:color-mix(in srgb,var(--accent) 42%,transparent);
+}
+.col-filter-btn.is-active[data-count]::after{
+  content:attr(data-count);
+  position:absolute;top:-5px;right:-5px;
+  min-width:13px;height:13px;padding:0 3px;
+  border-radius:999px;background:var(--accent);color:#fff;
+  font-size:9px;font-weight:700;line-height:13px;text-align:center;
+  pointer-events:none;box-sizing:border-box;
+}
+.col-filter-bar{
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px;
+  margin:0 0 8px;padding:6px 10px;
+  border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));
+  border-radius:8px;background:var(--accent-soft);
+  font-size:12px;color:var(--fg);
+}
+.col-filter-bar[hidden]{display:none}
+.col-filter-bar-title{color:var(--dim);font-size:11.5px;margin-right:2px;white-space:nowrap}
+.col-filter-pill{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:2px 8px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);
+  font-size:11.5px;color:var(--fg);max-width:280px;
+}
+.col-filter-pill-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.col-filter-pill-x{
+  border:none;background:transparent;color:var(--dim);
+  cursor:pointer;padding:0 1px;font-size:12px;line-height:1;
+}
+.col-filter-pill-x:hover{color:var(--bad)}
+.col-filter-bar-clear{
+  margin-left:auto;padding:2px 8px;font-size:11.5px;
+}
+.col-filter-pop{
+  position:fixed;z-index:9500;width:256px;max-width:calc(100vw - 16px);
+  background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 12px 32px rgba(0,0,0,.18);color:var(--fg);
+  font-size:12.5px;display:flex;flex-direction:column;overflow:hidden;
+}
+[data-theme="dark"] .col-filter-pop{box-shadow:0 14px 36px rgba(0,0,0,.48)}
+.col-filter-pop[hidden]{display:none}
+.col-filter-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 10px;border-bottom:1px solid var(--line);
+  font-weight:600;font-size:12.5px;
+}
+.col-filter-close{
+  border:none;background:transparent;color:var(--dim);cursor:pointer;
+  width:20px;height:20px;border-radius:4px;font-size:14px;line-height:1;padding:0;
+}
+.col-filter-close:hover{background:var(--panel2);color:var(--fg)}
+.col-filter-search-wrap{padding:8px 10px 4px}
+.col-filter-search{
+  width:100%;height:30px;padding:0 8px;box-sizing:border-box;
+  border:1px solid var(--line);border-radius:6px;
+  background:var(--panel2);color:var(--fg);font-size:12px;outline:none;
+}
+.col-filter-search:focus{border-color:var(--accent)}
+.col-filter-quick{
+  display:flex;align-items:center;gap:4px;padding:4px 10px 6px;
+  border-bottom:1px solid var(--line);
+}
+.col-filter-quick button{
+  padding:2px 7px;font-size:11.5px;border-radius:5px;
+  border:1px solid var(--line);background:var(--panel2);color:var(--fg);cursor:pointer;
+}
+.col-filter-quick button:hover{border-color:var(--accent);color:var(--accent)}
+.col-filter-quick-stat{margin-left:auto;font-size:11px;color:var(--dim);white-space:nowrap}
+.col-filter-list{
+  max-height:240px;overflow-y:auto;padding:4px 6px;
+  display:flex;flex-direction:column;gap:1px;
+}
+.col-filter-opt{
+  display:flex;align-items:center;gap:6px;
+  padding:5px 6px;border-radius:6px;cursor:pointer;
+  user-select:none;-webkit-user-select:none;min-height:26px;box-sizing:border-box;
+}
+.col-filter-opt:hover{background:var(--panel2)}
+.col-filter-opt input[type="checkbox"]{margin:0;flex-shrink:0;cursor:pointer;accent-color:var(--accent)}
+.col-filter-opt-lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.col-filter-cnt{
+  font-size:11px;color:var(--dim);flex-shrink:0;
+  font-variant-numeric:tabular-nums;
+}
+.col-filter-only{
+  display:none;flex-shrink:0;padding:1px 5px;font-size:10.5px;
+  border-radius:4px;border:1px solid var(--line);
+  background:var(--panel);color:var(--accent);cursor:pointer;
+}
+.col-filter-opt:hover .col-filter-only,
+.col-filter-only:focus-visible{display:inline-flex}
+.col-filter-empty{padding:14px 8px;text-align:center;color:var(--dim);font-size:12px}
+.col-filter-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:7px 10px;border-top:1px solid var(--line);background:var(--panel2);
+}
+.col-filter-foot button{
+  padding:4px 10px;font-size:11.5px;border-radius:6px;cursor:pointer;
+}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
 /* 输入 / 输出 / 思考：三个数字应该在一行内读完，不拆行 */
 .triple{white-space:nowrap}
@@ -12375,6 +12495,13 @@ html[data-ui="next"] .a2-popover:not([hidden]){
 .idver-label{color:var(--dim)}
 .idver-pill b{font-weight:600;color:var(--fg)}
 .idver-pill.is-custom{border-color:color-mix(in srgb,var(--warn) 55%,var(--line));background:color-mix(in srgb,var(--warn) 10%,var(--panel2))}
+.cn-platform-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.cn-platform-info{min-width:220px;flex:1 1 320px}
+.cn-platform-info .tw-field-label em{font-style:normal;font-weight:400;margin-left:6px;color:var(--dim)}
+.cn-platform-btns{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.cn-platform-btns button{height:34px;line-height:32px;padding:0 12px;white-space:nowrap}
+.cn-platform-btns button.is-active{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel));font-weight:600}
+.cn-platform-btns button.is-active[data-cn-platform="linux"]{border-color:var(--warn);color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--panel))}
 .idver-pill .idver-tag{font-size:10.5px;color:var(--warn);font-weight:600}
 html[data-ui="next"] #pageSettings > .tw-page-head,
 html[data-ui="next"] #pageSettings #nextSettingsContent > .tw-page-head{display:none!important}
@@ -15694,6 +15821,16 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
           </div>
         </div>
         <div id="identityVersionSummary" class="tw-settings-summary idver-strip"></div>
+        <div class="cn-platform-bar" id="cnClientPlatformBar">
+          <div class="cn-platform-info">
+            <span class="tw-field-label">国内版（CN）出站平台 <em id="setCnClientPlatformState">(默认 Windows)</em></span>
+            <div class="idver-sub">仅影响 CN 桌面身份；Linux 5.11.8 按官方 Linux 包出站，不发 X-Device-Token（实验性，随时可能受上游版本策略影响）。</div>
+          </div>
+          <div class="tw-form-actions cn-platform-btns" role="group" aria-label="国内版出站平台">
+            <button type="button" class="sec mini is-active" id="btnCnPlatformDefault" data-cn-platform="" aria-pressed="true" onclick="setCnClientPlatform('', this)">Windows（默认）</button>
+            <button type="button" class="sec mini" id="btnCnPlatformLinux" data-cn-platform="linux" aria-pressed="false" onclick="setCnClientPlatform('linux', this)">Linux 5.11.8（实验）</button>
+          </div>
+        </div>
         <div id="identityVersionEditor" class="tw-settings-picker" style="display:none">
           <div class="tw-warn-help tw-mb-2">
             修改版本号只改字符串，不会同步头族/请求体/ID 形态；与默认值不一致时可能触发上游校验，存在封号风险。修改需要输入面板密码。
@@ -18311,7 +18448,7 @@ async function codeartsSetProxy(uid, slotId, el){
 var CODEARTS_FILTERS = {query: '', status: 'all'};
 var CODEARTS_SELECTED = {};
 
-function codeartsFilteredAccounts(r){
+function codeartsFilteredAccounts(r, skipColFilters){
   const list = (r && r.accounts) || [];
   const q = String(CODEARTS_FILTERS.query || '').trim().toLowerCase();
   const st = CODEARTS_FILTERS.status || 'all';
@@ -18320,14 +18457,12 @@ function codeartsFilteredAccounts(r){
       const hay = [a.nickname, a.user_name, a.uid, a.note].join(' ').toLowerCase();
       if(hay.indexOf(q) < 0) return false;
     }
-    if(st === 'all') return true;
-    if(st === 'disabled') return !!a.disabled;
-    if(st === 'relogin') return !a.disabled && !!a.needs_relogin;
-    if(st === 'cooling') return !a.disabled && !a.needs_relogin && !!a.cooling;
-    if(st === 'healthy') return !a.disabled && !a.needs_relogin && !a.cooling
-      && !(a.credits && Number(a.credits.remain) <= 0);
-    if(st === 'attention') return !!a.disabled || !!a.needs_relogin || !!a.cooling
-      || (a.credits && Number(a.credits.remain) <= 0);
+    if(st === 'disabled' && !a.disabled) return false;
+    else if(st === 'relogin' && !(!a.disabled && !!a.needs_relogin)) return false;
+    else if(st === 'cooling' && !(!a.disabled && !a.needs_relogin && !!a.cooling)) return false;
+    else if(st === 'healthy' && !(!a.disabled && !a.needs_relogin && !a.cooling && !(a.credits && Number(a.credits.remain) <= 0))) return false;
+    else if(st === 'attention' && !(!!a.disabled || !!a.needs_relogin || !!a.cooling || (a.credits && Number(a.credits.remain) <= 0))) return false;
+    if(!skipColFilters && typeof accountMatchesColFilters === 'function' && !accountMatchesColFilters('codeartsAccountsTable', a)) return false;
     return true;
   });
 }
@@ -18359,6 +18494,9 @@ function clearCodeartsSelection(){
 
 function clearCodeartsFilters(){
   CODEARTS_FILTERS = {query: '', status: 'all'};
+  if(typeof TABLE_COL_FILTERS !== 'undefined' && TABLE_COL_FILTERS.codeartsAccountsTable){
+    TABLE_COL_FILTERS.codeartsAccountsTable = {};
+  }
   const q = document.getElementById("codeartsSearchFilter");
   if(q) q.value = '';
   const s = document.getElementById("codeartsStatusFilter");
@@ -18408,6 +18546,7 @@ function renderCodeartsAccounts(r){
     return;
   }
   if(!accounts.length){
+    if(typeof renderColFilterBar === 'function') renderColFilterBar('codeartsAccountsTable');
     box.innerHTML = '<div class="console-filter-empty"><span>没有符合当前条件的账号</span><button type="button" class="sec mini" onclick="clearCodeartsFilters()">清除筛选</button></div>';
     return;
   }
@@ -18503,6 +18642,7 @@ function renderCodeartsAccounts(r){
   html += '</tbody></table></div>';
   box.innerHTML = html;
   if(typeof applyTableSort === "function") applyTableSort("codeartsAccountsTable");
+  if(typeof decorateTableColFilters === "function") decorateTableColFilters("codeartsAccountsTable");
   if(typeof window.initAcctColResize === "function") window.initAcctColResize("codearts");
   const selAll = document.getElementById("codeartsSelAll");
   if(selAll && nSel > 0 && !allChecked) selAll.indeterminate = true;
@@ -19034,7 +19174,7 @@ function toggleRaccoonAdvanced(btn){
   if(btn) btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
 }
 
-function raccoonAccountMatchesFilters(a){
+function raccoonAccountMatchesFilters(a, skipColFilters){
   if(!a) return false;
   const q = RACCOON_FILTERS.query.trim().toLowerCase();
   if(q){
@@ -19072,6 +19212,7 @@ function raccoonAccountMatchesFilters(a){
       if(txt.indexOf("200109") < 0 && txt.indexOf("非官方客户端") < 0 && txt.indexOf("异常调用") < 0) return false;
     }
   }
+  if(!skipColFilters && typeof accountMatchesColFilters === 'function' && !accountMatchesColFilters('raccoonAccountsTable', a)) return false;
   return true;
 }
 
@@ -19097,6 +19238,9 @@ function clearRaccoonFilters(){
   RACCOON_FILTERS.status = "";
   RACCOON_FILTERS.group = "";
   RACCOON_FILTERS.errorCode = "";
+  if(typeof TABLE_COL_FILTERS !== 'undefined' && TABLE_COL_FILTERS.raccoonAccountsTable){
+    TABLE_COL_FILTERS.raccoonAccountsTable = {};
+  }
   const map = {
     raccoonSearchFilter: "",
     raccoonStatusFilter: "",
@@ -19542,6 +19686,7 @@ function renderRaccoonAccounts(r){
   }
   if(!list.length){
     clearRaccoonSelection();
+    if(typeof renderColFilterBar === 'function') renderColFilterBar('raccoonAccountsTable');
     box.innerHTML = '<div class="console-filter-empty"><span>没有符合当前条件的账号</span><button type="button" class="sec mini" onclick="clearRaccoonFilters()">清除筛选</button></div>';
     syncRaccoonGroupButton();
     return;
@@ -19577,6 +19722,7 @@ function renderRaccoonAccounts(r){
     box.innerHTML = tableHtml(list.slice(lo, lo + RACCOON_PAGE_SIZE).map(raccoonAccountRowHtml).join("")) + pager;
     if(typeof applyTableSort === "function") applyTableSort("raccoonAccountsTable");
   }
+  if(typeof decorateTableColFilters === "function") decorateTableColFilters("raccoonAccountsTable");
   updateRaccoonSelectionUI();
   syncRaccoonGroupButton();
   if(typeof window.initAcctColResize === "function") window.initAcctColResize("raccoon");
@@ -23444,6 +23590,7 @@ function toggleTableSort(id, col){
    重画的，逐个头挂监听就得跟着重挂，所以委托到 document。只认挂过 sortable 的表头
    ——不可排的列（下拉框、按钮、标签串）没挂，点了没反应。 */
 function sortHeaderAt(e){
+  if(e && e.target && e.target.closest && e.target.closest('.col-filter-btn, .col-filter-pop')) return null;
   const th = e.target && e.target.closest ? e.target.closest('th') : null;
   if(!th || !th.parentNode) return null;
   if(!th.classList || !th.classList.contains('sortable')) return null;
@@ -23466,6 +23613,565 @@ document.addEventListener('keydown', e => {
   if(!hit) return;
   e.preventDefault();
   toggleTableSort(hit.id, hit.col);
+});
+
+/* ── WPS/Excel 风格表头多选筛选（账号表通用组件） ─────────────────────────
+   覆盖三张账号表：WorkBuddy (accounts)、CodeArts (codeartsAccountsTable)、
+   小浣熊 (raccoonAccountsTable)。列内多选 OR，跨列 AND；弹出面板挂载在
+   document.body，避免被 .table-wrap 横向滚动条裁切，也不随每 5s 轮询消失。 */
+const TABLE_COL_FILTERS = {
+  accounts: {},
+  codeartsAccountsTable: {},
+  raccoonAccountsTable: {},
+};
+const COL_FILTER_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8.4V13l-3-1.5V8.4L2 3z"/></svg>';
+
+function colFilterSlotLabel(slotId, legacyProxy){
+  const id = String(slotId || '').trim();
+  if(id){
+    const slots = (typeof PROXY_SLOTS !== 'undefined' && Array.isArray(PROXY_SLOTS)) ? PROXY_SLOTS : [];
+    const hit = slots.find(s => s && String(s.id || '') === id);
+    if(hit) return String(hit.label || hit.name || hit.id || id);
+    return '已删槽位';
+  }
+  return String(legacyProxy || '').trim() ? '自定义代理' : '直连';
+}
+
+function wbAccountStatusLabel(a){
+  if(!a) return '未知';
+  if(a.accountBanned) return '账号封禁';
+  if(typeof hasConfirmedRevocation === 'function' && hasConfirmedRevocation(a)) return '会话已吊销';
+  if(a.tokenExpired || a.expiresIn === 'expired') return '凭证失效';
+  if(a.balanceProtected) return '额度耗尽';
+  if(a.reserveBlocked) return '保留积分';
+  if(a.dailyLimitBlocked) return '日限额';
+  if(a.creditLimitReached) return '积分限额';
+  if(Number(a.breakerFor || 0) > 0) return '熔断';
+  if(Number(a.degradeFor || 0) > 0) return '降权';
+  if(a.inCooldown) return '冷却中';
+  const coolList = Array.isArray(a.modelCooldowns) ? a.modelCooldowns : [];
+  if(coolList.some(c => c && Number(c.expiresAt || 0) > 0)) return '模型冷却';
+  const modelLimitVal = Number(a.modelDailyTokenLimit || 0);
+  if(modelLimitVal > 0 && a.modelDailyTokens && Object.values(a.modelDailyTokens).some(v => Number(v) >= modelLimitVal)){
+    return '模型达限';
+  }
+  if(a.creditGuardState === 'stale') return '余额失效';
+  if(a.creditGuardState === 'blocked') return '暂停付费';
+  if(a.creditGuardState === 'existing_only') return '仅续聊';
+  return a.enabled ? '正常' : '已停用';
+}
+
+function wbAccountActivityLabels(a){
+  if(typeof activityStatusOf !== 'function') return ['—'];
+  const status = activityStatusOf(a);
+  if(!status) return ['—'];
+  if(!status.isCn){
+    const kind = status.checkin && status.checkin.kind;
+    if(kind === 'ok') return ['签到成功'];
+    if(kind === 'failed') return ['签到失败'];
+    if(kind === 'done') return ['签到已完成'];
+    return ['签到无记录'];
+  }
+  const out = [];
+  const gas = status.gas && status.gas.kind;
+  out.push(gas === 'ok' ? '加油站已领' : gas === 'failed' ? '加油站失败' : gas === 'done' ? '加油站已完成' : '加油站无记录');
+  const streak = status.streak && status.streak.kind;
+  out.push(streak === 'done' ? '成长已完成' : '成长未完成');
+  return out;
+}
+
+function wbAccountTagLabels(a){
+  const tags = [];
+  const g = String((a && a.group) || '').trim();
+  tags.push(g ? ('分组: ' + g) : '未分组');
+  tags.push(String((a && a.poolScope) || 'text') === 'media' ? '媒体池' : '文本池');
+  if(a && a.apiKey){
+    tags.push('API Key');
+  } else {
+    const prod = String((a && a.product) || 'workbuddy').toLowerCase();
+    const pMap = {workbuddy: 'WB', vscode: 'VSC', cli: 'CLI'};
+    tags.push(pMap[prod] || prod.toUpperCase());
+  }
+  if(a && a.warmingUp) tags.push('预热后置');
+  if(a && Array.isArray(a.disabledModels) && a.disabledModels.length > 0) tags.push('有禁用模型');
+  if(a && a.note) tags.push('有备注');
+  return tags;
+}
+
+function codeartsStatusLabel(a){
+  if(!a) return '未知';
+  if(a.disabled) return '已停用';
+  if(a.needs_relogin) return '需重新登录';
+  if(a.cooling) return '冷却中';
+  if(a.credits && Number(a.credits.remain) <= 0) return '额度耗尽';
+  return '正常';
+}
+
+function raccoonStatusLabels(a){
+  const out = [];
+  if(!a) return ['未知'];
+  if(a.disabled) out.push('已停用');
+  else if(a.needs_relogin) out.push('需重新登录');
+  else if(a.reserve_hit) out.push('保留积分暂停');
+  else if(a.cooling) out.push('冷却中');
+  const mcKeys = a.model_cooldowns ? Object.keys(a.model_cooldowns) : [];
+  if(!a.disabled && !a.needs_relogin && !a.cooling && mcKeys.length) out.push('模型冷却');
+  if(a.session_capped) out.push('会话到顶');
+  if(a.device_bound === 'unbound') out.push('未绑定设备');
+  return out.length ? out : ['正常'];
+}
+
+function raccoonActivityLabel(a){
+  if(a && a.checkin && a.checkin.ok) return '已签到';
+  if(a && a.checkin && a.checkin.message) return a.checkin.status === 'claimable' ? '待领取' : '未到账';
+  return '未签到';
+}
+
+function raccoonTagLabels(a){
+  const tags = [];
+  const g = String((a && a.group) || '').trim();
+  tags.push(g ? ('分组: ' + g) : '未分组');
+  if(a && Array.isArray(a.disabled_models) && a.disabled_models.length > 0) tags.push('有禁用模型');
+  if(a && a.note) tags.push('有备注');
+  return tags;
+}
+
+const COL_FILTER_SPECS = {
+  accounts: [
+    {
+      col: 1, key: 'tier', label: '档位',
+      values: function(a){
+        const tier = a && a.tier && typeof a.tier === 'object' ? a.tier : null;
+        const pkg = tier && tier.package ? String(tier.package).trim() : '';
+        return [pkg || '未知'];
+      },
+    },
+    {col: 3, key: 'tags', label: '标签', multi: true, values: wbAccountTagLabels},
+    {
+      col: 4, key: 'call', label: '调用',
+      values: function(a){
+        if(!a || !a.enabled) return ['停用'];
+        const usable = typeof isAcctCredentialed === 'function' ? isAcctCredentialed(a) : true;
+        return [usable ? '可用' : '不可用'];
+      },
+    },
+    {col: 5, key: 'status', label: '状态', values: a => [wbAccountStatusLabel(a)]},
+    {
+      col: 7, key: 'tasks', label: '任务',
+      values: a => [a && a.apiKey ? '不适用' : (a && a.tasksEnabled ? '开' : '关')],
+    },
+    {col: 8, key: 'activity', label: '活动', multi: true, values: wbAccountActivityLabels},
+    {col: 9, key: 'egress', label: '出口', values: a => [colFilterSlotLabel(a && a.proxySlot, a && a.proxy)]},
+  ],
+  codeartsAccountsTable: [
+    {col: 2, key: 'status', label: '状态', values: a => [codeartsStatusLabel(a)]},
+    {col: 4, key: 'egress', label: '出口', values: a => [colFilterSlotLabel(a && a.proxy_slot, a && a.proxy)]},
+    {
+      col: 7, key: 'checkin', label: '签到',
+      values: a => [(a && a.checkin && a.checkin.ok) ? '已签到' : (a && a.checkin && a.checkin.message) ? '签到异常' : '未签到'],
+    },
+  ],
+  raccoonAccountsTable: [
+    {col: 2, key: 'tags', label: '标签', multi: true, values: raccoonTagLabels},
+    {col: 3, key: 'status', label: '状态', multi: true, values: raccoonStatusLabels},
+    {col: 4, key: 'activity', label: '活动', values: a => [raccoonActivityLabel(a)]},
+    {col: 5, key: 'egress', label: '出口', values: a => [colFilterSlotLabel(a && a.proxy_slot, a && a.proxy)]},
+  ],
+};
+
+function colFilterSpec(tableId, key){
+  const list = COL_FILTER_SPECS[tableId] || [];
+  return list.find(s => s.key === key) || null;
+}
+
+function activeColFilterKeys(tableId){
+  const map = TABLE_COL_FILTERS[tableId] || {};
+  return Object.keys(map).filter(k => map[k] && map[k].size > 0);
+}
+
+function hasActiveColFilters(tableId){
+  return activeColFilterKeys(tableId).length > 0;
+}
+
+function colFilterSignature(tableId){
+  const map = TABLE_COL_FILTERS[tableId] || {};
+  const keys = activeColFilterKeys(tableId).sort();
+  return keys.map(k => k + '=' + Array.from(map[k]).sort().join('\u0004')).join('\u0005');
+}
+
+function accountMatchesColFilters(tableId, acct, excludeKey){
+  const map = TABLE_COL_FILTERS[tableId];
+  if(!map) return true;
+  const specs = COL_FILTER_SPECS[tableId] || [];
+  for(const spec of specs){
+    if(excludeKey && spec.key === excludeKey) continue;
+    const set = map[spec.key];
+    if(!set || set.size === 0) continue;
+    const vals = spec.values(acct) || [];
+    let matched = false;
+    for(const v of vals){
+      if(set.has(String(v))){ matched = true; break; }
+    }
+    if(!matched) return false;
+  }
+  return true;
+}
+
+function colFilterBaseRows(tableId){
+  if(tableId === 'accounts'){
+    let list = typeof accountsInView === 'function' ? accountsInView() : [];
+    if(typeof POOL_FILTER !== 'undefined' && POOL_FILTER !== 'all'){
+      list = list.filter(a => String(a.poolScope || 'text') === POOL_FILTER);
+    }
+    // 应用顶部筛选条（但不含表头筛选）
+    return list.filter(a => accountMatchesFilters(a, true));
+  }
+  if(tableId === 'codeartsAccountsTable'){
+    return codeartsFilteredAccounts(window.CODEARTS_OVERVIEW, true);
+  }
+  if(tableId === 'raccoonAccountsTable'){
+    const src = window.RACCOON_OVERVIEW;
+    const raw = (src && Array.isArray(src.accounts)) ? src.accounts : [];
+    return raw.filter(a => raccoonAccountMatchesFilters(a, true));
+  }
+  return [];
+}
+
+function colFilterOptionsFor(tableId, key){
+  const spec = colFilterSpec(tableId, key);
+  if(!spec) return [];
+  const base = colFilterBaseRows(tableId).filter(a => accountMatchesColFilters(tableId, a, key));
+  const counts = new Map();
+  base.forEach(a => {
+    const seen = new Set();
+    (spec.values(a) || []).forEach(raw => {
+      const v = String(raw);
+      if(seen.has(v)) return;
+      seen.add(v);
+      counts.set(v, (counts.get(v) || 0) + 1);
+    });
+  });
+  const selected = (TABLE_COL_FILTERS[tableId] && TABLE_COL_FILTERS[tableId][key]) || null;
+  if(selected){
+    selected.forEach(v => {
+      if(!counts.has(v)) counts.set(v, 0);
+    });
+  }
+  return Array.from(counts.entries())
+    .map(([value, count]) => ({value, count, checked: !!(selected && selected.has(value))}))
+    .sort((x, y) => {
+      if(y.count !== x.count) return y.count - x.count;
+      return x.value.localeCompare(y.value, 'zh-Hans-CN');
+    });
+}
+
+function rerenderColFilterTable(tableId){
+  if(tableId === 'accounts'){
+    if(typeof ACCT_PAGE !== 'undefined') ACCT_PAGE = 1;
+    if(typeof renderAccounts === 'function') renderAccounts();
+  } else if(tableId === 'codeartsAccountsTable'){
+    if(typeof renderCodeartsAccounts === 'function') renderCodeartsAccounts(window.CODEARTS_OVERVIEW);
+  } else if(tableId === 'raccoonAccountsTable'){
+    if(typeof RACCOON_PAGE !== 'undefined') RACCOON_PAGE = 1;
+    if(typeof renderRaccoonAccounts === 'function') renderRaccoonAccounts(window.RACCOON_OVERVIEW);
+  }
+}
+
+function clearTableColFilters(tableId, key){
+  const map = TABLE_COL_FILTERS[tableId];
+  if(!map) return;
+  if(key){
+    delete map[key];
+  } else {
+    Object.keys(map).forEach(k => delete map[k]);
+  }
+  if(tableId === 'accounts' && typeof clearAccountSelection === 'function') clearAccountSelection();
+  if(tableId === 'codeartsAccountsTable' && typeof clearCodeartsSelection === 'function') clearCodeartsSelection();
+  if(tableId === 'raccoonAccountsTable' && typeof clearRaccoonSelection === 'function') clearRaccoonSelection();
+  if(_colFilterState && _colFilterState.tableId === tableId && (!key || _colFilterState.key === key)){
+    closeColFilterPopover();
+  }
+  rerenderColFilterTable(tableId);
+}
+
+function renderColFilterBar(tableId){
+  const boxId = tableId === 'accounts' ? 'accounts'
+              : tableId === 'codeartsAccountsTable' ? 'codeartsAccounts'
+              : tableId === 'raccoonAccountsTable' ? 'raccoonAccounts'
+              : '';
+  if(!boxId) return;
+  const host = document.getElementById(boxId);
+  if(!host || !host.parentNode) return;
+  const barId = 'colFilterBar_' + tableId;
+  let bar = document.getElementById(barId);
+  const keys = activeColFilterKeys(tableId);
+  if(!keys.length){
+    if(bar){ bar.hidden = true; bar.innerHTML = ''; }
+    return;
+  }
+  if(!bar){
+    bar = document.createElement('div');
+    bar.id = barId;
+    bar.className = 'col-filter-bar';
+    host.parentNode.insertBefore(bar, host);
+  }
+  const map = TABLE_COL_FILTERS[tableId] || {};
+  const pills = keys.map(k => {
+    const spec = colFilterSpec(tableId, k);
+    const vals = Array.from(map[k] || []);
+    const summary = vals.length <= 2 ? vals.join('、') : (vals[0] + '、' + vals[1] + ' +' + (vals.length - 2));
+    return '<span class="col-filter-pill">'
+      + '<span class="col-filter-pill-txt" title="' + esc((spec ? spec.label : k) + '：' + vals.join('、')) + '">'
+      + esc((spec ? spec.label : k) + ': ' + summary) + '</span>'
+      + '<button type="button" class="col-filter-pill-x" aria-label="清除此列筛选" onclick="clearTableColFilters(\'' + tableId + '\',\'' + k + '\')">×</button>'
+      + '</span>';
+  }).join('');
+  bar.innerHTML = '<span class="col-filter-bar-title">表头筛选：</span>'
+    + pills
+    + '<button type="button" class="sec mini col-filter-bar-clear" onclick="clearTableColFilters(\'' + tableId + '\')">清除表头筛选</button>';
+  bar.hidden = false;
+}
+
+function decorateTableColFilters(tableId, rootEl){
+  const specs = COL_FILTER_SPECS[tableId];
+  if(!specs || !specs.length) return;
+  renderColFilterBar(tableId);
+  const hostId = tableId === 'accounts' ? 'accounts'
+               : tableId === 'codeartsAccountsTable' ? 'codeartsAccounts'
+               : tableId === 'raccoonAccountsTable' ? 'raccoonAccounts'
+               : tableId;
+  const root = rootEl || document.getElementById(hostId);
+  const table = !root ? null : (root.tagName === 'TABLE' ? root : root.querySelector('table'));
+  if(!table) return;
+  const ths = table.querySelectorAll ? table.querySelectorAll('thead th') : [];
+  if(!ths || !ths.length) return;
+  const map = TABLE_COL_FILTERS[tableId] || {};
+  specs.forEach(spec => {
+    const th = ths[spec.col];
+    if(!th) return;
+    th.classList.add('has-col-filter');
+    const selected = map[spec.key];
+    const count = selected ? selected.size : 0;
+    let btn = th.querySelector('.col-filter-btn');
+    if(!btn){
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'col-filter-btn';
+      btn.setAttribute('data-cf-table', tableId);
+      btn.setAttribute('data-cf-key', spec.key);
+      btn.innerHTML = COL_FILTER_SVG;
+      th.appendChild(btn);
+    }
+    btn.classList.toggle('is-active', count > 0);
+    btn.setAttribute('aria-haspopup', 'dialog');
+    btn.setAttribute('aria-expanded', (_colFilterState && _colFilterState.tableId === tableId && _colFilterState.key === spec.key) ? 'true' : 'false');
+    btn.setAttribute('aria-label', '筛选' + spec.label + (count > 0 ? ('（已选 ' + count + ' 项）') : ''));
+    btn.setAttribute('title', count > 0 ? ('筛选' + spec.label + '（已选 ' + count + ' 项，点击修改）') : ('筛选' + spec.label));
+    if(count > 0) btn.setAttribute('data-count', String(count));
+    else btn.removeAttribute('data-count');
+  });
+}
+
+let _colFilterState = null;
+
+function ensureColFilterPopover(){
+  let pop = document.getElementById('wbColFilterPop');
+  if(pop) return pop;
+  pop = document.createElement('div');
+  pop.id = 'wbColFilterPop';
+  pop.className = 'col-filter-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.hidden = true;
+  document.body.appendChild(pop);
+  return pop;
+}
+
+function closeColFilterPopover(){
+  const pop = document.getElementById('wbColFilterPop');
+  if(pop){
+    pop.hidden = true;
+    pop.innerHTML = '';
+  }
+  if(_colFilterState && _colFilterState.trigger){
+    try { _colFilterState.trigger.setAttribute('aria-expanded', 'false'); } catch(e){}
+  }
+  _colFilterState = null;
+}
+
+function positionColFilterPopover(pop, trigger){
+  if(!pop || !trigger || !trigger.getBoundingClientRect) return;
+  const r = trigger.getBoundingClientRect();
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const popW = Math.min(256, vw - 16);
+  let left = r.right - popW;
+  if(left < 8) left = 8;
+  if(left + popW > vw - 8) left = Math.max(8, vw - popW - 8);
+  let top = r.bottom + 6;
+  const estH = 340;
+  if(top + estH > vh - 8 && r.top > estH + 8){
+    top = Math.max(8, r.top - estH - 6);
+  }
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+
+function renderColFilterPopoverContent(){
+  if(!_colFilterState) return;
+  const pop = ensureColFilterPopover();
+  const {tableId, key, query} = _colFilterState;
+  const spec = colFilterSpec(tableId, key);
+  if(!spec){ closeColFilterPopover(); return; }
+  const q = String(query || '').trim().toLowerCase();
+  const allOpts = colFilterOptionsFor(tableId, key);
+  const shown = q ? allOpts.filter(o => o.value.toLowerCase().includes(q)) : allOpts;
+  const selected = (TABLE_COL_FILTERS[tableId] && TABLE_COL_FILTERS[tableId][key]) || new Set();
+  const statTxt = selected.size > 0 ? ('已选 ' + selected.size + '/' + allOpts.length) : ('共 ' + allOpts.length + ' 项');
+  const rowsHtml = shown.length
+    ? shown.map(o => {
+        const valAttr = esc(o.value);
+        return '<label class="col-filter-opt">'
+          + '<input type="checkbox" class="col-filter-chk" data-val="' + valAttr + '"' + (o.checked ? ' checked' : '') + '>'
+          + '<span class="col-filter-opt-lbl" title="' + valAttr + '">' + valAttr + '</span>'
+          + '<span class="col-filter-cnt">' + o.count + '</span>'
+          + '<button type="button" class="col-filter-only" data-only="' + valAttr + '" title="仅选此项">仅选</button>'
+          + '</label>';
+      }).join('')
+    : '<div class="col-filter-empty">没有匹配选项</div>';
+  pop.innerHTML = ''
+    + '<div class="col-filter-head"><span>筛选：' + esc(spec.label) + '</span>'
+    +   '<button type="button" class="col-filter-close" aria-label="关闭">×</button></div>'
+    + '<div class="col-filter-search-wrap">'
+    +   '<input type="search" class="col-filter-search" placeholder="搜索' + esc(spec.label) + '…" value="' + esc(query || '') + '">'
+    + '</div>'
+    + '<div class="col-filter-quick">'
+    +   '<button type="button" data-cf-act="all">全选</button>'
+    +   '<button type="button" data-cf-act="invert">反选</button>'
+    +   '<button type="button" data-cf-act="none">清空</button>'
+    +   '<span class="col-filter-quick-stat">' + statTxt + '</span>'
+    + '</div>'
+    + '<div class="col-filter-list">' + rowsHtml + '</div>'
+    + '<div class="col-filter-foot">'
+    +   '<button type="button" class="sec mini" data-cf-act="reset">重置本列</button>'
+    +   '<button type="button" class="primary mini" data-cf-act="done">完成</button>'
+    + '</div>';
+}
+
+function openColFilterPopover(tableId, key, trigger){
+  if(_colFilterState && _colFilterState.tableId === tableId && _colFilterState.key === key){
+    closeColFilterPopover();
+    return;
+  }
+  closeColFilterPopover();
+  _colFilterState = {tableId, key, trigger, query: ''};
+  const pop = ensureColFilterPopover();
+  pop.hidden = false;
+  renderColFilterPopoverContent();
+  positionColFilterPopover(pop, trigger);
+  if(trigger && trigger.setAttribute) trigger.setAttribute('aria-expanded', 'true');
+  const inp = pop.querySelector('.col-filter-search');
+  if(inp && inp.focus) setTimeout(() => { try { inp.focus(); } catch(e){} }, 0);
+}
+
+function applyColFilterSet(tableId, key, nextSet){
+  if(!TABLE_COL_FILTERS[tableId]) TABLE_COL_FILTERS[tableId] = {};
+  if(nextSet && nextSet.size > 0) TABLE_COL_FILTERS[tableId][key] = nextSet;
+  else delete TABLE_COL_FILTERS[tableId][key];
+  rerenderColFilterTable(tableId);
+  if(_colFilterState && _colFilterState.tableId === tableId && _colFilterState.key === key){
+    renderColFilterPopoverContent();
+  }
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target && e.target.closest ? e.target.closest('.col-filter-btn') : null;
+  if(btn){
+    e.stopPropagation();
+    const tid = btn.getAttribute('data-cf-table');
+    const key = btn.getAttribute('data-cf-key');
+    if(tid && key) openColFilterPopover(tid, key, btn);
+    return;
+  }
+  const pop = document.getElementById('wbColFilterPop');
+  if(!pop || pop.hidden || !_colFilterState) return;
+  if(pop.contains(e.target)){
+    const {tableId, key, query} = _colFilterState;
+    if(e.target.closest('.col-filter-close')){
+      closeColFilterPopover();
+      return;
+    }
+    const onlyBtn = e.target.closest('.col-filter-only');
+    if(onlyBtn){
+      e.preventDefault();
+      e.stopPropagation();
+      const val = onlyBtn.getAttribute('data-only');
+      applyColFilterSet(tableId, key, new Set([val]));
+      return;
+    }
+    const actBtn = e.target.closest('[data-cf-act]');
+    if(actBtn){
+      const act = actBtn.getAttribute('data-cf-act');
+      const q = String(query || '').trim().toLowerCase();
+      const allOpts = colFilterOptionsFor(tableId, key);
+      const shown = q ? allOpts.filter(o => o.value.toLowerCase().includes(q)) : allOpts;
+      const cur = new Set((TABLE_COL_FILTERS[tableId] && TABLE_COL_FILTERS[tableId][key]) || []);
+      if(act === 'all'){
+        if(!q){
+          applyColFilterSet(tableId, key, new Set());
+        } else {
+          shown.forEach(o => cur.add(o.value));
+          applyColFilterSet(tableId, key, cur);
+        }
+      } else if(act === 'invert'){
+        shown.forEach(o => {
+          if(cur.has(o.value)) cur.delete(o.value);
+          else cur.add(o.value);
+        });
+        applyColFilterSet(tableId, key, cur);
+      } else if(act === 'none' || act === 'reset'){
+        applyColFilterSet(tableId, key, new Set());
+        if(act === 'reset') closeColFilterPopover();
+      } else if(act === 'done'){
+        closeColFilterPopover();
+      }
+      return;
+    }
+    return;
+  }
+  closeColFilterPopover();
+});
+
+document.addEventListener('change', e => {
+  const chk = e.target && e.target.classList && e.target.classList.contains('col-filter-chk') ? e.target : null;
+  if(!chk || !_colFilterState) return;
+  const {tableId, key} = _colFilterState;
+  const val = chk.getAttribute('data-val');
+  const cur = new Set((TABLE_COL_FILTERS[tableId] && TABLE_COL_FILTERS[tableId][key]) || []);
+  if(chk.checked) cur.add(val);
+  else cur.delete(val);
+  applyColFilterSet(tableId, key, cur);
+});
+
+document.addEventListener('input', e => {
+  const inp = e.target && e.target.classList && e.target.classList.contains('col-filter-search') ? e.target : null;
+  if(!inp || !_colFilterState) return;
+  _colFilterState.query = inp.value || '';
+  const caret = inp.selectionStart;
+  renderColFilterPopoverContent();
+  const pop = document.getElementById('wbColFilterPop');
+  const nextInp = pop ? pop.querySelector('.col-filter-search') : null;
+  if(nextInp){
+    try {
+      nextInp.focus();
+      if(typeof caret === 'number') nextInp.setSelectionRange(caret, caret);
+    } catch(err){}
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && _colFilterState){
+    closeColFilterPopover();
+  }
 });
 
 function setCostCurrency(cur){
@@ -25185,6 +25891,7 @@ function accountErrorCode(a){
   return httpCode ? httpCode[1] : '';
 }
 function accountMatchesFilters(a){
+  const skipColFilters = arguments[1] === true;
   const q = ACCOUNT_FILTERS.query.trim().toLowerCase();
   if(q && ![a.nickname, a.note, a.uid].some(v => String(v || '').toLowerCase().includes(q))) return false;
   if(ACCOUNT_FILTERS.group){
@@ -25198,13 +25905,14 @@ function accountMatchesFilters(a){
     }
   }
   if(ACCOUNT_FILTERS.errorCode && accountErrorCode(a) !== ACCOUNT_FILTERS.errorCode) return false;
-  if(ACCOUNT_FILTERS.status === 'disabled') return !a.enabled || !!a.accountBanned;
-  if(ACCOUNT_FILTERS.status === 'non_renewable'){
-    return !!(a.nonRenewable || a.refreshRevoked || hasConfirmedRevocation(a) || a.tokenExpired || a.expiresIn === 'expired');
+  if(ACCOUNT_FILTERS.status === 'disabled' && !(!a.enabled || !!a.accountBanned)) return false;
+  if(ACCOUNT_FILTERS.status === 'non_renewable' && !(a.nonRenewable || a.refreshRevoked || hasConfirmedRevocation(a) || a.tokenExpired || a.expiresIn === 'expired')) return false;
+  if(ACCOUNT_FILTERS.status === 'healthy' || ACCOUNT_FILTERS.status === 'attention'){
+    const attention = !accountIsHealthy(a);
+    if(ACCOUNT_FILTERS.status === 'healthy' && attention) return false;
+    if(ACCOUNT_FILTERS.status === 'attention' && !attention) return false;
   }
-  const attention = !accountIsHealthy(a);
-  if(ACCOUNT_FILTERS.status === 'healthy') return !attention;
-  if(ACCOUNT_FILTERS.status === 'attention') return !!attention;
+  if(!skipColFilters && typeof accountMatchesColFilters === 'function' && !accountMatchesColFilters('accounts', a)) return false;
   return true;
 }
 /* 只清筛选状态与控件，不重画。会话丢失时页面正要被闸门盖住，此时重画既没
@@ -25214,6 +25922,9 @@ function resetAccountFilters(){
   ACCOUNT_FILTERS.status = '';
   ACCOUNT_FILTERS.group = '';
   ACCOUNT_FILTERS.errorCode = '';
+  if(typeof TABLE_COL_FILTERS !== 'undefined' && TABLE_COL_FILTERS.accounts){
+    TABLE_COL_FILTERS.accounts = {};
+  }
   const q = document.getElementById('accountSearchFilter');
   const s = document.getElementById('accountStatusFilter');
   const g = document.getElementById('accountGroupFilter');
@@ -25705,6 +26416,7 @@ function accountsRenderFp(){
     POOL_FILTER,
     JSON.stringify(SORT_STATE.accounts || null),
     JSON.stringify(ACCOUNT_FILTERS),
+    typeof colFilterSignature === 'function' ? colFilterSignature('accounts') : '',
     new Date().toDateString(),
     JSON.stringify(window.ACCOUNTS || []), JSON.stringify(USAGE_BY_ACCOUNT || {}),
     JSON.stringify(USAGE_TODAY_BY_ACCOUNT || {}),
@@ -25895,7 +26607,8 @@ function renderAccounts(){
   if(ACCT_PAGE_REALM !== currentView){ ACCT_PAGE_REALM = currentView; ACCT_PAGE = 1; }
   const filterKey = ACCOUNT_FILTERS.query + '\u0001' + ACCOUNT_FILTERS.status
     + '\u0001' + ACCOUNT_FILTERS.group + '\u0001' + ACCOUNT_FILTERS.errorCode + '\u0001'
-    + POOL_FILTER;
+    + POOL_FILTER + '\u0001'
+    + (typeof colFilterSignature === 'function' ? colFilterSignature('accounts') : '');
   const groupSelect = document.getElementById('accountGroupFilter');
   if(groupSelect){
     const groups = Array.from(new Set(list.map(a => String(a.group || '').trim()).filter(Boolean))).sort();
@@ -25982,6 +26695,7 @@ function renderAccounts(){
   if(!list.length){
     if(box.style) box.style.minHeight = '';
     if(unfilteredCount){
+      if(typeof renderColFilterBar === 'function') renderColFilterBar('accounts');
       box.innerHTML = '<div class="console-filter-empty"><span>没有符合当前条件的账号</span><button type="button" class="sec mini" onclick="clearAccountFilters()">清除筛选</button></div>';
       return;
     }
@@ -26051,6 +26765,7 @@ function renderAccounts(){
   // 分組檢視下不排序：排序是跨全表重排，会把分组小节打散（SORT_DENY_TABLES
   // 已经挡住每 5 秒那一轮，这里挡住本次重画）。
   if(!ACCT_GROUP_MODE) applyTableSort('accounts');
+  if(typeof decorateTableColFilters === 'function') decorateTableColFilters('accounts');
   updateBatchPoolBar();
   syncAccountGroupButton();
   if(typeof window.initAcctColResize === 'function') window.initAcctColResize('wb');
@@ -31238,6 +31953,7 @@ async function loadSettings(showToast, opts){
       }
       applyDeviceTokenStatus(data.device_token_status);
       applyDeviceTokenFeeder(data.device_token_feeder);
+      applyCnClientPlatform(upstreamCfg.client_platform);
       applyDesktopChatCompat(data.desktop_chat_compat === true);
       applySessionHeartbeat(data.session_heartbeat);
       const usageBox = document.getElementById('usageDbEnabled');
@@ -33680,6 +34396,48 @@ async function saveDeviceTokenFeeder(btn){
     toast('保存失败: ' + e.message, 'bad');
   } finally {
     if(btn) btn.disabled = false;
+  }
+}
+
+function applyCnClientPlatform(platform){
+  const norm = String(platform || '').trim().toLowerCase() === 'linux' ? 'linux' : '';
+  const defBtn = document.getElementById('btnCnPlatformDefault');
+  const linBtn = document.getElementById('btnCnPlatformLinux');
+  if(defBtn){
+    defBtn.classList.toggle('is-active', norm !== 'linux');
+    defBtn.setAttribute('aria-pressed', norm !== 'linux' ? 'true' : 'false');
+  }
+  if(linBtn){
+    linBtn.classList.toggle('is-active', norm === 'linux');
+    linBtn.setAttribute('aria-pressed', norm === 'linux' ? 'true' : 'false');
+  }
+  const state = document.getElementById('setCnClientPlatformState');
+  if(state){
+    state.textContent = norm === 'linux' ? '(实验性 · Linux 5.11.8)' : '(默认 Windows)';
+    state.style.color = norm === 'linux' ? 'var(--warn)' : 'var(--dim)';
+  }
+}
+
+async function setCnClientPlatform(platform, btn){
+  const next = String(platform || '').trim().toLowerCase() === 'linux' ? 'linux' : '';
+  const defBtn = document.getElementById('btnCnPlatformDefault');
+  const linBtn = document.getElementById('btnCnPlatformLinux');
+  if(defBtn) defBtn.disabled = true;
+  if(linBtn) linBtn.disabled = true;
+  try {
+    const res = await postJSON('/settings/save', { upstream: { client_platform: next } });
+    const stored = (res && res.upstream && typeof res.upstream.client_platform === 'string')
+      ? res.upstream.client_platform : next;
+    applyCnClientPlatform(stored);
+    if(res && res.device_token_status) applyDeviceTokenStatus(res.device_token_status);
+    toast(stored === 'linux'
+      ? '已切换 CN 出站平台：Linux 5.11.8（实验性，免 X-Device-Token）'
+      : '已恢复 CN 默认出站平台（Windows 5.13.x）', 'ok');
+  } catch(e) {
+    toast('切换失败: ' + e.message, 'bad');
+  } finally {
+    if(defBtn) defBtn.disabled = false;
+    if(linBtn) linBtn.disabled = false;
   }
 }
 
@@ -42721,6 +43479,7 @@ if (typeof SORT_DENY_TABLES !== 'undefined' && SORT_DENY_TABLES && SORT_DENY_TAB
     setPoolSeparationState: 1,
     setPrivateDataState: 1,
     setDesktopChatCompatState: 1,
+    setCnClientPlatformState: 1,
     setLocalWebToolsState: 1,
     setRemainingPriorityState: 1,
     setRealmFallbackState: 1,

@@ -198,15 +198,25 @@ func (m mediaCall) send(ctx context.Context, transport *http.Transport, method, 
 		if m.g != nil && m.g.deep != nil {
 			if p := m.g.deep.policy.Load(); p != nil && p.AccountsDir != "" {
 				upCfg := readDiskUpstreamDeviceConfig(p.AccountsDir)
-				if diskDeviceTokenAllowed(upCfg, m.account.Realm) {
+				if diskLinuxCNClient(upCfg, m.account.Realm, p.Profiles[m.account.UID]) {
+					req.Header.Del("X-Device-Token")
+					req.Header.Set("X-Device-Token-Error", linuxDeviceTokenError)
+				} else if diskDeviceTokenAllowed(upCfg, m.account.Realm) {
 					freshDevTok := resolveDiskDeviceToken(p.AccountsDir, upCfg, m.account.Realm, m.account.UID, p.AccountDeviceTokens[m.account.UID], "")
 					if freshDevTok != "" {
 						req.Header.Set("X-Device-Token", freshDevTok)
+						req.Header.Del("X-Device-Token-Error")
 					} else {
 						req.Header.Del("X-Device-Token")
+						if p.Profiles[m.account.UID] != "vscode" {
+							req.Header.Del("X-Device-Token-Error")
+						}
 					}
 				} else {
 					req.Header.Del("X-Device-Token")
+					if p.Profiles[m.account.UID] != "vscode" {
+						req.Header.Del("X-Device-Token-Error")
+					}
 				}
 			}
 		}
@@ -254,7 +264,7 @@ func (m mediaCall) post(path string, body any, timeout time.Duration) (map[strin
 		return nil, err
 	}
 	defer cancel()
-	resp, err := m.send(ctx, m.g.upstream, "POST", m.origin+path, "application/json", "application/json", b, true)
+	resp, err := m.send(ctx, m.g.upstreamFor(m.account.UID), "POST", m.origin+path, "application/json", "application/json", b, true)
 	if err != nil {
 		return nil, err
 	}

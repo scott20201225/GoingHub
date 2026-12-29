@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -16,12 +18,60 @@ const (
 	diskDeviceTokenMaxBytes     = 131072
 	diskDeviceTokenPushFile     = ".wb-device-tokens.state"
 	diskDeviceTokenPushMaxBytes = 32 << 20
+
+	linuxClientVersionCN  = "5.11.8"
+	linuxCLIVersionCN     = "2.176.0"
+	linuxSDKVersionCN     = "6.25.0"
+	linuxDeviceTokenError = "Turing SDK is only supported on desktop macOS and Windows (curre"
 )
 
 type diskUpstreamDeviceConfig struct {
 	DeviceToken     string `json:"device_token"`
 	DeviceTokenFile string `json:"device_token_file"`
 	DeviceTokenIntl bool   `json:"device_token_intl"`
+	ClientPlatform  string `json:"client_platform"`
+}
+
+func newUUIDv7String() string {
+	var b [16]byte
+	ms := uint64(time.Now().UnixMilli())
+	b[0] = byte(ms >> 40)
+	b[1] = byte(ms >> 32)
+	b[2] = byte(ms >> 24)
+	b[3] = byte(ms >> 16)
+	b[4] = byte(ms >> 8)
+	b[5] = byte(ms)
+	_, _ = rand.Read(b[6:])
+	b[6] = (b[6] & 0x0f) | 0x70
+	b[8] = (b[8] & 0x3f) | 0x80
+	hx := hex.EncodeToString(b[:])
+	return hx[0:8] + "-" + hx[8:12] + "-" + hx[12:16] + "-" + hx[16:20] + "-" + hx[20:32]
+}
+
+var acpConnectionID = sync.OnceValue(newUUIDv7String)
+
+func normalizeClientPlatform(raw string) string {
+	if env := strings.TrimSpace(os.Getenv("WB_CN_CLIENT_PLATFORM")); env != "" {
+		if strings.EqualFold(env, "linux") {
+			return "linux"
+		}
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(raw), "linux") {
+		return "linux"
+	}
+	return ""
+}
+
+func diskLinuxCNClient(cfg diskUpstreamDeviceConfig, realm, profile string) bool {
+	if realm != "cn" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "cli", "vscode":
+		return false
+	}
+	return normalizeClientPlatform(cfg.ClientPlatform) == "linux"
 }
 
 type diskDeviceTokenCacheEntry struct {

@@ -305,8 +305,18 @@ func cleanChatDelta(delta map[string]any) {
 	if fc := chatMap(delta["function_call"]); chatString(fc["name"]) == "" && chatString(fc["arguments"]) == "" {
 		delete(delta, "function_call")
 	}
-	if len(chatList(delta["tool_calls"])) == 0 {
+	if calls := chatList(delta["tool_calls"]); len(calls) == 0 {
 		delete(delta, "tool_calls")
+	} else {
+		for _, item := range calls {
+			if tc := chatMap(item); tc != nil {
+				if fn := chatMap(tc["function"]); fn != nil {
+					if name, ok := fn["name"].(string); ok && name == "" {
+						delete(fn, "name")
+					}
+				}
+			}
+		}
 	}
 	for _, key := range []string{"extra_fields", "refusal", "reasoning_content"} {
 		switch val := delta[key].(type) {

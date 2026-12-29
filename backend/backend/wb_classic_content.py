@@ -244,9 +244,17 @@ def _clean_chunk_obj(obj):
             if fc_empty:
                 delta.pop("function_call", None)
                 changed = True
-        if isinstance(delta.get("tool_calls"), list) and not delta["tool_calls"]:
-            delta.pop("tool_calls")
-            changed = True
+        tool_calls = delta.get("tool_calls")
+        if isinstance(tool_calls, list):
+            if not tool_calls:
+                delta.pop("tool_calls")
+                changed = True
+            # Argument deltas can carry a blank placeholder for a name sent earlier.
+            for tc in tool_calls:
+                fn = tc.get("function") if isinstance(tc, dict) else None
+                if isinstance(fn, dict) and fn.get("name") == "":
+                    del fn["name"]
+                    changed = True
         for key in app.NOISE_KEYS:
             if key in delta and not delta.get(key):
                 delta.pop(key)

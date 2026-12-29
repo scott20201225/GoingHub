@@ -51,9 +51,95 @@ def generate_request_id(uid: str) -> str:
     return uuid.uuid4().hex
 
 
-def get_desktop_fingerprint(uid: str, nickname: str = "", os_name: str = "win32") -> dict:
+_WINDOWS_OS_VERSIONS = (
+    "10.0.19045",
+    "10.0.22621",
+    "10.0.22631",
+    "10.0.26100",
+    "10.0.26200",
+)
+_WINDOWS_HW_PROFILES = (
+    (8, 16), (8, 32),
+    (12, 16), (12, 32),
+    (14, 16), (14, 32),
+    (16, 16), (16, 32), (16, 64),
+    (20, 24), (20, 32),
+    (24, 32),
+)
+_DARWIN_OS_VERSIONS = (
+    "24.1.0",
+    "24.2.0",
+    "24.3.0",
+    "24.4.0",
+    "24.5.0",
+)
+_DARWIN_HW_PROFILES = (
+    (8, 16), (10, 16), (10, 24), (12, 24),
+    (12, 36), (14, 36), (16, 48), (16, 64),
+)
+_LINUX_OS_VERSIONS = (
+    "6.1.0",
+    "6.6.0",
+    "6.8.0",
+    "6.11.0",
+    "6.12.0",
+)
+_LINUX_HW_PROFILES = (
+    (4, 8), (8, 16), (8, 32), (12, 32), (16, 32), (16, 64),
+)
+
+
+def _normalize_os_name(os_name: str) -> str:
+    raw = str(os_name or "win32").strip().lower()
+    if raw in ("darwin", "macos", "mac", "osx"):
+        return "darwin"
+    if raw in ("linux", "x11"):
+        return "linux"
+    return "win32"
+
+
+def derive_hardware_profile(uid: str, os_name: str = "win32") -> dict:
+    """按账号 UID 确定性派生一致的操作系统与硬件规格，避免全池共用同一台机器。"""
+    norm_os = _normalize_os_name(os_name)
+    digest = hashlib.sha256(f"hw:{norm_os}:{uid or 'anonymous'}".encode("utf-8")).digest()
+    if norm_os == "darwin":
+        os_versions = _DARWIN_OS_VERSIONS
+        hw_profiles = _DARWIN_HW_PROFILES
+        arch = "arm64"
+    elif norm_os == "linux":
+        os_versions = _LINUX_OS_VERSIONS
+        hw_profiles = _LINUX_HW_PROFILES
+        arch = "x64"
+    else:
+        os_versions = _WINDOWS_OS_VERSIONS
+        hw_profiles = _WINDOWS_HW_PROFILES
+        arch = "x64"
+    cores, memory_gb = hw_profiles[digest[1] % len(hw_profiles)]
+    return {
+        "os": norm_os,
+        "arch": arch,
+        "osVersion": os_versions[digest[0] % len(os_versions)],
+        "cpuCores": cores,
+        "memorySize": memory_gb,
+    }
+
+
+def _default_desktop_version(norm_os: str) -> str:
+    try:
+        import wb_identity
+        if norm_os == "linux":
+            return wb_identity.LINUX_DESKTOP_VERSION_CN
+        return wb_identity.desktop_version("cn")
+    except Exception:
+        return "5.11.8" if norm_os == "linux" else "5.13.2"
+
+
+def get_desktop_fingerprint(uid: str, nickname: str = "", os_name: str = "win32",
+                            version: str = "") -> dict:
     """生成上报事件所需的标准完整桌面端指纹。"""
     now = int(time.time() * 1000)
+    hw = derive_hardware_profile(uid, os_name)
+    resolved_ver = str(version or "").strip() or _default_desktop_version(hw["os"])
     return {
         "timezone": "Asia/Shanghai",
         "reportDelay": 2000,
@@ -65,16 +151,16 @@ def get_desktop_fingerprint(uid: str, nickname: str = "", os_name: str = "win32"
         "commit": "5f9692923c93033111c51ad7b003eb80204a9b75",
         "ideName": "WorkBuddy",
         "ideType": "WorkBuddy",
-        "ideVersion": "5.8.4",
+        "ideVersion": resolved_ver,
         "machineId": derive_id(uid, "machine"),
         "sessionId": session_id(uid),
         "extName": "workbuddy-desktop",
-        "extVersion": "5.8.4",
-        "os": os_name,
-        "arch": "x64",
-        "osVersion": "10.0.26220",
-        "cpuCores": 20,
-        "memorySize": 24,
+        "extVersion": resolved_ver,
+        "os": hw["os"],
+        "arch": hw["arch"],
+        "osVersion": hw["osVersion"],
+        "cpuCores": hw["cpuCores"],
+        "memorySize": hw["memorySize"],
         "timestamp": now,
         "presentAt": now,
     }
