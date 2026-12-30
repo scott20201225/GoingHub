@@ -58,7 +58,7 @@ func (m mediaCall) speech(p map[string]any) (mediaResult, error) {
 		return mediaResult{}, err
 	}
 	defer cancel()
-	resp, err := m.send(ctx, m.g.upstreamFor(m.account.UID), "POST", m.origin+"/v2/audio/speech", "application/json", "text/event-stream", data, true)
+	resp, err := m.send(ctx, m.g.upstreamForRealm(m.account.UID, m.account.Realm), "POST", m.origin+"/v2/audio/speech", "application/json", "text/event-stream", data, true)
 	if err != nil {
 		return mediaResult{}, err
 	}
@@ -182,7 +182,7 @@ func (m mediaCall) asr(r *http.Request) (mediaResult, error) {
 		return mediaResult{}, err
 	}
 	defer cancel()
-	resp, err := m.send(ctx, m.g.upstreamFor(m.account.UID), "POST", m.origin+"/agenttool/v1/asr", form.FormDataContentType(), "application/json", buf.Bytes(), true)
+	resp, err := m.send(ctx, m.g.upstreamForRealm(m.account.UID, m.account.Realm), "POST", m.origin+"/agenttool/v1/asr", form.FormDataContentType(), "application/json", buf.Bytes(), true)
 	if err != nil {
 		return mediaResult{}, err
 	}

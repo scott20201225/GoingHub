@@ -1084,6 +1084,7 @@ def proxy_slots_view():
                              if max_accounts > 0 else None)
         item["full"] = bool(max_accounts > 0 and bound >= max_accounts)
         item["is_template"] = wb_settings.is_proxy_template(entry.get("url"))
+        item["is_api"] = bool(entry.get("api_url"))
         item["label"] = app.slot_label(entry)
         out.append(item)
     return out

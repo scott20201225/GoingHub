@@ -235,7 +235,7 @@ class LogStore:
         the counter it feeds has to be right before the first line is logged.
         """
         try:
-            conn = sqlite3.connect(self.path, timeout=5)
+            conn = sqlite3.connect(self.path, timeout=30)
         except Exception:
             return 0
         try:
@@ -273,7 +273,7 @@ class LogStore:
         directory = os.path.dirname(self.path)
         if directory:
             os.makedirs(directory, exist_ok=True)
-        conn = sqlite3.connect(self.path, timeout=10)
+        conn = sqlite3.connect(self.path, timeout=30)
         # auto_vacuum has to be set before the first table exists; on a database
         # that already has one it is a no-op and the size cap falls back to a
         # full VACUUM, which still gets the file back under the cap.

@@ -91,7 +91,110 @@ type providerStream struct {
 	done, finished, seen bool
 	blocked              bool
 	creditExhausted      bool
+	inThink              bool
+	thinkBuf             string
 	status               int
+}
+
+func (p *providerStream) splitThinkingStream(text string) (reasoning, clean string) {
+	p.thinkBuf += text
+	for len(p.thinkBuf) > 0 {
+		low := strings.ToLower(p.thinkBuf)
+		if !p.inThink {
+			idx := strings.Index(low, "<think")
+			if idx == -1 {
+				keep := 0
+				for i := 1; i <= 9 && i <= len(p.thinkBuf); i++ {
+					if strings.HasPrefix("<think", low[len(p.thinkBuf)-i:]) && i > keep {
+						keep = i
+					}
+				}
+				if keep > 0 {
+					if len(p.thinkBuf) > keep {
+						clean += p.thinkBuf[:len(p.thinkBuf)-keep]
+					}
+					p.thinkBuf = p.thinkBuf[len(p.thinkBuf)-keep:]
+					break
+				}
+				clean += p.thinkBuf
+				p.thinkBuf = ""
+				break
+			}
+			matched := ""
+			for _, tag := range []string{"<thinking>", "<think>"} {
+				if strings.HasPrefix(low[idx:], tag) {
+					matched = tag
+					break
+				}
+			}
+			if matched == "" {
+				if idx == 0 {
+					if strings.HasPrefix("<thinking>", low) || strings.HasPrefix("<think>", low) {
+						break
+					}
+					clean += p.thinkBuf[:1]
+					p.thinkBuf = p.thinkBuf[1:]
+					continue
+				}
+				clean += p.thinkBuf[:idx+1]
+				p.thinkBuf = p.thinkBuf[idx+1:]
+				continue
+			}
+			if idx > 0 {
+				clean += p.thinkBuf[:idx]
+			}
+			p.thinkBuf = p.thinkBuf[idx+len(matched):]
+			p.inThink = true
+		} else {
+			bestPos, bestTag := -1, ""
+			for _, tag := range []string{"</thinking>", "</think>"} {
+				if pos := strings.Index(low, tag); pos != -1 && (bestPos == -1 || pos < bestPos) {
+					bestPos, bestTag = pos, tag
+				}
+			}
+			if bestPos == -1 {
+				keep := 0
+				for _, tag := range []string{"</thinking>", "</think>"} {
+					for i := 1; i < len(tag) && i <= len(p.thinkBuf); i++ {
+						if strings.HasPrefix(tag, low[len(p.thinkBuf)-i:]) && i > keep {
+							keep = i
+						}
+					}
+				}
+				if keep > 0 {
+					if len(p.thinkBuf) > keep {
+						reasoning += p.thinkBuf[:len(p.thinkBuf)-keep]
+					}
+					p.thinkBuf = p.thinkBuf[len(p.thinkBuf)-keep:]
+					break
+				}
+				reasoning += p.thinkBuf
+				p.thinkBuf = ""
+				break
+			}
+			if bestPos > 0 {
+				reasoning += p.thinkBuf[:bestPos]
+			}
+			p.thinkBuf = p.thinkBuf[bestPos+len(bestTag):]
+			p.inThink = false
+		}
+	}
+	return reasoning, clean
+}
+
+func stripReasoningEcho(content, reasoning string) string {
+	r := strings.TrimSpace(reasoning)
+	c := strings.TrimLeft(content, " \t\r\n")
+	if len(r) < 16 || c == "" {
+		return content
+	}
+	if strings.HasPrefix(c, r) {
+		rest := strings.TrimLeft(c[len(r):], " \t\r\n")
+		if rest != "" {
+			return rest
+		}
+	}
+	return content
 }
 
 func newProviderStream(src io.Reader, realm, mime string) *providerStream {
@@ -316,6 +419,29 @@ func (p *providerStream) chunk(obj providerObject) (providerObject, bool, error)
 	if p.realm == "raccoon" {
 		if reason, ok := delta["reasoning_content"].(string); ok {
 			delta["reasoning_content"] = providerThinkTags.ReplaceAllString(reason, "")
+		}
+	} else if p.realm != "codearts" {
+		if piece, ok := delta["content"].(string); ok && piece != "" {
+			if p.inThink || strings.Contains(strings.ToLower(piece), "<think") {
+				reasonPart, cleanPart := p.splitThinkingStream(piece)
+				if reasonPart != "" {
+					if prev, _ := delta["reasoning_content"].(string); prev != "" {
+						delta["reasoning_content"] = prev + reasonPart
+					} else {
+						delta["reasoning_content"] = reasonPart
+					}
+				}
+				if cleanPart != "" {
+					delta["content"] = cleanPart
+				} else {
+					delete(delta, "content")
+				}
+			}
+		}
+		if content, ok := delta["content"].(string); ok && content != "" {
+			if reason, ok := delta["reasoning_content"].(string); ok && reason != "" {
+				delta["content"] = stripReasoningEcho(content, reason)
+			}
 		}
 	}
 	if len(delta) > 0 {

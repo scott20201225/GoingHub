@@ -139,7 +139,8 @@ func diskSupportedGuards(m diskFields) bool {
 			"daily_token_limit", "daily_credit_limit", "model_daily_token_limit", "reserve_credits",
 			"enable_anthropic_messages", "model_aliases_enabled", "model_aliases", "default_realm", "prompt", "upstream",
 			"expiring_today_first", "prompt_redact", "strict_settlement", "identity_versions",
-			"models_only_available", "filter_models_by_key", "exposed_models":
+			"models_only_available", "filter_models_by_key", "exposed_models", "slow_mode",
+			"routing", "proxy_health":
 			continue
 		}
 		n := strings.ToLower(strings.TrimSpace(name))

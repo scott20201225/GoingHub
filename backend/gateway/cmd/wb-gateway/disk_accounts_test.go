@@ -513,3 +513,33 @@ func TestDiskAccountsAllowUnlistedChatModelsSafely(t *testing.T) {
 		t.Fatalf("unexpected error message: %q", msg)
 	}
 }
+
+func TestDiskAccountsApiDynamicProxySlot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WB_CN_CHAT_UPSTREAM", "http://127.0.0.1:12345")
+	diskFixtureAccount(t, dir, "api-ready", map[string]any{"domain": "copilot.tencent.com", "proxySlot": "slot-1"})
+	diskFixtureAccount(t, dir, "api-pending", map[string]any{"domain": "copilot.tencent.com", "proxySlot": "slot-2"})
+	diskFixtureAccount(t, dir, "direct-ok", map[string]any{"domain": "copilot.tencent.com"})
+
+	settings := []byte(`{"proxy_slots":[` +
+		`{"id":"slot-1","name":"91http-active","url":"http://u1:p1@1.2.3.4:8888","enabled":true,"api_url":"http://api.example.com/get-ip?secret=abc&num=1","api_ttl":300,"api_protocol":"http","api_refreshed_at":1700000000,"api_expires_at":1700000300,"api_error":""},` +
+		`{"id":"slot-2","name":"91http-pending","url":"","enabled":true,"api_url":"http://api.example.com/get-ip?secret=xyz&num=1","api_ttl":300,"api_protocol":"","api_refreshed_at":0,"api_expires_at":0,"api_error":"timeout"}` +
+		`]}`)
+	p := &deepPolicy{Default: "cn"}
+	if err := diskAccounts(dir, settings, p); err != nil {
+		t.Fatalf("diskAccounts rejected API dynamic slot metadata: %v", err)
+	}
+	byUID := make(map[string]dispatch.Account, len(p.Accounts))
+	for _, a := range p.Accounts {
+		byUID[a.UID] = a
+	}
+	if _, ok := byUID["api-pending"]; ok {
+		t.Fatal("account bound to unextracted API slot must not fall back to direct")
+	}
+	if got := byUID["api-ready"].Proxy; got != "http://u1:p1@1.2.3.4:8888" {
+		t.Fatalf("expected api-ready proxy http://u1:p1@1.2.3.4:8888, got %q", got)
+	}
+	if _, ok := byUID["direct-ok"]; !ok {
+		t.Fatal("direct account should remain admitted alongside pending API slot")
+	}
+}

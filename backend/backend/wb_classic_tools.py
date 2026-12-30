@@ -612,6 +612,15 @@ def inline_kimi_tool_schemas(body):
         model = model[3:].strip()
     if not model.startswith("kimi") or not isinstance(body.get("tools"), list):
         return body
+    return app.inline_tool_schemas(body)
+
+
+def inline_tool_schemas(body):
+    """Inline local $ref/$defs in tool schemas for all models (parity with Go)."""
+    if not isinstance(body, dict):
+        return body
+    if not isinstance(body.get("tools"), list):
+        return body
 
     for tool in body["tools"]:
         if not isinstance(tool, dict):
@@ -680,16 +689,18 @@ def parse_dsml_tool_calls(text):
     match = app.DSML_CALLS_RE.search(text)
     if not match:
         return None, text
-    calls_block = match.group(1)
+    calls_block = _normalize_dsml_bars(match.group(1))
     tool_calls = []
     for inv_match in app.DSML_INVOKE_RE.finditer(calls_block):
         func_name = inv_match.group(1)
-        params_block = inv_match.group(2)
+        params_block = _normalize_dsml_bars(inv_match.group(2))
         params = {}
-        for p_match in app.DSML_PARAM_RE.finditer(params_block):
-            p_name = p_match.group(1)
-            p_val = p_match.group(2).strip()
-            params[p_name] = p_val
+        for p_match in _DSML_PARAM_FULL_RE.finditer(params_block):
+            attr = app.LEAK_NAME_ATTR_RE.search(p_match.group("attrs") or "")
+            if not attr or not attr.group(1):
+                continue
+            params[attr.group(1)] = _dsml_param_value(
+                p_match.group("attrs"), p_match.group("value"))
         tool_calls.append({
             "id": app._new_id("call_"),
             "name": func_name,
@@ -700,8 +711,141 @@ def parse_dsml_tool_calls(text):
 
 
 def _normalize_dsml_bars(text):
-    """Fold the full-width spelling of the DSML token back to ASCII bars."""
-    return re.sub(r"\uff5c+\s*DSML\s*\uff5c+", "|DSML|", text)
+    """Fold full-width or repeated bars around DSML back to ASCII '|DSML|'."""
+    return re.sub(r"(?:\||\uff5c)+\s*DSML\s*(?:\||\uff5c)+", "|DSML|", text)
+
+
+_DSML_STRING_ATTR_RE = re.compile(r"""\bstring\s*=\s*["']?(true|false)["']?""", re.I)
+_DSML_PARAM_FULL_RE = re.compile(
+    r"<\s*(?:\|\s*DSML\s*\|\s*)?parameter\b(?P<attrs>[^>]*)>(?P<value>.*?)</\s*(?:\|\s*DSML\s*\|\s*)?parameter\s*>",
+    re.DOTALL | re.IGNORECASE,
+)
+_THINK_BLOCK_RE = re.compile(r"<think(?:ing)?>(.*?)</think(?:ing)?>", re.DOTALL | re.IGNORECASE)
+
+
+def _dsml_param_value(attrs, raw):
+    val = str(raw or "").strip()
+    m = _DSML_STRING_ATTR_RE.search(str(attrs or ""))
+    if m and m.group(1).lower() == "false":
+        try:
+            return json.loads(val)
+        except (ValueError, TypeError):
+            return val
+    return val
+
+
+def extract_thinking_from_message(message):
+    """Move <thinking>...</thinking>/<think>...</think> blocks from content to reasoning_content."""
+    if not isinstance(message, dict):
+        return False
+    content = message.get("content")
+    if not isinstance(content, str) or "<think" not in content.lower():
+        return False
+    blocks = []
+    def _cap(m):
+        blocks.append(m.group(1).strip())
+        return ""
+    cleaned = _THINK_BLOCK_RE.sub(_cap, content).strip()
+    if not blocks:
+        return False
+    think_text = "\n".join(b for b in blocks if b)
+    existing = message.get("reasoning_content")
+    if not (isinstance(existing, str) and existing):
+        message["reasoning_content"] = think_text
+        existing = think_text
+    if cleaned and isinstance(existing, str) and existing:
+        cleaned = app.strip_reasoning_echo(cleaned, existing)
+    message["content"] = cleaned
+    return True
+
+
+class ThinkingStreamSplitter:
+    """Incrementally split <thinking>/<think> blocks out of streamed content."""
+
+    OPEN_TAGS = ("<thinking>", "<think>")
+    CLOSE_TAGS = ("</thinking>", "</think>")
+
+    def __init__(self):
+        self.in_think = False
+        self.buf = ""
+
+    def feed(self, text):
+        if not text:
+            return []
+        self.buf += text
+        out = []
+        while self.buf:
+            low = self.buf.lower()
+            if not self.in_think:
+                idx = low.find("<think")
+                if idx == -1:
+                    keep = 0
+                    for i in range(1, min(len(self.buf), 10) + 1):
+                        if "<think".startswith(low[-i:]):
+                            keep = max(keep, i)
+                    if keep:
+                        if len(self.buf) > keep:
+                            out.append(("text", self.buf[:-keep]))
+                        self.buf = self.buf[-keep:]
+                        break
+                    out.append(("text", self.buf))
+                    self.buf = ""
+                    break
+                matched = None
+                for tag in self.OPEN_TAGS:
+                    if low.startswith(tag, idx):
+                        matched = tag
+                        break
+                if matched is None:
+                    if idx == 0:
+                        # Could still be partial "<thinking>" (e.g. "<thinkin").
+                        if any(t.startswith(low) for t in self.OPEN_TAGS):
+                            break
+                        out.append(("text", self.buf[:1]))
+                        self.buf = self.buf[1:]
+                        continue
+                    out.append(("text", self.buf[:idx + 1]))
+                    self.buf = self.buf[idx + 1:]
+                    continue
+                if idx > 0:
+                    out.append(("text", self.buf[:idx]))
+                self.buf = self.buf[idx + len(matched):]
+                self.in_think = True
+            else:
+                idx_c = -1
+                matched_c = None
+                for tag in self.CLOSE_TAGS:
+                    pos = low.find(tag)
+                    if pos != -1 and (idx_c == -1 or pos < idx_c):
+                        idx_c = pos
+                        matched_c = tag
+                if idx_c == -1:
+                    keep = 0
+                    for tag in self.CLOSE_TAGS:
+                        for i in range(1, min(len(self.buf), len(tag) - 1) + 1):
+                            if tag.startswith(low[-i:]):
+                                keep = max(keep, i)
+                    if keep:
+                        if len(self.buf) > keep:
+                            out.append(("reasoning", self.buf[:-keep]))
+                        self.buf = self.buf[-keep:]
+                        break
+                    out.append(("reasoning", self.buf))
+                    self.buf = ""
+                    break
+                if idx_c > 0:
+                    out.append(("reasoning", self.buf[:idx_c]))
+                self.buf = self.buf[idx_c + len(matched_c):]
+                self.in_think = False
+        return [(kind, chunk) for kind, chunk in out if chunk]
+
+    def flush(self):
+        if not self.buf:
+            return []
+        res = [("reasoning" if self.in_think else "text", self.buf)]
+        self.buf = ""
+        self.in_think = False
+        return res
 
 
 def _strip_spans(text, spans):
@@ -735,7 +879,7 @@ def parse_leaked_tool_calls(text):
         attr = app.LEAK_NAME_ATTR_RE.search(m.group("attrs") or "")
         if not attr or not attr.group(1):
             continue
-        found.append((m.start(), attr.group(1), m.group("value").strip(), m.span()))
+        found.append((m.start(), attr.group(1), _dsml_param_value(m.group("attrs"), m.group("value")), m.span()))
     if not found:
         return None, original
     tags = list(app.LEAK_TAG_RE.finditer(text))

@@ -264,7 +264,7 @@ func (m mediaCall) post(path string, body any, timeout time.Duration) (map[strin
 		return nil, err
 	}
 	defer cancel()
-	resp, err := m.send(ctx, m.g.upstreamFor(m.account.UID), "POST", m.origin+path, "application/json", "application/json", b, true)
+	resp, err := m.send(ctx, m.g.upstreamForRealm(m.account.UID, m.account.Realm), "POST", m.origin+path, "application/json", "application/json", b, true)
 	if err != nil {
 		return nil, err
 	}

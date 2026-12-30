@@ -184,6 +184,9 @@ wb_prompt.py
 wb_provider_catalog.py
 wb_realm_fallback.py
 wb_proxy.py
+wb_proxy_api.py
+wb_proxy_health.py
+wb_routing_order.py
 wb_quota_scan.py
 wb_raccoon.py
 wb_raccoon_claim_agent.py

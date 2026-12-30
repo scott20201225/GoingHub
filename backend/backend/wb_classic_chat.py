@@ -294,6 +294,8 @@ class ChatRoutes:
             first_ms = None
             streamed_text = []
             leak_filter = app.LeakedToolCallStreamFilter()
+            _SplitterCls = getattr(app, "ThinkingStreamSplitter", None)
+            think_filter = _SplitterCls() if _SplitterCls is not None else None
             redact_session = getattr(self, "_redact_session", None)
             redact_active = bool(redact_session and redact_session.has_entries())
             redact_restorers = {}
@@ -352,10 +354,29 @@ class ChatRoutes:
                     if action[0] == "text":
                         if action[1]:
                             write_chunk(app.chat_text_chunk(echo_model, action[1], chunk_id=stream_chunk_id))
+                    elif action[0] == "reasoning":
+                        if action[1]:
+                            write_chunk(app.chat_chunk(
+                                echo_model, {"reasoning_content": action[1]}, None, stream_chunk_id))
                     else:
                         synthesized_calls = True
                         for payload in app.chat_tool_call_chunks(echo_model, action[1], chunk_id=stream_chunk_id):
                             write_chunk(payload)
+
+            def feed_content_piece(piece):
+                if think_filter is None:
+                    streamed_text.append(piece)
+                    release(leak_filter.feed(piece))
+                    return
+                for kind, chunk_text in think_filter.feed(piece):
+                    if kind == "reasoning":
+                        if chunk_text:
+                            streamed_text.append(chunk_text)
+                            write_chunk(app.chat_chunk(
+                                echo_model, {"reasoning_content": chunk_text}, None, stream_chunk_id))
+                    elif chunk_text:
+                        streamed_text.append(chunk_text)
+                        release(leak_filter.feed(chunk_text))
 
             disconnect = app.Handler._ChatDisconnect(getattr(self, "connection", None), upstream)
             tc_validator = wb_classic_sse.StreamToolCallValidator()
@@ -440,15 +461,13 @@ class ChatRoutes:
                                 if piece:
                                     if redact_active:
                                         piece = _redact_restorer("c", False).feed(piece)
-                                    if piece:
-                                        streamed_text.append(piece)
                                     # Hold the text back: it may be a call the model
                                     # printed instead of emitting, and a client that
                                     # reads it as prose ends the turn with nothing to
                                     # run ("it keeps stopping by itself").
                                     delta.pop("content", None)
                                     if piece:
-                                        release(leak_filter.feed(piece))
+                                        feed_content_piece(piece)
                                 if ch.get("finish_reason"):
                                     # Hold the terminator too: whether this turn ends
                                     # in tool_calls is only known once the text has
@@ -495,6 +514,16 @@ class ChatRoutes:
                             continue
                         write_chunk(cleaned)
                     if not stream_error:
+                        if think_filter is not None:
+                            for tail_kind, tail_val in think_filter.flush():
+                                if tail_kind == "reasoning":
+                                    if tail_val:
+                                        streamed_text.append(tail_val)
+                                        write_chunk(app.chat_chunk(
+                                            echo_model, {"reasoning_content": tail_val}, None, stream_chunk_id))
+                                elif tail_val:
+                                    streamed_text.append(tail_val)
+                                    release(leak_filter.feed(tail_val))
                         if redact_active:
                             if "c" in redact_restorers:
                                 tail_c = redact_restorers["c"].flush()
@@ -529,19 +558,24 @@ class ChatRoutes:
                                     "choices": [{"index": 0, "delta": {"tool_calls": tail_tcs}, "finish_reason": None}],
                                 }, ensure_ascii=False))
                         release(leak_filter.flush())
-                        if synthesized_calls or pending_finish is not None:
+                        if synthesized_calls or (pending_finish is not None and str(pending_finish).strip().lower() not in ABNORMAL_FINISH_REASONS and str(pending_finish).strip().lower() != "error"):
                             write_chunk(app.chat_finish_chunk(
                                 model, "tool_calls" if synthesized_calls else pending_finish, chunk_id=stream_chunk_id))
                         if last_usage is not None:
                             write_chunk(app.chat_usage_chunk(
                                 model, last_usage, chunk_id=stream_chunk_id))
                         flush_out()
-                        if not emitted:
-                            err = json.dumps({"error": {
-                                "message": "empty upstream stream",
-                                "type": "server_error"}})
-                            heartbeat.write(f"data: {err}\n\n".encode("utf-8"))
-                        heartbeat.write(b"data: [DONE]\n\n")
+                        _pfin_low = str(pending_finish or "").strip().lower()
+                        if not synthesized_calls and (_pfin_low == "error" or _pfin_low in ABNORMAL_FINISH_REASONS):
+                            heartbeat.write(app.chat_stream_error_frame(
+                                "upstream stream finished abnormally: %s" % _pfin_low))
+                        else:
+                            if not emitted:
+                                err = json.dumps({"error": {
+                                    "message": "empty upstream stream",
+                                    "type": "server_error"}})
+                                heartbeat.write(f"data: {err}\n\n".encode("utf-8"))
+                            heartbeat.write(b"data: [DONE]\n\n")
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 # Client hung up; still account for what upstream produced.
                 wall = int((time.time() - t_start) * 1000)
@@ -801,6 +835,17 @@ class ChatRoutes:
             if egress_on and egress_key:
                 wb_egress.note_success(egress_key)
             if isinstance(result, dict):
+                choices = result.get("choices")
+                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                    msg_obj = choices[0].get("message")
+                    if isinstance(msg_obj, dict):
+                        _extract_think = getattr(app, "extract_thinking_from_message", None)
+                        if callable(_extract_think):
+                            _extract_think(msg_obj)
+                        _strip_echo = getattr(app, "strip_reasoning_echo", None)
+                        if callable(_strip_echo) and isinstance(msg_obj.get("content"), str) and isinstance(msg_obj.get("reasoning_content"), str):
+                            msg_obj["content"] = _strip_echo(
+                                msg_obj["content"], msg_obj["reasoning_content"])
                 try:
                     reported = float(result.get("credit") or 0)
                 except (TypeError, ValueError):

@@ -39,6 +39,10 @@ func newRefresh401Tracker() *refresh401Tracker {
 var diskRefreshForceFor401 = diskRefreshForce
 
 func (g *gateway) scheduleRefreshAfter401(uid, realm string) bool {
+	return g.scheduleRefreshAfter401WithProxy(uid, realm, "")
+}
+
+func (g *gateway) scheduleRefreshAfter401WithProxy(uid, realm, proxy string) bool {
 	if g == nil || g.deep == nil || g.panel == nil || !g.deep.resident || uid == "" {
 		return false
 	}
@@ -105,6 +109,7 @@ func (g *gateway) scheduleRefreshAfter401(uid, realm string) bool {
 		_, revoked := err.(refreshRevocation)
 		if revoked {
 			// diskRefresh already persisted refreshRevoked/tokenExpired flags.
+			d.noteRevocationWave(realm, egressKey(proxy), uid, time.Now())
 			log.Printf("WorkBuddy background token refresh after upstream 401 confirmed credential revocation (account %.8s)", shortUID)
 			return
 		}

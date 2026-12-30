@@ -621,12 +621,15 @@ def _report_desktop_events(account, events, base=None):
         item = dict(envelope)
         item.update(event)
         arr.append(item)
+    accounts_dir = (getattr(account, "accounts_dir", "")
+                    or (os.path.dirname(account.path) if getattr(account, "path", None) else ""))
+    cn_domain = wb_identity.endpoint_for("cn", getattr(account, "product", "workbuddy"))[1]
     headers = account.headers("chat")
     headers.update({
         "Content-Type": "application/json;charset=UTF-8",
         "Accept": "application/json, text/plain, */*",
-        "User-Agent": DESKTOP_UA,
-        "X-Domain": "copilot.tencent.com",
+        "User-Agent": wb_identity.desktop_ua("cn", accounts_dir=accounts_dir) if hasattr(wb_identity, "desktop_ua") else DESKTOP_UA,
+        "X-Domain": cn_domain,
         "X-Product": "SaaS",
         "X-Request-ID": wb_fingerprint.generate_request_id(account.uid),
         "X-User-Id": account.uid,
@@ -960,13 +963,16 @@ def _create_skill_share_channel(account, skill):
             "marketplaceSource": "builtin-market",
         },
     }
+    accounts_dir = (getattr(account, "accounts_dir", "")
+                    or (os.path.dirname(account.path) if getattr(account, "path", None) else ""))
+    cn_domain = wb_identity.endpoint_for("cn", getattr(account, "product", "workbuddy"))[1]
     headers = account.headers("chat")
     headers.update({
         "Content-Type": "application/json",
         "Accept": "application/json, text/plain, */*",
-        "User-Agent": DESKTOP_UA,
+        "User-Agent": wb_identity.desktop_ua("cn", accounts_dir=accounts_dir) if hasattr(wb_identity, "desktop_ua") else DESKTOP_UA,
         "X-User-Id": account.uid,
-        "X-Domain": "copilot.tencent.com",
+        "X-Domain": cn_domain,
     })
     status, payload = _task_json_request(
         account, "POST", SKILL_SHARE_CHANNEL_URL, body=body,
@@ -2014,7 +2020,10 @@ def run_streak_bonus(account):
     """
     if account.realm != "cn":
         return {"ok": False, "msg": "连登管家仅限国内版账号"}
-    if getattr(account, "enterprise_id", None):
+    is_ent = (account.is_enterprise()
+              if callable(getattr(account, "is_enterprise", None))
+              else bool(getattr(account, "enterprise_id", None)))
+    if is_ent:
         return {"ok": True, "msg": "企业版账号无成长体系，跳过"}
 
     headers = account.headers("chat")

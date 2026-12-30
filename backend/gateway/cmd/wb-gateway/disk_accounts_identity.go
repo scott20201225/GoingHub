@@ -151,12 +151,17 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 	}
 	domain, origin, lang := "www.workbuddy.ai", "https://www.workbuddy.ai", "en-US"
 	if realm == "cn" {
-		domain, origin, lang = "copilot.tencent.com", "https://www.codebuddy.cn", "zh-CN"
-		if info.Product == "vscode" {
-			domain = "www.workbuddy.cn"
+		domain, origin, lang = "www.workbuddy.cn", "https://www.workbuddy.cn", "zh-CN"
+		if info.Product == "cli" {
+			domain = "www.codebuddy.cn"
 		}
 	}
-	base = "https://" + domain
+	base = "https://copilot.tencent.com"
+	if realm == "intl" {
+		base = "https://www.workbuddy.ai"
+	} else if info.Product == "vscode" {
+		base = "https://www.workbuddy.cn"
+	}
 	if override := strings.TrimSpace(os.Getenv("WB_CN_CHAT_UPSTREAM")); realm == "cn" && info.Product != "vscode" && override != "" {
 		u, e := url.Parse(override)
 		if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
@@ -200,6 +205,9 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 			} else {
 				ver = identityVersion(opts, "desktop_cn", "5.13.2")
 				cli = identityVersion(opts, "desktop_cli", "2.185.0")
+				if platform == "linux" {
+					platform = "windows"
+				}
 			}
 		}
 		h["X-IDE-Name"], h["X-IDE-Type"], h["X-IDE-Version"] = "WorkBuddy", "WorkBuddy", ver
@@ -240,6 +248,17 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 			h["baggage"] = "buddyId=,buddyName=,codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
 		}
 		if cnLinux {
+			h["X-Private-Data"] = "false"
+			h["Accept"] = "application/json"
+			h["X-Agent-Runtime"] = "local-agent"
+			if raw := strings.ToLower(strings.TrimSpace(os.Getenv("WB_DESKTOP_CHAT_COMPAT"))); raw != "" {
+				switch raw {
+				case "1", "true", "yes", "on":
+					compat = true
+				case "0", "false", "no", "off":
+					compat = false
+				}
+			}
 			h["acp-connection-id"] = acpConnectionID()
 			h["baggage"] = "buddyId=,buddyName=,codebuddy.session_id=" + conv + ",codebuddy.conversation_request_id=" + turn
 			h["X-Requested-With"] = "XMLHttpRequest"
@@ -272,7 +291,7 @@ func diskIdentity(doc diskCredential, info diskAccountDetails, opts *diskAccount
 		h["X-Agent-Purpose"] = "conversation"
 		h["X-Root-Request-ID"] = turn
 	}
-	if profile == "cli" || profile == "desktop_compat" {
+	if profile == "cli" || profile == "desktop_compat" || cnLinux {
 		h["x-stainless-lang"] = "js"
 		h["x-stainless-package-version"] = identityVersion(opts, "sdk", "7.39.0")
 		h["x-stainless-os"] = identityOS()

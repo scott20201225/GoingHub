@@ -292,7 +292,7 @@ def snapshot(p, ledger, stop, progress):
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except FileExistsError:
             pass
-    with LOCK, closing(sqlite3.connect(path, timeout=2)) as db:
+    with LOCK, closing(sqlite3.connect(path, timeout=30)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")

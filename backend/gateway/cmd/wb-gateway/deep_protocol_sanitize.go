@@ -87,6 +87,7 @@ var (
 	sanitizeDshGUIRe          = regexp.MustCompile(`(?i)(You are interacting with the user through the )DeepSeek[ \t]+Harness([ \t]+Web[ \t]+GUI) whose URL the runtime context names\.`)
 	sanitizeDshFileRefRe      = regexp.MustCompile(`(?i)(Tokens prefixed with @ are paths )(the user explicitly referenced\.)`)
 	sanitizeBrandRe           = regexp.MustCompile(`(?i)DeepSeek[ \t]+Harness`)
+	sanitizeBare11128Re       = regexp.MustCompile(`\b11128\b`)
 
 	sanitizeHdrLineRe = regexp.MustCompile(`(?im)^[ \t]*x-anthropic-billing-(?:header|hdr)[ \t]*:[^\r\n]*(?:\r?\n|$)`)
 	sanitizeHdrRe     = regexp.MustCompile(`(?i)x-anthropic-billing-(?:header|hdr)\s*:\s*[^;\r\n]*(?:;\s*)?`)
@@ -156,6 +157,9 @@ func hasFingerprint(text string, identity, billing, brand bool) bool {
 		}
 	}
 	if strings.Contains(low, sanitizeOmoJuniorLower) {
+		return true
+	}
+	if strings.Contains(text, "11128") && sanitizeBare11128Re.MatchString(text) {
 		return true
 	}
 	if !identity {
@@ -229,6 +233,9 @@ func sanitizeText(text string, identity, billing, brand bool) string {
 	}
 	if !hasFingerprint(text, identity, billing, brand) {
 		return text
+	}
+	if strings.Contains(text, "11128") {
+		text = sanitizeBare11128Re.ReplaceAllString(text, "11-128")
 	}
 	text = sanitizeOmoJuniorRe.ReplaceAllString(text, sanitizeOmoJuniorReplacement)
 	if identity {
@@ -604,14 +611,14 @@ func sanitizeProtocolMessagesWith(messages []protocolObject, opts sanitizeOption
 			}
 		}
 		if rc, ok := m["reasoning_content"].(string); ok {
-			if cleaned := sanitizeText(rc, false, false, false); cleaned != rc {
+			if cleaned := sanitizeText(rc, true, false, true); cleaned != rc {
 				clone()
 				item["reasoning_content"] = cleaned
 			}
 		}
 		if !opts.preserveContract {
 			if r, ok := m["reasoning"].(string); ok {
-				if cleaned := sanitizeText(r, false, false, false); cleaned != r {
+				if cleaned := sanitizeText(r, true, false, true); cleaned != r {
 					clone()
 					item["reasoning"] = cleaned
 				}

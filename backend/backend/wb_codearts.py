@@ -898,6 +898,7 @@ class CodeArtsPool(object):
         # 并发名额归还时唤醒等待中的请求。用独立的 Condition（不挂在
         # `_lock` 上）避免 `release()` 在持有账号锁时再去抢池锁。
         self._release_cond = threading.Condition()
+        self._slow_active_uid = ""
         self.load()
 
     # ---- 持久化 ----
@@ -1021,14 +1022,14 @@ class CodeArtsPool(object):
         """
         if slots is None:
             slots = wb_settings.proxy_slots(self.accounts_dir)
-        by_id = {entry["id"]: entry for entry in slots if entry.get("enabled")}
+        policy = wb_settings.proxy_health_config(self.accounts_dir).get("failover_policy", "none")
         with self._lock:
             for acct in self.accounts:
-                slot = by_id.get(acct.proxy_slot)
-                acct.proxy = (
-                    wb_settings.resolve_proxy_url(slot["url"], uid=acct.uid)
-                    if slot else ""
+                proxy_url, eff_slot = wb_settings.resolve_effective_slot_proxy(
+                    slots, acct.proxy_slot, acct.uid, failover_policy=policy
                 )
+                acct.proxy = proxy_url
+                acct.effective_proxy_slot = eff_slot
 
     def stats(self):
         now = time.time()
@@ -1167,13 +1168,59 @@ class CodeArtsPool(object):
         self.save_state()
         return True
 
+    def slow_active_uid(self):
+        with self._lock:
+            return self._slow_active_uid
+
+    def _slow_mode(self):
+        import wb_settings
+        return wb_settings.slow_mode_for_realm(self.accounts_dir, "codearts")
+
+    def _eff_max_concurrent(self, acct, slow=None):
+        cfg = slow if slow is not None else self._slow_mode()
+        base = max(1, int(getattr(acct, "max_concurrent", 1) or 1))
+        if cfg.get("active"):
+            return min(base, int(cfg.get("max_concurrent") or 1))
+        return base
+
     # ---- 调度 ----
     def pick(self, model="", session_key=None, exclude=None, allowed_accounts=None):
         """按「能服务该模型 + 健康 + 并发未满」选一个账号。"""
         exclude = set(exclude or ())
         now = time.time()
+        slow = self._slow_mode()
         with self._lock:
             accounts = list(self.accounts)
+            pinned_uid = self._slow_active_uid
+        if slow.get("active"):
+            def _usable(acct):
+                return (acct.uid not in exclude
+                        and (allowed_accounts is None or acct.uid in allowed_accounts)
+                        and acct.healthy(now)
+                        and acct.model_usable(model, now))
+
+            prev_idx = -1
+            for i, acct in enumerate(accounts):
+                if acct.uid == pinned_uid:
+                    prev_idx = i
+                    if _usable(acct):
+                        if acct.active_concurrent < self._eff_max_concurrent(acct, slow):
+                            return acct
+                        # Locked healthy account is busy: wait for it instead of waking a 2nd.
+                        return None
+                    break
+            ordered = (accounts[prev_idx + 1:] + accounts[:prev_idx + 1]
+                       if prev_idx >= 0 else accounts)
+            eligible = [a for a in ordered if _usable(a)]
+            capable = [a for a in eligible if a.has_model(model)]
+            pool = capable or eligible
+            for acct in pool:
+                with self._lock:
+                    self._slow_active_uid = acct.uid
+                if acct.active_concurrent < self._eff_max_concurrent(acct, slow):
+                    return acct
+                return None
+            return None
         # 会话粘性：同一段对话优先回到上次的账号。
         if session_key:
             uid = self._affinity.get(session_key)
@@ -1206,8 +1253,9 @@ class CodeArtsPool(object):
                 self._affinity.pop(key, None)
 
     def acquire(self, acct):
+        cap = self._eff_max_concurrent(acct)
         with acct._lock:
-            if acct.active_concurrent >= acct.max_concurrent:
+            if acct.active_concurrent >= cap:
                 return False
             acct.active_concurrent += 1
             acct.last_used = time.time()
@@ -1244,11 +1292,12 @@ class CodeArtsPool(object):
         now = time.time()
         with self._lock:
             accounts = list(self.accounts)
+        slow = self._slow_mode()
         return [acct for acct in accounts
                 if acct.uid not in exclude
                 and (allowed_accounts is None or acct.uid in allowed_accounts)
                 and acct.healthy(now)
-                and acct.active_concurrent >= acct.max_concurrent]
+                and acct.active_concurrent >= self._eff_max_concurrent(acct, slow)]
 
     def note_success(self, acct):
         if (acct.err_count or acct.cool_until or acct.last_error
@@ -1390,8 +1439,12 @@ def _error_text(raw):
     return raw.decode("utf-8", "replace")[:500]
 
 
-def _open_request(req, timeout, proxy):
+def _open_request(req, timeout, proxy, single_connection=False):
     # Pass the prepared request unchanged. Only the provider decides retries.
+    if single_connection:
+        import wb_accounts
+        return wb_accounts.urlopen(req, timeout=timeout, proxy=proxy,
+                                   single_connection=True)
     return wb_go_outbound.urlopen(
         req, kind="codearts", timeout=timeout, proxy=proxy,
         fallback=lambda: _opener(proxy).open(req, timeout=timeout))
@@ -3170,7 +3223,11 @@ def _client_chat(acct, body, session_key):
         req = urllib.request.Request(SNAP_HOST + EP_CHAT, data=raw,
                                      headers=headers, method="POST")
         try:
-            resp = _open_request(req, timeout, acct.proxy)
+            _pool_obj = getattr(acct, "pool", None)
+            _sm_fn = getattr(_pool_obj, "_slow_mode", None)
+            _sc_cfg = _sm_fn() if callable(_sm_fn) else {}
+            _sc = bool(_sc_cfg.get("active") and _sc_cfg.get("single_connection"))
+            resp = _open_request(req, timeout, acct.proxy, single_connection=_sc) if _sc else _open_request(req, timeout, acct.proxy)
         except urllib.error.HTTPError as exc:
             try:
                 err = exc.read(ERROR_BODY_MAX)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"workbuddy2api-hub/wb-gateway/internal/dispatch"
@@ -54,12 +55,18 @@ func diskSchedule(m diskFields, p *deepPolicy) {
 	}
 }
 
+func isCreditUnit(unit string) bool {
+	u := strings.ToLower(strings.TrimSpace(unit))
+	return u == "" || u == "credits" || u == "credit"
+}
+
 func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remaining bool) dispatch.CreditSchedule {
 	var c struct {
 		Remain, Used, Total float64
 		Updated             float64 `json:"updated_at"`
 		Packages            []struct {
 			Code      string   `json:"package_code"`
+			Unit      string   `json:"unit"`
 			Expire    string   `json:"expire_time"`
 			End       string   `json:"cycle_end_time"`
 			Days      *float64 `json:"days_left"`
@@ -98,7 +105,7 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 	window := min(max(days, 0), 30) * 86400
 	var risk, soonest float64
 	for _, pkg := range c.Packages {
-		if pkg.Expired || pkg.Perpetual || pkg.Code == "enterprise" || pkg.Status != 0 || pkg.Remain <= 0 {
+		if !isCreditUnit(pkg.Unit) || pkg.Expired || pkg.Perpetual || pkg.Code == "enterprise" || pkg.Status != 0 || pkg.Remain <= 0 {
 			continue
 		}
 		stamp := pkg.Expire
@@ -125,6 +132,9 @@ func creditSchedule(raw json.RawMessage, now time.Time, days, cap float64, remai
 		left := end.Sub(now).Seconds()
 		if left <= 0 {
 			continue
+		}
+		if s.SoonestUntil == 0 || end.Unix() < s.SoonestUntil {
+			s.SoonestUntil = end.Unix()
 		}
 		if !end.After(endOfToday) && (s.TodayUntil == 0 || end.Unix() < s.TodayUntil) {
 			s.TodayUntil = end.Unix()

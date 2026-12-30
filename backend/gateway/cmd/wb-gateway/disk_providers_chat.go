@@ -177,12 +177,14 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 		d := docs[id]
 		raw, valid := localRead(d.file.path)
 		var info struct {
-			Slot           string `json:"proxy_slot"`
-			Disabled       bool
-			Manual         bool     `json:"manual_disabled"`
-			Relogin        bool     `json:"needs_relogin"`
-			DisabledModels []string `json:"disabled_models"`
-			Priority       int
+			Slot               string `json:"proxy_slot"`
+			Disabled           bool
+			Manual             bool     `json:"manual_disabled"`
+			Relogin            bool     `json:"needs_relogin"`
+			DisabledModels     []string `json:"disabled_models"`
+			Priority           int
+			CreditExpire       int64   `json:"credit_expire"`
+			CreditExpirePoints float64 `json:"credit_expire_points"`
 		}
 		if !valid || sha256.Sum256(raw) != d.file.sum || json.Unmarshal(raw, &info) != nil || info.Disabled || info.Manual || info.Relogin {
 			continue
@@ -209,6 +211,9 @@ func diskThirdPartyRows(dir, realm string, cfg diskFields, slots map[string]stri
 		a.Priority = info.Priority
 		a.Expires = stamp.until
 		a.MaxConcurrent = c.maxConcurrent
+		if realm == "raccoon" && info.CreditExpire > now && info.CreditExpirePoints > 0 {
+			a.Schedule.SoonestUntil = info.CreditExpire
+		}
 		for _, mid := range info.DisabledModels {
 			stamp.denied[strings.ToLower(strings.TrimSpace(mid))] = true
 		}

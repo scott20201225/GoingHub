@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"workbuddy2api-hub/wb-gateway/internal/dispatch"
 )
 
 type modelFallbackConfig struct {
@@ -26,6 +28,64 @@ type routingPolicy struct {
 	AffinityStableKey      *bool                        `json:"affinity_stable_key_enabled,omitempty"`
 	RestrictionHoldSeconds *int                         `json:"restriction_hold_seconds,omitempty"`
 	ModelFallback          modelFallbackConfig          `json:"model_fallback,omitempty"`
+	RoutingOrder           []string                     `json:"-"`
+	RoutingKeyOrders       map[string][]string          `json:"-"`
+}
+
+// DefaultRoutingOrder mirrors backend/wb_routing_order.py. The locked stages
+// are fixed; only model_fallback and realm_fallback may swap places.
+var defaultRoutingOrder = []string{
+	"alias", "unified", "hard_gate", "pinned", "restriction", "credit", "account",
+	"model_fallback", "realm_fallback",
+}
+
+func normalizeRoutingOrder(raw []string) ([]string, bool) {
+	if len(raw) == 0 {
+		return append([]string(nil), defaultRoutingOrder...), true
+	}
+	if len(raw) != len(defaultRoutingOrder) {
+		return append([]string(nil), defaultRoutingOrder...), false
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		item = strings.ToLower(strings.TrimSpace(item))
+		if item == "" || seen[item] {
+			return append([]string(nil), defaultRoutingOrder...), false
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	for _, item := range defaultRoutingOrder {
+		if !seen[item] {
+			return append([]string(nil), defaultRoutingOrder...), false
+		}
+	}
+	for i, locked := range defaultRoutingOrder[:7] {
+		if out[i] != locked {
+			return append([]string(nil), defaultRoutingOrder...), false
+		}
+	}
+	return out, true
+}
+
+// realmFirst reports whether cross-realm fallback should run before the model
+// fallback chain for this API key (per-key override wins over the global order).
+func (q routingPolicy) realmFirst(keyID string) bool {
+	order := q.RoutingOrder
+	if keyID != "" && len(q.RoutingKeyOrders[keyID]) > 0 {
+		order = q.RoutingKeyOrders[keyID]
+	}
+	realmIdx, modelIdx := -1, -1
+	for i, stage := range order {
+		switch stage {
+		case "realm_fallback":
+			realmIdx = i
+		case "model_fallback":
+			modelIdx = i
+		}
+	}
+	return realmIdx >= 0 && modelIdx >= 0 && realmIdx < modelIdx
 }
 
 func diskRouting(m diskFields, p *deepPolicy) bool {
@@ -117,7 +177,78 @@ func diskRouting(m diskFields, p *deepPolicy) bool {
 			}
 		}
 	}
+	q.RoutingOrder = append([]string(nil), defaultRoutingOrder...)
+	q.RoutingKeyOrders = map[string][]string{}
+	if _, has := m["routing"]; has {
+		var rr struct {
+			Order     []string            `json:"order"`
+			KeyOrders map[string][]string `json:"key_orders"`
+		}
+		if m.read("routing", &rr) {
+			q.RoutingOrder, _ = normalizeRoutingOrder(rr.Order)
+			if len(rr.KeyOrders) > 256 {
+				rr.KeyOrders = nil
+			}
+			for keyID, order := range rr.KeyOrders {
+				keyID = strings.TrimSpace(keyID)
+				if keyID == "" {
+					continue
+				}
+				clean, ok := normalizeRoutingOrder(order)
+				if ok && len(order) > 0 {
+					q.RoutingKeyOrders[keyID] = clean
+				}
+			}
+		}
+	}
 	p.routingPolicy = q
+	if rawSlow, has := m["slow_mode"]; has {
+		var smFields diskFields
+		if !m.read("slow_mode", &smFields) {
+			return false
+		}
+		_ = rawSlow
+		for k := range smFields {
+			switch k {
+			case "enabled", "realms", "max_concurrent", "single_connection", "prefer_expiring":
+			default:
+				return false
+			}
+		}
+		var sm dispatch.SlowModeConfig
+		sm.MaxConcurrent = 1
+		sm.SingleConnection = true
+		if !smFields.read("enabled", &sm.Enabled) || !smFields.read("realms", &sm.Realms) {
+			return false
+		}
+		cleaned := make([]string, 0, len(sm.Realms))
+		for _, item := range sm.Realms {
+			r := routeLower(item)
+			if r != "cn" && r != "intl" && r != "codearts" && r != "raccoon" {
+				return false
+			}
+			if !slices.Contains(cleaned, r) {
+				cleaned = append(cleaned, r)
+			}
+		}
+		sm.Realms = cleaned
+		if _, hasMax := smFields["max_concurrent"]; hasMax {
+			if !smFields.read("max_concurrent", &sm.MaxConcurrent) || sm.MaxConcurrent < 1 || sm.MaxConcurrent > dispatch.SlowModeMaxConcurrentCap {
+				return false
+			}
+		}
+		if _, hasSC := smFields["single_connection"]; hasSC {
+			if !smFields.read("single_connection", &sm.SingleConnection) {
+				return false
+			}
+		}
+		if _, hasPE := smFields["prefer_expiring"]; hasPE {
+			if !smFields.read("prefer_expiring", &sm.PreferExpiring) {
+				return false
+			}
+		}
+		p.SlowMode = sm
+	}
 	diskSchedule(m, p)
 	p.KeyFallback = nil
 	if slices.Contains([]string{"preference", "prefer", "1", "true"}, routeLower(q.RealmFallbackKeyRealm)) {

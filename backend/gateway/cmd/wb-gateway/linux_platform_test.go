@@ -124,12 +124,21 @@ func TestLinuxClientPlatformScopeIsolation(t *testing.T) {
 
 	// Default (empty client_platform) stays Windows/host 5.13.2 with device token.
 	defOpts := &diskAccountOptions{Upstream: diskUpstreamDeviceConfig{DeviceToken: "v3:cn-win-token"}}
-	_, _, winH, _, ok := diskIdentity(diskCredential{UID: "u-win", Realm: "cn", AccessToken: "at-win"}, diskAccountDetails{Product: "workbuddy"}, defOpts)
+	// CN desktop X-Domain aligns to www.workbuddy.cn while base stays copilot.tencent.com;
+	// CN CLI X-Domain aligns to www.codebuddy.cn.
+	_, baseCN, winH, _, ok := diskIdentity(diskCredential{UID: "u-win", Realm: "cn", AccessToken: "at-win"}, diskAccountDetails{Product: "workbuddy"}, defOpts)
 	if !ok {
 		t.Fatal("default cn diskIdentity failed")
 	}
+	if baseCN != "https://copilot.tencent.com" || winH["X-Domain"] != "www.workbuddy.cn" {
+		t.Fatalf("unexpected CN desktop base/X-Domain: base=%q domain=%q", baseCN, winH["X-Domain"])
+	}
 	if winH["X-Client-Version"] != "5.13.2" || winH["X-Device-Token"] != "v3:cn-win-token" || winH["X-Device-Token-Error"] != "" {
 		t.Fatalf("default cn changed unexpectedly: ver=%q tok=%q err=%q", winH["X-Client-Version"], winH["X-Device-Token"], winH["X-Device-Token-Error"])
+	}
+	_, baseCLI, cliDomH, _, ok := diskIdentity(diskCredential{UID: "u-cli2", Realm: "cn", AccessToken: "at-cli2"}, diskAccountDetails{Product: "cli"}, defOpts)
+	if !ok || baseCLI != "https://copilot.tencent.com" || cliDomH["X-Domain"] != "www.codebuddy.cn" {
+		t.Fatalf("unexpected CN CLI base/X-Domain: base=%q domain=%q", baseCLI, cliDomH["X-Domain"])
 	}
 }
 

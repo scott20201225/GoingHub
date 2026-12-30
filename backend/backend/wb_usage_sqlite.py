@@ -179,7 +179,7 @@ class UsageIndex:
             self.wake.wait(5)
             return
         os.makedirs(self.directory, exist_ok=True)
-        with closing(sqlite3.connect(self.file, timeout=2)) as db:
+        with closing(sqlite3.connect(self.file, timeout=30)) as db:
             self._prepare(db)
             while not self.stop.is_set():
                 self.wake.clear()
@@ -222,7 +222,7 @@ class UsageIndex:
 
     def sync(self):
         os.makedirs(self.directory, exist_ok=True)
-        with closing(sqlite3.connect(self.file, timeout=2)) as db:
+        with closing(sqlite3.connect(self.file, timeout=30)) as db:
             self._prepare(db)
             self._sync(db)
 
@@ -406,7 +406,7 @@ class UsageIndex:
             return None
         try:
             with closing(sqlite3.connect(Path(self.file).resolve().as_uri() + "?mode=ro",
-                                         uri=True, timeout=0.05)) as db:
+                                         uri=True, timeout=30)) as db:
                 db.execute("PRAGMA temp_store=MEMORY")
                 db.execute("BEGIN")
                 state = _checkpoint(db)

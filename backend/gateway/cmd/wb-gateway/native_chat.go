@@ -345,22 +345,40 @@ const (
 )
 
 var (
-	dsmlBlock    = regexp.MustCompile(`(?s)^<` + dsmlPrefix + `(?:tool_)?calls>(.*?)</` + dsmlPrefix + `(?:tool_)?calls>`)
-	dsmlInvoke   = regexp.MustCompile(`(?s)<` + dsmlPrefix + `invoke\s+name=["']([^"']+)["']\s*>(.*?)</` + dsmlPrefix + `invoke>`)
-	printedParam = regexp.MustCompile(`(?s)<(?:` + dsmlPrefix + `)?parameter\s+name=["']([^"']+)["'][^>]*>(.*?)</(?:` + dsmlPrefix + `)?parameter>`)
+	dsmlBlock         = regexp.MustCompile(`(?s)^<` + dsmlPrefix + `(?:tool_)?calls>(.*?)</` + dsmlPrefix + `(?:tool_)?calls>`)
+	dsmlInvoke        = regexp.MustCompile(`(?s)<` + dsmlPrefix + `invoke\s+name=["']([^"']+)["']\s*>(.*?)</` + dsmlPrefix + `invoke>`)
+	printedParam      = regexp.MustCompile(`(?s)<(?:` + dsmlPrefix + `)?parameter\s+([^>]*)>(.*?)</(?:` + dsmlPrefix + `)?parameter>`)
+	printedNameAttr   = regexp.MustCompile(`name=["']([^"']+)["']`)
+	printedStringAttr = regexp.MustCompile(`string=["']?(true|false)["']?`)
 	// Hybrid output uses XML opening tags and may append DSML closing tags.
 	hybridTail  = regexp.MustCompile(`^\s*</(?:` + dsmlPrefix + `)?(?:parameter|invoke|calls)>`)
 	hybridBlock = regexp.MustCompile(`(?s)^<(run_code|run_shell)>(.*?)</(run_code|run_shell)>(?:\s*</(?:` + dsmlPrefix + `)?(?:parameter|invoke|calls)>)*`)
 )
 
+func printedParamValue(attrs, raw string) any {
+	val := strings.TrimSpace(raw)
+	if m := printedStringAttr.FindStringSubmatch(attrs); len(m) == 2 && strings.EqualFold(m[1], "false") {
+		var parsed any
+		if json.Unmarshal([]byte(val), &parsed) == nil {
+			return parsed
+		}
+	}
+	return val
+}
+
 func printedCall(name, body string) map[string]any {
-	args := map[string]string{}
+	args := map[string]any{}
 	end := 0
 	for _, m := range printedParam.FindAllStringSubmatchIndex(body, -1) {
 		if strings.TrimSpace(body[end:m[0]]) != "" {
 			return nil
 		}
-		args[body[m[2]:m[3]]] = strings.TrimSpace(body[m[4]:m[5]])
+		attrs := body[m[2]:m[3]]
+		nm := printedNameAttr.FindStringSubmatch(attrs)
+		if len(nm) != 2 {
+			return nil
+		}
+		args[nm[1]] = printedParamValue(attrs, body[m[4]:m[5]])
 		end = m[1]
 	}
 	if strings.TrimSpace(body[end:]) != "" {

@@ -135,6 +135,28 @@ class TextPool(object):
                 self.pool, scope_mod.SCOPE_TEXT, realm=realm, exclude=exclude,
                 model=model, page=page, allowed=allowed)
 
+    def pick_slow_mode(self, realm=None, exclude=None, model=None, allowed=None,
+                       prefer_expiring=False):
+        """Slow-mode pick: stay on one account until it is limited."""
+        if self.pool is None:
+            return None
+        scope = scope_mod.SCOPE_TEXT if scope_mod.separation_enabled() else None
+        if scope is not None and not scope_mod.entry_allows(scope):
+            return None
+        if hasattr(self.pool, "pick_slow_mode"):
+            try:
+                return self.pool.pick_slow_mode(
+                    realm=realm, exclude=exclude, model=model,
+                    allowed=allowed, scope=scope,
+                    prefer_expiring=prefer_expiring)
+            except TypeError as exc:
+                if "unexpected keyword argument" not in str(exc):
+                    raise
+                return self.pool.pick_slow_mode(
+                    realm=realm, exclude=exclude, model=model,
+                    allowed=allowed, scope=scope)
+        return self.pick(realm=realm, exclude=exclude, model=model, allowed=allowed)
+
     def pick_for_session(self, realm=None, session_key=None, exclude=None,
                          model=None, page=None, allowed=None, defer_bind=None):
         """一轮对话的选号：优先沿用这条会话上一轮用的账号。"""

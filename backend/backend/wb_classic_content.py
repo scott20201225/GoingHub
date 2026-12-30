@@ -173,6 +173,7 @@ def initialize(runtime):
     #: 一条计费头至少带两个 `cc_*=` / `cch=` 键值；正常 system 首行不会有。
     app.BILLING_KV_TOKENS_RE = re.compile(
         r"(?:^|[;\s])(?:cc_[a-z0-9_]+|cch)=[^\s;]*", re.IGNORECASE)
+    app.SANITIZE_BARE_11128_RE = re.compile(r"(?<![0-9-])11128(?![0-9])")
     #: 宽松模式下首行超过 400 字符且以计费头前缀开头（如上游代理将计费头与子代理提示词
     #: 拼到同一行）时，只剥离前缀和紧随的 `cc_*`/`cch` 键值对，保留同一行的正文。
     app.SANITIZE_BILLING_PREFIX_RE = re.compile(
@@ -310,6 +311,20 @@ def _strip_empty_fc(obj):
     return changed
 
 
+def strip_reasoning_echo(content, reasoning):
+    """Strip duplicated reasoning prefix echoed at the start of assistant content."""
+    if not isinstance(content, str) or not isinstance(reasoning, str) or not content:
+        return content
+    r = reasoning.strip()
+    c = content.lstrip()
+    if len(r) < 16 or not c:
+        return content
+    if c.startswith(r):
+        rest = c[len(r):].lstrip()
+        return rest if rest else content
+    return content
+
+
 def clean_responses_frame(frame):
     """PATCHED-BY-OPS: 清洗 Responses SSE 帧（bytes）。
     输入 b'event: x\ndata: {...}\n\n'；只改写 data: 行的 JSON，
@@ -378,6 +393,8 @@ def has_fingerprint(text, identity=True, billing=True, brand=None):
     if ((billing and app.SANITIZE_BARE_HDR_LOWER in low)
             or app.SANITIZE_OMO_JUNIOR_LOWER in low
             or (billing and "cc_" in low)):
+        return True
+    if "11128" in text and app.SANITIZE_BARE_11128_RE.search(text) is not None:
         return True
     if not identity:
         return False
@@ -555,6 +572,8 @@ def sanitize_text(text, identity=True, billing=True, brand=None):
     # "OhMyOpenCode" or "Sisyphus-Junior", because either token alone is
     # accepted by the upstream. Only the confirmed contiguous fingerprint is
     # neutralized.
+    if "11128" in text:
+        text = app.SANITIZE_BARE_11128_RE.sub("11-128", text)
     text = app.SANITIZE_OMO_JUNIOR_RE.sub("Sisyphus-Junior - Focused executor", text)
     if identity:
         # Claude Code 自述首段先整句换掉：它本身就是 SANITIZE_FEATURES 里的指纹。
@@ -734,10 +753,10 @@ def sanitize_messages(messages):
                     continue
             if isinstance(item.get("reasoning_content"), str):
                 item["reasoning_content"] = app.sanitize_text(
-                    item["reasoning_content"], identity=False, billing=False)
+                    item["reasoning_content"], identity=True, billing=False, brand=True)
             if not app.preserve_request_contract_enabled() and isinstance(item.get("reasoning"), str):
                 item["reasoning"] = app.sanitize_text(
-                    item["reasoning"], identity=False, billing=False)
+                    item["reasoning"], identity=True, billing=False, brand=True)
             if "tool_calls" in item:
                 raw_tool_calls = item["tool_calls"]
                 cleaned_tool_calls = app.sanitize_tool_calls(raw_tool_calls)

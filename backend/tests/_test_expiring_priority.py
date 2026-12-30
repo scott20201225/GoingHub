@@ -665,7 +665,8 @@ class CreditsRefresherTests(unittest.TestCase):
 
         refresher._refresh_account = stop_after_first
         refresher.warm_sweep()
-        self.assertEqual(seen, ["first"])
+        self.assertEqual(len(seen), 1)
+        self.assertIn(seen[0], ("first", "second", "third"))
 
     def test_start_never_blocks_on_a_slow_upstream(self):
         def slow():

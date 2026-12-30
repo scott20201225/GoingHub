@@ -75,14 +75,14 @@ func TestDiskRefreshRotation(t *testing.T) {
 			tr := refreshMock(func(r *http.Request) (*http.Response, error) {
 				calls++
 				raw, _ := io.ReadAll(r.Body)
-				host, source, lang, origin, clientVer, clientProduct := "copilot.tencent.com", "plugin", "zh-CN", "https://www.codebuddy.cn", "5.13.2", "WorkBuddy"
+				host, expectedDomain, source, lang, origin, clientVer, clientProduct := "copilot.tencent.com", "www.workbuddy.cn", "plugin", "zh-CN", "https://www.workbuddy.cn", "5.13.2", "WorkBuddy"
 				if realm == "intl" {
-					host, source, lang, origin, clientVer, clientProduct = "www.workbuddy.ai", "plugin", "en-US", "https://www.workbuddy.ai", "5.13.4", "workbuddy-ai"
+					host, expectedDomain, source, lang, origin, clientVer, clientProduct = "www.workbuddy.ai", "www.workbuddy.ai", "plugin", "en-US", "https://www.workbuddy.ai", "5.13.4", "workbuddy-ai"
 				}
 				if r.Method != "POST" || r.URL.String() != "https://"+host+"/v2/plugin/auth/token/refresh" || string(raw) != "{}" || r.GetBody != nil {
 					t.Fatal("wrong request")
 				}
-				expected := map[string]string{"X-User-Id": "acct", "X-Refresh-Token": "mock-old", "X-Domain": host, "X-Enterprise-Id": "unit", "Origin": origin, "Referer": origin + "/", "X-Auth-Refresh-Source": source, "Accept-Language": lang, "Authorization": "", "X-CodeBuddy-Request": "1", "User-Agent": "WorkBuddy/" + clientVer, "X-Client-Version": clientVer, "X-Client-Product": clientProduct}
+				expected := map[string]string{"X-User-Id": "acct", "X-Refresh-Token": "mock-old", "X-Domain": expectedDomain, "X-Enterprise-Id": "unit", "Origin": origin, "Referer": origin + "/", "X-Auth-Refresh-Source": source, "Accept-Language": lang, "Authorization": "", "X-CodeBuddy-Request": "1", "User-Agent": "WorkBuddy/" + clientVer, "X-Client-Version": clientVer, "X-Client-Product": clientProduct}
 				if realm == "cn" {
 					expected["X-Device-Token"] = "mock-dev-tok"
 				} else {

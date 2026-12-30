@@ -1162,16 +1162,26 @@ class _PooledResponse(http.client.HTTPResponse):
             return
         self._released = True
         pool, key, conn = self._pool, self._pool_key, self._pool_conn
-        if pool is None or conn is None:
-            return
-        if (_transport_is_current(key[-1])
-                and self._body_complete() and not self.will_close
-                and conn.sock is not None):
-            pool.release(key, conn)
-        else:
-            # Connection: close（will_close）、半截 body、连接已断——一律丢弃：
-            # 复用一条脏连接会让下一条请求读到上一条的残留 body。
-            pool.discard(conn)
+        single_lock = getattr(self, "_wb_single_conn_lock", None)
+        self._wb_single_conn_lock = None
+        max_idle = getattr(self, "_wb_max_idle", None)
+        try:
+            if pool is None or conn is None:
+                return
+            if (_transport_is_current(key[-1])
+                    and self._body_complete() and not self.will_close
+                    and conn.sock is not None):
+                pool.release(key, conn, max_idle=max_idle)
+            else:
+                # Connection: close（will_close）、半截 body、连接已断——一律丢弃：
+                # 复用一条脏连接会让下一条请求读到上一条的残留 body。
+                pool.discard(conn)
+        finally:
+            if single_lock is not None:
+                try:
+                    single_lock.release()
+                except RuntimeError:
+                    pass
 
     def _close_conn(self):
         http.client.HTTPResponse._close_conn(self)
@@ -1388,9 +1398,11 @@ class _KeepAlivePool(object):
         self.stats["reused"] += 1
         return conn, True
 
-    def release(self, key, conn):
+    def release(self, key, conn, max_idle=None):
         """把读完的连接放回池；已满就关掉最旧的一条腾位置。"""
         cap = _pool_size()
+        if max_idle is not None and max_idle > 0:
+            cap = min(cap, int(max_idle))
         to_close = []
         with self._lock:
             to_close.extend(self._sweep_locked(time.monotonic()))
@@ -1917,7 +1929,20 @@ def egress_key(url, proxy=""):
         pass
     return (scheme, host, port, proxy_raw)
 
-def urlopen(req, timeout=30, proxy="", headers=None):
+_SINGLE_CONN_LOCKS_GUARD = threading.Lock()
+_SINGLE_CONN_LOCKS = {}
+
+
+def _single_conn_lock(key):
+    with _SINGLE_CONN_LOCKS_GUARD:
+        lock = _SINGLE_CONN_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _SINGLE_CONN_LOCKS[key] = lock
+        return lock
+
+
+def urlopen(req, timeout=30, proxy="", headers=None, single_connection=False):
     """连接池版 urlopen。默认签名与 wb_accounts.urlopen 一致，多了 headers。
 
     headers：可选的有序 (name, value) 序列（或 dict）。给了就按原样发这些头名
@@ -2020,61 +2045,83 @@ def urlopen(req, timeout=30, proxy="", headers=None):
         return _fallback_after_bridge_connect(
             decision, exc, scheme, host, proxy_info)
 
-    try:
-        conn, reused = acquire_for(route)
-    except TlsBridgeConnectError as exc:
-        route = bridge_failure(route, exc)
-        conn, reused = acquire_for(route)
+    single_lock = None
+    if single_connection and not single_use:
+        single_lock = _single_conn_lock(pool_key(route))
+        single_lock.acquire()
 
-    # 只对可重放的 body（bytes/None）做安全重试：file-like 的 body 重发会从当前位置
-    # 续读，第二条请求会残缺。本仓库的调用点全是 bytes，这个判断只是兜底。
-    replayable = not single_use and (req.data is None or isinstance(req.data, (bytes, bytearray, memoryview)))
-    retried = False
-    while True:
-        key = pool_key(route)
+    def _drop_single_lock():
+        nonlocal single_lock
+        if single_lock is not None:
+            lock_to_release = single_lock
+            single_lock = None
+            try:
+                lock_to_release.release()
+            except RuntimeError:
+                pass
+
+    try:
         try:
-            resp = _exchange(conn, req, selector, scheme, proxy_info, key, reused,
-                             ordered_headers)
-        except _StaleConnection as stale:
-            _POOL.discard(conn)
-            if reused and replayable and not retried:
-                # 探活漏掉的竞态：连接在探活之后、发送之前被对端关掉。换一条
-                # 全新连接重试一次（不重试池里的第二条：它同样可能已死，而且
-                # 再用池连接就把重试的安全前提破坏掉了）。
-                retried = True
-                reused = False
-                try:
-                    conn = make_connection(route)
-                except TlsBridgeConnectError as exc:
-                    route = bridge_failure(route, exc)
-                    conn, reused = acquire_for(route)
-                else:
-                    _POOL.note_created()
-                continue
-            raise stale.original
-        except _TransportFailure as failure:
-            _POOL.discard(conn)
-            raise failure.original
-        except PoolBypass:
-            # 连接已经由响应对象归还/关闭，这里不能再碰它
-            raise
-        except Exception:
-            # 连接状态未知（协议错、超时……）：不归还，直接关掉
-            _POOL.discard(conn)
-            raise
-        status = resp.status
-        if 200 <= status < 300:
-            return resp
-        # 非 2xx：先把 body 读完（有界），连接的去向也随之定下（读完且对端
-        # keep-alive 就归还，Connection: close 或半截就丢弃）
-        body = _read_error_body(resp)
-        resp.close()
-        if 300 <= status < 400 and not single_use:
-            # 重定向跟随（相对 Location、换主机、POST 降级 GET）交给 urllib 原路径，
-            # 语义一字不改。代价是这一条请求会被发两次——3xx 在这条链路上不出现
-            # （都是 JSON API），值得。
-            raise PoolBypass(
-                "upstream answered %d; replayed via urllib" % status,
-                "redirect")
-        raise urllib.error.HTTPError(req.full_url, status, resp.reason,
-                                     resp.headers, io.BytesIO(body))
+            conn, reused = acquire_for(route)
+        except TlsBridgeConnectError as exc:
+            route = bridge_failure(route, exc)
+            conn, reused = acquire_for(route)
+
+        # 只对可重放的 body（bytes/None）做安全重试：file-like 的 body 重发会从当前位置
+        # 续读，第二条请求会残缺。本仓库的调用点全是 bytes，这个判断只是兜底。
+        replayable = not single_use and (req.data is None or isinstance(req.data, (bytes, bytearray, memoryview)))
+        retried = False
+        while True:
+            key = pool_key(route)
+            try:
+                resp = _exchange(conn, req, selector, scheme, proxy_info, key, reused,
+                                 ordered_headers)
+                if single_lock is not None:
+                    resp._wb_single_conn_lock = single_lock
+                    resp._wb_max_idle = 1
+                    single_lock = None
+            except _StaleConnection as stale:
+                _POOL.discard(conn)
+                if reused and replayable and not retried:
+                    # 探活漏掉的竞态：连接在探活之后、发送之前被对端关掉。换一条
+                    # 全新连接重试一次（不重试池里的第二条：它同样可能已死，而且
+                    # 再用池连接就把重试的安全前提破坏掉了）。
+                    retried = True
+                    reused = False
+                    try:
+                        conn = make_connection(route)
+                    except TlsBridgeConnectError as exc:
+                        route = bridge_failure(route, exc)
+                        conn, reused = acquire_for(route)
+                    else:
+                        _POOL.note_created()
+                    continue
+                raise stale.original
+            except _TransportFailure as failure:
+                _POOL.discard(conn)
+                raise failure.original
+            except PoolBypass:
+                # 连接已经由响应对象归还/关闭，这里不能再碰它
+                raise
+            except Exception:
+                # 连接状态未知（协议错、超时……）：不归还，直接关掉
+                _POOL.discard(conn)
+                raise
+            status = resp.status
+            if 200 <= status < 300:
+                return resp
+            # 非 2xx：先把 body 读完（有界），连接的去向也随之定下（读完且对端
+            # keep-alive 就归还，Connection: close 或半截就丢弃）
+            body = _read_error_body(resp)
+            resp.close()
+            if 300 <= status < 400 and not single_use:
+                # 重定向跟随（相对 Location、换主机、POST 降级 GET）交给 urllib 原路径，
+                # 语义一字不改。代价是这一条请求会被发两次——3xx 在这条链路上不出现
+                # （都是 JSON API），值得。
+                raise PoolBypass(
+                    "upstream answered %d; replayed via urllib" % status,
+                    "redirect")
+            raise urllib.error.HTTPError(req.full_url, status, resp.reason,
+                                         resp.headers, io.BytesIO(body))
+    finally:
+        _drop_single_lock()

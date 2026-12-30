@@ -385,7 +385,7 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	}
 	timer := time.AfterFunc(headerTimeout, func() { cancel(errHeader) })
 	headerStarted := time.Now()
-	res, err := g.upstreamFor(account.UID).RoundTrip(g.trace(req))
+	res, err := g.upstreamForRealm(account.UID, account.Realm).RoundTrip(g.trace(req))
 	timer.Stop()
 	if err != nil && account.UID != "" {
 		g.dropAccountIdle(account.UID)

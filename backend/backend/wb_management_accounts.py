@@ -165,6 +165,18 @@ def account_credits_detail(app, handler, payload):
     if not account:
         return handler._json_panel(200, {"ok": False, "error": "未找到指定账号"})
 
+    if getattr(account, "account_banned", False):
+        return handler._json_panel(200, {
+            "ok": False,
+            "uid": account.uid,
+            "nickname": account.nickname,
+            "realm": account.realm,
+            "credits": account.credits,
+            "refreshRevocationConfirmed": bool(
+                getattr(account, "refresh_revocation_confirmed", False)),
+            "error": "账号已被上游封禁（11140），跳过积分明细查询。"
+        })
+
     if refresh or not account.credits or not account.credits.get("packages"):
         res = account.fetch_credits()
         if not res.get("ok"):
@@ -531,9 +543,12 @@ def accounts_session_probe(app, payload):
         acct = app.POOL.get(uid)
         if acct is None:
             raise AccountRequestError(404, "account not found", "invalid_request_error")
-        res = acct.send_session_heartbeat(
-            probe=True, min_interval=cfg["interval_seconds"], force_report=force_report
-        )
+        if getattr(acct, "account_banned", False):
+            res = {"ok": False, "state": "banned", "error": "账号已被上游封禁（11140），跳过探活"}
+        else:
+            res = acct.send_session_heartbeat(
+                probe=True, min_interval=cfg["interval_seconds"], force_report=force_report
+            )
         return {
             "ok": bool(res.get("ok")),
             "probed": 1,
@@ -544,6 +559,7 @@ def accounts_session_probe(app, payload):
     targets = [
         a for a in app.POOL.all()
         if a.enabled and not a.is_api_key
+        and not getattr(a, "account_banned", False)
         and (not realm_filter or a.realm == realm_filter)
     ]
     results = []

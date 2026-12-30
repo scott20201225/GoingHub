@@ -156,6 +156,7 @@ def snapshot(p):
                 prompt=prompt or p.SYSTEM_PROMPT, replace_prompt=bool(prompt and mode == "custom"),
                 limit=p.MAX_CONCURRENT_CHAT, wait_ms=int(p.CHAT_SLOT_WAIT_SECONDS * 1000),
                 account_limit=wb_settings.account_max_concurrent(directory),
+                slow_mode=wb_settings.slow_mode_config(directory),
                 strict_settlement=strict_settlement,
                 free_models=free_models,
                 free_models_by_realm=free_models_by_realm,

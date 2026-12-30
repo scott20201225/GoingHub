@@ -144,7 +144,7 @@ class CreditAutoSync:
         path = self._ledger_path()
         if path:
             try:
-                con = sqlite3.connect(path, timeout=5.0)
+                con = sqlite3.connect(path, timeout=30.0)
                 try:
                     row = con.execute("SELECT coalesce(max(id), 0) FROM events").fetchone()
                     self._last_id = int(row[0] or 0)
@@ -186,7 +186,7 @@ class CreditAutoSync:
             self._seed_initial_state()
             return
         try:
-            con = sqlite3.connect(path, timeout=5.0)
+            con = sqlite3.connect(path, timeout=30.0)
             try:
                 if con.execute("SELECT coalesce(max(id),0) FROM events").fetchone()[0] < self._last_id:
                     self._pending.clear()
@@ -312,9 +312,9 @@ class CreditAutoSync:
             return 0
         updated = 0
         try:
-            con = sqlite3.connect(path, timeout=5.0, isolation_level=None)
+            con = sqlite3.connect(path, timeout=30.0, isolation_level=None)
             try:
-                con.execute("PRAGMA busy_timeout=5000")
+                con.execute("PRAGMA busy_timeout=30000")
                 con.execute("BEGIN IMMEDIATE")
                 for (eid, key), share in allocations:
                     row = con.execute("SELECT raw FROM events WHERE id=? AND outcome='completed' "

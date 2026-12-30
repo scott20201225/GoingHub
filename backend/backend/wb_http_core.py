@@ -626,11 +626,15 @@ class HttpTransport:
             self._json_extra_headers = None
 
     def _rate_limited(self, exc):
-        """429 with Retry-After, so clients back off instead of hammering.
+        """429 (or explicit status_code such as 503) with Retry-After.
 
         The upstream body names the reset time; when it does not, fall back to
         the shortest model cooldown we know about.
         """
+        status = int(getattr(exc, "status_code", 429) or 429)
+        err_type = getattr(exc, "error_type", None) or (
+            "server_error" if status >= 500 else "rate_limit_error"
+        )
         wait = max(1, int(getattr(exc, "wait", 60) or 60))
         # A 429 raised without an upstream call (the pool is parked by the
         # daily token guard) carries its own text; everything else keeps the
@@ -643,27 +647,28 @@ class HttpTransport:
         detail = ""
         if exc.detail and not custom:
             detail = " - " + exc.detail[:200]
-        reset_at = app.rate_limit_reset_at(exc)
-        err_code = getattr(exc, "error_code", None) or 429
+        reset_at = app.rate_limit_reset_at(exc) if status == 429 else None
+        reset_note = app.rate_limit_reset_note(reset_at) if status == 429 else ""
+        err_code = getattr(exc, "error_code", None) or status
         if getattr(self, "_capture", None) is not None:
             # 内部复用（MCP tools/call）：同 _error，跳过 body 排空，只收形状。
             error = {
-                "message": text + detail + app.rate_limit_reset_note(reset_at),
-                "type": "rate_limit_error",
+                "message": text + detail + reset_note,
+                "type": err_type,
                 "code": err_code,
                 "retry_after": wait,
             }
             if reset_at:
                 error["reset_at"] = int(reset_at)
-            self._capture = (429, {"error": error})
+            self._capture = (status, {"error": error})
             return
-        # 429 can be answered before the body is read (the model cooldown is
-        # checked on the way in), so drain it exactly like _error does.
+        # 429/503 can be answered before the body is read (the model cooldown or
+        # breaker is checked on the way in), so drain it exactly like _error does.
         self._handle_expect_continue()
         self._discard_body()
         error = {
-            "message": text + detail + app.rate_limit_reset_note(reset_at),
-            "type": "rate_limit_error",
+            "message": text + detail + reset_note,
+            "type": err_type,
             "code": err_code,
             "retry_after": wait,
         }
@@ -671,36 +676,45 @@ class HttpTransport:
             error["reset_at"] = int(reset_at)
         body = json.dumps({"error": error},
                           ensure_ascii=False).encode("utf-8")
-        self.send_response(429)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Retry-After", str(wait))
-        for name, value in app.rate_limit_headers(reset_at):
-            self.send_header(name, value)
+        if status == 429:
+            for name, value in app.rate_limit_headers(reset_at):
+                self.send_header(name, value)
         if app.cors_origin_allowed(self.path):
             self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
 
     def _anthropic_rate_limited(self, exc):
-        """429 with Retry-After in the Anthropic error envelope."""
+        """429 (or explicit status_code such as 503) with Retry-After in Anthropic envelope."""
+        status = int(getattr(exc, "status_code", 429) or 429)
+        if status >= 500:
+            err_type = "api_error"
+        else:
+            raw_type = getattr(exc, "error_type", None) or "rate_limit_error"
+            err_type = "api_error" if raw_type == "server_error" else raw_type
         wait = max(1, int(getattr(exc, "wait", 60) or 60))
         text = (getattr(exc, "message", "") or
                 "upstream rate limit reached for this model; retry in %ds" % wait)
         if getattr(exc, "detail", "") and not getattr(exc, "message", ""):
             text += " - " + str(exc.detail)[:200]
-        reset_at = app.rate_limit_reset_at(exc)
-        text += app.rate_limit_reset_note(reset_at)
+        reset_at = app.rate_limit_reset_at(exc) if status == 429 else None
+        if status == 429:
+            text += app.rate_limit_reset_note(reset_at)
         self._handle_expect_continue()
         self._discard_body()
-        body = json.dumps(app.anthropic_error_obj(429, text, "rate_limit_error"),
+        body = json.dumps(app.anthropic_error_obj(status, text, err_type),
                           ensure_ascii=False).encode("utf-8")
-        self.send_response(429)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Retry-After", str(wait))
-        for name, value in app.rate_limit_headers(reset_at):
-            self.send_header(name, value)
+        if status == 429:
+            for name, value in app.rate_limit_headers(reset_at):
+                self.send_header(name, value)
         if app.cors_origin_allowed(self.path):
             self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()

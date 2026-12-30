@@ -286,6 +286,9 @@ func (s *keepaliveState) step(ctx context.Context, w *diskWatcher, now time.Time
 			(c.Enabled != nil && !*c.Enabled) || c.AccessToken == "" {
 			continue
 		}
+		if w.engine.revocationHoldRemaining(c.Realm, egressKey(c.Proxy), now) > 0 {
+			continue
+		}
 		anchor := keepaliveTokenIAT(c.AccessToken)
 		due, nextAt := keepaliveDue(uid, exp, anchor, nowUnix, cfg)
 		if due {

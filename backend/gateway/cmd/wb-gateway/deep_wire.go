@@ -119,7 +119,7 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 		u.Body = raw
 	}
 	u.RawBody = u.Body
-	if profile == "cli" || profile == "vscode" || profile == "desktop_compat" {
+	if profile == "cli" || profile == "vscode" || profile == "desktop_compat" || u.Headers["X-Client-Platform"] == "linux" {
 		gz, err := gzipBytes(u.Body)
 		if err != nil {
 			return err
@@ -276,8 +276,15 @@ func applyDeepTraceHeaders(h map[string]string, profile string) {
 		h["traceparent"] = "00-" + trace + "-" + span + "-01"
 		h["b3"] = trace + "-" + span + "-1-" + parent
 	default:
-		h["traceparent"] = "00-" + trace + "-" + span + "-01"
-		h["b3"] = trace + "-" + span + "-1"
-		delete(h, "X-B3-ParentSpanId")
+		if h["X-Client-Platform"] == "linux" {
+			parent := newChatID("", 8)
+			h["X-B3-ParentSpanId"] = parent
+			h["traceparent"] = "00-" + trace + "-" + span + "-01"
+			h["b3"] = trace + "-" + span + "-1-" + parent
+		} else {
+			h["traceparent"] = "00-" + trace + "-" + span + "-01"
+			h["b3"] = trace + "-" + span + "-1"
+			delete(h, "X-B3-ParentSpanId")
+		}
 	}
 }

@@ -25,14 +25,15 @@ def open_upstream(payload, session_key=None, target_realm=None, prebuilt_body=No
                   allow_product_switch=True,
                   pin_account=None, defer_egress_success=False,
                   allowed_accounts=None, allowed_models=None, extra_exclude=None,
-                  native_prepare=None):
+                  native_prepare=None, allow_model_fallback=True, routing_order=None):
     realm = target_realm or app.detect_model_realm(payload.get("model")) or app.CURRENT_REALM
     # Native leases own their own admission and release cycle.
     guard = None if native_prepare is not None else wb_accounts.CreditGuard(app, realm)
     try:
         result = _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_switch,
                                 pin_account, defer_egress_success, allowed_accounts, allowed_models,
-                                extra_exclude, native_prepare, guard)
+                                extra_exclude, native_prepare, guard,
+                                allow_model_fallback=allow_model_fallback)
         if guard and guard.held:
             guard.bind_response(result[0])
         return result
@@ -44,7 +45,7 @@ def open_upstream(payload, session_key=None, target_realm=None, prebuilt_body=No
 
 def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_switch,
                    pin_account, defer_egress_success, allowed_accounts, allowed_models,
-                   extra_exclude, native_prepare, guard):
+                   extra_exclude, native_prepare, guard, allow_model_fallback=True):
     # Refresh the daily guards before picking. The scan underneath is
     # incremental and TTL-cached, so this is a stat() plus a cached dict on
     # the hot path, and an account parked by any of the guards is skipped
@@ -72,7 +73,10 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
         fb_cfg = wb_settings.model_fallback_config(app.ACCOUNTS_DIR)
     except Exception:
         fb_cfg = {"enabled": False, "auto_chain": False, "chains": {}}
-    fb_enabled = bool(fb_cfg.get("enabled"))
+    # The routing control center can move the cross-realm stage ahead of this
+    # one: the caller then drives the model chain itself, so this run must let
+    # the 6004 / quota error escape as RateLimited instead of hopping models.
+    fb_enabled = bool(fb_cfg.get("enabled")) and allow_model_fallback
 
     # Only pass `allowed` when the request actually carries a restriction: a
     # stub pool in tests (and any external pool implementation) keeps its old
@@ -277,6 +281,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     transient_hits = 0
     degraded_retried = False
     param_invalid_retried = False
+    after_tools_retried = False
     trial_activated_uids = set()
     # 一次请求里因为 11140 换过的号数：默认 0，即第一个号被限制就停手。
     restricted_rotations = 0
@@ -308,6 +313,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
 
     max_attempts = (1 if pinned is not None else
                     max(2, total) + 1 + (app.MAX_PRODUCT_SWITCHES if auto_switch else 0))
+    req_started_at = time.time()
     # 官方 VSCode 扩展的 X-Conversation-ID 是 32hex、会话稳定；网关没有会话
     # 映射，至少保证同一次 open_upstream（含换号重试）里是同一个 id。桌面端 /
     # CLI 分支保持原行为（每次尝试各自新生成带连字符的 UUID），不受影响。
@@ -324,28 +330,88 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     slot_held = None
     deferred = []
     guard_denied = set()
+    revocation_held = set()
+    revocation_held_remaining = 0.0
+    revocation_tripped_in_request = False
+
+    def _raise_revocation_breaker(rem):
+        import math
+        wait = max(1, int(math.ceil(rem)))
+        raise app.RateLimited(
+            None, "session_dead_circuit_open", wait=wait,
+            message=app.session_revocation_hold_message(realm, wait),
+            reset_at=time.time() + wait,
+            error_code="session_dead_circuit_open",
+            status_code=503,
+            error_type="server_error")
     check_binding = bool(guard and session_key and (
         guard.config.get("new_session") or guard.config.get("precheck") or guard.config.get("stale_hours")))
     affinity = getattr(app.POOL, "affinity", None)
     warm = set(affinity.recent(session_key)) if check_binding and affinity else set()
+
+    slow_cfg = wb_settings.slow_mode_for_realm(app.ACCOUNTS_DIR, realm)
+    slow_active = bool(slow_cfg.get("active"))
+    slow_limit = int(slow_cfg.get("max_concurrent") or 1)
+    slow_single_conn = bool(slow_active and slow_cfg.get("single_connection"))
+    slow_prefer_expiring = bool(slow_active and slow_cfg.get("prefer_expiring"))
+
+    def _effective_account_limit():
+        global_lim = wb_settings.account_max_concurrent(app.ACCOUNTS_DIR)
+        if slow_active:
+            return min(global_lim, slow_limit) if global_lim > 0 else slow_limit
+        return global_lim
 
     def pick_account():
         """按当前 exclude/busy 选一个账号，并占住它的在飞名额。
 
         即使不限额也追踪在途请求，确保运行中调低上限时计数准确。
         """
-        nonlocal busy
+        nonlocal busy, revocation_held_remaining
+        eff_limit = _effective_account_limit()
         while True:
-            exclude = tried | busy | guard_denied
-            kwargs = dict(realm=realm, session_key=session_key,
-                          exclude=exclude, model=model, page=affinity_page)
-            if allowed_accounts is not None:
-                kwargs["allowed"] = allowed_accounts
-            if check_binding:
-                deferred.clear()
-                kwargs["defer_bind"] = deferred
-            candidate = texts.pick_for_session(**kwargs) if texts else None
+            exclude = tried | busy | guard_denied | revocation_held
+            if slow_active and texts and hasattr(texts, "pick_slow_mode"):
+                candidate = texts.pick_slow_mode(
+                    realm=realm, exclude=exclude, model=model,
+                    allowed=allowed_accounts,
+                    prefer_expiring=slow_prefer_expiring)
+            else:
+                kwargs = dict(realm=realm, session_key=session_key,
+                              exclude=exclude, model=model, page=affinity_page)
+                if allowed_accounts is not None:
+                    kwargs["allowed"] = allowed_accounts
+                if check_binding:
+                    deferred.clear()
+                    kwargs["defer_bind"] = deferred
+                candidate = texts.pick_for_session(**kwargs) if texts else None
             if candidate is None:
+                return None
+            rev_rem = app.session_revocation_hold_remaining(
+                candidate.realm, getattr(candidate, "proxy", ""))
+            if rev_rem > 0:
+                revocation_held.add(candidate.uid)
+                if revocation_held_remaining == 0.0 or rev_rem < revocation_held_remaining:
+                    revocation_held_remaining = rev_rem
+                continue
+            if slow_active:
+                got = app.account_slot_acquire(
+                    candidate, limit=eff_limit, track_unlimited=True)
+                waited = 0.0
+                switch_now = False
+                while not got and waited < app.ACCOUNT_SLOT_WAIT_MAX:
+                    time.sleep(0.05)
+                    waited += 0.05
+                    if not candidate.ready(model=model):
+                        switch_now = True
+                        break
+                    got = app.account_slot_acquire(
+                        candidate, limit=eff_limit, track_unlimited=True)
+                if got:
+                    return candidate
+                if switch_now:
+                    # The locked account hit a limit while in flight: re-pick next.
+                    continue
+                busy.add(candidate.uid)
                 return None
             if app.account_slot_acquire(candidate, track_unlimited=True):
                 return candidate
@@ -391,6 +457,14 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 # 否则下一轮开头的统一归还就会释放一个从未占过的名额。固定账号没有
                 # 「换一个」的余地，所以名额被占满时短暂等待，等不到就报池子忙。
                 if account is not None:
+                    rev_rem = app.session_revocation_hold_remaining(
+                        account.realm, getattr(account, "proxy", ""))
+                    if rev_rem > 0:
+                        revocation_held.add(account.uid)
+                        if revocation_held_remaining == 0.0 or rev_rem < revocation_held_remaining:
+                            revocation_held_remaining = rev_rem
+                        account = None
+                if account is not None:
                     got = app.account_slot_acquire(account, track_unlimited=True)
                     waited = 0.0
                     while not got and waited < app.ACCOUNT_SLOT_WAIT_MAX:
@@ -406,15 +480,23 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 # 令牌刷新后的原地重试同样是「固定账号」：占不到名额就等，等不到
                 # 就放弃这一次尝试，不能凭空释放一个没占过的名额。
                 if account is not None:
-                    got = app.account_slot_acquire(account, track_unlimited=True)
-                    waited = 0.0
-                    while not got and waited < app.ACCOUNT_SLOT_WAIT_MAX:
-                        time.sleep(0.05)
-                        waited += 0.05
+                    rev_rem = app.session_revocation_hold_remaining(
+                        account.realm, getattr(account, "proxy", ""))
+                    if rev_rem > 0:
+                        revocation_held.add(account.uid)
+                        if revocation_held_remaining == 0.0 or rev_rem < revocation_held_remaining:
+                            revocation_held_remaining = rev_rem
+                        account = pick_account()
+                    else:
                         got = app.account_slot_acquire(account, track_unlimited=True)
-                    if not got:
-                        busy.add(account.uid)
-                        account = None
+                        waited = 0.0
+                        while not got and waited < app.ACCOUNT_SLOT_WAIT_MAX:
+                            time.sleep(0.05)
+                            waited += 0.05
+                            got = app.account_slot_acquire(account, track_unlimited=True)
+                        if not got:
+                            busy.add(account.uid)
+                            account = None
             else:
                 account = pick_account()
             if (account is None and pinned is None
@@ -460,12 +542,13 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 attempt_body = app.inject_prompt_cache_key(upstream_body, account.uid, session_key)
             else:
                 attempt_body = upstream_body
-            if account.realm == "cn" and isinstance(attempt_body.get("tools"), list):
+            attempt_body = wb_rescue.apply_remembered_after_tools(account.uid, model, attempt_body)
+            if isinstance(attempt_body.get("tools"), list):
                 attempt_body = dict(attempt_body)
                 attempt_body["tools"] = [dict(tool, function=dict(tool["function"]))
                                          if isinstance(tool, dict) and isinstance(tool.get("function"), dict)
                                          else tool for tool in attempt_body["tools"]]
-                app.inline_kimi_tool_schemas(attempt_body)
+                app.inline_tool_schemas(attempt_body)
             # 官方 CLI 的 chat 请求体（见 wb_identity）：gzip（RequestBodyGzip=true，
             # 带 Content-Encoding: gzip）+ 注入 cache_retention=long；Responses API
             # 的字段 / 客户端 metadata 不带。VSCode 官方主 chat 也默认 gzip
@@ -514,7 +597,13 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     turn_request_id=req_headers.get("X-Conversation-Request-ID"),
                 )
             attempt_data = app.encode_upstream_body(attempt_body)
-            if cli_identity or vscode_identity or desktop_compat:
+            cn_linux_identity = (
+                account.realm == "cn"
+                and account.product == wb_identity.PRODUCT_DESKTOP
+                and wb_identity.cn_linux_client_enabled(
+                    getattr(account, "accounts_dir", None), account.realm, account.product)
+            )
+            if cli_identity or vscode_identity or desktop_compat or cn_linux_identity:
                 attempt_data = wb_identity.gzip_body(attempt_data)
                 req_headers["Content-Encoding"] = wb_identity.REQUEST_CONTENT_ENCODING
             req = urllib.request.Request(chat_url, data=attempt_data, method="POST",
@@ -528,8 +617,12 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
             try:
                 resp = wb_go_outbound.urlopen(
                     req, kind="chat", timeout=header_timeout, proxy=account.proxy,
-                    fallback=lambda: wb_accounts.urlopen(req, timeout=header_timeout,
-                                                         proxy=account.proxy))
+                    fallback=lambda: wb_accounts.urlopen(
+                        req, timeout=header_timeout, proxy=account.proxy,
+                        single_connection=slow_single_conn,
+                    ) if slow_single_conn else wb_accounts.urlopen(
+                        req, timeout=header_timeout, proxy=account.proxy,
+                    ))
                 # 流式「正文响应超时」= 首包后相邻数据之间的最大空闲；
                 # 非流式在 _chat_nonstream_response 里用同一个配置做总预算。
                 try:
@@ -539,7 +632,10 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 except Exception:
                     pass
                 app._apply_stream_idle_timeout(resp, idle_timeout)
-                account.note_success(model=model)
+                app.clear_session_revocation_hold(
+                    account.realm, getattr(account, "proxy", ""),
+                    request_started_at=req_started_at)
+                account.note_success(model=model, request_started_at=req_started_at)
                 if rescue_allowed and rescue_stage > 0 and fallback_hops == 0:
                     app.CONTENT_RESCUE.remember(_current_rescue_key(), rescue_stage)
                 if egress_backoff and not defer_egress_success:
@@ -568,6 +664,8 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 if fallback_hops > 0:
                     try:
                         resp._wb_fallback_from = initial_model
+                        resp._wb_fallback_stage = "model_fallback"
+                        resp._wb_fallback_hops = fallback_hops
                     except Exception:
                         pass
                 slot_held = None
@@ -592,6 +690,13 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                         exc.wb_outbound_realm = getattr(account, "realm", "")
                 except Exception:
                     pass
+                if exc.code == 407 and getattr(account, "proxy_slot", ""):
+                    notifier = getattr(app, "notify_proxy_slot_error", None)
+                    if callable(notifier):
+                        try:
+                            notifier(account.proxy_slot, exc)
+                        except Exception:
+                            pass
                 if exc.code == 429:
                     try:
                         detail = app.read_http_error(exc, 600).decode("utf-8", "replace")
@@ -815,6 +920,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     continue
                 if exc.code == 401:
                     account.auth_failed_401 = True
+                    was_revoked = bool(getattr(account, "refresh_revocation_confirmed", False))
                     if session_key and app.POOL:
                         app.POOL.affinity.demote(session_key, account.uid)
                     if account.uid not in refreshed:
@@ -833,6 +939,31 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                             refresh_uid = account.uid
                             last_error = exc
                             continue
+                    # 12153 short-window multi-account stop-loss breaker: only count
+                    # newly-confirmed revocations or explicit 12153/session-revoked 401s.
+                    raw_401 = ""
+                    try:
+                        raw_401_b = app.read_http_error(exc, 2048)
+                        if getattr(exc, "wb_body", None) is None:
+                            exc.wb_body = raw_401_b
+                        raw_401 = raw_401_b.decode("utf-8", "replace").lower()
+                    except Exception:
+                        raw_401 = ""
+                    newly_revoked = (not was_revoked and bool(
+                        getattr(account, "refresh_revocation_confirmed", False)))
+                    explicit_401_revoked = (
+                        "12153" in raw_401
+                        or "session has been revoked" in raw_401
+                        or "refresh token revoked" in raw_401
+                    )
+                    if newly_revoked or explicit_401_revoked:
+                        until_rev = app.note_session_revocation(
+                            account.realm, account.uid, getattr(account, "proxy", ""))
+                        if until_rev > 0:
+                            rem = max(0.0, until_rev - time.time())
+                            if revocation_held_remaining == 0.0 or rem < revocation_held_remaining:
+                                revocation_held_remaining = rem
+                            revocation_tripped_in_request = True
                     app.log("account %s rejected (HTTP 401), rotating" % account.uid[:8])
                     account.note_error("HTTP 401",
                                        cooldown=60,
@@ -871,6 +1002,26 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                                    account.uid[:8]))
                             continue
                     detail_400_low = detail_400.lower()
+                    if (not after_tools_retried
+                            and (str(app.upstream_error_code(detail_400) or "") == "11153"
+                                 or wb_rescue.is_after_tools_refusal_text(detail_400))):
+                        fixed = (wb_rescue.repair_after_tools_payload(base_upstream_body)
+                                 or wb_rescue.repair_after_tools_payload(upstream_body))
+                        if fixed is not None:
+                            after_tools_retried = True
+                            base_upstream_body = fixed
+                            upstream_body = fixed
+                            wb_rescue.remember_after_tools(account.uid, model)
+                            tried.discard(account.uid)
+                            if pinned is None and pool_account(account.uid) is not None:
+                                refresh_uid = account.uid
+                            attempt -= 1
+                            app.log("upstream 400 (11153) -> inserted empty assistant after tool result on %s"
+                                    % account.uid[:8])
+                            if slot_held is not None:
+                                app.account_slot_release(slot_held)
+                                slot_held = None
+                            continue
                     if (not param_invalid_retried
                             and (str(app.upstream_error_code(detail_400) or "") == "11133"
                                  or "model_param_invalid" in detail_400_low)):
@@ -975,6 +1126,13 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     # account, and retrying only multiplies the failed handshakes.
                     last_error = exc
                     break
+                if getattr(account, "proxy_slot", ""):
+                    notifier = getattr(app, "notify_proxy_slot_error", None)
+                    if callable(notifier):
+                        try:
+                            notifier(account.proxy_slot, exc)
+                        except Exception:
+                            pass
                 if session_key and app.POOL:
                     app.POOL.affinity.demote(session_key, account.uid)
                 if app.looks_like_local_network(exc):
@@ -1065,6 +1223,9 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
         transient_hits = 0
         local_net_hits = 0
         degraded_retried = False
+        revocation_held.clear()
+        revocation_held_remaining = 0.0
+        revocation_tripped_in_request = False
         _prepare_model_body()
         continue
     # 循环可能从 break 退出（TLS 校验失败、已知硬错误），这时本轮占的名额还在
@@ -1072,6 +1233,11 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     if slot_held is not None:
         app.account_slot_release(slot_held)
         slot_held = None
+    if (revocation_tripped_in_request and revocation_held_remaining > 0
+            and not busy and not guard_denied
+            and (last_error is None
+                 or (isinstance(last_error, urllib.error.HTTPError) and last_error.code == 401))):
+        _raise_revocation_breaker(revocation_held_remaining)
     if last_error is not None:
         # Carry the account that produced the failure out to the caller, so
         # the error row can name it even though the local variable that would
@@ -1151,7 +1317,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
         # 名额全满：账号本身完全健康，只是每个都在跑别的请求。必须报得比
         # 「全部停用/冷却/过期」清楚——否则排查的人会去看账号状态，而真正
         # 要做的只是等一两秒重发（或把上限调大）。
-        limit = wb_settings.account_max_concurrent(app.ACCOUNTS_DIR)
+        limit = _effective_account_limit()
         reason = ("every usable account is already serving %d concurrent "
                   "request(s) (account_max_concurrent=%d); retry shortly or "
                   "raise the cap" % (limit, limit))
@@ -1171,6 +1337,15 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                   % (model, len(candidates), wait))
         raise app.RateLimited(None, detail=reason, wait=wait, message=reason,
                           reset_at=time.time() + wait)
+    if revocation_held_remaining > 0 and not busy and not guard_denied:
+        _raise_revocation_breaker(revocation_held_remaining)
+    realm_accounts = [a for a in text_accounts
+                      if a.realm == realm
+                      and (allowed_accounts is None or a.uid in allowed_accounts)] if app.POOL else []
+    active_held = [r for r in (app.session_revocation_hold_remaining(a.realm, getattr(a, "proxy", ""))
+                               for a in realm_accounts) if r > 0]
+    if active_held and not busy and not guard_denied:
+        _raise_revocation_breaker(min(active_held))
     scope = ""
     if allowed_accounts:
         scope = ("; this API key may use %d account(s)" % len(allowed_accounts))

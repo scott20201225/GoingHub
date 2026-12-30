@@ -246,6 +246,8 @@ class ProxySlotConcurrencyStressTest(unittest.TestCase):
     """Multi-threaded barrier stress tests proving zero double-binds and zero reservation leaks."""
 
     def setUp(self):
+        wb_accounts.reset_login_rate_window()
+        self.addCleanup(wb_accounts.reset_login_rate_window)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         wb_settings.set_proxy_slots(self.tmp.name, [
@@ -401,8 +403,10 @@ class ProxySlotConcurrencyStressTest(unittest.TestCase):
                 with rlock:
                     upstream_err.append(1)
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
-            list(ex.map(worker, range(n)))
+        with mock.patch.dict(os.environ, {"WB_LOGIN_POOL_MAX_PER_MIN": "500"}):
+            wb_accounts.reset_login_rate_window()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
+                list(ex.map(worker, range(n)))
 
         self.assertLessEqual(peak_active[0], 2, "concurrent logins exceeded cap-2: %d" % peak_active[0])
         self.assertLessEqual(len(ok), 2)
@@ -447,8 +451,10 @@ class ProxySlotConcurrencyStressTest(unittest.TestCase):
                     with elock:
                         errors.append(exc)
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
-            list(ex.map(worker, range(n)))
+        with mock.patch.dict(os.environ, {"WB_LOGIN_POOL_MAX_PER_MIN": "500"}):
+            wb_accounts.reset_login_rate_window()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
+                list(ex.map(worker, range(n)))
 
         self.assertEqual(errors, [])
         enabled_on_cap1 = sum(1 for a in self.pool.accounts if a.proxy_slot == "cap-1" and a.enabled)
@@ -461,6 +467,8 @@ class ProxyStickySessionTemplateTest(unittest.TestCase):
     """Tests for {uid}/{session} sticky-session proxy templates (Python + Go contract)."""
 
     def setUp(self):
+        wb_accounts.reset_login_rate_window()
+        self.addCleanup(wb_accounts.reset_login_rate_window)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
@@ -570,8 +578,10 @@ class ProxyStickySessionTemplateTest(unittest.TestCase):
             barrier.wait()
             pool.start_login(realm="cn", proxy_slot="resi-pool")
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
-            list(ex.map(worker, range(n)))
+        with mock.patch.dict(os.environ, {"WB_LOGIN_POOL_MAX_PER_MIN": "500"}):
+            wb_accounts.reset_login_rate_window()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=n) as ex:
+                list(ex.map(worker, range(n)))
 
         self.assertEqual(len(seen_login_proxies), n)
         self.assertTrue(all("{uid}" not in u for u in seen_login_proxies))
@@ -624,6 +634,7 @@ class ProxyStickySessionTemplateTest(unittest.TestCase):
         self.assertLessEqual(seen_timeouts[0], 3.5)
 
     def test_pending_login_blocks_bind_and_relogin_uid_exclusive_slot(self):
+        wb_accounts.reset_login_rate_window()
         tpl = "http://resi-session-{uid}:pw99@gate.resi.example:9000"
         wb_settings.set_proxy_slots(self.tmp.name, [
             {"id": "cap-1", "name": "独享1", "url": tpl, "enabled": True, "max_accounts": 1},

@@ -1134,6 +1134,7 @@ class RaccoonPool(object):
         self.accounts = []
         self._lock = threading.RLock()
         self._release_cond = threading.Condition()
+        self._slow_active_uid = ""
         self._affinity = {}
         self.load()
 
@@ -1237,14 +1238,14 @@ class RaccoonPool(object):
     def apply_proxy_slots(self, slots=None):
         if slots is None:
             slots = wb_settings.proxy_slots(self.accounts_dir)
-        by_id = {entry["id"]: entry for entry in slots if entry.get("enabled")}
+        policy = wb_settings.proxy_health_config(self.accounts_dir).get("failover_policy", "none")
         with self._lock:
             for acct in self.accounts:
-                slot = by_id.get(acct.proxy_slot)
-                acct.proxy = (
-                    wb_settings.resolve_proxy_url(slot["url"], uid=acct.uid)
-                    if slot else ""
+                proxy_url, eff_slot = wb_settings.resolve_effective_slot_proxy(
+                    slots, acct.proxy_slot, acct.uid, failover_policy=policy
                 )
+                acct.proxy = proxy_url
+                acct.effective_proxy_slot = eff_slot
 
     def stats(self):
         now = time.time()
@@ -1447,12 +1448,67 @@ class RaccoonPool(object):
                 for k in list(self._affinity)[:1024]:
                     self._affinity.pop(k, None)
 
+    def slow_active_uid(self):
+        with self._lock:
+            return self._slow_active_uid
+
+    def _slow_mode(self):
+        import wb_settings
+        return wb_settings.slow_mode_for_realm(self.accounts_dir, "raccoon")
+
+    def _eff_max_concurrent(self, acct, slow=None):
+        cfg = slow if slow is not None else self._slow_mode()
+        base = max(1, int(getattr(acct, "max_concurrent", 2) or 2))
+        if cfg.get("active"):
+            return min(base, int(cfg.get("max_concurrent") or 1))
+        return base
+
     def pick(self, model="", session_key=None, exclude=None, allowed_accounts=None):
         exclude = set(exclude or ())
         now = time.time()
+        slow = self._slow_mode()
         with self._lock:
             accounts = list(self.accounts)
             sticky_uid = self._affinity.get(session_key) if session_key else None
+            pinned_uid = self._slow_active_uid
+        if slow.get("active"):
+            def _usable(acct):
+                return (acct.uid not in exclude
+                        and (allowed_accounts is None or acct.uid in allowed_accounts)
+                        and acct.healthy(now)
+                        and acct.model_usable(model, now))
+
+            prev_idx = -1
+            for i, acct in enumerate(accounts):
+                if acct.uid == pinned_uid:
+                    prev_idx = i
+                    if _usable(acct):
+                        if acct.active_concurrent < self._eff_max_concurrent(acct, slow):
+                            return acct
+                        return None
+                    break
+            ordered = (accounts[prev_idx + 1:] + accounts[:prev_idx + 1]
+                       if prev_idx >= 0 else accounts)
+            eligible = [a for a in ordered if _usable(a)]
+            capable = [a for a in eligible if a.has_model(model)]
+            pool = capable or eligible
+            if slow.get("prefer_expiring") and len(pool) > 1:
+                def _exp_key(item):
+                    pos, acct = item
+                    auth = getattr(acct, "auth", None) or {}
+                    exp_ts = int(auth.get("credit_expire") or 0)
+                    exp_pts = float(auth.get("credit_expire_points") or 0)
+                    has_exp = exp_ts > now and exp_pts > 0
+                    return (0 if has_exp else 1, exp_ts if has_exp else float("inf"), pos)
+
+                pool = [acct for _pos, acct in sorted(enumerate(pool), key=_exp_key)]
+            for acct in pool:
+                with self._lock:
+                    self._slow_active_uid = acct.uid
+                if acct.active_concurrent < self._eff_max_concurrent(acct, slow):
+                    return acct
+                return None
+            return None
         if sticky_uid and sticky_uid not in exclude and (
                 allowed_accounts is None or sticky_uid in allowed_accounts):
             acct = self.get(sticky_uid)
@@ -1496,8 +1552,9 @@ class RaccoonPool(object):
         return pool[0]
 
     def acquire(self, acct):
+        cap = self._eff_max_concurrent(acct)
         with acct._lock:
-            if acct.active_concurrent >= acct.max_concurrent:
+            if acct.active_concurrent >= cap:
                 return False
             acct.active_concurrent += 1
             now = time.time()
@@ -1524,12 +1581,13 @@ class RaccoonPool(object):
         now = time.time()
         with self._lock:
             accounts = list(self.accounts)
+        slow = self._slow_mode()
         return [
             a for a in accounts
             if a.uid not in exclude
             and (allowed_accounts is None or a.uid in allowed_accounts)
             and a.healthy(now)
-            and a.active_concurrent >= a.max_concurrent
+            and a.active_concurrent >= self._eff_max_concurrent(a, slow)
         ]
 
     def note_success(self, acct, model=""):
@@ -1841,8 +1899,12 @@ def _raise_classified(kind, status, message, code=None):
     raise RaccoonUpstreamError(message, status=status or 502, code=code)
 
 
-def _open_request(req, timeout, proxy):
+def _open_request(req, timeout, proxy, single_connection=False):
     # Pass the prepared request unchanged. Only the provider decides retries.
+    if single_connection:
+        import wb_accounts
+        return wb_accounts.urlopen(req, timeout=timeout, proxy=proxy,
+                                   single_connection=True)
     return wb_go_outbound.urlopen(
         req, kind="raccoon", timeout=timeout, proxy=proxy,
         fallback=lambda: _opener(proxy).open(req, timeout=timeout))
@@ -3573,7 +3635,11 @@ def _client_chat_once(acct, body, cfg, requested_model, turn_title=""):
     timeout = float(cfg.get("stream_timeout_seconds", 600.0))
     req = urllib.request.Request(url, data=raw_body, headers=headers, method="POST")
     try:
-        resp = _open_request(req, timeout, getattr(acct, "proxy", ""))
+        _pool_obj = getattr(acct, "pool", None)
+        _sm_fn = getattr(_pool_obj, "_slow_mode", None)
+        _sc_cfg = _sm_fn() if callable(_sm_fn) else {}
+        _sc = bool(_sc_cfg.get("active") and _sc_cfg.get("single_connection"))
+        resp = _open_request(req, timeout, getattr(acct, "proxy", ""), single_connection=_sc) if _sc else _open_request(req, timeout, getattr(acct, "proxy", ""))
     except urllib.error.HTTPError as exc:
         try:
             err_raw = exc.read(ERROR_BODY_MAX)

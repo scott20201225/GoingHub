@@ -340,11 +340,27 @@ class Scheduler:
         cn_only = bool(cfg.get("cn_only", True))
         interval = int(cfg.get("interval_seconds") or 300)
         due = []
-        for acct in self.pool.all():
+        accounts = self.pool.all()
+        active_uid = wb_accounts.active_client_uid() if hasattr(wb_accounts, "active_client_uid") else ""
+        random.shuffle(accounts)
+        try:
+            _proxy = _proxy_module()
+        except Exception:
+            _proxy = None
+        for acct in accounts:
             if (not acct.enabled or acct.is_api_key or acct.account_banned
                     or acct.refresh_revoked or acct.heartbeat_stopped
                     or acct.token_expired):
                 continue
+            if active_uid and acct.uid == active_uid:
+                continue
+            if _proxy is not None:
+                try:
+                    if _proxy.session_revocation_hold_remaining(
+                            acct.realm, getattr(acct, "proxy", ""), now=now) > 0:
+                        continue
+                except Exception:
+                    pass
             if cn_only and acct.realm != "cn":
                 continue
             if float(getattr(acct, "next_heartbeat_at", 0.0) or 0.0) <= now:
@@ -645,7 +661,13 @@ class Scheduler:
         run_daily_chat = False
 
         accounts = list(accounts)
-        random.shuffle(accounts)
+        now_urg = time.time()
+        urgent = [a for a in accounts if getattr(a, "auth_failed_401", False)
+                  or (getattr(a, "expires_at", 0) or 0) - now_urg <= 3600]
+        normal = [a for a in accounts if a not in urgent]
+        random.shuffle(urgent)
+        random.shuffle(normal)
+        accounts = urgent + normal
         did_prev_upstream = False
 
         def _pause_if_needed(already_touched):
@@ -681,6 +703,14 @@ class Scheduler:
                 hold = 0.0
             if hold > 0:
                 self.log(f"跳过 [{uid8}]：{acc.realm} 区域风控暂停剩余 {int(hold)}s")
+                continue
+            try:
+                rev_hold = _proxy_module().session_revocation_hold_remaining(
+                    acc.realm, getattr(acc, "proxy", ""))
+            except Exception:
+                rev_hold = 0.0
+            if rev_hold > 0:
+                self.log(f"跳过 [{uid8}]：{acc.realm} 12153 熔断暂停剩余 {int(rev_hold)}s")
                 continue
             # Task participation is a separate switch from API dispatch: a
             # disabled account can still run check-in / growth / travel /
@@ -730,7 +760,9 @@ class Scheduler:
                 # 重试，避免把定时批次变成对上游的持续轰炸（PR #94）。
                 if not res.get("ok") and not getattr(acc, "account_banned", False):
                     err_text = str(res.get("error") or res.get("msg") or "")
-                    if any(k in err_text for k in (
+                    blocked = (res.get("state") == "blocked"
+                               or wb_accounts.is_checkin_security_block(err_text))
+                    if not blocked and any(k in err_text for k in (
                             "请求处理中", "稍后重试", "Temporary failure",
                             "HTTP 429", "timeout", "超时")):
                         self.log(f"账号 [{uid8}] 签到首次未成功（{err_text[:60]}），"

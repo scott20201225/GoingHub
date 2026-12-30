@@ -61,7 +61,7 @@ func (m mediaCall) asset(target string, input bool, put []byte, limit int64) ([]
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, timeout)
 	defer cancel()
-	transport := m.g.upstreamFor(m.account.UID)
+	transport := m.g.upstreamForRealm(m.account.UID, m.account.Realm)
 	if !input {
 		var ok bool
 		ctx, ok = withUpstreamProxy(ctx, m.account.Proxy)

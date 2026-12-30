@@ -15,9 +15,13 @@ type keyQueue struct {
 
 type waiter struct {
 	credit              creditRequest
+	input               Input
+	session             sessionID
 	group, node         *list.Element
 	revision            uint64
 	model               string
+	realm               string
+	slowMode            SlowModeConfig
 	limit, accountLimit int
 	candidates          []Account
 }
@@ -63,9 +67,38 @@ func (p *Pool) turn(self *waiter, now time.Time) bool {
 			if w.revision != p.revision || w.limit > 0 && p.keys[group.id] >= w.limit {
 				continue
 			}
+			if w.slowMode.Active(w.realm) {
+				rkey := w.realm
+				if rkey != "" {
+					pinned := p.slowActive[rkey]
+					pinnedUsable := false
+					for i := range w.candidates {
+						a := &w.candidates[i]
+						if a.UID != pinned {
+							continue
+						}
+						limited, _, _ := p.slowAccountLimited(a, w.input, w.session, now)
+						if !limited {
+							pinnedUsable = true
+							accLimit := w.slowMode.EffectiveLimit(w.accountLimit, a.MaxConcurrent)
+							if p.accounts[a.UID] < accLimit {
+								return false
+							}
+						}
+						break
+					}
+					if pinnedUsable {
+						// Waiter is locked to the busy pinned account: do not block other realms.
+						continue
+					}
+				}
+			}
 			for i := range w.candidates {
 				a := &w.candidates[i]
 				accLimit := effectiveAccountLimit(w.accountLimit, a.MaxConcurrent)
+				if w.slowMode.Active(w.realm) {
+					accLimit = w.slowMode.EffectiveLimit(w.accountLimit, a.MaxConcurrent)
+				}
 				if a.Expires != 0 && a.Expires <= now.Unix() || accLimit > 0 && p.accounts[a.UID] >= accLimit {
 					continue
 				}

@@ -161,8 +161,14 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 		default:
 			return "", "", 0, errRefreshProxy
 		}
-		domain, origin, ua, source, lang, clientVer, clientProduct = "copilot.tencent.com", "https://www.codebuddy.cn", "WorkBuddy/5.13.2", "plugin", "zh-CN", "5.13.2", "WorkBuddy"
+		domain, origin, ua, source, lang, clientVer, clientProduct = "www.workbuddy.cn", "https://www.workbuddy.cn", "WorkBuddy/5.13.2", "plugin", "zh-CN", "5.13.2", "WorkBuddy"
+		if strings.EqualFold(strings.TrimSpace(a.Product), "cli") {
+			domain = "www.codebuddy.cn"
+		}
 		if cnLinux {
+			base = "https://www.workbuddy.cn"
+			domain = "www.workbuddy.cn"
+			origin = "https://www.workbuddy.cn"
 			clientVer = linuxClientVersionCN
 			ua = "WorkBuddy/" + linuxClientVersionCN + " WorkBuddy/" + linuxClientVersionCN + " CLI/" + linuxCLIVersionCN
 		}
@@ -172,7 +178,7 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	default:
 		return "", "", 0, errRefreshAccount
 	}
-	if a.Domain != "" {
+	if a.Domain != "" && strings.ToLower(strings.TrimSpace(a.Domain)) != "copilot.tencent.com" {
 		domain = a.Domain
 	}
 	if !refreshHeader(domain) || a.EnterpriseID != "" && !refreshHeader(a.EnterpriseID) {
@@ -187,29 +193,31 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Origin", origin)
-	req.Header.Set("Referer", origin+"/")
 	req.Header.Set("X-Refresh-Token", a.RefreshToken)
 	req.Header.Set("X-Auth-Refresh-Source", source)
 	req.Header.Set("X-User-Id", a.UID)
 	req.Header.Set("X-Domain", domain)
-	req.Header.Set("X-CodeBuddy-Request", "1")
-	req.Header.Set("Accept-Language", lang)
 	platform := clientPlatform()
 	if cnLinux {
 		platform = "linux"
+		req.Header.Set("X-Request-ID", newChatID("", 16))
+	} else {
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Referer", origin+"/")
+		req.Header.Set("X-CodeBuddy-Request", "1")
+		req.Header.Set("Accept-Language", lang)
+		trace := newChatID("", 16)
+		span := newChatID("", 8)
+		req.Header.Set("X-Trace-ID", trace)
+		req.Header.Set("traceparent", "00-"+trace+"-"+span+"-01")
+		req.Header.Set("b3", trace+"-"+span+"-1")
+		req.Header.Set("X-B3-TraceId", trace)
+		req.Header.Set("X-B3-SpanId", span)
+		req.Header.Set("X-B3-Sampled", "1")
 	}
 	req.Header.Set("X-Client-Version", clientVer)
 	req.Header.Set("X-Client-Platform", platform)
 	req.Header.Set("X-Client-Product", clientProduct)
-	trace := newChatID("", 16)
-	span := newChatID("", 8)
-	req.Header.Set("X-Trace-ID", trace)
-	req.Header.Set("traceparent", "00-"+trace+"-"+span+"-01")
-	req.Header.Set("b3", trace+"-"+span+"-1")
-	req.Header.Set("X-B3-TraceId", trace)
-	req.Header.Set("X-B3-SpanId", span)
-	req.Header.Set("X-B3-Sampled", "1")
 	if a.EnterpriseID != "" {
 		req.Header.Set("X-Enterprise-Id", a.EnterpriseID)
 	}

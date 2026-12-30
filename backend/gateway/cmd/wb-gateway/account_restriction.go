@@ -3,7 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,7 +29,175 @@ const (
 	restrictionWaveMin     = 2
 	restrictionWaveWindow  = 15 * time.Minute
 	defaultRestrictionHold = 30 * time.Minute
+
+	defaultRevocationWaveMin    = 2
+	defaultRevocationWaveWindow = 60 * time.Second
+	defaultRevocationHold       = 120 * time.Second
 )
+
+func envPositiveInt(name string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 {
+		return fallback
+	}
+	return v
+}
+
+func envNonNegativeSeconds(name string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || v < 0 {
+		return fallback
+	}
+	return time.Duration(v * float64(time.Second))
+}
+
+// egressKey normalizes a proxy URL into "direct" or "scheme://host[:port]" without credentials.
+func egressKey(rawProxy string) string {
+	s := strings.TrimSpace(rawProxy)
+	if s == "" {
+		return "direct"
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" {
+		return "direct"
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "" {
+		scheme = "http"
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	if port := u.Port(); port != "" {
+		return scheme + "://" + host + ":" + port
+	}
+	return scheme + "://" + host
+}
+
+func workBuddyDirectSessionRevoked(realm string, status int, out attemptResult) bool {
+	if (realm != "cn" && realm != "intl") || status != 401 {
+		return false
+	}
+	if out.errCode == 12153 {
+		return true
+	}
+	low := strings.ToLower(out.errDetail)
+	return strings.Contains(low, "12153") ||
+		strings.Contains(low, "session has been revoked") ||
+		strings.Contains(low, "session_dead") ||
+		strings.Contains(low, "refresh token revoked") ||
+		strings.Contains(low, "session is not active")
+}
+
+func (d *deepEngine) noteRevocationWave(realm, egress, uid string, now time.Time) bool {
+	if d == nil || (realm != "cn" && realm != "intl") {
+		return false
+	}
+	hold := envNonNegativeSeconds("WB_REVOCATION_BREAKER_HOLD", defaultRevocationHold)
+	if hold <= 0 {
+		return false
+	}
+	minUIDs := envPositiveInt("WB_REVOCATION_BREAKER_MIN", defaultRevocationWaveMin)
+	window := envNonNegativeSeconds("WB_REVOCATION_BREAKER_WINDOW", defaultRevocationWaveWindow)
+	if window <= 0 {
+		window = defaultRevocationWaveWindow
+	}
+	if egress == "" {
+		egress = "direct"
+	}
+	if uid == "" {
+		uid = "-"
+	}
+	key := realm + "|" + egress
+	d.waveMu.Lock()
+	if d.revocationHits == nil {
+		d.revocationHits = map[string]map[string]time.Time{}
+	}
+	if d.revocationHoldUntil == nil {
+		d.revocationHoldUntil = map[string]time.Time{}
+	}
+	hits := d.revocationHits[key]
+	if hits == nil {
+		hits = map[string]time.Time{}
+		d.revocationHits[key] = hits
+	}
+	cutoff := now.Add(-window)
+	for id, ts := range hits {
+		if ts.Before(cutoff) {
+			delete(hits, id)
+		}
+	}
+	hits[uid] = now
+	if len(hits) < minUIDs {
+		d.waveMu.Unlock()
+		return false
+	}
+	if existing := d.revocationHoldUntil[key]; existing.After(now) {
+		d.waveMu.Unlock()
+		return false
+	}
+	d.revocationHoldUntil[key] = now.Add(hold)
+	count := len(hits)
+	d.waveMu.Unlock()
+	log.Printf("WARN: session_dead_circuit_open on %s (%s): %d distinct account(s) revoked within %v; pausing this egress for %v (last uid %.8s)", realm, egress, count, window, hold, uid)
+	return true
+}
+
+func (d *deepEngine) revocationHoldRemaining(realm, egress string, now time.Time) time.Duration {
+	if d == nil || (realm != "cn" && realm != "intl") {
+		return 0
+	}
+	if envNonNegativeSeconds("WB_REVOCATION_BREAKER_HOLD", defaultRevocationHold) <= 0 {
+		return 0
+	}
+	if egress == "" {
+		egress = "direct"
+	}
+	key := realm + "|" + egress
+	d.waveMu.Lock()
+	defer d.waveMu.Unlock()
+	until := d.revocationHoldUntil[key]
+	if !until.After(now) {
+		return 0
+	}
+	return until.Sub(now)
+}
+
+func (d *deepEngine) clearRevocationHold(realm, egress string) {
+	if d == nil || (realm != "cn" && realm != "intl") {
+		return
+	}
+	if egress == "" {
+		egress = "direct"
+	}
+	key := realm + "|" + egress
+	d.waveMu.Lock()
+	delete(d.revocationHits, key)
+	delete(d.revocationHoldUntil, key)
+	d.waveMu.Unlock()
+}
+
+type errRevocationBreaker struct {
+	realm     string
+	remaining time.Duration
+}
+
+func (e *errRevocationBreaker) Error() string {
+	secs := max(1, int((e.remaining+time.Second-1)/time.Second))
+	return "session_dead_circuit_open: realm " + e.realm + " egress paused after consecutive 12153 revocations (" + strconv.Itoa(secs) + "s remaining)"
+}
 
 func (d *deepEngine) noteRestrictionWave(realm, uid string, hold time.Duration, now time.Time) bool {
 	if d == nil || (realm != "cn" && realm != "intl") || hold <= 0 {
@@ -59,6 +231,19 @@ func (d *deepEngine) noteRestrictionWave(realm, uid string, hold time.Duration, 
 		return true
 	}
 	return false
+}
+
+type errRestrictionHold struct {
+	realm     string
+	remaining time.Duration
+}
+
+func (e *errRestrictionHold) Error() string {
+	wait := int(e.remaining.Seconds() + 0.999)
+	if wait < 1 {
+		wait = 1
+	}
+	return fmt.Sprintf("上游已封禁本区域账号（403 / code 11140，账号存在异常行为）。网关已暂停派发 %d 秒，避免继续换号重试导致同设备账号连坐被封。 Upstream banned the account(s); dispatch paused %ds for realm %s.", wait, wait, e.realm)
 }
 
 func (d *deepEngine) restrictionHoldRemaining(realm string, now time.Time) time.Duration {

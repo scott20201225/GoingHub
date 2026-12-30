@@ -22,12 +22,73 @@
 """
 
 from collections import OrderedDict
+import copy
 import hashlib
 import json
 import threading
 import time
 
 import wb_prompt
+
+_AFTER_TOOLS_MODELS = {}
+_AFTER_TOOLS_LOCK = threading.Lock()
+_AFTER_TOOLS_LIMIT = 256
+
+
+def is_after_tools_refusal_text(text):
+    low = str(text or "").lower()
+    return "must end with a user message" in low or '"code":11153' in low.replace(" ", "") or '"code":"11153"' in low.replace(" ", "")
+
+
+def repair_after_tools_payload(payload):
+    """Insert an empty assistant message between trailing tool results and user turn for 11153."""
+    if not isinstance(payload, dict):
+        return None
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return None
+    index = len(messages) - 1
+    while index >= 0 and isinstance(messages[index], dict) and str(messages[index].get("role") or "").strip().lower() == "user":
+        index -= 1
+    if index == len(messages) - 1 or index < 0:
+        return None
+    if not (isinstance(messages[index], dict) and str(messages[index].get("role") or "").strip().lower() == "tool"):
+        return None
+    fixed = copy.deepcopy(payload)
+    fixed["messages"].insert(index + 1, {"role": "assistant", "content": ""})
+    return fixed
+
+
+def remember_after_tools(credential_key, model):
+    name = str(model or "").strip()
+    if not name:
+        return
+    key = str(credential_key or "").strip()
+    with _AFTER_TOOLS_LOCK:
+        bucket = _AFTER_TOOLS_MODELS.setdefault(key, OrderedDict())
+        bucket.pop(name, None)
+        bucket[name] = None
+        while len(bucket) > _AFTER_TOOLS_LIMIT:
+            bucket.popitem(last=False)
+
+
+def apply_remembered_after_tools(credential_key, model, payload):
+    name = str(model or "").strip()
+    if not name:
+        return payload
+    key = str(credential_key or "").strip()
+    with _AFTER_TOOLS_LOCK:
+        bucket = _AFTER_TOOLS_MODELS.get(key)
+        if not bucket or name not in bucket:
+            return payload
+        bucket.move_to_end(name)
+    fixed = repair_after_tools_payload(payload)
+    return fixed if fixed is not None else payload
+
+
+def reset_after_tools_memory():
+    with _AFTER_TOOLS_LOCK:
+        _AFTER_TOOLS_MODELS.clear()
 
 MAX_RESCUE_STAGE = 3
 RESCUE_STAGE_LABELS = {

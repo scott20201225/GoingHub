@@ -324,9 +324,12 @@ def _client_platform():
 def desktop_client_headers(realm, accounts_dir=None):
     """Outbound X-Client-* trio shared by CN (5.11.3+) and Intl (5.11.7+) desktop captures."""
     cn_linux = cn_linux_client_enabled(accounts_dir, realm)
+    platform = "linux" if cn_linux else _client_platform()
+    if realm == "cn" and not cn_linux and platform == "linux":
+        platform = "windows"
     return {
         "X-Client-Version": desktop_version(realm, accounts_dir=accounts_dir),
-        "X-Client-Platform": "linux" if cn_linux else _client_platform(),
+        "X-Client-Platform": platform,
         "X-Client-Product": "WorkBuddy" if realm == "cn" else "workbuddy-ai",
     }
 
@@ -401,9 +404,15 @@ _ENDPOINTS = {
     # so the international CLI identity rides the workbuddy.ai edge, which
     # accepts CLI headers and answers normally.
     ("intl", PRODUCT_CLI): ("https://www.workbuddy.ai", "www.workbuddy.ai"),
-    ("cn", PRODUCT_DESKTOP): (CN_CHAT_BASE, "copilot.tencent.com"),
+    # P0: X-Domain 对齐 agent2api WASM workbuddy 插件 0.1.10 的 debug_traffic 实锤：
+    #   桌面身份 -> X-Domain www.workbuddy.cn
+    #   CLI 身份  -> X-Domain www.codebuddy.cn
+    # 端点仍保留 CN_CHAT_BASE（可被 WB_CN_CHAT_UPSTREAM 覆盖），与 VSCode 的
+    # www.workbuddy.cn 区分；生产 CN 账号统一 CLI 身份，
+    # 实际走 copilot.tencent.com + www.codebuddy.cn，与 agent2api CLI 稳定路径一致。
+    ("cn", PRODUCT_DESKTOP): (CN_CHAT_BASE, "www.workbuddy.cn"),
     ("cn", PRODUCT_VSCODE): ("https://www.workbuddy.cn", "www.workbuddy.cn"),
-    ("cn", PRODUCT_CLI): (CN_CHAT_BASE, "copilot.tencent.com"),
+    ("cn", PRODUCT_CLI): (CN_CHAT_BASE, "www.codebuddy.cn"),
 }
 
 
@@ -610,7 +619,7 @@ def build_identity_headers(product, realm, uid, token,
             "X-IDE-Name": "WorkBuddy",
             "X-IDE-Type": "WorkBuddy",
             "X-IDE-Version": client_ver,
-            "X-Private-Data": "true",
+            "X-Private-Data": "false" if cn_linux else "true",
             "X-Product": "SaaS",
             "X-Domain": endpoint_for(realm, product)[1],
             "User-Agent": chat_ua,
@@ -624,8 +633,8 @@ def build_identity_headers(product, realm, uid, token,
         }
         headers.update(desktop_client_headers(realm, accounts_dir=accounts_dir))
         compat = desktop_chat_compat_enabled(accounts_dir)
-        headers.update(trace_headers(with_parent=compat))
-        if compat:
+        headers.update(trace_headers(with_parent=(compat or cn_linux)))
+        if compat or cn_linux:
             # Shared SDK values remain configurable for the desktop profile.
             # Not a claim that Python's TLS stack matches the official client.
             sdk_headers = cli_stainless_headers()
@@ -633,7 +642,7 @@ def build_identity_headers(product, realm, uid, token,
             sdk_headers.pop("x-stainless-timeout", None)
             headers.update(sdk_headers)
             headers["X-Agent-Runtime"] = "local-agent"
-            if not cn_linux:
+            if compat and not cn_linux:
                 headers["X-Agent-Core"] = "agent-cli"
                 if str(token or "").startswith(("ck_", "pt_")):
                     headers["X-Auth-Method"] = "api_key"
@@ -646,21 +655,22 @@ def build_identity_headers(product, realm, uid, token,
                     raw_ui = json.dumps(userinfo, separators=(",", ":")).encode("utf-8")
                     headers["X-Userinfo"] = base64.b64encode(raw_ui).decode("ascii")
                 headers["X-Feature-Module"] = "chat"
-            headers["baggage"] = (
-                "buddyId=,buddyName=,codebuddy.session_id=%s,"
-                "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
-            )
+            if compat:
+                headers["baggage"] = (
+                    "buddyId=,buddyName=,codebuddy.session_id=%s,"
+                    "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
+                )
         if cn_linux:
             headers["acp-connection-id"] = _ACP_CONNECTION_ID
             headers["X-Requested-With"] = "XMLHttpRequest"
             headers["X-CodeBuddy-Request"] = "1"
+            headers["Accept"] = "application/json"
+            headers["x-stainless-os"] = "Linux"
+            headers["x-stainless-package-version"] = LINUX_SDK_VERSION
             headers["baggage"] = (
                 "buddyId=,buddyName=,codebuddy.session_id=%s,"
                 "codebuddy.conversation_request_id=%s" % (conv, conv_req_id)
             )
-            if compat:
-                headers["x-stainless-os"] = "Linux"
-                headers["x-stainless-package-version"] = LINUX_SDK_VERSION
             headers.pop("X-Agent-Core", None)
             headers.pop("X-Feature-Module", None)
             headers.pop("X-Userinfo", None)

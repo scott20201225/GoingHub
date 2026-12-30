@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,9 +79,13 @@ type deepPolicy struct {
 type deepEngine struct {
 	restricted      sync.Map // uid -> realm; empty while the initial ledger write is pending
 	restrictionWake chan struct{}
-	waveMu          sync.Mutex
-	waveHits        map[string]map[string]time.Time
-	realmHoldUntil  map[string]time.Time
+	waveMu              sync.Mutex
+	waveHits            map[string]map[string]time.Time
+	realmHoldUntil      map[string]time.Time
+	revocationHits      map[string]map[string]time.Time
+	revocationHoldUntil map[string]time.Time
+	afterToolsMu        sync.Mutex
+	afterToolsModels    map[string]map[string]time.Time
 
 	renewMu      sync.Mutex
 	renewAfter   map[string]int64
@@ -917,13 +922,16 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 		if chat {
 			if rem := d.restrictionHoldRemaining(realm, time.Now()); rem > 0 {
-				return dispatch.Config{}, dispatch.Input{}, fmt.Errorf("realm %s paused after restriction wave (%ds remaining)", realm, int(math.Ceil(rem.Seconds())))
+				return dispatch.Config{}, dispatch.Input{}, &errRestrictionHold{realm: realm, remaining: rem}
 			}
 		}
 		if d.blocked.Load() && !isFreeModelPolicyRealm(p, model, realm) {
 			return dispatch.Config{}, dispatch.Input{}, errors.New("policy changed")
 		}
 		cfg.Accounts = nil
+		var revocationHeldRem time.Duration
+		realmAccountsAdded := 0
+		nowForBreaker := time.Now()
 		for _, a := range p.Accounts {
 			if owner != "" && owner != a.UID {
 				continue
@@ -960,7 +968,23 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			if _, held := d.restricted.Load(a.UID); held {
 				continue
 			}
+			if chat && a.Realm != "codearts" && a.Realm != "raccoon" && routeName != "embeddings" {
+				if rem := d.revocationHoldRemaining(a.Realm, egressKey(a.Proxy), nowForBreaker); rem > 0 {
+					if realm == "" || a.Realm == realm {
+						if revocationHeldRem == 0 || rem < revocationHeldRem {
+							revocationHeldRem = rem
+						}
+					}
+					continue
+				}
+			}
 			cfg.Accounts = append(cfg.Accounts, a)
+			if a.Enabled && (realm == "" || a.Realm == realm) {
+				realmAccountsAdded++
+			}
+		}
+		if realmAccountsAdded == 0 && revocationHeldRem > 0 {
+			return dispatch.Config{}, dispatch.Input{}, &errRevocationBreaker{realm: realm, remaining: revocationHeldRem}
 		}
 		if p.local != nil {
 			beforeFilter := len(cfg.Accounts)
@@ -1021,6 +1045,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	upstreamBadRequest := false
 	truncatedToolCall := ""
 	paramInvalidRetried := false
+	afterToolsRetried := false
+	bare500Neutral := false
 	trialActivatedUIDs := map[string]bool{}
 	var localMediaMessage string
 	started := false
@@ -1038,7 +1064,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 		}
 		if lease != nil && lease != last {
-			if blocked || !attempted {
+			if blocked || !attempted || bare500Neutral {
 				lease.Release(0) // neutral: release slots without changing account health
 			} else {
 				lease.Release(status)
@@ -1052,6 +1078,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	var contentType string
 	var errKind string
 	var accountRestricted bool
+	var revocationBreakerErr *errRevocationBreaker
 	var fallbackModels []string
 	var fallbackIdx int
 	var triedModels = map[string]bool{}
@@ -1069,12 +1096,30 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	var providerErr *providerHTTPError
 	streaming, _ := body["stream"].(bool)
 	for {
+		var prevSlow map[string]string
+		if p.SlowMode.Enabled {
+			prevSlow = d.pool.SlowActiveSnapshot()
+		}
 		var code int
 		lease, code, err = d.pool.AcquireLive(r.Context(), load, quota)
 		if err != nil {
 			if (code == 503 || code == 429) && (!started || status == 401 || status == 429 || status >= 500) && candidateIndex+1 < len(candidates) && r.Context().Err() == nil && p.current() && (!d.blocked.Load() || requestFreeModel(p, r, secret, requested, chat)) {
 				candidateIndex++
 				continue
+			}
+			var revErr *errRevocationBreaker
+			if errors.As(err, &revErr) {
+				if !started {
+					waitSec := max(1, int(math.Ceil(revErr.remaining.Seconds())))
+					w.Header().Set("Retry-After", strconv.Itoa(waitSec))
+					reject(503, revErr.Error())
+					return
+				}
+				revocationBreakerErr = revErr
+				lease = last
+				status = http.StatusServiceUnavailable
+				outcome = "failed"
+				break
 			}
 			if started {
 				lease = last
@@ -1096,6 +1141,13 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				reject(429, fmt.Sprintf("all candidate accounts are cooling down (retry after %ds)", waitSec))
 				return
 			}
+			var holdErr *errRestrictionHold
+			if errors.As(err, &holdErr) {
+				waitSec := max(1, int(math.Ceil(holdErr.remaining.Seconds())))
+				w.Header().Set("Retry-After", strconv.Itoa(waitSec))
+				reject(429, holdErr.Error())
+				return
+			}
 			reject(code, admissionRejectMessage(code, err))
 			return
 		}
@@ -1103,6 +1155,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		blocked = false
 		localMediaMessage = ""
 		a := lease.Account
+		if prev := prevSlow[strings.ToLower(strings.TrimSpace(a.Realm))]; prev != "" && prev != a.UID && p.SlowMode.Active(a.Realm) {
+			g.dropAccountIdle(prev)
+		}
 		if chat && a.Guard != nil && a.Guard.Precheck && a.Guard.Cost == 0 && a.Guard.Applies(input.Model, false) {
 			notifyMissingRate()
 		}
@@ -1365,6 +1420,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				}
 			}
 		}
+		if chat && d.hasAfterToolsMemory(a.UID, model) {
+			if fixed, ok := repairAfterToolsRequest(baseRawBody); ok && applyRescueBody(fixed) {
+				baseRawBody = fixed
+			}
+		}
 		if p.AccountsDir != "" && !provider && plan.Upstream.Headers != nil {
 			upCfg := readDiskUpstreamDeviceConfig(p.AccountsDir)
 			if diskLinuxCNClient(upCfg, a.Realm, p.Profiles[a.UID]) {
@@ -1433,6 +1493,15 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
 			}
 		}
+		if chat && out.kind == "http_error" && status == 400 && isAfterToolsRefusal(out) && !afterToolsRetried && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {
+			afterToolsRetried = true
+			if fixed, ok := repairAfterToolsRequest(baseRawBody); ok && applyRescueBody(fixed) {
+				d.rememberAfterTools(a.UID, model)
+				out = g.attempt(r.Context(), plan, emitFrame)
+				attempted = out.kind != "invalid_plan"
+				usage, status, final, contentType = out.Usage, out.status, out.Final, out.ContentType
+			}
+		}
 		if chat && workBuddyTrialNotActivated(a.Realm, out) && !trialActivatedUIDs[a.UID] && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {
 			trialActivatedUIDs[a.UID] = true
 			if g.activateIntlTrial(r.Context(), a.UID, a.Realm) && r.Context().Err() == nil {
@@ -1442,6 +1511,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 		}
 		if out.kind == "" {
+			if chat && !provider {
+				d.clearRevocationHold(a.Realm, egressKey(a.Proxy))
+			}
 			if out.TruncatedToolCall != "" {
 				truncatedToolCall = out.TruncatedToolCall
 				outcome = "upstream_aborted"
@@ -1480,21 +1552,52 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		// managed mode while keeping this request's retry/rotation unchanged.
 		// Match retryPreEmit's exact status==401 condition: upstream 401 can be
 		// classified as http_error or unexpected_status depending on transport.
+		trippedBreakerNow := false
 		if chat && status == 401 && r.Context().Err() == nil {
-			g.scheduleRefreshAfter401(a.UID, a.Realm)
+			if workBuddyDirectSessionRevoked(a.Realm, status, out) {
+				trippedBreakerNow = d.noteRevocationWave(a.Realm, egressKey(a.Proxy), a.UID, time.Now())
+			}
+			g.scheduleRefreshAfter401WithProxy(a.UID, a.Realm, a.Proxy)
 		}
 		retry5xx := p.RetryTransient && out.safeRetry && chat && out.kind == "http_error" && (status == 500 || status == 502 || status == 503 || status == 504) && len(input.Exclude) == 0
 		retryPreEmit := chat && (status == 401 || out.kind == "dial_error" || out.kind == "header_timeout")
 		if (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryPreEmit) && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 			input.Exclude = append(input.Exclude, a.UID)
 			last = lease
-			lease.Release(status)
+			if chat && !provider && out.kind == "http_error" && status == 500 && out.errCode == 0 {
+				lease.Release(0)
+			} else {
+				lease.Release(status)
+			}
 			attempted = false
 			d.persistCooldown()
 			lease = nil
 			continue
 		}
+		if trippedBreakerNow {
+			if rem := d.revocationHoldRemaining(a.Realm, egressKey(a.Proxy), time.Now()); rem > 0 {
+				revocationBreakerErr = &errRevocationBreaker{realm: a.Realm, remaining: rem}
+				status = http.StatusServiceUnavailable
+			}
+		}
 		if chat && !provider && status == 429 && p.ModelFallback.Enabled && written.status == 0 && len(usage) == 0 && r.Context().Err() == nil {
+			// Realm-first routing order: try the remaining exits with the current
+			// model before hopping along the 6004 model chain. Mirrors Python
+			// wb_realm_fallback._open_realm_first.
+			if key, ok := dispatch.RouteKey(cfg, secret); p.realmFirst(func() string {
+				if ok {
+					return key.ID
+				}
+				return ""
+			}()) && candidateIndex+1 < len(candidates) {
+				candidateIndex++
+				last = lease
+				lease.Release(status)
+				attempted = false
+				d.persistCooldown()
+				lease = nil
+				continue
+			}
 			if fallbackModels == nil {
 				triedModels[strings.ToLower(initialModel)] = true
 				for _, cand := range resolveModelFallbackCandidates(p, a.Realm, initialModel, cfg.Accounts) {
@@ -1526,6 +1629,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		errKind = out.kind
 		outcome = "failed"
 		upstreamBadRequest = out.kind == "http_error" && status == 400
+		if chat && !provider && out.kind == "http_error" && status == 500 && out.errCode == 0 {
+			bare500Neutral = true
+		}
 		if out.kind != "http_error" && out.kind != "unexpected_status" && out.kind != "invalid_plan" && out.kind != "dial_error" &&
 			out.kind != "header_timeout" && out.kind != "transport_error" {
 			if !hasTokenUsage(usage) && !(d.standalone && chat && (out.kind == "stream_error" || out.kind == "idle_timeout" || out.kind == "body_timeout")) {
@@ -1607,7 +1713,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		failureMessage = "upstream rejected request (HTTP 400)"
 		row["message"] = failureMessage
 	}
-	if accountRestricted && outcome == "failed" {
+	if revocationBreakerErr != nil && outcome == "failed" {
+		failureMessage = revocationBreakerErr.Error()
+		row["message"] = failureMessage
+		row["error_code"] = "session_dead_circuit_open"
+	} else if accountRestricted && outcome == "failed" {
 		failureMessage = "WorkBuddy account restricted (HTTP 403, code 11140). Account disabled. Do not retry."
 		row["message"] = failureMessage
 		row["error_code"] = "11140"
@@ -1653,6 +1763,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	d.settled.Add(1)
 	if outcome != "completed" && !(truncatedToolCall != "" && outcome == "upstream_aborted") {
 		if outcome != "client_aborted" {
+			if revocationBreakerErr != nil && written.status == 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(revocationBreakerErr.remaining.Seconds())))))
+			}
 			nativeError(streamWriter{w}, bucket, status, written.status != 0, failureMessage)
 		}
 		return

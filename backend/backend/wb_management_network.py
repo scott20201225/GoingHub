@@ -35,6 +35,19 @@ def proxy_slots(app, handler, path, payload):
             saved = wb_settings.set_proxy_slots(app.ACCOUNTS_DIR, cleaned)
         except wb_settings.SettingsCorrupt as exc:
             return handler._error(409, str(exc), "settings_corrupt")
+        refresh_results = []
+        pending_api = [s for s in saved if s.get("enabled") and s.get("api_url") and not s.get("url")]
+        if pending_api and hasattr(app, "refresh_proxy_slot"):
+            for slot in pending_api[:5]:
+                res = app.refresh_proxy_slot(
+                    slot["id"], force=True, reason="save", probe=False
+                )
+                refresh_results.append({
+                    "id": slot["id"],
+                    "ok": bool(res.get("ok")),
+                    "error": res.get("error", ""),
+                })
+            saved = wb_settings.proxy_slots(app.ACCOUNTS_DIR)
         if app.POOL:
             # A slot may have been removed: unbind anyone still naming it
             # before recomputing, so a stale id cannot survive.
@@ -45,6 +58,7 @@ def proxy_slots(app, handler, path, payload):
                     % dropped)
         try:
             dropped_ca = wb_codearts.drop_missing_bindings(app.ACCOUNTS_DIR, saved)
+            wb_codearts.apply_proxy_slots(app.ACCOUNTS_DIR, saved)
             if dropped_ca:
                 app.log("proxy slots: unbound %d CodeArts account(s) from "
                     "removed slots" % dropped_ca)
@@ -52,18 +66,60 @@ def proxy_slots(app, handler, path, payload):
             app.log("proxy slots: CodeArts rebind failed: %s" % exc)
         try:
             dropped_rc = wb_raccoon.drop_missing_bindings(app.ACCOUNTS_DIR, saved)
+            wb_raccoon.apply_proxy_slots(app.ACCOUNTS_DIR, saved)
             if dropped_rc:
                 app.log("proxy slots: unbound %d Raccoon account(s) from "
                     "removed slots" % dropped_rc)
         except Exception as exc:
             app.log("proxy slots: Raccoon rebind failed: %s" % exc)
         app.log("proxy slots saved: %d slot(s)" % len(saved))
-        return handler._json(200, {"slots": app.proxy_slots_view()})
+        body = {"slots": app.proxy_slots_view()}
+        if refresh_results:
+            body["refresh_results"] = refresh_results
+        return handler._json(200, body)
+    if path == "/proxy/slots/refresh":
+        slot_id = str(payload.get("id") or "").strip()
+        slot = wb_settings.find_proxy_slot(app.ACCOUNTS_DIR, slot_id)
+        if slot is None:
+            return handler._error(404, "no such proxy slot")
+        if not slot.get("api_url"):
+            return handler._error(400, "slot is not an API dynamic proxy",
+                                  "invalid_request_error")
+        probe_flag = payload.get("probe", True) is not False
+        res = app.refresh_proxy_slot(
+            slot_id, force=True, reason="manual", probe=probe_flag
+        )
+        return handler._json(200, res)
     if path == "/proxy/slots/test":
         slot_id = str(payload.get("id") or "").strip()
         slot = wb_settings.find_proxy_slot(app.ACCOUNTS_DIR, slot_id)
         if slot is None:
             return handler._error(404, "no such proxy slot")
+        if slot.get("api_url"):
+            cur_url = str(slot.get("url") or "").strip()
+            api_ttl = int(slot.get("api_ttl") or 0)
+            api_exp = int(slot.get("api_expires_at") or 0)
+            expired = bool(api_ttl > 0 and api_exp > 0 and time.time() >= api_exp)
+            if not cur_url or expired:
+                if hasattr(app, "refresh_proxy_slot"):
+                    res = app.refresh_proxy_slot(
+                        slot_id, force=True, reason="test", probe=False
+                    )
+                    if not res.get("ok"):
+                        return handler._json(200, {
+                            "ok": False,
+                            "id": slot_id,
+                            "error": res.get("error") or "API 提取失败",
+                            "slot": res.get("slot"),
+                        })
+                    slot = wb_settings.find_proxy_slot(app.ACCOUNTS_DIR, slot_id) or slot
+            if not slot.get("url"):
+                return handler._json(200, {
+                    "ok": False,
+                    "id": slot_id,
+                    "error": slot.get("api_error") or "API 提取失败",
+                    "slot": slot,
+                })
         probe = app.probe_proxy_intel(slot["url"])
         reply = dict(probe)
         reply["id"] = slot_id
@@ -74,9 +130,15 @@ def proxy_slots(app, handler, path, payload):
             # geo lookup came back with nothing, the exit info already stored
             # is kept rather than overwritten with blanks - a blip at the
             # lookup must not lose what the last good probe learned.
+            now_ts = int(time.time())
+            old_health = str(slot.get("health_status") or "").strip().lower()
             updated_fields = {
                 "ip": probe["exit_ip"],
-                "probed_at": int(time.time()),
+                "probed_at": now_ts,
+                "health_status": "healthy",
+                "health_fails": 0,
+                "health_checked_at": now_ts,
+                "health_error": "",
             }
             if probe.get("intel_ok"):
                 updated_fields.update({
@@ -100,9 +162,57 @@ def proxy_slots(app, handler, path, payload):
                 slot_id,
                 updated_fields,
             )
+            if old_health == "unhealthy":
+                saved_all = wb_settings.proxy_slots(app.ACCOUNTS_DIR)
+                if app.POOL:
+                    app.POOL.apply_proxy_slots(saved_all)
+                try:
+                    wb_codearts.apply_proxy_slots(app.ACCOUNTS_DIR, saved_all)
+                except Exception:
+                    pass
+                try:
+                    wb_raccoon.apply_proxy_slots(app.ACCOUNTS_DIR, saved_all)
+                except Exception:
+                    pass
             reply["slot"] = updated
             reply["name"] = (updated or {}).get("name", "")
+        else:
+            now_ts = int(time.time())
+            hcfg = wb_settings.proxy_health_config(app.ACCOUNTS_DIR)
+            fails = max(0, int(slot.get("health_fails") or 0)) + 1
+            old_health = str(slot.get("health_status") or "").strip().lower()
+            new_health = "unhealthy" if fails >= max(1, int(hcfg.get("fail_threshold") or 2)) else (old_health or "healthy")
+            updated = wb_settings.update_proxy_slot(
+                app.ACCOUNTS_DIR,
+                slot_id,
+                {
+                    "health_status": new_health,
+                    "health_fails": fails,
+                    "health_checked_at": now_ts,
+                    "health_error": str(probe.get("error") or "probe failed")[:200],
+                },
+            )
+            if new_health != old_health:
+                saved_all = wb_settings.proxy_slots(app.ACCOUNTS_DIR)
+                if app.POOL:
+                    app.POOL.apply_proxy_slots(saved_all)
+                try:
+                    wb_codearts.apply_proxy_slots(app.ACCOUNTS_DIR, saved_all)
+                except Exception:
+                    pass
+                try:
+                    wb_raccoon.apply_proxy_slots(app.ACCOUNTS_DIR, saved_all)
+                except Exception:
+                    pass
+            reply["slot"] = updated
         return handler._json(200, reply)
+    if path == "/proxy/slots/health-check":
+        results = app.check_proxy_slots_health() if hasattr(app, "check_proxy_slots_health") else []
+        return handler._json(200, {
+            "ok": True,
+            "results": results,
+            "slots": app.proxy_slots_view(),
+        })
     if path == "/proxy/discover":
         return handler._json(200, {"candidates": app.discover_proxy_slots()})
     if path == "/proxy/subbridge":

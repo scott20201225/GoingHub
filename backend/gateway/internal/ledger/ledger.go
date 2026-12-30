@@ -86,7 +86,7 @@ func Open(path string, epoch string) (*Store, error) {
 		name = "/" + name
 	}
 	uri := url.URL{Scheme: "file", Path: name}
-	q := url.Values{"mode": {"rw"}, "_txlock": {"immediate"}, "_pragma": {"busy_timeout(5000)", "trusted_schema(OFF)", "synchronous(FULL)"}}
+	q := url.Values{"mode": {"rw"}, "_txlock": {"immediate"}, "_pragma": {"busy_timeout(30000)", "trusted_schema(OFF)", "synchronous(FULL)"}}
 	uri.RawQuery = q.Encode()
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {

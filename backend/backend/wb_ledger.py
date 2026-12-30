@@ -630,7 +630,7 @@ class Ledger:
 
     def connection(self, *, check_same_thread=True):
         with _connections.track("open"):
-            cx = sqlite3.connect(Path(self.file).as_uri()+"?mode=rw", uri=True, timeout=10,
+            cx = sqlite3.connect(Path(self.file).as_uri()+"?mode=rw", uri=True, timeout=30,
                                  check_same_thread=check_same_thread, factory=_LedgerConnection)
         try:
             cx.execute("PRAGMA trusted_schema=OFF")

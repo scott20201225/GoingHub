@@ -38,6 +38,8 @@ import json
 import math
 import os
 import wb_ledger
+import wb_proxy_api
+import wb_proxy_health
 import queue
 import random
 import secrets
@@ -342,14 +344,15 @@ from wb_classic_content import (
     strip_replay_boundaries, reorder_early_tool_results, repack_tool_result_blocks,
     cleanup_orphan_tool_calls, is_truncated_arguments, drop_truncated_tool_calls,
     backfill_reasoning_content, mirror_upstream_reasoning, _fill_empty_text_parts, _sniffed_parts,
-    guard_empty_text_parts, initialize as _init_classic_content,
+    guard_empty_text_parts, strip_reasoning_echo, initialize as _init_classic_content,
 )
 from wb_classic_tools import (
     normalize_tool_choice, _normalize_schema_pattern, _coerce_schema_number, _coerce_schema_bool,
     _harden_schema_keywords, _deep_normalize_schema, _normalize_tool_parameters, normalize_tools,
-    _schema_contains_ref, _inline_kimi_schema_node, inline_kimi_tool_schemas, normalize_stop,
+    _schema_contains_ref, _inline_kimi_schema_node, inline_kimi_tool_schemas, inline_tool_schemas, normalize_stop,
     parse_dsml_tool_calls, _normalize_dsml_bars, _strip_spans, parse_leaked_tool_calls,
-    repair_leaked_tool_calls, could_be_leaked_call, _split_at_call_close, _first_call_candidate,
+    repair_leaked_tool_calls, extract_thinking_from_message, ThinkingStreamSplitter,
+    could_be_leaked_call, _split_at_call_close, _first_call_candidate,
     LeakedToolCallStreamFilter, chat_chunk, chat_text_chunk, chat_tool_call_chunks, chat_finish_chunk,
     chat_usage_chunk, chat_stream_error_frame, responses_stream_error_frame,
     translate_max_completion_tokens, initialize as _init_classic_tools,
@@ -379,6 +382,8 @@ from wb_classic_limits import (
     rate_limit_is_account_level, _env_number,
     reset_restriction_state, restriction_hold_remaining, all_restriction_holds, clamp_restriction_holds,
     note_account_restriction, restriction_hold_message, _persist_restriction, restriction_is_account_level,
+    egress_breaker_key, reset_session_revocation_state, session_revocation_hold_remaining,
+    clear_session_revocation_hold, note_session_revocation, session_revocation_hold_message,
     _unescape_body, parse_rate_limit_reset, parse_retry_after, rate_limit_reset_at, _usable_reset_epoch, _iso_utc,
     rate_limit_headers, rate_limit_reset_note, upstream_timeouts, _apply_stream_idle_timeout,
     schedule_window_probe, _fallback_model_catalog, initialize as _init_classic_limits,
@@ -476,7 +481,7 @@ class Handler(
         McpRoutes, AudioEmbeddingRoutes, MediaRoutes, ResponsesRoutes, MessagesRoutes, ChatRoutes,
         ProviderRoutes, BaseHTTPRequestHandler):
     """Shared HTTP transport with distinct management and classic protocol routes."""
-    server_version = "wb-proxy/2.9.4"
+    server_version = "wb-proxy/2.9.6"
 
 
 def agents_module():
@@ -541,7 +546,7 @@ def runtime_settings_view():
         "api_keys": keys,
         "deleted_api_keys": deleted_keys,
         **wb_management_settings.panel_options(_management_runtime),
-        "version": "2.9.4",
+        "version": "2.9.6",
     }
 
 
@@ -618,6 +623,69 @@ def _apply_cli_overrides(args):
 
 
 CREDIT_AUTO_SYNC = None
+PROXY_API_REFRESHER = None
+PROXY_HEALTH_CHECKER = None
+
+
+def check_proxy_slots_health(timeout=None):
+    checker = PROXY_HEALTH_CHECKER
+    if checker is None:
+        checker = wb_proxy_health.ProxyHealthChecker(
+            ACCOUNTS_DIR,
+            get_pools=lambda: POOL,
+            log=lambda msg: add_log_entry("[代理探活] %s" % msg, tag="network"),
+            prober=probe_proxy_intel,
+        )
+    return checker.check_all(timeout=timeout)
+
+
+def refresh_proxy_slot(slot_id, force=False, reason="manual", probe=False):
+    refresher = PROXY_API_REFRESHER
+    if refresher is None:
+        refresher = wb_proxy_api.ProxyApiRefresher(
+            ACCOUNTS_DIR,
+            get_pools=lambda: POOL,
+            log=lambda msg: add_log_entry("[代理提取] %s" % msg, tag="network"),
+            prober=probe_proxy_intel,
+        )
+    return refresher.refresh_slot(slot_id, force=force, reason=reason, probe=probe)
+
+
+def notify_proxy_slot_error(slot_id, exc=None):
+    refresher = PROXY_API_REFRESHER
+    if refresher is None or not slot_id:
+        return False
+    return refresher.trigger_slot_refresh(slot_id, reason="proxy_error")
+
+
+def slow_mode_active_snapshot():
+    """Return {realm: uid[:8]} for accounts currently locked by Slow Mode."""
+    cfg = wb_settings.slow_mode_config(ACCOUNTS_DIR)
+    if not cfg.get("enabled"):
+        return {}
+    out = {}
+    realms = set(cfg.get("realms") or ())
+    if (realms & {"cn", "intl"}) and POOL is not None and hasattr(POOL, "slow_active_snapshot"):
+        for r, uid in (POOL.slow_active_snapshot() or {}).items():
+            if uid:
+                out[str(r)] = str(uid)[:8]
+    if "codearts" in realms:
+        try:
+            ca_pool = wb_codearts.pool_for(ACCOUNTS_DIR)
+            uid = ca_pool.slow_active_uid() if hasattr(ca_pool, "slow_active_uid") else ""
+            if uid:
+                out["codearts"] = str(uid)[:8]
+        except Exception:
+            pass
+    if "raccoon" in realms:
+        try:
+            rc_pool = wb_raccoon.pool_for(ACCOUNTS_DIR, trigger_auto=False)
+            uid = rc_pool.slow_active_uid() if hasattr(rc_pool, "slow_active_uid") else ""
+            if uid:
+                out["raccoon"] = str(uid)[:8]
+        except Exception:
+            pass
+    return out
 
 
 def _bootstrap_runtime(args):
@@ -761,6 +829,24 @@ def _bootstrap_runtime(args):
     )
     if not managed:
         DEVICE_TOKEN_FEEDER.start()
+    global PROXY_API_REFRESHER
+    PROXY_API_REFRESHER = wb_proxy_api.ProxyApiRefresher(
+        ACCOUNTS_DIR,
+        get_pools=lambda: POOL,
+        log=lambda msg: add_log_entry("[代理提取] %s" % msg, tag="network"),
+        prober=probe_proxy_intel,
+    )
+    if not managed:
+        PROXY_API_REFRESHER.start()
+    global PROXY_HEALTH_CHECKER
+    PROXY_HEALTH_CHECKER = wb_proxy_health.ProxyHealthChecker(
+        ACCOUNTS_DIR,
+        get_pools=lambda: POOL,
+        log=lambda msg: add_log_entry("[代理探活] %s" % msg, tag="network"),
+        prober=probe_proxy_intel,
+    )
+    if not managed:
+        PROXY_HEALTH_CHECKER.start()
     return api_key_generated
 
 
@@ -783,7 +869,7 @@ class GatewayServer(ThreadingHTTPServer):
                 and _GATEWAY_MANAGER is not None and _GATEWAY_MANAGER.listener is self
                 and _GATEWAY_MANAGER.state == "running" and _HYBRID_CONTROL is not None
                 and _HYBRID_CONTROL.managed_panel):
-            self._background = tuple(job for job in (SCHEDULER, CREDITS_REFRESHER, PRICING, CREDIT_AUTO_SYNC, DEVICE_TOKEN_FEEDER)
+            self._background = tuple(job for job in (SCHEDULER, CREDITS_REFRESHER, PRICING, CREDIT_AUTO_SYNC, DEVICE_TOKEN_FEEDER, PROXY_API_REFRESHER, PROXY_HEALTH_CHECKER)
                                      if job is not None)
             try:
                 for job in self._background:
@@ -828,7 +914,7 @@ def _serve_forever(args):
 
 def _stop_wizard_writers():
     """Quiesce auxiliary writers before the launcher takes the data directories."""
-    jobs = [job for job in (SCHEDULER, CREDITS_REFRESHER, CREDIT_AUTO_SYNC, PRICING, UPDATES)
+    jobs = [job for job in (SCHEDULER, CREDITS_REFRESHER, CREDIT_AUTO_SYNC, PRICING, UPDATES, PROXY_API_REFRESHER, PROXY_HEALTH_CHECKER)
             if job is not None]
     for job in jobs:
         job.stop()

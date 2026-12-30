@@ -355,9 +355,10 @@ const (
 )
 
 type accountTransportEntry struct {
-	uid  string
-	base *http.Transport
-	tr   *http.Transport
+	uid        string
+	base       *http.Transport
+	singleConn bool
+	tr         *http.Transport
 }
 
 type accountTransportPool struct {
@@ -379,25 +380,36 @@ func newAccountTransportPool(maxEntries int) *accountTransportPool {
 }
 
 func (p *accountTransportPool) get(uid string, base *http.Transport) *http.Transport {
+	return p.getWithMode(uid, base, false)
+}
+
+func (p *accountTransportPool) getWithMode(uid string, base *http.Transport, singleConn bool) *http.Transport {
 	p.mu.Lock()
 	var evicted []*http.Transport
 	if elem, ok := p.entries[uid]; ok {
 		entry := elem.Value.(*accountTransportEntry)
-		if entry.base == base {
+		if entry.base == base && entry.singleConn == singleConn {
 			p.order.MoveToFront(elem)
 			tr := entry.tr
 			p.mu.Unlock()
 			return tr
 		}
-		// Base transport was replaced (e.g. in tests): retire stale clone.
+		// Base transport or connection mode changed: retire stale clone.
 		evicted = append(evicted, entry.tr)
 		p.order.Remove(elem)
 		delete(p.entries, uid)
 	}
 	tr := base.Clone()
-	tr.MaxIdleConns = accountMaxIdleConns
-	tr.MaxIdleConnsPerHost = accountMaxIdleConnsPerHost
-	elem := p.order.PushFront(&accountTransportEntry{uid: uid, base: base, tr: tr})
+	if singleConn {
+		tr.MaxConnsPerHost = 1
+		tr.MaxIdleConns = 1
+		tr.MaxIdleConnsPerHost = 1
+	} else {
+		tr.MaxConnsPerHost = 0
+		tr.MaxIdleConns = accountMaxIdleConns
+		tr.MaxIdleConnsPerHost = accountMaxIdleConnsPerHost
+	}
+	elem := p.order.PushFront(&accountTransportEntry{uid: uid, base: base, singleConn: singleConn, tr: tr})
 	p.entries[uid] = elem
 	limit := p.max
 	if limit <= 0 {
@@ -454,6 +466,20 @@ func (p *accountTransportPool) closeIdle() {
 }
 
 func (g *gateway) upstreamFor(uid string) *http.Transport {
+	return g.upstreamForMode(uid, false)
+}
+
+func (g *gateway) upstreamForRealm(uid, realm string) *http.Transport {
+	singleConn := false
+	if g != nil && g.deep != nil {
+		if p := g.deep.policy.Load(); p != nil {
+			singleConn = p.SlowMode.SingleConnectionFor(realm)
+		}
+	}
+	return g.upstreamForMode(uid, singleConn)
+}
+
+func (g *gateway) upstreamForMode(uid string, singleConn bool) *http.Transport {
 	if g == nil || g.upstream == nil {
 		return nil
 	}
@@ -469,7 +495,7 @@ func (g *gateway) upstreamFor(uid string) *http.Transport {
 	}
 	base := g.upstream
 	g.mu.Unlock()
-	return pool.get(uid, base)
+	return pool.getWithMode(uid, base, singleConn)
 }
 
 func (g *gateway) dropAccountIdle(uid string) {
@@ -779,7 +805,7 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 	g.mu.Unlock()
 	timer := time.AfterFunc(budget(u.HeaderMS, defaultHeaderTimeoutSeconds*time.Second), func() { cancel(errHeader) })
 	started = time.Now()
-	res, err := g.upstreamFor(u.AccountUID).RoundTrip(g.trace(req))
+	res, err := g.upstreamForRealm(u.AccountUID, p.Realm).RoundTrip(g.trace(req))
 	timer.Stop()
 	if err != nil && u.AccountUID != "" {
 		g.dropAccountIdle(u.AccountUID)
@@ -826,7 +852,7 @@ func (g *gateway) attempt(parent context.Context, p nativePlan, emit func([]byte
 			// Small error responses (including 429) can return the socket
 			// to the pool. Bound both the diagnostic read and its duration.
 			var detail []byte
-			if res.ContentLength != 0 && res.ContentLength <= 16384 {
+			if res.ContentLength != 0 && (res.ContentLength <= 16384 || res.ContentLength == -1) {
 				stop := time.AfterFunc(250*time.Millisecond, func() { cancel(errBody) })
 				var readErr error
 				detail, readErr = io.ReadAll(io.LimitReader(res.Body, 16385))

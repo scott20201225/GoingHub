@@ -474,3 +474,95 @@ func (m *contentRescueMemory) stats(now time.Time) map[string]any {
 		"max_entries": m.maxEntries,
 	}
 }
+
+// CodeBuddy 11153 ("must end with a user message") request-level rescue.
+// Inserting an empty assistant message between trailing tool results and the
+// trailing user message satisfies the upstream check without rotating accounts.
+func repairAfterToolsRequest(raw []byte) ([]byte, bool) {
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) != nil {
+		return nil, false
+	}
+	msgs, ok := obj["messages"].([]any)
+	if !ok || len(msgs) == 0 {
+		return nil, false
+	}
+	roleOf := func(v any) string {
+		m, _ := v.(map[string]any)
+		s, _ := m["role"].(string)
+		return strings.ToLower(strings.TrimSpace(s))
+	}
+	idx := len(msgs) - 1
+	for idx >= 0 && roleOf(msgs[idx]) == "user" {
+		idx--
+	}
+	if idx == len(msgs)-1 || idx < 0 || roleOf(msgs[idx]) != "tool" {
+		return nil, false
+	}
+	fixedMsgs := make([]any, 0, len(msgs)+1)
+	fixedMsgs = append(fixedMsgs, msgs[:idx+1]...)
+	fixedMsgs = append(fixedMsgs, map[string]any{"role": "assistant", "content": ""})
+	fixedMsgs = append(fixedMsgs, msgs[idx+1:]...)
+	obj["messages"] = fixedMsgs
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func isAfterToolsRefusal(out attemptResult) bool {
+	if out.errCode == 11153 {
+		return true
+	}
+	low := strings.ToLower(out.errDetail)
+	return strings.Contains(low, "must end with a user message") ||
+		strings.Contains(low, `"code":11153`) ||
+		strings.Contains(low, `"code":"11153"`)
+}
+
+func (d *deepEngine) rememberAfterTools(uid, model string) {
+	if d == nil || model == "" {
+		return
+	}
+	key := uid + "|" + model
+	d.afterToolsMu.Lock()
+	if d.afterToolsModels == nil {
+		d.afterToolsModels = map[string]map[string]time.Time{}
+	}
+	bucket := d.afterToolsModels[key]
+	if bucket == nil {
+		bucket = map[string]time.Time{}
+		d.afterToolsModels[key] = bucket
+	}
+	bucket[model] = time.Now()
+	if len(d.afterToolsModels) > 512 {
+		cutoff := time.Now().Add(-30 * time.Minute)
+		for k, v := range d.afterToolsModels {
+			for mk, ts := range v {
+				if ts.Before(cutoff) {
+					delete(v, mk)
+				}
+			}
+			if len(v) == 0 {
+				delete(d.afterToolsModels, k)
+			}
+		}
+	}
+	d.afterToolsMu.Unlock()
+}
+
+func (d *deepEngine) hasAfterToolsMemory(uid, model string) bool {
+	if d == nil || model == "" {
+		return false
+	}
+	key := uid + "|" + model
+	d.afterToolsMu.Lock()
+	defer d.afterToolsMu.Unlock()
+	bucket := d.afterToolsModels[key]
+	if bucket == nil {
+		return false
+	}
+	_, ok := bucket[model]
+	return ok
+}

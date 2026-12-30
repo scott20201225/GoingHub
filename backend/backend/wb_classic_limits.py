@@ -6,6 +6,7 @@ import errno
 import gzip
 import hashlib
 import json
+import math
 import os
 import re
 import socket
@@ -148,6 +149,13 @@ def initialize(runtime):
     app._RESTRICTION_LOCK = threading.Lock()
     app._RESTRICTION_EVENTS = {}   # realm -> {uid: epoch}（窗口内被限制的账号）
     app._RESTRICTION_HOLD = {}     # realm -> 暂停到哪个 epoch
+    app._REVOCATION_BREAKER_LOCK = threading.Lock()
+    app._REVOCATION_BREAKER_EVENTS = {}  # (realm, egress) -> {uid: epoch}
+    app._REVOCATION_BREAKER_HOLD = {}    # (realm, egress) -> 止损熔断截止 epoch
+    app._REVOCATION_BREAKER_TRIPPED_AT = {}  # (realm, egress) -> 最近一次触发 epoch
+    app.REVOCATION_BREAKER_MIN = max(1, int(app._env_number("WB_REVOCATION_BREAKER_MIN", 2, int)))
+    app.REVOCATION_BREAKER_WINDOW = app._env_number("WB_REVOCATION_BREAKER_WINDOW", 60.0)
+    app.REVOCATION_BREAKER_HOLD_SECONDS = app._env_number("WB_REVOCATION_BREAKER_HOLD", 120.0)
     #: 识别风控限制 403 的正文特征。内容审核的 403 走降级提示词那条路，二者必须
     #: 分开：对被限制的账号换提示词没有意义。code 匹配用正则（requestId 是 hex，
     #: 裸字符串 "11140" 可能撞上），措辞只收实测的限制用语，不猜。
@@ -195,11 +203,15 @@ class RateLimited(Exception):
     pool: the credential is fine, only the model is cooling down for a while."""
 
     def __init__(self, http_error=None, detail="", wait=60, message="",
-                 reset_at=None, error_code=None):
+                 reset_at=None, error_code=None, status_code=429, error_type=None):
         self.http_error = http_error
         self.detail = detail or ""
         self.wait = max(1, int(wait or 60))
         self.error_code = error_code
+        self.status_code = int(status_code or 429)
+        self.error_type = error_type or (
+            "server_error" if self.status_code >= 500 else "rate_limit_error"
+        )
         # 绝对重置时刻（epoch 秒）。wait 是「现在起还要等多久」，reset_at 是
         # 「什么时候恢复」——同一个窗口的两种说法，但只有后者在客户端排队、
         # 重试、或者把任务转给别的进程之后仍然成立。上游只在 6004 里给这个
@@ -266,9 +278,16 @@ def gateway_hint(status, message):
     if status == 402 or ("insufficient" in lower and "credit" in lower):
         return ("account credits exhausted at upstream; waiting for daily "
                 "check-in to restore")
-    if "session" in lower and ("not found" in lower or "expired" in lower):
+    if "session" in lower and ("not found" in lower or "expired" in lower
+                                or "not active" in lower or "inactive" in lower
+                                or "invalid session" in lower):
         return ("account session expired at upstream; the account is disabled "
                 "until re-login")
+    if ("blocked by security policy" in lower
+            or "illegal api invocation" in lower
+            or "unapproved channel" in lower):
+        return ("upstream blocked this request by security policy / unapproved "
+                "channel; the gateway retries after repairing the request shape")
     if "content" in lower and ("reject" in lower or "policy" in lower):
         return ("request content was rejected by content policy; adjust the "
                 "prompt and retry")
@@ -449,7 +468,10 @@ def _try_switch_product(account, model):
     if count >= app.MAX_PRODUCT_SWITCHES:
         return False
     current = getattr(account, "product", wb_identity.PRODUCT_DESKTOP)
-    allowed = wb_settings.auto_switch_products(app.ACCOUNTS_DIR)
+    allowed = list(wb_settings.auto_switch_products(app.ACCOUNTS_DIR))
+    if getattr(account, "realm", "") == "cn":
+        # CN product=cli 历史上触发批量 12153 吊销（#199），禁止 CN→CLI 自动切换。
+        allowed = [p for p in allowed if p != wb_identity.PRODUCT_CLI]
     sequence = (wb_identity.PRODUCT_DESKTOP, wb_identity.PRODUCT_VSCODE,
                 wb_identity.PRODUCT_CLI)
     try:
@@ -1234,6 +1256,131 @@ def restriction_hold_message(realm, remaining):
             "自动解除），解封后再恢复。 Upstream banned the account(s); "
             "dispatch paused %ds to avoid further bans."
             % (int(remaining), int(remaining)))
+
+
+# -------------------------------------------- 12153 短窗连续多号止损熔断门
+#
+# 按 (realm, egress) 独立维护：当 60 秒内同一域、同一出口连续出现 2 个不同且
+# 原先健康的账号确认 12153 / 会话被吊销，立即开启 120 秒止损熔断，跳过该出口
+# 余号（有其他代理出口或域时自动切换；全部被熔断时零上游调用返回 503）。
+# 该出口任意账号一次 HTTP 200 成功即提前解除熔断。
+
+
+def egress_breaker_key(proxy):
+    """Normalize proxy into 'direct' or 'scheme://host[:port]' without credentials."""
+    raw = str(proxy or "").strip()
+    if not raw:
+        return "direct"
+    if "://" not in raw:
+        raw = "http://" + raw
+    try:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(raw)
+        scheme = (parsed.scheme or "http").lower()
+        hostname = (parsed.hostname or "").lower()
+        if not hostname:
+            return "direct"
+        if ":" in hostname and not hostname.startswith("["):
+            hostname = "[" + hostname + "]"
+        port = parsed.port
+        if port:
+            return "%s://%s:%d" % (scheme, hostname, port)
+        return "%s://%s" % (scheme, hostname)
+    except Exception:
+        return "direct"
+
+
+def reset_session_revocation_state(realm=None):
+    """Reset 12153 stop-loss breaker state (optionally for one realm)."""
+    with app._REVOCATION_BREAKER_LOCK:
+        if realm:
+            for key in [k for k in app._REVOCATION_BREAKER_EVENTS if k[0] == realm]:
+                app._REVOCATION_BREAKER_EVENTS.pop(key, None)
+            for key in [k for k in app._REVOCATION_BREAKER_HOLD if k[0] == realm]:
+                app._REVOCATION_BREAKER_HOLD.pop(key, None)
+            for key in [k for k in getattr(app, "_REVOCATION_BREAKER_TRIPPED_AT", {}) if k[0] == realm]:
+                app._REVOCATION_BREAKER_TRIPPED_AT.pop(key, None)
+        else:
+            app._REVOCATION_BREAKER_EVENTS.clear()
+            app._REVOCATION_BREAKER_HOLD.clear()
+            if hasattr(app, "_REVOCATION_BREAKER_TRIPPED_AT"):
+                app._REVOCATION_BREAKER_TRIPPED_AT.clear()
+
+
+def session_revocation_hold_remaining(realm, proxy="", now=None):
+    """Remaining seconds for (realm, egress) 12153 stop-loss hold (0.0 if open)."""
+    hold_cfg = float(getattr(app, "REVOCATION_BREAKER_HOLD_SECONDS", 120) or 0)
+    if hold_cfg <= 0:
+        return 0.0
+    now = time.time() if now is None else now
+    key = (str(realm or ""), egress_breaker_key(proxy))
+    with app._REVOCATION_BREAKER_LOCK:
+        return max(0.0, app._REVOCATION_BREAKER_HOLD.get(key, 0.0) - now)
+
+
+def clear_session_revocation_hold(realm, proxy="", request_started_at=None):
+    """Self-heal: a successful chat response clears breaker state for (realm, egress).
+
+    When request_started_at is supplied, a request that started before the hold
+    tripped cannot clear the newer hold.
+    """
+    key = (str(realm or ""), egress_breaker_key(proxy))
+    with app._REVOCATION_BREAKER_LOCK:
+        if request_started_at is not None:
+            tripped_at = getattr(app, "_REVOCATION_BREAKER_TRIPPED_AT", {}).get(key, 0.0)
+            if tripped_at and float(request_started_at) < float(tripped_at):
+                return False
+        app._REVOCATION_BREAKER_EVENTS.pop(key, None)
+        app._REVOCATION_BREAKER_HOLD.pop(key, None)
+        if hasattr(app, "_REVOCATION_BREAKER_TRIPPED_AT"):
+            app._REVOCATION_BREAKER_TRIPPED_AT.pop(key, None)
+    return True
+
+
+def note_session_revocation(realm, uid, proxy="", now=None):
+    """Record a confirmed 12153/session revocation; trips non-extending hold if threshold hit."""
+    hold_sec = float(getattr(app, "REVOCATION_BREAKER_HOLD_SECONDS", 120) or 0)
+    min_uids = max(1, int(getattr(app, "REVOCATION_BREAKER_MIN", 2) or 2))
+    window_sec = max(1.0, float(getattr(app, "REVOCATION_BREAKER_WINDOW", 60) or 60))
+    if hold_sec <= 0:
+        return 0.0
+    now = time.time() if now is None else now
+    uid = str(uid or "").strip() or "-"
+    egress = egress_breaker_key(proxy)
+    key = (str(realm or ""), egress)
+    tripped = False
+    with app._REVOCATION_BREAKER_LOCK:
+        events = {k: at for k, at in app._REVOCATION_BREAKER_EVENTS.get(key, {}).items()
+                  if now - at <= window_sec}
+        events[uid] = now
+        app._REVOCATION_BREAKER_EVENTS[key] = events
+        if len(events) < min_uids:
+            return 0.0
+        existing = app._REVOCATION_BREAKER_HOLD.get(key, 0.0)
+        if existing > now:
+            return existing
+        until = now + hold_sec
+        app._REVOCATION_BREAKER_HOLD[key] = until
+        if hasattr(app, "_REVOCATION_BREAKER_TRIPPED_AT"):
+            app._REVOCATION_BREAKER_TRIPPED_AT[key] = now
+        tripped = True
+    if tripped:
+        app.log("session_dead_circuit_open on %s (%s): %d distinct account(s) revoked "
+            "within %.0fs; pausing this egress for %.0fs (last uid %s)"
+            % (realm, egress, len(events), window_sec, hold_sec, uid[:8]),
+            level="WARN")
+    return until
+
+
+def session_revocation_hold_message(realm, remaining):
+    """Client-facing message when the 12153 stop-loss circuit breaker is open."""
+    secs = max(1, int(math.ceil(remaining)))
+    return ("session_dead_circuit_open: 短窗内同域同出口连续多号触发 12153 / 会话吊销，"
+            "已启动止损熔断保护 %s 剩余账号（%d 秒后自动探测恢复，零上游调用）。"
+            "请检查 X-Device-Token 供给与单号频率。 "
+            "Multiple accounts on realm '%s' were revoked (12153) within a short window; "
+            "circuit open for %ds to protect remaining accounts."
+            % (realm, secs, realm, secs))
 
 
 def _persist_restriction(account):

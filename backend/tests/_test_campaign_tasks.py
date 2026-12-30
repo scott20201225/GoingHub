@@ -218,7 +218,7 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual(body[0]["ideVersion"], T.wb_identity.DESKTOP_VERSION_CN)
         self.assertEqual(body[0]["extVersion"], T.wb_identity.DESKTOP_VERSION_CN)
         self.assertEqual(body[0]["userId"], FakeAccount.uid)
-        self.assertEqual(calls[0].get_header("X-domain"), "copilot.tencent.com")
+        self.assertEqual(calls[0].get_header("X-domain"), "www.workbuddy.cn")
 
     def test_desktop_report_accepts_empty_success_body(self):
         class EmptyResponse(object):
