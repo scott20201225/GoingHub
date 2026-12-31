@@ -723,7 +723,8 @@ def media_account_by_uid(uid):
 
 
 #: 参考视频/音频里允许自动上传的素材上限（与图片同一档）
-def resolve_reference_uploads(body, realm, model_id, account=None, allowed=None):
+def resolve_reference_uploads(body, realm, model_id, account=None, allowed=None,
+                              require_media_scope=False):
     """把 `body` 里参考视频/音频的 data URL 换成**上游抓得到**的 download_url。
 
     为什么必须换：上游对 `video_url` 是**真去下载的**。data URL 与本地路径都抓不到，
@@ -742,7 +743,8 @@ def resolve_reference_uploads(body, realm, model_id, account=None, allowed=None)
         return body
     if account is None:
         account = app._pick_media_account_for(
-            realm, model_id, 0, set(), allowed=allowed)
+            realm, model_id, 0, set(), allowed=allowed,
+            require_media_scope=require_media_scope)
     for kind, inner, label in pending:
         resolved = []
         for entry in body.get(kind) or ():
@@ -763,7 +765,8 @@ def resolve_reference_uploads(body, realm, model_id, account=None, allowed=None)
     return body
 
 
-def _pick_media_account_for(realm, model_id, cost_hint, excluded, allowed=None):
+def _pick_media_account_for(realm, model_id, cost_hint, excluded, allowed=None,
+                            require_media_scope=False):
     """选账号的**模块级**实现（后台提交线程也能用）。
 
     `Handler._pick_media_account` 只是薄薄一层：它把 self 上的 Key 白名单/钉账号
@@ -781,7 +784,7 @@ def _pick_media_account_for(realm, model_id, cost_hint, excluded, allowed=None):
         _, medias = app._ensure_pools()
         if medias is not None:
             try:
-                medias.require(pinned)
+                medias.require(pinned, require_media_scope=require_media_scope)
             except wb_pool_scope.ScopeViolation as exc:
                 raise wb_media.MediaError("AUTH", str(exc))
             except wb_pool_text.PoolBoundaryBlocked as exc:
@@ -801,7 +804,8 @@ def _pick_media_account_for(realm, model_id, cost_hint, excluded, allowed=None):
         return pinned
     _, medias = app._ensure_pools()
     account = (medias.pick(realm=realm, exclude=excluded or set(),
-                           model=model_id, allowed=allowed)
+                           model=model_id, allowed=allowed,
+                           require_media_scope=require_media_scope)
                if medias is not None else None)
     if account is None:
         return None
@@ -842,9 +846,15 @@ def _media_realm_for_key(handler=None, requested=None):
         return requested
 
     _, medias = app._ensure_pools()
+    media_only = bool(
+        handler is not None
+        and callable(getattr(handler, "_key_pool_scope", None))
+        and handler._key_pool_scope() == "media"
+    )
     realms = [realm for realm in wb_settings.MEDIA_REALMS
               if medias is not None
-              and medias.count_ready(realm=realm, allowed=allowed, refresh=False) > 0]
+              and medias.count_ready(realm=realm, allowed=allowed, refresh=False,
+                                     require_media_scope=media_only) > 0]
     if len(realms) == 1:
         return realms[0]
     if app.CURRENT_REALM in realms:
@@ -904,6 +914,7 @@ def submit_queued_video_task(task):
     store = app.media_tasks()
 
     key_id = task.get("key") or ""
+    require_media_scope = False
     if key_id:
         entry = next((item for item in app.configured_keys()
                       if item.get("id") == key_id), None)
@@ -911,6 +922,8 @@ def submit_queued_video_task(task):
         # pool: that would spend from accounts the key never owned.
         allowed = (wb_settings.key_allowed_accounts(entry)
                    if entry is not None else set())
+        require_media_scope = bool(entry is not None
+                                   and wb_settings.key_pool_scope(entry) == "media")
     else:
         allowed = None
 
@@ -925,7 +938,8 @@ def submit_queued_video_task(task):
 
     def pick(avoid):
         return app._pick_media_account_for(
-            realm, model_id, cost_hint, avoid, allowed=allowed)
+            realm, model_id, cost_hint, avoid, allowed=allowed,
+            require_media_scope=require_media_scope)
 
     guard = wb_accounts.CreditGuard(app, realm)
     with store._account_reserve_lock:

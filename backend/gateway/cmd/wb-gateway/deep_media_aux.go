@@ -141,6 +141,17 @@ func (g *gateway) serveAux(w http.ResponseWriter, r *http.Request) bool {
 		}
 		accounts = append(accounts, a)
 	}
+	if key.PoolScope == "media" && !balance {
+		var scoped []dispatch.Account
+		for _, a := range accounts {
+			if a.PoolScope == "media" {
+				scoped = append(scoped, a)
+			}
+		}
+		if path == "/v1/media/tasks" || len(scoped) > 0 {
+			accounts = scoped
+		}
+	}
 	var result any
 	if balance {
 		result = auxBalanceWithStore(accounts, realm, d.store)

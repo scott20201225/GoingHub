@@ -754,6 +754,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		reject(401, "invalid API key")
 		return
 	}
+	reqKey, hasReqKey := dispatch.RouteKey(p.Config, secret)
+	if hasReqKey && reqKey.PoolScope == "media" && routeName != "image" && routeName != "video" {
+		reject(403, "API key is restricted to media pool only")
+		return
+	}
 	if r.Method != "POST" && !(routeName == "video" && (r.Method == "GET" || r.Method == "DELETE")) {
 		reject(405, "method not supported")
 		return
@@ -966,6 +971,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 				a.AllowUnlistedChat = false
 			}
 			if _, held := d.restricted.Load(a.UID); held {
+				continue
+			}
+			if hasReqKey && reqKey.PoolScope == "media" && (routeName == "image" || routeName == "video") && a.PoolScope != "media" {
 				continue
 			}
 			if chat && a.Realm != "codearts" && a.Realm != "raccoon" && routeName != "embeddings" {
@@ -1188,6 +1196,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			plan.Redact = redact
 			plan.Upstream.URL = a.URL
 			plan.Upstream.Proxy = a.Proxy
+			if p.Upstream.InferenceDirect {
+				plan.Upstream.Proxy = ""
+			}
 			plan.Upstream.AccountUID = a.UID
 			plan.Upstream.HeaderMS = p.Upstream.headerMS()
 			plan.Upstream.IdleMS = p.Upstream.idleMS(model, plan.Effort)

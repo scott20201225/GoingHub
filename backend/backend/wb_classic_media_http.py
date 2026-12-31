@@ -145,13 +145,17 @@ class MediaRoutes:
                 "RATE_LIMIT",
                 "上游账号级限制生效中（整池暂停），%d 秒后再试" % (int(hold) + 1))
         allowed = self._key_allowed_accounts()
+        require_media_scope = (
+            callable(getattr(self, "_key_pool_scope", None))
+            and self._key_pool_scope() == "media"
+        )
         _, medias = app._ensure_pools()
         if medias is None:
             raise wb_media.MediaError("UPSTREAM", "账号池未加载")
         pinned = app.pinned_account()
         if pinned is not None:
             try:
-                medias.require(pinned)
+                medias.require(pinned, require_media_scope=require_media_scope)
             except wb_pool_scope.ScopeViolation as exc:
                 raise wb_media.MediaError("AUTH", str(exc))
             except wb_pool_text.PoolBoundaryBlocked as exc:
@@ -174,7 +178,8 @@ class MediaRoutes:
         skipped = []
         for _ in range(4):
             account = medias.pick(realm=realm, exclude=excluded, model=model_id,
-                                  allowed=allowed)
+                                  allowed=allowed,
+                                  require_media_scope=require_media_scope)
             if account is None:
                 if skipped:
                     # 有账号、但都被预算刷掉了：说清是谁差多少，别让人以为是池子空了。
@@ -184,7 +189,7 @@ class MediaRoutes:
                         % (cost_hint, "；".join(skipped)))
                 raise wb_media.MediaError(
                     "UPSTREAM", "没有可用账号跑这次媒体请求；"
-                    + medias.empty_detail(realm))
+                    + medias.empty_detail(realm, require_media_scope=require_media_scope))
             ok, reason = app.media_budget_ok(account, cost_hint, model=model_id)
             if ok:
                 return account
@@ -496,7 +501,9 @@ class MediaRoutes:
             # 才提交时上游照样 2013，而且那时候调用方早已拿到 202、以为成了。
             body = app.resolve_reference_uploads(
                 body, realm, model["id"],
-                allowed=self._key_allowed_accounts())
+                allowed=self._key_allowed_accounts(),
+                require_media_scope=(callable(getattr(self, "_key_pool_scope", None))
+                                     and self._key_pool_scope() == "media"))
             cost_hint = app.media_cost_hint(
                 model["id"], params["seconds"], params.get("resolution"),
                 with_reference=bool(body.get("reference_images")

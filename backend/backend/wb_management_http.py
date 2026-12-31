@@ -1187,6 +1187,16 @@ class ManagementRoutes:
                 if realm not in wb_settings.REALMS:
                     return self._error(400, "realm must be intl, cn, codearts, raccoon or empty",
                                        "invalid_request_error")
+                if "pool_scope" in item:
+                    pool_scope = str(item.get("pool_scope") or "").strip().lower()
+                    if pool_scope not in wb_settings.KEY_POOL_SCOPES:
+                        return self._error(400, "pool_scope must be empty, media, or all",
+                                           "invalid_request_error")
+                else:
+                    pool_scope = wb_settings.clean_key_pool_scope(stored.get("pool_scope"))
+                if pool_scope == "media" and realm not in ("", "cn", "intl"):
+                    return self._error(400, "media-only API key realm must be cn, intl, or empty",
+                                       "invalid_request_error")
                 if realm == "codearts" and not app._realm_selectable("codearts"):
                     return self._error(
                         400, "codearts realm is not configured; enable it in settings first",
@@ -1247,6 +1257,7 @@ class ManagementRoutes:
                     "realm": realm,
                     "models": models,
                     "accounts": accounts,
+                    "pool_scope": pool_scope,
                     "concurrency_limit": concurrency_limit,
                     "daily_token_limit": daily_token_limit,
                     "credit_limit": credit_limit,

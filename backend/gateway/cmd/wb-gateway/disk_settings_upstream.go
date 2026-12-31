@@ -24,6 +24,7 @@ type deepUpstreamTimeouts struct {
 	BodyByEffort      map[string]int `json:"body_timeout_by_effort,omitempty"`
 	BodyByModel       map[string]int `json:"body_timeout_by_model,omitempty"`
 	BodyByModelEffort map[string]int `json:"body_timeout_by_model_effort,omitempty"`
+	InferenceDirect   bool           `json:"inference_direct,omitempty"`
 }
 
 func defaultUpstreamTimeouts() deepUpstreamTimeouts {
@@ -57,6 +58,11 @@ func diskUpstream(m diskFields) (deepUpstreamTimeouts, bool) {
 	out.BodyByEffort = cleanTimeoutMap(cfg["body_timeout_by_effort"])
 	out.BodyByModel = cleanTimeoutMap(cfg["body_timeout_by_model"])
 	out.BodyByModelEffort = cleanTimeoutMap(cfg["body_timeout_by_model_effort"])
+	if rawDirect, hasDirect := cfg["inference_direct"]; hasDirect && string(rawDirect) != "null" {
+		if json.Unmarshal(rawDirect, &out.InferenceDirect) != nil {
+			return deepUpstreamTimeouts{}, false
+		}
+	}
 	return out, true
 }
 

@@ -246,7 +246,13 @@ func (m mediaCall) send(ctx context.Context, transport *http.Transport, method, 
 }
 
 func (m mediaCall) accountContext(timeout time.Duration) (context.Context, context.CancelFunc, error) {
-	ctx, ok := withUpstreamProxy(m.ctx, m.account.Proxy)
+	proxy := m.account.Proxy
+	if m.g != nil && m.g.deep != nil {
+		if p := m.g.deep.policy.Load(); p != nil && p.Upstream.InferenceDirect {
+			proxy = ""
+		}
+	}
+	ctx, ok := withUpstreamProxy(m.ctx, proxy)
 	if !ok {
 		return nil, nil, mediaFail(502, "invalid media proxy")
 	}

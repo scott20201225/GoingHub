@@ -96,9 +96,21 @@ VIDEO_TASKS_PATH = "/v2/videos/tasks"
 
 # ---------------------------------------------------------------- 出站底座
 
-def _open(account, request, timeout):
+def _inference_direct(account):
+    try:
+        acct_dir = (getattr(account, "accounts_dir", "")
+                    or (os.path.dirname(account.path) if getattr(account, "path", "") else ""))
+        if not acct_dir:
+            return False
+        import wb_settings
+        return bool(wb_settings.upstream_config(acct_dir).get("inference_direct"))
+    except Exception:
+        return False
+
+
+def _open(account, request, timeout, direct=False):
     """Keep the prepared media request and its account proxy together."""
-    proxy = account.proxy
+    proxy = "" if direct else account.proxy
     redirects = urllib.request.HTTPRedirectHandler()
     visited = {}
     while True:
@@ -165,7 +177,7 @@ def _post(account, path, body, timeout, phase):
         url, data=payload, method="POST",
         headers=account.headers(purpose="media", media_identity=_IDENTITY))
     try:
-        with _open(account, request, timeout) as response:
+        with _open(account, request, timeout, direct=_inference_direct(account)) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
         text = _error_body(exc).decode("utf-8", "replace")

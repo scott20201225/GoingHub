@@ -166,6 +166,7 @@ func diskMedia(dir string, raw []byte, p *deepPolicy) error {
 				p.Profiles[uid] = profile
 			}
 		}
+		a.PoolScope = pool
 		stamp, ok := doc.bind(localSource(p, a), a, p, now)
 		if !ok {
 			continue

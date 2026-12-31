@@ -8256,6 +8256,20 @@ class AccountPool(object):
                 if account.access_token: return account
             return candidates[0] if candidates else None
 
+    def representative_candidates(self, realm=None, scope=None, limit=5):
+        with self._lock:
+            candidates = [a for a in self.accounts if not realm or a.realm == realm]
+            if scope is not None:
+                candidates = [a for a in candidates
+                              if wb_pool_scope.in_scope(a, scope)]
+            usable = [a for a in candidates if a.credential_usable]
+            fallback = [a for a in candidates
+                        if not a.credential_usable
+                        and a.access_token
+                        and not getattr(a, "account_banned", False)
+                        and not getattr(a, "token_expired", False)]
+            return (usable + fallback)[:max(1, int(limit or 5))]
+
     def find_unique(self, ref):
         """Resolve a pinned-route ref to exactly one account.
 
@@ -8589,19 +8603,26 @@ class AccountPool(object):
                 return {"status": "expired", "message": "login window expired - start again"}
             realm = info.get("realm") or "intl"
             proxy_url = info.get("proxy") or ""
+            pool_dir = getattr(self, "dir", "")
+            cn_linux = wb_identity.cn_linux_client_enabled(pool_dir, realm, "workbuddy")
             cfg = get_realm_config(realm)
             url = "%s%s?state=%s" % (cfg["chat_upstream"], AUTH_TOKEN_PATH, urllib.parse.quote(state))
             headers = {
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/plain, */*",
                 "X-Requested-With": "XMLHttpRequest",
-                "User-Agent": cfg["billing_ua"],
+                "User-Agent": wb_identity.desktop_ua("cn", accounts_dir=pool_dir) if cn_linux else cfg["billing_ua"],
                 "Origin": cfg["origin"],
                 "Referer": cfg["origin"] + "/",
             }
-            login_device_token = sanitize_header_value(
-                info.get("device_token") or self._login_device_token(realm)
-            )
+            if cn_linux:
+                headers.update(wb_identity.desktop_client_headers("cn", accounts_dir=pool_dir))
+                headers["X-Device-Token-Error"] = wb_identity.LINUX_DEVICE_TOKEN_ERROR
+                login_device_token = ""
+            else:
+                login_device_token = sanitize_header_value(
+                    info.get("device_token") or self._login_device_token(realm)
+                )
             if login_device_token:
                 headers["X-Device-Token"] = login_device_token
             try:

@@ -133,9 +133,11 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 	}
 	item["context_length"] = ctx
 	item["max_input_tokens"] = ctx
+	item["maxInputTokens"] = ctx
 	if spec.maxOutput > 0 {
 		item["max_output_tokens"] = spec.maxOutput
 		item["max_completion_tokens"] = spec.maxOutput
+		item["maxOutputTokens"] = spec.maxOutput
 	}
 	if spec.levels != "" {
 		item["reasoning_efforts"] = strings.Fields(spec.levels)
@@ -229,6 +231,7 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 	if out := catalogInt(meta["maxOutputTokens"]); out > 0 {
 		item["max_output_tokens"] = out
 		item["max_completion_tokens"] = out
+		item["maxOutputTokens"] = out
 	}
 	if windows := catalogInts(chatList(chatMap(meta["contextWindow"])["supportedLengths"])); len(windows) > 0 {
 		item["context_windows"] = windows
@@ -333,4 +336,67 @@ func catalogStrings(v any) []string {
 		return out
 	}
 	return nil
+}
+
+func applyCatalogContextWindowOverrides(accountsDir string, items []map[string]any) {
+	if len(items) == 0 || strings.TrimSpace(accountsDir) == "" {
+		return
+	}
+	var cfg struct {
+		Cap             int            `json:"context_window_cap"`
+		Overrides       map[string]int `json:"context_window_overrides"`
+		OutputOverrides map[string]int `json:"max_output_overrides"`
+	}
+	if raw, err := os.ReadFile(filepath.Join(accountsDir, "settings.json")); err == nil && len(raw) > 0 {
+		_ = json.Unmarshal(raw, &cfg)
+	}
+	capVal := cfg.Cap
+	if capVal < 1000 || capVal > 10_000_000 {
+		capVal = 0
+	}
+	overrides := make(map[string]int, len(cfg.Overrides))
+	for k, v := range cfg.Overrides {
+		key := strings.ToLower(strings.TrimSpace(k))
+		if key != "" && v >= 1000 && v <= 10_000_000 {
+			overrides[key] = v
+		}
+	}
+	outOverrides := make(map[string]int, len(cfg.OutputOverrides))
+	for k, v := range cfg.OutputOverrides {
+		key := strings.ToLower(strings.TrimSpace(k))
+		if key != "" && v >= 1000 && v <= 10_000_000 {
+			outOverrides[key] = v
+		}
+	}
+	for _, item := range items {
+		id := strings.ToLower(strings.TrimSpace(chatString(item["id"])))
+		ctx := catalogInt(item["context_length"])
+		if ctx > 0 {
+			if _, ok := item["context_length_default"]; !ok {
+				item["context_length_default"] = ctx
+			}
+			newCtx := ctx
+			if ov := overrides[id]; ov > 0 {
+				newCtx = ov
+			} else if capVal > 0 && newCtx > capVal {
+				newCtx = capVal
+			}
+			item["context_length"] = newCtx
+			item["max_input_tokens"] = newCtx
+			item["maxInputTokens"] = newCtx
+		}
+		out := catalogInt(item["max_output_tokens"])
+		if out > 0 {
+			if _, ok := item["max_output_tokens_default"]; !ok {
+				item["max_output_tokens_default"] = out
+			}
+			newOut := out
+			if ov := outOverrides[id]; ov > 0 {
+				newOut = ov
+			}
+			item["max_output_tokens"] = newOut
+			item["max_completion_tokens"] = newOut
+			item["maxOutputTokens"] = newOut
+		}
+	}
 }

@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.6-2496ED?style=flat-square" alt="Version 2.9.6"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.7-2496ED?style=flat-square" alt="Version 2.9.7"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -23,6 +23,14 @@
 </p>
 
 ## 合作伙伴
+
+<a href="https://familypro.io/cn/products/gpt-top-up?invite=ZYADFVRD&utm_source=workbuddy2api-hub&promo=WBAH"><img width="1280" height="160" alt="FamilyPro GPT 代充" src="docs/images/familypro_banner.jpg" /></a>
+
+FamilyPro｜稳定运营 3 年的 AI 会员购买优惠平台，提供 ChatGPT Plus 原账号直充，无需海外信用卡，支持支付宝支付，通常几分钟到账。充值失败全额退款，掉会员有质保。访问产品链接直接获取 95 折优惠（优惠码：`WBAH`）。
+
+GPT代充直达链接：[访问FamilyPro官网](https://familypro.io/cn/products/gpt-top-up?invite=ZYADFVRD&utm_source=workbuddy2api-hub&promo=WBAH)
+
+---
 
 <a href="https://www.ipwo.net/?ref=githubworkbuddy2apihub"><img width="5120" height="601" alt="IPWO 住宅代理" src="https://github.com/user-attachments/assets/e74e1c0a-d60f-46df-ae2f-84cbfb796db2" /></a>
 
@@ -202,10 +210,30 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 431 个套件：321 个 Python + 110 个 JS（`node` 须在 `PATH` 上）。
+- 434 个套件：323 个 Python + 111 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.7
+
+- **API Key 三档号池隔离（`pool_scope`: `""` / `"media"` / `"all"`，Python + Go + 面板 UI）**：默认 `""` 仅返回聊天模型；`"media"` 仅返回对应渠道媒体模型、生图/生视频强制路由至媒体池账号并拒绝聊天路由（403）；`"all"` 合并返回聊天与媒体模型，方便无限画布等单 Key 场景；新增 `tests/_test_api_key_pool_scope.py`、`tests/_test_api_key_pool_scope_ui.js` 与 Go `key_pool_scope_test.go`。
+- **3-tier API key `pool_scope` (`""` / `"media"` / `"all"`, Python + Go + UI)**: Default `""` returns chat models only; `"media"` exposes only the realm's media models, strictly routes image/video calls to media-pool accounts, and rejects chat routes with 403; `"all"` merges chat and media models for single-key infinite-canvas setups (`_test_api_key_pool_scope.py`, `_test_api_key_pool_scope_ui.js`, `key_pool_scope_test.go`).
+- **推理直连分流（`upstream.inference_direct`，Python + Go + 面板 UI）**：新增 `upstream.inference_direct` 开关（默认关闭），开启后聊天/媒体推理请求直连上游降延迟，登录/刷新/签到/积分等账号任务仍走账号绑定代理槽；新增 `gateway/cmd/wb-gateway/inference_direct_test.go`。
+- **Direct inference routing (`upstream.inference_direct`, Python + Go + UI)**: Adds opt-in `upstream.inference_direct` (default off) to send chat/media inference traffic directly upstream for lower latency while keeping login/refresh/check-in/credit account tasks on the account's bound proxy slot (`inference_direct_test.go`).
+- **Linux `5.11.8` 模式登录与目录请求头全链路对齐**：修复开启 `cn_linux` 时 `poll_login` 与 `/v3/config` 目录拉取仍混用 Windows `5.13.2` UA 或重发 `X-Device-Token` 的问题，确保登录、换令牌、目录刷新与对话全程身份一致。
+- **Linux `5.11.8` login & catalog header alignment**: Fixes `poll_login` and `/v3/config` catalog fetches leaking Windows `5.13.2` UA or `X-Device-Token` when `cn_linux` is enabled so login, token exchange, catalog refresh, and chat share a single consistent identity.
+- **后台 `/v3/config` 目录刷新 401/12153 隔离与候选轮换**：新增 `AccountPool.representative_candidates` 最多顺延尝试 5 个候选账号，对确认吊销（`12153` / `revoked`）标 `token_expired` 落盘隔离，对瞬时 401 使用 300 秒目录级跳过缓存避免空刷死号且不影响健康聊天调度；新增 `tests/_test_linux_login_catalog_and_inference_direct.py`。
+- **Background `/v3/config` 401/12153 isolation & candidate rotation**: Adds `AccountPool.representative_candidates` (up to 5 candidates), persists `token_expired` on confirmed revocation (`12153` / `revoked`), and places transient 401 accounts into a 300s catalog-only skip cache without harming healthy chat routing (`_test_linux_login_catalog_and_inference_direct.py`).
+- **上下文窗口与最大输出可配置 + camelCase 字段（整合 PR #302，修复 #299）**：Python + Go `/v1/models` 补齐 `maxInputTokens` / `maxOutputTokens` 与 `context_length_default` / `max_output_tokens_default`；新增 `context_window_cap`、`context_window_overrides`、`max_output_overrides` 设置与模型清单下拉切换，并修正模型来源横幅压缩问题。
+- **Configurable context window / max output & camelCase fields (PR #302, fixes #299)**: Adds `maxInputTokens` / `maxOutputTokens` and `*_default` fields across Python and Go `/v1/models`, adds `context_window_cap` / `context_window_overrides` / `max_output_overrides` with model-list dropdown selectors, and fixes squeezed non-API source banners.
+- **Go 内核放行 Hermes 消息级 `token_count` 提示字段（修复 #298）**：在 `deep_protocol.go` 的 `protocolChatMessageHints` 中按数值校验放行且不转发上游，解决 Hermes 工具调用后下一轮 400 中断问题。
+- **Allow numeric Hermes `token_count` message hint in Go gateway (fixes #298)**: Adds `"token_count": protocolIsNumber` to `protocolChatMessageHints` (validated locally and never forwarded upstream) so Hermes tool-call histories stop failing with HTTP 400.
+- **网页工具 follow-up 路由透传 & 路由统计 GET 入口（整合 PR #300 + #295）**：`follow_up_with_tool_results()` 补齐 `allowed_models` / `routing_order` 参数防按 Key 路由触发 502；补齐 `GET /settings/routing/stats` 路由修复 24 小时统计 404。
+- **Web-tool follow-up routing passthrough & `GET /settings/routing/stats` (PR #300 + #295)**: Forwards `allowed_models` / `routing_order` in `follow_up_with_tool_results()` to prevent HTTP 502 on per-key routing, and registers `GET /settings/routing/stats` to fix 404 in the Routing dashboard.
+- **慢速模式排队超时与动态代理换 IP 健康状态同步（整合 PR #296 + #297）**：Python 慢速模式排队改用 `CHAT_SLOT_WAIT_SECONDS`（默认 30s）并在锁定号失效时立即重选，CodeArts / 小浣熊复用锁定号校验 `has_model()`；API 动态代理换 IP / 改提取链接清除旧出口 `health_*` 并增加 CAS 防陈旧结果回写。
+- **Slow-mode queueing & API proxy health sync (PR #296 + #297)**: Classic Slow Mode now waits up to `CHAT_SLOT_WAIT_SECONDS` (30s default) and repicks immediately if the locked account becomes unready, while CodeArts/Raccoon check `has_model()` on pinned reuse; API-extracted dynamic proxies clear stale `health_*` on IP/URL change with CAS guards against late probe/refresh writes.
+- **测试**：全套 **434 个套件（323 Python + 111 JS）** 与 Go 4/4 包测试全部通过。
 
 ### v2.9.6
 

@@ -22,9 +22,29 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 	if p.deniedRequest(r) {
 		return nil, "", nil, 403, "access denied"
 	}
+	secret := deepSecret(r)
+	reqKey, hasKey := dispatch.RouteKey(p.Config, secret)
+	filterByKey := p.FilterModelsByKey == nil || *p.FilterModelsByKey
 	realm := r.Header.Get("X-Realm")
 	if realm == "" {
 		realm = r.URL.Query().Get("realm")
+	}
+	if hasKey && reqKey.PoolScope == "media" {
+		target := reqKey.Realm
+		if target == "" {
+			rl := routeLower(realm)
+			if rl == "cn" || rl == "intl" {
+				target = rl
+			}
+		}
+		if target == "" {
+			target = d.pickMediaCatalogRealm(p, reqKey)
+		}
+		if target != "cn" && target != "intl" {
+			target = "cn"
+		}
+		data := d.mediaCatalogEntries(p, reqKey, []string{target}, filterByKey)
+		return data, target, nil, 200, ""
 	}
 	if routeLower(realm) == "all" {
 		realm = ""
@@ -56,7 +76,6 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 	if p.local != nil {
 		cfg = p.local.filter(p, cfg)
 	}
-	secret := deepSecret(r)
 	if k, ok := dispatch.RouteKey(cfg, secret); ok && k.Realm != "" {
 		realm = k.Realm
 	}
@@ -144,7 +163,169 @@ func (d *deepEngine) buildCatalog(r *http.Request) ([]map[string]any, string, an
 			}
 		}
 	}
+	applyCatalogContextWindowOverrides(p.AccountsDir, data)
+	if hasKey && reqKey.PoolScope == "all" {
+		var mRealms []string
+		if realm == "cn" || realm == "intl" {
+			mRealms = []string{realm}
+		} else if realm == "" {
+			for _, cand := range []string{p.Default, "cn", "intl"} {
+				if (cand == "cn" || cand == "intl") && !slices.Contains(mRealms, cand) {
+					mRealms = append(mRealms, cand)
+				}
+			}
+		}
+		if len(mRealms) > 0 {
+			existing := make(map[string]bool, len(data))
+			for _, entry := range data {
+				if id, ok := entry["id"].(string); ok {
+					existing[id] = true
+				}
+			}
+			for _, m := range d.mediaCatalogEntries(p, reqKey, mRealms, filterByKey) {
+				if id, ok := m["id"].(string); ok && !existing[id] {
+					existing[id] = true
+					data = append(data, m)
+				}
+			}
+		}
+	}
 	return data, realm, source, 200, ""
+}
+
+func (d *deepEngine) pickMediaCatalogRealm(p *deepPolicy, key dispatch.Key) string {
+	now := time.Now().Unix()
+	scopedRealms := map[string]bool{}
+	anyRealms := map[string]bool{}
+	for _, a := range p.Accounts {
+		if !a.Enabled || (a.Expires > 0 && a.Expires <= now) || (a.Realm != "cn" && a.Realm != "intl") {
+			continue
+		}
+		if len(key.Accounts) > 0 && !slices.Contains(key.Accounts, a.UID) {
+			continue
+		}
+		routes := p.RouteModels[a.UID]
+		if len(routes["image"]) == 0 && len(routes["video"]) == 0 {
+			continue
+		}
+		anyRealms[a.Realm] = true
+		if a.PoolScope == "media" {
+			scopedRealms[a.Realm] = true
+		}
+	}
+	chosen := scopedRealms
+	if len(chosen) == 0 {
+		chosen = anyRealms
+	}
+	if len(chosen) == 1 {
+		for r := range chosen {
+			return r
+		}
+	}
+	if chosen[p.Default] {
+		return p.Default
+	}
+	if chosen["cn"] {
+		return "cn"
+	}
+	if chosen["intl"] {
+		return "intl"
+	}
+	if p.Default == "intl" {
+		return "intl"
+	}
+	return "cn"
+}
+
+func (d *deepEngine) mediaCatalogEntries(p *deepPolicy, key dispatch.Key, realms []string, filterByKey bool) []map[string]any {
+	now := time.Now().Unix()
+	seen := map[string]bool{}
+	var out []map[string]any
+	for _, r := range realms {
+		if r != "cn" && r != "intl" {
+			continue
+		}
+		var scoped, fallback []dispatch.Account
+		for _, a := range p.Accounts {
+			if !a.Enabled || (a.Expires > 0 && a.Expires <= now) || a.Realm != r {
+				continue
+			}
+			if len(key.Accounts) > 0 && !slices.Contains(key.Accounts, a.UID) {
+				continue
+			}
+			routes := p.RouteModels[a.UID]
+			if len(routes["image"]) == 0 && len(routes["video"]) == 0 {
+				continue
+			}
+			fallback = append(fallback, a)
+			if a.PoolScope == "media" {
+				scoped = append(scoped, a)
+			}
+		}
+		source := fallback
+		if key.PoolScope == "media" && len(scoped) > 0 {
+			source = scoped
+		}
+		byID := map[string]map[string]any{}
+		for _, a := range source {
+			routes := p.RouteModels[a.UID]
+			kCopy := key
+			if !filterByKey {
+				kCopy.Models = nil
+			}
+			allowedIDs, _ := dispatch.Catalog(dispatch.Config{Keys: []dispatch.Key{kCopy}, Accounts: []dispatch.Account{a}}, kCopy.Secret, r, nil)
+			for _, id := range allowedIDs {
+				image, video := slices.Contains(routes["image"], id), slices.Contains(routes["video"], id)
+				if !image && !video || id == "image" || id == "video" {
+					continue
+				}
+				if _, exists := byID[id]; exists {
+					continue
+				}
+				price := p.MediaBudgets[a.UID][id]
+				tags := []string{}
+				for _, tag := range price.tags {
+					if image && (tag == "text-to-image" || tag == "image-to-image") || video && (tag == "text-to-video" || tag == "image-to-video") {
+						tags = append(tags, tag)
+					}
+				}
+				row := map[string]any{
+					"id":       id,
+					"object":   "model",
+					"created":  0,
+					"owned_by": "workbuddy",
+					"realm":    r,
+					"kind":     "media",
+					"tags":     tags,
+				}
+				if video {
+					v := price.Generation
+					row["videoGeneration"] = map[string]any{
+						"defaultSeconds":     v.DefaultSeconds,
+						"minSeconds":         v.MinSeconds,
+						"maxSeconds":         v.MaxSeconds,
+						"resolutions":        v.Resolutions,
+						"defaultResolution":  v.DefaultResolution,
+						"audioMode":          v.AudioMode,
+						"defaultEnableAudio": v.DefaultEnableAudio,
+					}
+				}
+				byID[id] = row
+			}
+		}
+		ids := make([]string, 0, len(byID))
+		for id := range byID {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, byID[id])
+			}
+		}
+	}
+	return out
 }
 
 func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +343,11 @@ func (d *deepEngine) catalog(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{"object": "list", "data": data, "realm": replyRealm}
 	if source != nil {
 		payload["catalog"] = source
+	}
+	if p := d.policy.Load(); p != nil {
+		if k, ok := dispatch.RouteKey(p.Config, deepSecret(r)); ok && k.PoolScope != "" {
+			payload["pool_scope"] = k.PoolScope
+		}
 	}
 	json.NewEncoder(w).Encode(payload)
 }

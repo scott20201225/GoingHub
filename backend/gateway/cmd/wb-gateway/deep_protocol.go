@@ -211,6 +211,7 @@ var (
 		"agentMessageCount":         protocolIsNumber,
 		"lastStepInputTokens":       protocolIsNumber,
 		"lastStepOutputTokens":      protocolIsNumber,
+		"token_count":               protocolIsNumber,
 		"lastStepCachedInputTokens": protocolIsNumber,
 		"startsNewUserRequest":      protocolIsBool,
 	}

@@ -532,11 +532,31 @@ def model_entry(mid, meta, realm=None):
     ctx_value, out_value, _limit_source = wb_modelsdev.lookup(
         mid, meta.get("maxInputTokens"), meta.get("maxOutputTokens"),
         directory=app.ACCOUNTS_DIR)
+    # 默认宣告上游宣告值（maxInputTokens，如 deepseek-v4.1-flash 1M）；
+    # 客户端想保守可在模型清单里手动选更低挡位（落 context_window.overrides）。
+    base_ctx = ctx_value
+    base_out = out_value
+    try:
+        cw_cfg = wb_settings.context_window_config(app.ACCOUNTS_DIR)
+        override = cw_cfg.get("overrides", {}).get(str(mid).lower())
+        if override:
+            ctx_value = int(override)
+        elif cw_cfg.get("cap") and ctx_value > cw_cfg["cap"]:
+            ctx_value = int(cw_cfg["cap"])
+        out_override = cw_cfg.get("output_overrides", {}).get(str(mid).lower())
+        if out_override:
+            out_value = int(out_override)
+    except Exception:
+        pass
     item["context_length"] = ctx_value
     item["max_input_tokens"] = ctx_value
+    item["maxInputTokens"] = ctx_value
+    item["context_length_default"] = base_ctx
     if out_value:
         item["max_output_tokens"] = out_value
         item["max_completion_tokens"] = out_value
+        item["maxOutputTokens"] = out_value
+        item["max_output_tokens_default"] = base_out or out_value
     # Annotate the measured upstream clamp (from output_probes.json) without
     # overriding the model's spec value; the panel shows "钳制 N×" beside it.
     clamp = wb_probes.clamp_for(app.ACCOUNTS_DIR, mid)
@@ -628,20 +648,30 @@ def remote_config_headers(account, realm, ua=None):
     realm's fixed desktop UA rather than the account's current identity.
     """
     cfg = wb_accounts.get_realm_config(realm)
+    is_desktop = (wb_identity.normalize_product(
+        getattr(account, "product", wb_identity.PRODUCT_DESKTOP)) == wb_identity.PRODUCT_DESKTOP)
+    _acct_dir = (getattr(account, "accounts_dir", "")
+                 or (os.path.dirname(account.path) if getattr(account, "path", "") else "")
+                 or getattr(app, "ACCOUNTS_DIR", ""))
+    cn_linux = bool(realm == "cn" and is_desktop
+                    and wb_identity.cn_linux_client_enabled(_acct_dir, "cn", "workbuddy"))
+    if cn_linux and (not ua or ua == cfg["chat_ua"]):
+        resolved_ua = wb_identity.desktop_ua("cn", accounts_dir=_acct_dir)
+    else:
+        resolved_ua = ua or cfg["chat_ua"]
     headers = {
         "Accept": "application/json, text/plain, */*",
         "X-Requested-With": "XMLHttpRequest",
-        "User-Agent": ua or cfg["chat_ua"],
+        "User-Agent": resolved_ua,
         "Origin": cfg["origin"],
         "Referer": cfg["origin"] + "/",
         "Authorization": "Bearer " + account.access_token,
         "X-User-Id": account.uid,
     }
-    if wb_identity.normalize_product(
-            getattr(account, "product", wb_identity.PRODUCT_DESKTOP)) == wb_identity.PRODUCT_DESKTOP:
-        _acct_dir = (getattr(account, "accounts_dir", "")
-                     or (os.path.dirname(account.path) if getattr(account, "path", "") else ""))
+    if is_desktop:
         headers.update(wb_identity.desktop_client_headers(realm, accounts_dir=_acct_dir))
+        if cn_linux:
+            headers["X-Device-Token-Error"] = wb_identity.LINUX_DEVICE_TOKEN_ERROR
     # 静态 API Key 必须额外带 X-API-Key：只发 Authorization 时上游下发 54 条
     # 而不是 56 条，且 HTTP 仍是 200、没有任何提示（实测）。少的四条正是
     # glm-5.2-aicc / glm-5.3-flashx / kimi-k3-2 / minimax-m3-pay。
@@ -816,56 +846,151 @@ def curate_remote_catalog(realm, ids, meta=None):
     return out
 
 
+_CATALOG_401_SKIP = {}
+_CATALOG_401_SKIP_SECONDS = 300.0
+
+
+def _save_catalog_account(account):
+    path = getattr(account, "path", "")
+    if path and os.path.exists(os.path.dirname(path)):
+        try:
+            account.save(os.path.dirname(path))
+        except Exception:
+            pass
+
+
+def _record_remote_catalog_success(realm, payload, parsed):
+    wb_tiers.ingest(realm, payload)
+    app.persist_remote_catalog(realm, payload)
+    app._catalog_raw[realm] = payload
+    if realm == "intl":
+        app._intl_live_model_ids = frozenset(
+            str(m or "").strip().lower() for m in parsed[0] if str(m or "").strip()
+        )
+    return parsed
+
+
+def _catalog_skip_active(account, now):
+    uid = getattr(account, "uid", "") or ""
+    if not uid:
+        return False
+    return _CATALOG_401_SKIP.get(uid, 0.0) > now
+
+
 def fetch_remote_product_config(realm):
     """(ids, meta) from the realm's own product-config endpoint, or None.
 
-    At most two 10s attempts bound the wait: one per desktop UA, because the
-    endpoint sits behind the WAF where a dropped connection is normal, and
-    every caller has a fallback (the desktop cache file, the narrow model
-    endpoint, the bundled snapshot).
+    Rotates through up to 5 healthy candidates when an account answers 401
+    (refreshing once when eligible, marking revoked accounts expired and
+    skipping transient catalog 401s for 300s without harming chat readiness).
     """
     if realm not in ("intl", "cn") or app.POOL is None:
         return None
-    account = app.representative_account(
-        realm=realm, scope=app._representative_text_scope())
-    if account is None or not account.access_token:
+    scope = app._representative_text_scope()
+    now = time.time()
+    candidates = []
+    seen = set()
+    first = app.representative_account(realm=realm, scope=scope)
+    if first is not None:
+        candidates.append(first)
+        seen.add(getattr(first, "uid", None) or id(first))
+    cand_fn = getattr(app.POOL, "representative_candidates", None)
+    if callable(cand_fn):
+        for acct in cand_fn(realm=realm, scope=scope, limit=5) or ():
+            key = getattr(acct, "uid", None) or id(acct)
+            if key not in seen:
+                candidates.append(acct)
+                seen.add(key)
+            if len(candidates) >= 5:
+                break
+    candidates = [a for a in candidates if getattr(a, "access_token", "")]
+    active_cands = [a for a in candidates if not _catalog_skip_active(a, now)]
+    if active_cands:
+        candidates = active_cands
+    if not candidates:
         app.log("remote catalog: no usable %s account, skipping" % realm)
         return None
     cfg = wb_accounts.get_realm_config(realm)
     url = cfg["chat_upstream"] + app.REMOTE_CONFIG_PATH
-    # The chat UA is the desktop identity the rest of the gateway uses; the
-    # plain app UA is the second try, for a build that answers only to it.
-    uas = [cfg["chat_ua"]]
-    if cfg.get("billing_ua") and cfg["billing_ua"] != cfg["chat_ua"]:
-        uas.append(cfg["billing_ua"])
     last = None
-    for ua in uas:
-        headers = app.remote_config_headers(account, realm, ua)
-        req = urllib.request.Request(url, headers=headers, method="GET")
-        try:
-            with wb_accounts.urlopen(req, timeout=10, proxy=account.proxy) as resp:
-                payload = json.loads(resp.read().decode("utf-8", "replace"))
-        except Exception as exc:
-            last = exc
-            continue
-        parsed = app.parse_remote_catalog(payload)
-        if parsed:
-            # Keep the PRO-only map from the same payload; it is what the
-            # scheduler and /v1/models use to keep free accounts off models
-            # the upstream would answer 11158 for.
-            wb_tiers.ingest(realm, payload)
-            # 成功副本落盘留档（catalog/，纯存档；见 persist_remote_catalog）。
-            app.persist_remote_catalog(realm, payload)
-            # 顺手留一份原始 payload：媒体目录要从 data.models[].tags 里投影，
-            # 而聊天目录那一步会把媒体条目丢掉。留内存（5 分钟 TTL 与目录缓存一致）
-            # 比 dsh 插件再发一次 /v3/config 省一次往返。
-            app._catalog_raw[realm] = payload
-            if realm == "intl":
-                app._intl_live_model_ids = frozenset(
-                    str(m or "").strip().lower() for m in parsed[0] if str(m or "").strip()
-                )
-            return parsed
-        last = "empty catalogue"
+    for account in candidates:
+        uid = getattr(account, "uid", "") or ""
+        is_desktop = (wb_identity.normalize_product(
+            getattr(account, "product", wb_identity.PRODUCT_DESKTOP)) == wb_identity.PRODUCT_DESKTOP)
+        _acct_dir = (getattr(account, "accounts_dir", "")
+                     or (os.path.dirname(account.path) if getattr(account, "path", "") else "")
+                     or getattr(app, "ACCOUNTS_DIR", ""))
+        cn_linux = bool(realm == "cn" and is_desktop
+                        and wb_identity.cn_linux_client_enabled(_acct_dir, "cn", "workbuddy"))
+        if cn_linux:
+            uas = [None]
+        else:
+            uas = [cfg["chat_ua"]]
+            if cfg.get("billing_ua") and cfg["billing_ua"] != cfg["chat_ua"]:
+                uas.append(cfg["billing_ua"])
+        for ua in uas:
+            headers = app.remote_config_headers(account, realm, ua)
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            try:
+                with wb_accounts.urlopen(req, timeout=10, proxy=account.proxy) as resp:
+                    payload = json.loads(resp.read().decode("utf-8", "replace"))
+            except urllib.error.HTTPError as exc:
+                last = exc
+                if exc.code == 401:
+                    err_text = ""
+                    try:
+                        if exc.fp is not None:
+                            err_text = (exc.read(512) or b"").decode("utf-8", "replace").lower()
+                    except Exception:
+                        pass
+                    go_parent = os.environ.get("WB_GO_PARENT") == "1"
+                    can_refresh = (not go_parent
+                                   and not getattr(account, "is_api_key", False)
+                                   and bool(getattr(account, "refresh_token", "")))
+                    if can_refresh:
+                        refreshed = False
+                        try:
+                            refreshed = bool(wb_accounts.prepare_refresh(account)())
+                        except Exception:
+                            refreshed = False
+                        if refreshed:
+                            try:
+                                retry_headers = app.remote_config_headers(account, realm, ua)
+                                retry_req = urllib.request.Request(url, headers=retry_headers, method="GET")
+                                with wb_accounts.urlopen(retry_req, timeout=10, proxy=account.proxy) as resp:
+                                    payload = json.loads(resp.read().decode("utf-8", "replace"))
+                                parsed = app.parse_remote_catalog(payload)
+                                if parsed:
+                                    if uid:
+                                        _CATALOG_401_SKIP.pop(uid, None)
+                                    return _record_remote_catalog_success(realm, payload, parsed)
+                            except Exception as retry_exc:
+                                last = retry_exc
+                    confirmed_revoked = (
+                        not go_parent
+                        and (getattr(account, "refresh_revocation_confirmed", False)
+                             or getattr(account, "token_expired", False)
+                             or "12153" in err_text
+                             or "revoked" in err_text)
+                    )
+                    if confirmed_revoked:
+                        account.token_expired = True
+                        _save_catalog_account(account)
+                    if uid:
+                        _CATALOG_401_SKIP[uid] = time.time() + _CATALOG_401_SKIP_SECONDS
+                    app.log("remote catalog: %s account %s returned 401, rotating to next candidate"
+                            % (realm, (uid or "?")[:8]))
+                    break
+                continue
+            except Exception as exc:
+                last = exc
+                continue
+            parsed = app.parse_remote_catalog(payload)
+            if parsed:
+                if uid:
+                    _CATALOG_401_SKIP.pop(uid, None)
+                return _record_remote_catalog_success(realm, payload, parsed)
+            last = "empty catalogue"
     app.log("remote catalog: %s fetch failed (%s)" % (realm, last))
     return None
 

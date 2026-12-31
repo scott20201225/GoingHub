@@ -77,7 +77,7 @@ func diskKey(row diskFields) (dispatch.Key, bool) {
 	// Allow metadata written by wb_settings, but no unimplemented permissions.
 	for name := range row {
 		switch name {
-		case "id", "name", "key", "realm", "models", "accounts", "concurrency_limit", "max_concurrency",
+		case "id", "name", "key", "realm", "pool_scope", "models", "accounts", "concurrency_limit", "max_concurrency",
 			"daily_token_limit", "credit_limit", "enabled", "created_at", "deleted_at":
 		default:
 			return k, false
@@ -88,6 +88,7 @@ func diskKey(row diskFields) (dispatch.Key, bool) {
 	var tokens int64
 	var credit float64
 	if !row.read("id", &k.ID) || !row.read("key", &k.Secret) || !row.read("realm", &k.Realm) ||
+		!row.read("pool_scope", &k.PoolScope) ||
 		!row.read("enabled", &k.Enabled) || !row.read("deleted_at", &deleted) ||
 		!row.read("concurrency_limit", &k.Limit) || !row.read("max_concurrency", &legacy) ||
 		!row.read("daily_token_limit", &tokens) || !row.read("credit_limit", &credit) {
@@ -95,6 +96,13 @@ func diskKey(row diskFields) (dispatch.Key, bool) {
 	}
 	k.Secret = strings.TrimSpace(k.Secret)
 	k.Realm = strings.ToLower(strings.TrimSpace(k.Realm))
+	k.PoolScope = strings.ToLower(strings.TrimSpace(k.PoolScope))
+	if k.PoolScope != "" && k.PoolScope != "media" && k.PoolScope != "all" {
+		return k, false
+	}
+	if k.PoolScope == "media" && k.Realm != "" && k.Realm != "cn" && k.Realm != "intl" {
+		return k, false
+	}
 	if k.ID == "" || strings.TrimSpace(k.ID) != k.ID || strings.ContainsAny(k.ID+k.Secret, "\x00\r\n") ||
 		(k.Realm != "" && !diskRealm(k.Realm)) || k.Limit < 0 || legacy < 0 ||
 		(k.Limit > 0 && legacy > 0 && legacy != k.Limit) || tokens < 0 || tokens > math.MaxInt64/1000000 || credit < 0 {

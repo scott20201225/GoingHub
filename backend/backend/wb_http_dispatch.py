@@ -215,6 +215,8 @@ class GatewayDispatch:
             return self._get_scheduler()
         if path == "/pricing":
             return self._get_pricing()
+        if path == "/settings/routing/stats":
+            return self._handle_routing_stats()
         if path == "/settings":
             return self._get_settings()
         if path == "/settings/data-backup":
@@ -592,6 +594,14 @@ class GatewayDispatch:
             return self._error(
                 403, "这个入口只服务文本模型；图片 / 视频请走媒体号池的入口",
                 "pool_boundary")
+        if (callable(getattr(self, "_key_pool_scope", None))
+                and self._key_pool_scope() == "media"
+                and not is_media_route and not is_watermark_route
+                and not is_account_route):
+            msg = "此 API Key 仅限媒体号池使用，不可调用对话接口"
+            if is_messages_route:
+                return self._anthropic_error(403, msg, "permission_error")
+            return self._error(403, msg, "permission_error")
         if (not is_media_route and not is_watermark_route and not is_account_route
                 and not wb_pool_scope.entry_allows(wb_pool_scope.SCOPE_TEXT)):
             return self._error(

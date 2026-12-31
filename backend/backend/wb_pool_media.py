@@ -25,14 +25,16 @@ class MediaPool(object):
         self.log = log or (lambda msg: None)
 
     # ---------------------------------------------------------------- 选号
-    def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None):
+    def pick(self, realm=None, exclude=None, model=None, page=None, allowed=None,
+             require_media_scope=False):
         """从媒体号池里挑一个账号跑这次图片 / 视频请求。"""
         if self.pool is None:
             return None
-        if not scope_mod.separation_enabled():
+        enforce = scope_mod.separation_enabled() or bool(require_media_scope)
+        if not enforce:
             return _call_compat(self.pool.pick, realm=realm, exclude=exclude,
                                 model=model, page=page, allowed=allowed)
-        if not scope_mod.entry_allows(scope_mod.SCOPE_MEDIA):
+        if scope_mod.separation_enabled() and not scope_mod.entry_allows(scope_mod.SCOPE_MEDIA):
             # 文本入口：本进程不服务图片 / 视频，直接没有候选。
             return None
         try:
@@ -46,13 +48,15 @@ class MediaPool(object):
                 self.pool, scope_mod.SCOPE_MEDIA, realm=realm, exclude=exclude,
                 model=model, page=page, allowed=allowed)
 
-    def count_ready(self, realm=None, model=None, allowed=None, refresh=True):
+    def count_ready(self, realm=None, model=None, allowed=None, refresh=True,
+                    require_media_scope=False):
         if self.pool is None:
             return 0
         if scope_mod.separation_enabled() and \
                 not scope_mod.entry_allows(scope_mod.SCOPE_MEDIA):
             return 0
-        if not scope_mod.separation_enabled():
+        enforce = scope_mod.separation_enabled() or bool(require_media_scope)
+        if not enforce:
             return _call_compat(self.pool.count_ready, realm, model=model,
                                 allowed=allowed, refresh=refresh)
         try:
@@ -77,13 +81,14 @@ class MediaPool(object):
                 and (allowed is None or account.uid in allowed)
                 and account.ready(model=model, refresh=refresh))
 
-    def empty_detail(self, realm=None):
+    def empty_detail(self, realm=None, require_media_scope=False):
         """媒体号池为空时的报错正文：直接告诉使用者下一步怎么做。"""
         if self.pool is None:
             return "账号池未加载。"
         if scope_mod.separation_enabled() and \
                 not scope_mod.entry_allows(scope_mod.SCOPE_MEDIA):
             return "这个入口只服务文本模型，不提供图片 / 视频生成。"
+        enforce = scope_mod.separation_enabled() or bool(require_media_scope)
         text_accounts = 0
         lock = getattr(self.pool, "_lock", None)
         if lock is None:
@@ -94,19 +99,19 @@ class MediaPool(object):
         for account in accounts:
             if realm and account.realm != realm:
                 continue
-            if not scope_mod.separation_enabled() or \
+            if not enforce or \
                     scope_mod.account_scope(account) == scope_mod.SCOPE_TEXT:
                 text_accounts += 1
-        if scope_mod.separation_enabled() and text_accounts > 0:
+        if enforce and text_accounts > 0:
             return ("媒体号池里没有账号：当前%s的账号 %d 个属于文本号池。"
                     "图片 / 视频只能用媒体号池的号，请在看板把用于画图的账号设为「媒体号池」。"
                     % ("该出口" if realm else "全部出口", text_accounts))
-        if scope_mod.separation_enabled():
+        if enforce:
             return "媒体号池里没有账号：请先导入用于图片 / 视频生成的账号，并在看板设为「媒体号池」。"
         return "没有可用账号。"
 
     # ---------------------------------------------------------------- 准入
-    def require(self, account):
+    def require(self, account, require_media_scope=False):
         """确认这个账号可以跑图片 / 视频，不可以就抛 ScopeViolation。"""
         if account is None:
             return None
@@ -115,7 +120,8 @@ class MediaPool(object):
                 "这个入口只服务文本模型，不提供图片 / 视频生成；"
                 "画图与生视频请走媒体号池的入口。",
                 scope=scope_mod.boundary() or "", wanted=scope_mod.SCOPE_MEDIA)
-        if scope_mod.separation_enabled() and \
+        enforce = scope_mod.separation_enabled() or bool(require_media_scope)
+        if enforce and \
                 scope_mod.account_scope(account) == scope_mod.SCOPE_TEXT:
             raise scope_mod.media_violation(account)
         return account

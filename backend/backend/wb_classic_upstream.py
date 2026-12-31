@@ -354,6 +354,9 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     slow_limit = int(slow_cfg.get("max_concurrent") or 1)
     slow_single_conn = bool(slow_active and slow_cfg.get("single_connection"))
     slow_prefer_expiring = bool(slow_active and slow_cfg.get("prefer_expiring"))
+    inference_direct = bool(wb_settings.upstream_config(app.ACCOUNTS_DIR).get("inference_direct"))
+    # One bounded deadline for this request, even when a wait has to re-pick.
+    slow_wait_deadline = None
 
     def _effective_account_limit():
         global_lim = wb_settings.account_max_concurrent(app.ACCOUNTS_DIR)
@@ -366,7 +369,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
 
         即使不限额也追踪在途请求，确保运行中调低上限时计数准确。
         """
-        nonlocal busy, revocation_held_remaining
+        nonlocal busy, revocation_held_remaining, slow_wait_deadline
         eff_limit = _effective_account_limit()
         while True:
             exclude = tried | busy | guard_denied | revocation_held
@@ -396,20 +399,27 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
             if slow_active:
                 got = app.account_slot_acquire(
                     candidate, limit=eff_limit, track_unlimited=True)
-                waited = 0.0
                 switch_now = False
-                while not got and waited < app.ACCOUNT_SLOT_WAIT_MAX:
-                    time.sleep(0.05)
-                    waited += 0.05
+                if not got:
+                    if slow_wait_deadline is None:
+                        budget = max(0.0, float(app.CHAT_SLOT_WAIT_SECONDS))
+                        slow_wait_deadline = time.monotonic() + budget
                     if not candidate.ready(model=model):
                         switch_now = True
-                        break
-                    got = app.account_slot_acquire(
-                        candidate, limit=eff_limit, track_unlimited=True)
+                    while not got and not switch_now:
+                        remaining = slow_wait_deadline - time.monotonic()
+                        if remaining <= 0:
+                            break
+                        time.sleep(min(0.05, remaining))
+                        if not candidate.ready(model=model):
+                            switch_now = True
+                            break
+                        got = app.account_slot_acquire(
+                            candidate, limit=eff_limit, track_unlimited=True)
                 if got:
                     return candidate
                 if switch_now:
-                    # The locked account hit a limit while in flight: re-pick next.
+                    # The locked account stopped being ready while waiting: re-pick next.
                     continue
                 busy.add(candidate.uid)
                 return None
@@ -614,14 +624,15 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 native_prepare(payload, session_key, account, model, app.upstream_effort_of(upstream_body, model),
                                chat_url, req_headers, attempt_data, header_timeout, idle_timeout)
                 raise AssertionError("native_prepare returned without a plan")
+            chat_proxy = "" if inference_direct else account.proxy
             try:
                 resp = wb_go_outbound.urlopen(
-                    req, kind="chat", timeout=header_timeout, proxy=account.proxy,
+                    req, kind="chat", timeout=header_timeout, proxy=chat_proxy,
                     fallback=lambda: wb_accounts.urlopen(
-                        req, timeout=header_timeout, proxy=account.proxy,
+                        req, timeout=header_timeout, proxy=chat_proxy,
                         single_connection=slow_single_conn,
                     ) if slow_single_conn else wb_accounts.urlopen(
-                        req, timeout=header_timeout, proxy=account.proxy,
+                        req, timeout=header_timeout, proxy=chat_proxy,
                     ))
                 # 流式「正文响应超时」= 首包后相邻数据之间的最大空闲；
                 # 非流式在 _chat_nonstream_response 里用同一个配置做总预算。
@@ -644,7 +655,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     # Callers that read the body afterwards defer this to the end
                     # of the read: a stream that dies mid-body is not a success.
                     wb_egress.note_success(
-                        wb_upstream_pool.egress_key(chat_url, account.proxy))
+                        wb_upstream_pool.egress_key(chat_url, chat_proxy))
                 app.reset_switch_counter(account, model)
                 # 名额交给响应对象：它一直占到上游 body 读完/关掉为止（流式回复拿到
                 # 头之后还要读几十秒，那段时间上游仍算这个账号在跑）。绑定后本地
@@ -679,7 +690,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 try:
                     exc.account_uid = account.uid
                     exc.proxy_slot = account.proxy_slot
-                    exc.proxy_exit = app.egress_exit(account.proxy)
+                    exc.proxy_exit = app.egress_exit(chat_proxy)
                     if app.dump_11_128_mode():
                         exc.wb_outbound_body = attempt_data
                         exc.wb_outbound_encoding = (
@@ -690,7 +701,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                         exc.wb_outbound_realm = getattr(account, "realm", "")
                 except Exception:
                     pass
-                if exc.code == 407 and getattr(account, "proxy_slot", ""):
+                if not inference_direct and exc.code == 407 and getattr(account, "proxy_slot", ""):
                     notifier = getattr(app, "notify_proxy_slot_error", None)
                     if callable(notifier):
                         try:
@@ -1090,7 +1101,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                         # seconds (issue #271). 500 stays on the account - it can be
                         # a real fault tied to this credential and needs another look
                         # before it is moved off the breaker.
-                        wait = charge_egress(chat_url, account.proxy)
+                        wait = charge_egress(chat_url, chat_proxy)
                         app.log("upstream %s for '%s', backing off the egress %.1fs"
                             % (exc.code, model, wait))
                         if session_key and app.POOL:
@@ -1126,7 +1137,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     # account, and retrying only multiplies the failed handshakes.
                     last_error = exc
                     break
-                if getattr(account, "proxy_slot", ""):
+                if not inference_direct and getattr(account, "proxy_slot", ""):
                     notifier = getattr(app, "notify_proxy_slot_error", None)
                     if callable(notifier):
                         try:
@@ -1153,7 +1164,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                         # charge the egress and back off for seconds (issue #271).
                         # The account's fails/degrade counters are left alone, so a
                         # few seconds of flakiness no longer parks healthy accounts.
-                        wait = charge_egress(chat_url, account.proxy)
+                        wait = charge_egress(chat_url, chat_proxy)
                         app.log("account %s: upstream connection hiccup for '%s' (%s), "
                             "backing off the egress %.1fs"
                             % (account.uid[:8], model, app.exc_detail(exc), wait))

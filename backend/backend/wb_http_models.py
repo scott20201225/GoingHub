@@ -252,8 +252,63 @@ def _all_models_payload(key_entry=None):
 
 
 
+def _media_model_v1_entries(handler, realms):
+    """Build OpenAI `/v1/models`-compatible entries for media models in `realms`."""
+    import wb_media
+
+    out = []
+    seen = set()
+    filter_by_key = bool(wb_settings.filter_models_by_key(app.ACCOUNTS_DIR)
+                         and getattr(handler, "key_entry", None))
+    for r in realms:
+        if r not in wb_settings.MEDIA_REALMS:
+            continue
+        try:
+            models = handler._media_catalog(r)
+        except (wb_media.MediaError, Exception):
+            continue
+        for m in models or []:
+            if not isinstance(m, dict):
+                continue
+            mid = str(m.get("id") or "").strip()
+            if not mid or mid in seen:
+                continue
+            if filter_by_key and not wb_settings.key_allows_model(handler.key_entry, mid):
+                continue
+            seen.add(mid)
+            entry = {
+                "id": mid,
+                "object": "model",
+                "created": 0,
+                "owned_by": "workbuddy",
+                "name": m.get("name") or mid,
+                "realm": r,
+                "kind": "media",
+                "tags": list(m.get("tags") or []),
+            }
+            if m.get("videoGeneration"):
+                entry["videoGeneration"] = m["videoGeneration"]
+            out.append(entry)
+    return out
+
+
 def _collect_v1_models_payload(handler):
     """Build (status, payload, error_msg) for /v1/models and /codex/models."""
+    key_scope = (handler._key_pool_scope()
+                 if callable(getattr(handler, "_key_pool_scope", None)) else "")
+    if key_scope == "media":
+        req = handler._request_realm()
+        if req in wb_settings.MEDIA_REALMS:
+            m_realm = req
+        else:
+            m_realm = app._media_realm_for_key(handler)
+        media_data = _media_model_v1_entries(handler, [m_realm])
+        return 200, {
+            "object": "list",
+            "data": media_data,
+            "realm": m_realm,
+            "pool_scope": "media",
+        }, None
     requested = handler._request_realm()
     pinned = app.pinned_account() if hasattr(app, "pinned_account") else None
     # Match the Go catalog for an unbound key when cross-realm routing is on.
@@ -268,6 +323,18 @@ def _collect_v1_models_payload(handler):
             payload = dict(payload)
             payload["data"] = _apply_model_selection(
                 payload.get("data"), handler)
+        if key_scope == "all":
+            realms = []
+            for r in (app.CURRENT_REALM, "cn", "intl"):
+                if r in wb_settings.MEDIA_REALMS and r not in realms:
+                    realms.append(r)
+            existing = {str(m.get("id") or "") for m in (payload.get("data") or [])
+                        if isinstance(m, dict)}
+            extra = [m for m in _media_model_v1_entries(handler, realms)
+                     if m["id"] not in existing]
+            payload = dict(payload)
+            payload["data"] = list(payload.get("data") or []) + extra
+            payload["pool_scope"] = "all"
         return 200, payload, None
     req_realm = app.CURRENT_REALM if requested in (None, "all") else requested
     if req_realm == "codearts":
@@ -372,6 +439,18 @@ def _collect_v1_models_payload(handler):
     meta = app.catalog_meta(req_realm)
     if meta:
         payload["catalog"] = meta
+    if key_scope == "all":
+        m_realms = ([payload["realm"]] if payload["realm"] in wb_settings.MEDIA_REALMS
+                    else [r for r in (app.CURRENT_REALM, "cn", "intl") if r in wb_settings.MEDIA_REALMS])
+        dedup_realms = []
+        for r in m_realms:
+            if r not in dedup_realms:
+                dedup_realms.append(r)
+        existing = {str(m.get("id") or "") for m in payload["data"] if isinstance(m, dict)}
+        extra = [m for m in _media_model_v1_entries(handler, dedup_realms)
+                 if m["id"] not in existing]
+        payload["data"] = list(payload["data"]) + extra
+        payload["pool_scope"] = "all"
     return 200, payload, None
 
 

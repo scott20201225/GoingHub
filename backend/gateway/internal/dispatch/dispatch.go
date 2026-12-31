@@ -104,6 +104,7 @@ type Key struct {
 	ID          string   `json:"id"`
 	Secret      string   `json:"secret"`
 	Realm       string   `json:"realm"`
+	PoolScope   string   `json:"pool_scope,omitempty"`
 	Enabled     bool     `json:"enabled"`
 	Models      []string `json:"models"`
 	Accounts    []string `json:"accounts"`
@@ -119,6 +120,7 @@ type Account struct {
 	Signing       map[string]string `json:"signing,omitempty"`
 	UID           string            `json:"uid"`
 	Realm         string            `json:"realm"`
+	PoolScope     string            `json:"pool_scope,omitempty"`
 	URL           string            `json:"url"`
 	Proxy         string            `json:"proxy"`
 	Headers       map[string]string `json:"headers"`

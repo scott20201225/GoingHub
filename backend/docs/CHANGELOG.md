@@ -1,3 +1,15 @@
+## v2.9.7
+
+- **API Key 三档号池隔离（`pool_scope`: `""` / `"media"` / `"all"`，Python + Go + 面板 UI）**：默认 `""` 仅返回聊天模型；`"media"` 仅返回对应渠道媒体模型、生图/生视频强制路由至媒体池账号并拒绝聊天路由（403）；`"all"` 合并返回聊天与媒体模型，方便无限画布等单 Key 场景；新增 `tests/_test_api_key_pool_scope.py`、`tests/_test_api_key_pool_scope_ui.js` 与 Go `key_pool_scope_test.go`。
+- **推理直连分流（`upstream.inference_direct`，Python + Go + 面板 UI）**：新增 `upstream.inference_direct` 开关（默认关闭），开启后聊天/媒体推理请求直连上游降延迟，登录/刷新/签到/积分等账号任务仍走账号绑定代理槽；新增 `gateway/cmd/wb-gateway/inference_direct_test.go`。
+- **Linux `5.11.8` 模式登录与目录请求头全链路对齐**：修复开启 `cn_linux` 时 `poll_login` 与 `/v3/config` 目录拉取仍混用 Windows `5.13.2` UA 或重发 `X-Device-Token` 的问题，确保登录、换令牌、目录刷新与对话全程身份一致。
+- **后台 `/v3/config` 目录刷新 401/12153 隔离与候选轮换**：新增 `AccountPool.representative_candidates` 最多顺延尝试 5 个候选账号，对确认吊销（`12153` / `revoked`）标 `token_expired` 落盘隔离，对瞬时 401 使用 300 秒目录级跳过缓存避免空刷死号且不影响健康聊天调度；新增 `tests/_test_linux_login_catalog_and_inference_direct.py`。
+- **上下文窗口与最大输出可配置 + camelCase 字段（整合 PR #302，修复 #299）**：Python + Go `/v1/models` 补齐 `maxInputTokens` / `maxOutputTokens` 与 `context_length_default` / `max_output_tokens_default`；新增 `context_window_cap`、`context_window_overrides`、`max_output_overrides` 设置与模型清单下拉切换，并修正模型来源横幅压缩问题。
+- **Go 内核放行 Hermes 消息级 `token_count` 提示字段（修复 #298）**：在 `deep_protocol.go` 的 `protocolChatMessageHints` 中按数值校验放行且不转发上游，解决 Hermes 工具调用后下一轮 400 中断问题。
+- **网页工具 follow-up 路由透传 & 路由统计 GET 入口（整合 PR #300 + #295）**：`follow_up_with_tool_results()` 补齐 `allowed_models` / `routing_order` 参数防按 Key 路由触发 502；补齐 `GET /settings/routing/stats` 路由修复 24 小时统计 404。
+- **慢速模式排队超时与动态代理换 IP 健康状态同步（整合 PR #296 + #297）**：Python 慢速模式排队改用 `CHAT_SLOT_WAIT_SECONDS`（默认 30s）并在锁定号失效时立即重选，CodeArts / 小浣熊复用锁定号校验 `has_model()`；API 动态代理换 IP / 改提取链接清除旧出口 `health_*` 并增加 CAS 防陈旧结果回写。
+- **测试**：全套 **434 个套件（323 Python + 111 JS）** 与 Go 4/4 包全量测试全部通过。
+
 ## v2.9.6
 
 - **慢速模式 + 临期账号优先（Python + Go + 面板 UI）**：新增 `slow_mode` 设置，支持按渠道（`cn` / `intl` / `codearts` / `raccoon`）锁定单健康账号、单连接、支持自定义单账号并发上限（`1–100`，默认 `1`），繁忙时排队等待不拉起第二个号（且不阻塞其他渠道）；仅在当前账号触发限流/冷却/额度耗尽/401/不可用时才顺延切换；可选 `prefer_expiring` 在首次选号/切号时优先挑积分最早到期的账号；新增 `tests/_test_slow_mode.py`、`tests/_test_slow_mode_ui.js` 与 Go `slow_mode_test.go`。

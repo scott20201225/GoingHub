@@ -31,7 +31,9 @@ def snapshot(p):
         if not k.get("enabled"):
             continue
         keys.append(dict(id=k["id"], secret=k["key"], enabled=True,
-                         realm=k.get("realm") or "", models=k.get("models") or [],
+                         realm=k.get("realm") or "",
+                         pool_scope=wb_settings.clean_key_pool_scope(k.get("pool_scope")),
+                         models=k.get("models") or [],
                          accounts=k.get("accounts") or [], limit=k.get("concurrency_limit", 0),
                          daily_tokens=int((k.get("daily_token_limit") or 0) * 1000000),
                          daily_credit=k.get("credit_limit") or 0))
@@ -75,6 +77,7 @@ def snapshot(p):
         elif a.product == wb_identity.PRODUCT_DESKTOP and wb_identity.desktop_chat_compat_enabled(directory):
             profiles[a.uid] = "desktop_compat"
         accounts.append(dict(uid=a.uid, realm=a.realm, enabled=True,
+                             pool_scope=getattr(a, "pool_scope", "text"),
                              allow_unlisted_chat=True,
                              url=a.chat_base_url().rstrip("/") + p.CHAT_PATH,
                              headers=a.headers("chat", model="snapshot"), proxy=a.proxy or "",
@@ -145,6 +148,7 @@ def snapshot(p):
         body_timeout_by_effort=up_cfg["body_timeout_by_effort"],
         body_timeout_by_model=up_cfg["body_timeout_by_model"],
         body_timeout_by_model_effort=up_cfg["body_timeout_by_model_effort"],
+        inference_direct=bool(up_cfg.get("inference_direct")),
     )
     return dict(keys=keys, accounts=accounts, credit_guard=guards, features=features, media_headers=headers,
                 accounts_dir=str(path.parent), media_budgets=budgets, renew=renew,

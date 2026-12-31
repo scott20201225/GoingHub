@@ -210,7 +210,7 @@ func diskAccounts(dir string, settings []byte, p *deepPolicy) error {
 		if info.AuthFailed401 || !opts.permits(info, realm) {
 			continue
 		}
-		a := dispatch.Account{UID: uid, Realm: realm, Enabled: true, URL: base + "/v2/chat/completions", Proxy: proxy, Headers: h, Priority: info.Priority, WarmupUntil: int64(info.WarmupUntil), Weight: max(1, min(100, doc.Weight))}
+		a := dispatch.Account{UID: uid, Realm: realm, PoolScope: diskMediaScope(info.PoolScope), Enabled: true, URL: base + "/v2/chat/completions", Proxy: proxy, Headers: h, Priority: info.Priority, WarmupUntil: int64(info.WarmupUntil), Weight: max(1, min(100, doc.Weight))}
 		a.Guard = opts.accountGuard(info, realm, free[realm])
 		if len(info.Credits) > 0 {
 			rem := diskMediaNumber(info.Credits)

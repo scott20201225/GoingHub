@@ -92,6 +92,10 @@ class RequestAuth:
         """Realm bound to the key this request used, or "" when unbound."""
         return (self.key_entry or {}).get("realm") or ""
 
+    def _key_pool_scope(self):
+        """Pool/model exposure scope for the key: '', 'media', or 'all'."""
+        return wb_settings.key_pool_scope(self.key_entry)
+
     def _key_id(self):
         """Settings id of the key that paid for this request, or None.
 

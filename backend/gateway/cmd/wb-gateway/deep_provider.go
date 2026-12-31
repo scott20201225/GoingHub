@@ -324,7 +324,11 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 	}
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
-	ctx, ok = withUpstreamProxy(ctx, account.Proxy)
+	proxy := account.Proxy
+	if policy != nil && policy.Upstream.InferenceDirect {
+		proxy = ""
+	}
+	ctx, ok = withUpstreamProxy(ctx, proxy)
 	if !ok {
 		return nil, 502, errors.New("invalid provider proxy")
 	}

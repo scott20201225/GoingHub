@@ -721,6 +721,16 @@ def key_allows_model(entry, model):
 #: in practice; the cap only stops a hand-edited file from growing the
 #: per-request filter without bound.
 KEY_ACCOUNTS_MAX = 200
+KEY_POOL_SCOPES = ("", "media", "all")
+
+
+def clean_key_pool_scope(value):
+    s = str(value or "").strip().lower()
+    return s if s in KEY_POOL_SCOPES else ""
+
+
+def key_pool_scope(entry):
+    return clean_key_pool_scope((entry or {}).get("pool_scope"))
 #: Account ids are UUIDs (36 chars); the length cap leaves room for a future
 #: shorter ref without accepting arbitrary text.
 KEY_ACCOUNT_MAX_LEN = 128
@@ -822,6 +832,7 @@ def _clean_key_entry(entry):
         "realm": realm,
         "models": _clean_model_patterns(entry.get("models")),
         "accounts": _clean_account_refs(entry.get("accounts")),
+        "pool_scope": clean_key_pool_scope(entry.get("pool_scope")),
         "concurrency_limit": concurrency,
         "daily_token_limit": _clean_daily_token_limit(entry.get("daily_token_limit")),
         "credit_limit": clean_credit_limit(entry.get("credit_limit")),
@@ -885,6 +896,7 @@ def _api_keys_cached(accounts_dir, include_deleted=False):
                     "key": legacy,
                     "realm": "",
                     "models": [],
+                    "pool_scope": "",
                     "enabled": True,
                     "created_at": "",
                     "deleted_at": "",
@@ -932,6 +944,7 @@ def _retired_key_entry(old):
         "key": "",
         "realm": old.get("realm") or "",
         "models": old.get("models") or [],
+        "pool_scope": clean_key_pool_scope(old.get("pool_scope")),
         "enabled": False,
         "created_at": old.get("created_at") or "",
         "deleted_at": old.get("deleted_at") or wb_time.strftime("%Y/%m/%d %H:%M"),
@@ -2590,6 +2603,7 @@ UPSTREAM_DEFAULTS = {
     "device_token_file": "",
     "device_token_intl": False,
     "client_platform": "",
+    "inference_direct": False,
 }
 
 
@@ -2663,6 +2677,10 @@ def validate_upstream_patch(raw):
             if not isinstance(value, bool):
                 raise ValueError("%s must be a boolean" % key)
             out[key] = value
+        elif key == "inference_direct":
+            if not isinstance(value, bool):
+                raise ValueError("%s must be a boolean" % key)
+            out[key] = value
         elif key == "client_platform":
             if not isinstance(value, str):
                 raise ValueError("%s must be a string" % key)
@@ -2693,6 +2711,8 @@ def upstream_config(accounts_dir):
                      "body_timeout_by_model_effort"):
             out[key] = _clean_timeout_map(value)
         elif key == "device_token_intl":
+            out[key] = value if isinstance(value, bool) else default
+        elif key == "inference_direct":
             out[key] = value if isinstance(value, bool) else default
         elif key == "client_platform":
             out[key] = normalize_client_platform(value) if isinstance(value, str) else default
@@ -2796,6 +2816,103 @@ def set_max_payload_mb(accounts_dir, value):
         data["max_payload_mb"] = value
         save(accounts_dir, data)
     return value
+
+
+def context_window_config(accounts_dir):
+    """Global context-window cap + per-model overrides (0/empty = off)."""
+    data = load(accounts_dir)
+    cap = data.get("context_window_cap")
+    try:
+        cap = int(cap) if cap is not None else 0
+    except (TypeError, ValueError):
+        cap = 0
+    if cap < 1000 or cap > 10_000_000:
+        cap = 0
+    overrides = {}
+    raw = data.get("context_window_overrides")
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                continue
+            if str(key).strip() and 1000 <= value <= 10_000_000:
+                overrides[str(key).strip().lower()] = value
+    output_overrides = {}
+    raw = data.get("max_output_overrides")
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                continue
+            if str(key).strip() and 1000 <= value <= 10_000_000:
+                output_overrides[str(key).strip().lower()] = value
+    return {"cap": cap, "overrides": overrides, "output_overrides": output_overrides}
+
+
+def set_context_window_config(accounts_dir, patch):
+    """Validate and persist context-window cap / per-model overrides."""
+    if not isinstance(patch, dict):
+        raise ValueError("context window patch must be an object")
+    with _lock:
+        data = load(accounts_dir)
+        if "cap" in patch:
+            value = patch.get("cap")
+            if value in (None, ""):
+                value = 0
+            if isinstance(value, bool) or not isinstance(value, int) or not (0 <= value <= 10_000_000):
+                raise ValueError("context_window_cap must be 0 (off) or 1000..10000000")
+            if 0 < value < 1000:
+                raise ValueError("context_window_cap must be 0 (off) or 1000..10000000")
+            if value:
+                data["context_window_cap"] = value
+            else:
+                data.pop("context_window_cap", None)
+        if "overrides" in patch:
+            raw = patch.get("overrides")
+            if raw is None:
+                raw = {}
+            if not isinstance(raw, dict):
+                raise ValueError("context_window_overrides must be an object")
+            clean = {}
+            for key, value in raw.items():
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    raise ValueError("context_window_overrides values must be integers")
+                if not str(key).strip():
+                    continue
+                if not (1000 <= value <= 10_000_000):
+                    raise ValueError("context_window_overrides values must be 1000..10000000")
+                clean[str(key).strip().lower()] = value
+            if clean:
+                data["context_window_overrides"] = clean
+            else:
+                data.pop("context_window_overrides", None)
+        if "output_overrides" in patch:
+            raw = patch.get("output_overrides")
+            if raw is None:
+                raw = {}
+            if not isinstance(raw, dict):
+                raise ValueError("max_output_overrides must be an object")
+            clean = {}
+            for key, value in raw.items():
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    raise ValueError("max_output_overrides values must be integers")
+                if not str(key).strip():
+                    continue
+                if not (1000 <= value <= 10_000_000):
+                    raise ValueError("max_output_overrides values must be 1000..10000000")
+                clean[str(key).strip().lower()] = value
+            if clean:
+                data["max_output_overrides"] = clean
+            else:
+                data.pop("max_output_overrides", None)
+        save(accounts_dir, data)
+    return context_window_config(accounts_dir)
 
 
 USAGE_DEFAULTS = {
@@ -5437,6 +5554,10 @@ def set_proxy_slots(accounts_dir, slots):
                     entry["isp"] = ""
                     entry["asn"] = ""
                     entry["probed_at"] = 0
+                    entry["health_status"] = ""
+                    entry["health_fails"] = 0
+                    entry["health_checked_at"] = 0
+                    entry["health_error"] = ""
             cleaned.append(entry)
         data["proxy_slots"] = cleaned
         data["proxy_slot_seq"] = seq
@@ -5444,13 +5565,19 @@ def set_proxy_slots(accounts_dir, slots):
         return cleaned
 
 
-def update_proxy_slot(accounts_dir, slot_id, fields, defaults=None):
+def update_proxy_slot(accounts_dir, slot_id, fields, defaults=None, expected_url=None,
+                      expected_api_url=None):
     """Merge `fields` into one stored slot; returns the merged copy, or None.
 
     Both the read and the write happen under the store lock. A plain
     read-modify-write from the caller would race with a panel save and write
     back a list that no longer matches what is on disk, silently reverting
     whatever the other writer changed.
+
+    When `expected_url` is supplied, the write is skipped if the slot's URL
+    changed while an asynchronous probe was running.
+    `expected_api_url` applies the same guard when an extraction URL is
+    replaced while a refresh is in flight.
 
     `defaults` are applied only to fields that are still empty at write time,
     so a value the operator typed while the caller was working is never
@@ -5463,6 +5590,14 @@ def update_proxy_slot(accounts_dir, slot_id, fields, defaults=None):
         out, found = [], None
         for entry in proxy_slots(accounts_dir):
             if entry["id"] == slot_id and found is None:
+                if (expected_url is not None
+                        and str(entry.get("url") or "").strip()
+                        != str(expected_url).strip()):
+                    return None
+                if (expected_api_url is not None
+                        and str(entry.get("api_url") or "").strip()
+                        != str(expected_api_url).strip()):
+                    return None
                 entry = dict(entry)
                 entry.update(fields)
                 for key, value in (defaults or {}).items():

@@ -162,6 +162,9 @@ func TestDeepProtocolChatClientHints(t *testing.T) {
 		`{"messages":[{"role":"user","content":"hi","rootRequestId":"rr1","acpCanonicalPromptContent":"hi","rawUsage":{"input":10,"output":2},"agentMessageCount":3,"lastStepInputTokens":10,"lastStepOutputTokens":2,"lastStepCachedInputTokens":4,"startsNewUserRequest":true}]}`,
 		`{"messages":[{"role":"user","content":"hi","acpCanonicalPromptContent":[{"type":"text","text":"hi"}],"startsNewUserRequest":false}]}`,
 		`{"messages":[{"role":"user","content":"hi","acpCanonicalPromptContent":{"type":"text","text":"hi"}}]}`,
+		`{"messages":[{"role":"user","content":"run"},` +
+			`{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"Read","arguments":"{}"}}],"token_count":5},` +
+			`{"role":"tool","tool_call_id":"c1","content":"ok","token_count":2}]}`,
 	} {
 		plan, err := deepProtocol("chat", protocolTestBody(t, raw), model, "")
 		if err != nil {
@@ -173,7 +176,7 @@ func TestDeepProtocolChatClientHints(t *testing.T) {
 			"requestModelId", "requestModelName", "stepSeq", "extra_fields",
 			"rootRequestId", "acpCanonicalPromptContent", "rawUsage",
 			"agentMessageCount", "lastStepInputTokens", "lastStepOutputTokens",
-			"lastStepCachedInputTokens", "startsNewUserRequest",
+			"lastStepCachedInputTokens", "startsNewUserRequest", "token_count",
 		} {
 			if bytes.Contains(plan.Upstream.Body, []byte(`"`+k+`"`)) {
 				t.Fatalf("%s forwarded: %s", k, plan.Upstream.Body)
@@ -190,6 +193,7 @@ func TestDeepProtocolChatClientHints(t *testing.T) {
 		`{"messages":[{"role":"user","content":"hi","stepSeq":"1"}]}`,
 		`{"messages":[{"role":"user","content":"hi","startsNewUserRequest":"true"}]}`,
 		`{"messages":[{"role":"user","content":"hi","lastStepInputTokens":"1"}]}`,
+		`{"messages":[{"role":"user","content":"hi","token_count":"5"}]}`,
 		`{"messages":[{"role":"user","content":"hi","rawUsage":"x"}]}`,
 		`{"messages":[{"role":"user","content":"hi","acpCanonicalPromptContent":123}]}`,
 		`{"messages":[{"role":"user","content":"hi","unknown":"x"}]}`,
@@ -515,7 +519,9 @@ func TestCatalogModelEntryProtocolDefaults(t *testing.T) {
 		entry["reasoning_default_effort"] != "high" ||
 		entry["supports_reasoning"] != true ||
 		entry["context_length"] != 1000000 ||
-		entry["max_output_tokens"] != 128000 {
+		entry["maxInputTokens"] != 1000000 ||
+		entry["max_output_tokens"] != 128000 ||
+		entry["maxOutputTokens"] != 128000 {
 		t.Fatalf("fallback entry=%v", entry)
 	}
 }
@@ -914,6 +920,31 @@ func TestRaccoonCatalogMetadataAndThinkingLevels(t *testing.T) {
 	}
 	if loadedEfforts, _ := loaded["reasoning_efforts"].([]string); !slices.Equal(loadedEfforts, []string{"low", "medium", "max"}) {
 		t.Fatalf("loaded efforts=%v", loaded["reasoning_efforts"])
+	}
+}
+
+func TestApplyCatalogContextWindowOverrides(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{"context_window_cap":200000,"context_window_overrides":{"alpha":300000},"max_output_overrides":{"beta":16000}}`
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items := []map[string]any{
+		catalogModelEntry("alpha", map[string]any{"maxInputTokens": 1000000, "maxOutputTokens": 64000}, "cn"),
+		catalogModelEntry("beta", map[string]any{"maxInputTokens": 500000, "maxOutputTokens": 128000}, "cn"),
+	}
+	applyCatalogContextWindowOverrides(dir, items)
+	if items[0]["context_length"] != 300000 || items[0]["maxInputTokens"] != 300000 || items[0]["context_length_default"] != 1000000 {
+		t.Fatalf("alpha=%#v", items[0])
+	}
+	if items[0]["maxOutputTokens"] != 64000 || items[0]["max_output_tokens_default"] != 64000 {
+		t.Fatalf("alpha out=%#v", items[0])
+	}
+	if items[1]["context_length"] != 200000 || items[1]["max_input_tokens"] != 200000 || items[1]["context_length_default"] != 500000 {
+		t.Fatalf("beta ctx=%#v", items[1])
+	}
+	if items[1]["max_output_tokens"] != 16000 || items[1]["max_completion_tokens"] != 16000 || items[1]["maxOutputTokens"] != 16000 || items[1]["max_output_tokens_default"] != 128000 {
+		t.Fatalf("beta out=%#v", items[1])
 	}
 }
 
