@@ -1,6 +1,7 @@
 """Model catalogue and remote product discovery. See wb_proxy for runtime composition."""
 
 import json
+import math
 import os
 import tempfile
 import threading
@@ -116,6 +117,31 @@ def initialize(runtime):
     #: 不打扰成功记录，随循环每小时再试（拿不到新鲜数据时快一点重试是对的）。
     app.CATALOG_DAILY_INTERVAL = 24 * 3600
     app._catalog_last_remote = {}
+
+
+def parse_credit_price_factor(credits):
+    """Parse upstream credits multiplier (e.g. 'x0.00', '×0.21', 0.21) -> (float, str)."""
+    if credits is None or isinstance(credits, bool):
+        return None, ""
+    if isinstance(credits, (int, float)):
+        val = float(credits)
+        if not math.isfinite(val) or val < 0:
+            return None, ""
+        text = ("%.2f" % val) if val == round(val, 2) else str(val)
+        return val, text
+    raw = str(credits).strip()
+    if not raw:
+        return None, ""
+    cleaned = raw.lstrip("xX×").rstrip("xX×").strip()
+    if not cleaned:
+        return None, ""
+    try:
+        val = float(cleaned)
+    except ValueError:
+        return None, ""
+    if not math.isfinite(val) or val < 0:
+        return None, ""
+    return val, cleaned
 
 
 def is_chat_model(mid):
@@ -582,6 +608,21 @@ def model_entry(mid, meta, realm=None):
     # ---- misc ----
     if meta.get("credits"):
         item["credits"] = meta["credits"]
+        factor, factor_str = parse_credit_price_factor(meta["credits"])
+        if factor is not None:
+            is_free = (factor == 0.0)
+            item["is_free"] = is_free
+            item["isFree"] = is_free
+            item["price_factor"] = factor
+            item["priceFactor"] = factor
+            try:
+                if wb_settings.model_name_price_tag(app.ACCOUNTS_DIR):
+                    tag = "免费" if is_free else ("×" + factor_str)
+                    base_name = str(item.get("name") or mid).strip()
+                    if not (base_name.endswith("(%s)" % tag) or base_name.endswith("（%s）" % tag)):
+                        item["name"] = "%s (%s)" % (base_name, tag)
+            except Exception:
+                pass
     if meta.get("vendor"):
         item["vendor"] = meta["vendor"]
     if meta.get("temperature") is not None:
@@ -655,7 +696,9 @@ def remote_config_headers(account, realm, ua=None):
                  or getattr(app, "ACCOUNTS_DIR", ""))
     cn_linux = bool(realm == "cn" and is_desktop
                     and wb_identity.cn_linux_client_enabled(_acct_dir, "cn", "workbuddy"))
-    if cn_linux and (not ua or ua == cfg["chat_ua"]):
+    cn_legacy = bool(realm == "cn" and is_desktop
+                     and wb_identity.cn_legacy_279_enabled(_acct_dir, "cn", "workbuddy"))
+    if (cn_linux or cn_legacy) and (not ua or ua == cfg["chat_ua"]):
         resolved_ua = wb_identity.desktop_ua("cn", accounts_dir=_acct_dir)
     else:
         resolved_ua = ua or cfg["chat_ua"]
@@ -922,8 +965,15 @@ def fetch_remote_product_config(realm):
                      or getattr(app, "ACCOUNTS_DIR", ""))
         cn_linux = bool(realm == "cn" and is_desktop
                         and wb_identity.cn_linux_client_enabled(_acct_dir, "cn", "workbuddy"))
+        cn_legacy = bool(realm == "cn" and is_desktop
+                         and wb_identity.cn_legacy_279_enabled(_acct_dir, "cn", "workbuddy"))
         if cn_linux:
             uas = [None]
+        elif cn_legacy:
+            uas = [
+                wb_identity.desktop_ua("cn", accounts_dir=_acct_dir),
+                "WorkBuddy/" + wb_identity.desktop_version("cn", accounts_dir=_acct_dir),
+            ]
         else:
             uas = [cfg["chat_ua"]]
             if cfg.get("billing_ua") and cfg["billing_ua"] != cfg["chat_ua"]:

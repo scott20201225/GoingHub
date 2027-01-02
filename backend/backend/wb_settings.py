@@ -2604,16 +2604,19 @@ UPSTREAM_DEFAULTS = {
     "device_token_intl": False,
     "client_platform": "",
     "inference_direct": False,
+    "device_token_strict": False,
 }
 
 
 def normalize_client_platform(value):
-    """Normalize upstream.client_platform ('', 'windows'/'default' -> '', 'linux' -> 'linux')."""
+    """Normalize upstream.client_platform ('', 'linux', or 'legacy_279')."""
     raw = str(value or "").strip().lower()
     if raw in ("", "default", "windows", "win32"):
         return ""
     if raw == "linux":
         return "linux"
+    if raw in ("legacy_279", "legacy", "v2.7.9", "2.7.9", "5.11.3"):
+        return "legacy_279"
     return ""
 
 
@@ -2681,6 +2684,10 @@ def validate_upstream_patch(raw):
             if not isinstance(value, bool):
                 raise ValueError("%s must be a boolean" % key)
             out[key] = value
+        elif key == "device_token_strict":
+            if not isinstance(value, bool):
+                raise ValueError("%s must be a boolean" % key)
+            out[key] = value
         elif key == "client_platform":
             if not isinstance(value, str):
                 raise ValueError("%s must be a string" % key)
@@ -2689,8 +2696,10 @@ def validate_upstream_patch(raw):
                 out[key] = ""
             elif norm == "linux":
                 out[key] = "linux"
+            elif norm in ("legacy_279", "legacy", "v2.7.9", "2.7.9", "5.11.3"):
+                out[key] = "legacy_279"
             else:
-                raise ValueError("%s must be '' or 'linux'" % key)
+                raise ValueError("%s must be '', 'linux', or 'legacy_279'" % key)
         else:
             raise ValueError("unknown upstream setting %r" % key)
     return out
@@ -2713,6 +2722,8 @@ def upstream_config(accounts_dir):
         elif key == "device_token_intl":
             out[key] = value if isinstance(value, bool) else default
         elif key == "inference_direct":
+            out[key] = value if isinstance(value, bool) else default
+        elif key == "device_token_strict":
             out[key] = value if isinstance(value, bool) else default
         elif key == "client_platform":
             out[key] = normalize_client_platform(value) if isinstance(value, str) else default
@@ -3466,6 +3477,21 @@ def set_models_only_available(accounts_dir, enabled):
     return enabled
 
 
+def model_name_price_tag(accounts_dir):
+    """Whether /v1/models appends (免费) or (×factor) to each model's name."""
+    return load(accounts_dir).get("model_name_price_tag") is True
+
+
+def set_model_name_price_tag(accounts_dir, enabled):
+    """Persist the model name price-tag toggle. Returns the stored boolean."""
+    enabled = bool(enabled)
+    with _lock:
+        data = load(accounts_dir)
+        data["model_name_price_tag"] = enabled
+        save(accounts_dir, data)
+    return enabled
+
+
 def auto_switch_product(accounts_dir):
     """Whether an upstream 429 may rotate an account's outbound identity.
 
@@ -3788,6 +3814,7 @@ def slow_mode_config(accounts_dir):
         "max_concurrent": int,        # 1..SLOW_MODE_MAX_CONCURRENT_CAP (default 1)
         "single_connection": bool,    # enforce 1 upstream TCP/TLS conn per account
         "prefer_expiring": bool,      # pick soonest-expiring credits account first
+        "spread_sessions": bool,      # one account per session (rotate when busy)
       }
     """
     raw = load(accounts_dir).get(SLOW_MODE_KEY)
@@ -3798,6 +3825,7 @@ def slow_mode_config(accounts_dir):
             "max_concurrent": 1,
             "single_connection": True,
             "prefer_expiring": False,
+            "spread_sessions": False,
         }
     enabled = raw.get("enabled") is True
     realms = []
@@ -3817,12 +3845,14 @@ def slow_mode_config(accounts_dir):
             max_concurrent = 1
     single_connection = raw.get("single_connection", True) is not False
     prefer_expiring = raw.get("prefer_expiring") is True
+    spread_sessions = raw.get("spread_sessions") is True
     return {
         "enabled": enabled,
         "realms": realms,
         "max_concurrent": max_concurrent,
         "single_connection": single_connection,
         "prefer_expiring": prefer_expiring,
+        "spread_sessions": spread_sessions,
     }
 
 
@@ -3835,6 +3865,7 @@ def slow_mode_for_realm(accounts_dir, realm):
         "max_concurrent": cfg["max_concurrent"],
         "single_connection": cfg["single_connection"],
         "prefer_expiring": cfg["prefer_expiring"],
+        "spread_sessions": cfg["spread_sessions"],
     }
 
 
@@ -3842,7 +3873,7 @@ def set_slow_mode(accounts_dir, raw):
     """Validate and persist a Slow Mode config patch under the settings lock."""
     if not isinstance(raw, dict):
         raise ValueError("slow_mode must be an object")
-    unknown = set(raw) - {"enabled", "realms", "max_concurrent", "single_connection", "prefer_expiring"}
+    unknown = set(raw) - {"enabled", "realms", "max_concurrent", "single_connection", "prefer_expiring", "spread_sessions"}
     if unknown:
         raise ValueError("unknown slow_mode field(s): %s" % ", ".join(sorted(unknown)))
     with _lock:
@@ -3878,6 +3909,10 @@ def set_slow_mode(accounts_dir, raw):
             if not isinstance(raw["prefer_expiring"], bool):
                 raise ValueError("slow_mode.prefer_expiring must be true or false")
             current["prefer_expiring"] = raw["prefer_expiring"]
+        if "spread_sessions" in raw:
+            if not isinstance(raw["spread_sessions"], bool):
+                raise ValueError("slow_mode.spread_sessions must be true or false")
+            current["spread_sessions"] = raw["spread_sessions"]
         data = load(accounts_dir)
         data[SLOW_MODE_KEY] = current
         save(accounts_dir, data)

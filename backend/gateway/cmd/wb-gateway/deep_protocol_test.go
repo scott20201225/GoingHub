@@ -948,6 +948,31 @@ func TestApplyCatalogContextWindowOverrides(t *testing.T) {
 	}
 }
 
+func TestCatalogPriceFactorAndNameTag(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{"model_name_price_tag":true}`
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items := []map[string]any{
+		catalogModelEntry("hy4.1-flash", map[string]any{"name": "Hy4.1 flash", "credits": "x0.00"}, "cn"),
+		catalogModelEntry("hy4.1-flash-paid", map[string]any{"name": "Hy4.1 flash", "credits": "x0.21"}, "cn"),
+	}
+	if items[0]["is_free"] != true || items[0]["isFree"] != true || items[0]["price_factor"] != float64(0) || items[0]["priceFactor"] != float64(0) {
+		t.Fatalf("free price fields=%#v", items[0])
+	}
+	if items[1]["is_free"] != false || items[1]["isFree"] != false || items[1]["price_factor"] != float64(0.21) || items[1]["priceFactor"] != float64(0.21) {
+		t.Fatalf("paid price fields=%#v", items[1])
+	}
+	applyCatalogContextWindowOverrides(dir, items)
+	if items[0]["name"] != "Hy4.1 flash (免费)" {
+		t.Fatalf("free tagged name=%q", items[0]["name"])
+	}
+	if items[1]["name"] != "Hy4.1 flash (×0.21)" {
+		t.Fatalf("paid tagged name=%q", items[1]["name"])
+	}
+}
+
 func TestDeepProtocolResponsesHistoryAndGLMCompat(t *testing.T) {
 	// Issue #163: Responses API history items & top-level fields accepted cleanly
 	raw163 := `{

@@ -198,9 +198,19 @@ func (m mediaCall) send(ctx context.Context, transport *http.Transport, method, 
 		if m.g != nil && m.g.deep != nil {
 			if p := m.g.deep.policy.Load(); p != nil && p.AccountsDir != "" {
 				upCfg := readDiskUpstreamDeviceConfig(p.AccountsDir)
+				if reason := diskDeviceTokenGateBlock(
+					p.AccountsDir, upCfg, m.account.Realm, p.Profiles[m.account.UID],
+					m.account.UID, p.AccountDeviceTokens[m.account.UID],
+					req.Header.Get("X-Enterprise-Id"), req.Header.Get("Authorization"),
+				); reason != "" {
+					return nil, mediaFail(503, "device-token gate: "+reason)
+				}
 				if diskLinuxCNClient(upCfg, m.account.Realm, p.Profiles[m.account.UID]) {
 					req.Header.Del("X-Device-Token")
 					req.Header.Set("X-Device-Token-Error", linuxDeviceTokenError)
+				} else if diskLegacy279CNClient(upCfg, m.account.Realm, p.Profiles[m.account.UID]) {
+					req.Header.Del("X-Device-Token")
+					req.Header.Del("X-Device-Token-Error")
 				} else if diskDeviceTokenAllowed(upCfg, m.account.Realm) {
 					freshDevTok := resolveDiskDeviceToken(p.AccountsDir, upCfg, m.account.Realm, m.account.UID, p.AccountDeviceTokens[m.account.UID], "")
 					if freshDevTok != "" {

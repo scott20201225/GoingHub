@@ -3586,6 +3586,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '强制单连接（单账号仅开 1 条上游连接）': 'Force single connection (1 upstream socket per account)',
     '临期账号优先（选号/切号时优先用积分最快到期的账号）': 'Prefer expiring accounts (pick soonest-expiring credits first on start/switch)',
     ' · 临期优先': ' · Expiring first',
+    ' · 一号一会话': ' · One session per account',
+    '一账号一会话（首选账号忙时新会话分流到空闲账号，保留会话亲和性）': 'One session per account (spread new sessions to free peers when preferred is busy, keep session affinity)',
     '定时健康探活': 'Periodic health probe',
     '间隔(秒)': 'Interval (s)',
     '失败阈值': 'Fail threshold',
@@ -3603,6 +3605,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     '单账号并发上限（1–100）': 'Max concurrency per account (1–100)',
     '单账号并发上限需为 1–100 的整数': 'Max concurrency per account must be an integer between 1 and 100',
     '已启用慢速模式：所选渠道固定单账号、并发 ≤ ': 'Slow Mode enabled: single account, concurrency ≤ ',
+    '已启用慢速模式：所选渠道按账号分散会话、单账号并发 ≤ ': 'Slow Mode enabled: one session per account, per-account concurrency ≤ ',
     '已关闭慢速模式': 'Slow Mode disabled',
     '请至少选择一个要开启慢速模式的渠道': 'Select at least one channel for Slow Mode',
     '针对选定渠道固定只使用 1 个健康账号、单连接，并按自定义上限限制单账号并发；仅在当前账号触发限流/冷却/额度耗尽或不可用时，才自动切换到下一个账号。': 'Pins selected channels to 1 healthy account with a single connection and a custom per-account concurrency cap; switches only when the active account hits a limit, cooldown, quota exhaustion, or error.',
@@ -7125,6 +7128,8 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "强制单连接（单账号仅开 1 条上游连接）": "強制單連線（單帳號僅開 1 條上游連線）",
     "临期账号优先（选号/切号时优先用积分最快到期的账号）": "臨期帳號優先（選號/切號時優先用積分最快到期的帳號）",
     " · 临期优先": " · 臨期優先",
+    " · 一号一会话": " · 一號一會話",
+    "一账号一会话（首选账号忙时新会话分流到空闲账号，保留会话亲和性）": "一帳號一會話（首選帳號忙時新會話分流到空閒帳號，保留會話親和性）",
     "定时健康探活": "定時健康探活",
     "间隔(秒)": "間隔(秒)",
     "失败阈值": "失敗閾值",
@@ -7142,6 +7147,7 @@ if(!window.__NEXT_UI__ && defaultConsoleLayout) {
     "单账号并发上限（1–100）": "單帳號並發上限（1–100）",
     "单账号并发上限需为 1–100 的整数": "單帳號並發上限需為 1–100 的整數",
     "已启用慢速模式：所选渠道固定单账号、并发 ≤ ": "已啟用慢速模式：所選渠道固定單帳號、並發 ≤ ",
+    "已启用慢速模式：所选渠道按账号分散会话、单账号并发 ≤ ": "已啟用慢速模式：所選渠道按帳號分散會話、單帳號並發 ≤ ",
     "已关闭慢速模式": "已關閉慢速模式",
     "请至少选择一个要开启慢速模式的渠道": "請至少選擇一個要開啟慢速模式的渠道",
     "针对选定渠道固定只使用 1 个健康账号、单连接，并按自定义上限限制单账号并发；仅在当前账号触发限流/冷却/额度耗尽或不可用时，才自动切换到下一个账号。": "針對選定渠道固定只使用 1 個健康帳號、單連線，並按自訂上限限制單帳號並發；僅在目前帳號觸發限流/冷卻/額度耗盡或不可用時，才自動切換到下一個帳號。",
@@ -14353,6 +14359,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <button class="sec" onclick="fetchCredits(this)" title="有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果的全部账号">刷新积分</button>
     <button class="sec" onclick="refreshAccounts(this)" title="逐个刷新上游访问凭证（相当于对每个账号点一次「刷新凭证」）；有勾选时只刷新勾选的账号，没有勾选时刷新当前筛选结果的全部账号">刷新凭证</button>
     <button class="sec" onclick="testAccounts(this)" title="逐个真发一条最小请求，并同时检查本机到上游的网络：能分清「账号坏了」和「本机断网了」，测试通过还会清掉该账号的熔断/降权计数；有勾选时只测勾选的账号，没有勾选时测当前筛选结果的全部账号">测试</button>
+    <button class="sec" onclick="validateAccounts(this)" title="调用上游 /v2/plugin/account 校验账号身份（只读，不发对话请求）">上游校验</button>
     <!-- 批量操作默认展开，仍可点击收起。 -->
     <button class="sec tb-more-toggle" id="btnAcctMore" aria-expanded="true"
             aria-controls="acctAdvancedTools" onclick="toggleAcctAdvanced(this)"
@@ -16012,6 +16019,18 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <button onclick="saveModelsOnlyAvailable(this)">保存</button>
           </div>
         </div>
+        <div class="cn-platform-bar" id="modelNamePriceTagBar">
+          <div class="cn-platform-info">
+            <span class="tw-field-label">模型名称附带免费 / 倍率标签 <em id="setModelNamePriceTagState">(默认关闭)</em></span>
+            <div class="idver-sub">开启后，<code class="mono">/v1/models</code> 的 <code class="mono">name</code> 会附带 <code class="mono">(免费)</code> 或 <code class="mono">(×0.21)</code> 标识，方便 Cherry Studio / ChatBox 等仅显示名称的客户端区分同名变体（<code class="mono">is_free</code> / <code class="mono">price_factor</code> 字段始终提供）。</div>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row">
+              <input id="setModelNamePriceTag" type="checkbox" class="tw-check" onchange="saveModelNamePriceTag(this.checked, this)">
+              附带标签
+            </label>
+          </div>
+        </div>
       </section>
 
       <section data-cat="model" data-settings-group="model">
@@ -16174,10 +16193,11 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <div class="cn-platform-bar" id="cnClientPlatformBar">
           <div class="cn-platform-info">
             <span class="tw-field-label">国内版（CN）出站平台 <em id="setCnClientPlatformState">(默认 Windows)</em></span>
-            <div class="idver-sub">仅影响 CN 桌面身份；Linux 5.11.8 按官方 Linux 包出站，不发 X-Device-Token（实验性，随时可能受上游版本策略影响）。</div>
+            <div class="idver-sub">v2.7.9 经典覆盖 CN 桌面端（5.11.3）与 CN CLI（2.168.2），免 extra_vars 与 X-Device-Token；Linux 5.11.8 仅影响 CN 桌面身份。</div>
           </div>
           <div class="tw-form-actions cn-platform-btns" role="group" aria-label="国内版出站平台">
             <button type="button" class="sec mini is-active" id="btnCnPlatformDefault" data-cn-platform="" aria-pressed="true" onclick="setCnClientPlatform('', this)">Windows（默认）</button>
+            <button type="button" class="sec mini" id="btnCnPlatformLegacy279" data-cn-platform="legacy_279" aria-pressed="false" onclick="setCnClientPlatform('legacy_279', this)">v2.7.9 经典（5.11.3）</button>
             <button type="button" class="sec mini" id="btnCnPlatformLinux" data-cn-platform="linux" aria-pressed="false" onclick="setCnClientPlatform('linux', this)">Linux 5.11.8（实验）</button>
           </div>
         </div>
@@ -16190,6 +16210,18 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <label class="tw-check-row">
               <input id="setInferenceDirect" type="checkbox" class="tw-check" onchange="saveInferenceDirect(this.checked, this)">
               启用推理直连
+            </label>
+          </div>
+        </div>
+        <div class="cn-platform-bar" id="deviceTokenStrictBar">
+          <div class="cn-platform-info">
+            <span class="tw-field-label">CN 设备令牌严格门禁（断供拦截 503） <em id="setDeviceTokenStrictState">(默认关闭)</em></span>
+            <div class="idver-sub">默认关闭；开启后，CN 桌面账号若缺失或推送超过 5 分钟未刷新的 X-Device-Token，直接返回 503 拦截请求防止无令牌烧号（v2.7.9 经典模式、Linux 5.11.8、企业号与静态 Key 自动豁免）。</div>
+          </div>
+          <div class="tw-form-actions">
+            <label class="tw-check-row">
+              <input id="setDeviceTokenStrict" type="checkbox" class="tw-check" onchange="saveDeviceTokenStrict(this.checked, this)">
+              严格门禁
             </label>
           </div>
         </div>
@@ -16566,6 +16598,12 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
             <label class="tw-check-row" style="margin-bottom:6px">
               <input id="setSlowModePreferExpiring" type="checkbox" class="tw-check">
               临期账号优先（选号/切号时优先用积分最快到期的账号）
+            </label>
+          </div>
+          <div style="display:flex;align-items:flex-end">
+            <label class="tw-check-row" style="margin-bottom:6px">
+              <input id="setSlowModeSpreadSessions" type="checkbox" class="tw-check">
+              一账号一会话（首选账号忙时新会话分流到空闲账号，保留会话亲和性）
             </label>
           </div>
         </div>
@@ -25875,8 +25913,9 @@ function accountRow(a){
   const todayUsage = (typeof USAGE_TODAY_BY_ACCOUNT === 'object' && USAGE_TODAY_BY_ACCOUNT && USAGE_TODAY_BY_ACCOUNT[a.uid]) || {};
   const revoked = hasConfirmedRevocation(a);
   const refreshHint = revoked ? SESSION_REVOKED_HINT
+    : !a.apiKey && a.refreshExpired ? 'Refresh Token 已过期，请重新登录授权。'
     : !a.apiKey && a.refreshRevoked ? '凭证续期失败（invalid_grant），请重新授权。' : '';
-  const isTokenBad = revoked || !!(a.tokenExpired || a.expiresIn === 'expired');
+  const isTokenBad = revoked || !!(a.tokenExpired || a.refreshExpired || a.expiresIn === 'expired');
   const guardBadge = creditGuardBadge(a);
   const held = Number(a.creditHeld);
   const credUsable = isAcctCredentialed(a);
@@ -27928,6 +27967,22 @@ async function testAccounts(btn){
     if(body) body.innerHTML = '<p class="hint" style="color:var(--warn)">测试请求失败: ' + esc(e.message) + '</p>';
   }finally{
     if(btn){ btn.disabled = false; btn.textContent = '测试'; }
+  }
+}
+
+async function validateAccounts(btn){
+  const scope = acctScopeUids();
+  if(!scope.uids.length){ toast('当前没有可校验的账号。', 'warn'); return; }
+  if(btn) btn.disabled = true;
+  try{
+    const r = await postJSON('/accounts/validate', {uids: scope.uids});
+    const checked = Number(r.checked || 0), matched = Number(r.matched || 0);
+    if(r.ok) toast('上游校验通过 ' + matched + '/' + checked, 'ok');
+    else toast('上游校验: ' + matched + '/' + checked + ' 匹配', 'warn');
+  }catch(e){
+    toast('上游校验失败: ' + e.message, 'bad');
+  }finally{
+    if(btn) btn.disabled = false;
   }
 }
 
@@ -32143,6 +32198,7 @@ async function loadSettings(showToast, opts){
         modelsOnlyAvailableState.textContent = modelsOnlyAvailable ? '(已启用)' : '(未启用)';
         modelsOnlyAvailableState.style.color = modelsOnlyAvailable ? 'var(--accent2)' : 'var(--dim)';
       }
+      applyModelNamePriceTag(data.model_name_price_tag === true);
       const anthropicMsgInput = document.getElementById('setAnthropicMessages');
       if(anthropicMsgInput) anthropicMsgInput.checked = anthropicMsg;
       const anthropicMsgState = document.getElementById('setAnthropicMessagesState');
@@ -32460,6 +32516,7 @@ async function loadSettings(showToast, opts){
       applyDeviceTokenFeeder(data.device_token_feeder);
       applyCnClientPlatform(upstreamCfg.client_platform);
       applyInferenceDirect(upstreamCfg.inference_direct === true);
+      applyDeviceTokenStrict(upstreamCfg.device_token_strict === true);
       applyDesktopChatCompat(data.desktop_chat_compat === true);
       applySessionHeartbeat(data.session_heartbeat);
       const usageBox = document.getElementById('usageDbEnabled');
@@ -34084,11 +34141,14 @@ function applySlowModeSettings(cfg, activeMap){
   const preferExp = c.prefer_expiring === true;
   const peEl = document.getElementById('setSlowModePreferExpiring');
   if(peEl) peEl.checked = preferExp;
+  const spreadSessions = c.spread_sessions === true;
+  const ssEl = document.getElementById('setSlowModeSpreadSessions');
+  if(ssEl) ssEl.checked = spreadSessions;
 
   const stateEl = document.getElementById('setSlowModeState');
   if(stateEl){
     stateEl.textContent = enabled
-      ? ('(已启用 · ' + (realms.length ? realms.join('/') : '未选渠道') + ' · 并发≤' + maxC + (singleConn ? ' · 单连接' : '') + (preferExp ? ' · 临期优先' : '') + ')')
+      ? ('(已启用 · ' + (realms.length ? realms.join('/') : '未选渠道') + ' · 并发≤' + maxC + (singleConn ? ' · 单连接' : '') + (preferExp ? ' · 临期优先' : '') + (spreadSessions ? ' · 一号一会话' : '') + ')')
       : '(未启用)';
     stateEl.style.color = enabled ? 'var(--accent2)' : 'var(--dim)';
   }
@@ -34135,6 +34195,8 @@ async function saveSlowMode(btn){
   const singleConnection = !scEl || scEl.checked;
   const peEl = document.getElementById('setSlowModePreferExpiring');
   const preferExpiring = !!(peEl && peEl.checked);
+  const ssEl = document.getElementById('setSlowModeSpreadSessions');
+  const spreadSessions = !!(ssEl && ssEl.checked);
   if(btn) btn.disabled = true;
   try {
     await postJSON('/settings/save', {
@@ -34144,9 +34206,12 @@ async function saveSlowMode(btn){
         max_concurrent: maxConcurrent,
         single_connection: singleConnection,
         prefer_expiring: preferExpiring,
+        spread_sessions: spreadSessions,
       }
     });
-    toast(enabled ? ('已启用慢速模式：所选渠道固定单账号、并发 ≤ ' + maxConcurrent) : '已关闭慢速模式', 'ok');
+    toast(enabled
+      ? ((spreadSessions ? '已启用慢速模式：所选渠道按账号分散会话、单账号并发 ≤ ' : '已启用慢速模式：所选渠道固定单账号、并发 ≤ ') + maxConcurrent)
+      : '已关闭慢速模式', 'ok');
     loadSettings();
   } catch(e) {
     toast('保存失败: ' + e.message, 'bad');
@@ -35359,30 +35424,55 @@ async function saveDeviceTokenFeeder(btn){
   }
 }
 
+function _normCnClientPlatform(platform){
+  const raw = String(platform || '').trim().toLowerCase();
+  if(raw === 'linux') return 'linux';
+  if(['legacy_279', 'legacy', 'v2.7.9', '2.7.9', '5.11.3'].includes(raw)) return 'legacy_279';
+  return '';
+}
+
 function applyCnClientPlatform(platform){
-  const norm = String(platform || '').trim().toLowerCase() === 'linux' ? 'linux' : '';
+  const norm = _normCnClientPlatform(platform);
   const defBtn = document.getElementById('btnCnPlatformDefault');
+  const legBtn = document.getElementById('btnCnPlatformLegacy279');
   const linBtn = document.getElementById('btnCnPlatformLinux');
   if(defBtn){
-    defBtn.classList.toggle('is-active', norm !== 'linux');
-    defBtn.setAttribute('aria-pressed', norm !== 'linux' ? 'true' : 'false');
+    const on = norm === '';
+    defBtn.classList.toggle('is-active', on);
+    defBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  if(legBtn){
+    const on = norm === 'legacy_279';
+    legBtn.classList.toggle('is-active', on);
+    legBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   if(linBtn){
-    linBtn.classList.toggle('is-active', norm === 'linux');
-    linBtn.setAttribute('aria-pressed', norm === 'linux' ? 'true' : 'false');
+    const on = norm === 'linux';
+    linBtn.classList.toggle('is-active', on);
+    linBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   const state = document.getElementById('setCnClientPlatformState');
   if(state){
-    state.textContent = norm === 'linux' ? '(实验性 · Linux 5.11.8)' : '(默认 Windows)';
-    state.style.color = norm === 'linux' ? 'var(--warn)' : 'var(--dim)';
+    if(norm === 'linux'){
+      state.textContent = '(实验性 · Linux 5.11.8)';
+      state.style.color = 'var(--warn)';
+    } else if(norm === 'legacy_279'){
+      state.textContent = '(v2.7.9 经典 · 5.11.3)';
+      state.style.color = 'var(--accent2)';
+    } else {
+      state.textContent = '(默认 Windows)';
+      state.style.color = 'var(--dim)';
+    }
   }
 }
 
 async function setCnClientPlatform(platform, btn){
-  const next = String(platform || '').trim().toLowerCase() === 'linux' ? 'linux' : '';
+  const next = _normCnClientPlatform(platform);
   const defBtn = document.getElementById('btnCnPlatformDefault');
+  const legBtn = document.getElementById('btnCnPlatformLegacy279');
   const linBtn = document.getElementById('btnCnPlatformLinux');
   if(defBtn) defBtn.disabled = true;
+  if(legBtn) legBtn.disabled = true;
   if(linBtn) linBtn.disabled = true;
   try {
     const res = await postJSON('/settings/save', { upstream: { client_platform: next } });
@@ -35392,11 +35482,14 @@ async function setCnClientPlatform(platform, btn){
     if(res && res.device_token_status) applyDeviceTokenStatus(res.device_token_status);
     toast(stored === 'linux'
       ? '已切换 CN 出站平台：Linux 5.11.8（实验性，免 X-Device-Token）'
-      : '已恢复 CN 默认出站平台（Windows 5.13.x）', 'ok');
+      : stored === 'legacy_279'
+        ? '已切换 CN 出站画像：v2.7.9 经典模式（桌面 5.11.3 / CLI 2.168.2，免 extra_vars / X-Device-Token，重登后完全生效）'
+        : '已恢复 CN 默认出站平台（Windows 5.13.x）', 'ok');
   } catch(e) {
     toast('切换失败: ' + e.message, 'bad');
   } finally {
     if(defBtn) defBtn.disabled = false;
+    if(legBtn) legBtn.disabled = false;
     if(linBtn) linBtn.disabled = false;
   }
 }
@@ -35423,6 +35516,62 @@ async function saveInferenceDirect(enabled, input){
     toast(stored ? '已启用推理直连：对话/媒体直连上游，账号任务仍走代理槽' : '已关闭推理直连：全部流量恢复走账号代理槽', 'ok');
   } catch(e) {
     applyInferenceDirect(!next);
+    toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    if(input) input.disabled = false;
+  }
+}
+
+function applyDeviceTokenStrict(enabled){
+  enabled = enabled === true;
+  const el = document.getElementById('setDeviceTokenStrict');
+  if(el) el.checked = enabled;
+  const state = document.getElementById('setDeviceTokenStrictState');
+  if(state){
+    state.textContent = enabled ? '(已启用)' : '(默认关闭)';
+    state.style.color = enabled ? 'var(--warn)' : 'var(--dim)';
+  }
+}
+
+async function saveDeviceTokenStrict(enabled, input){
+  const next = enabled === true;
+  if(input) input.disabled = true;
+  try {
+    const res = await postJSON('/settings/save', { upstream: { device_token_strict: next } });
+    const stored = (res && res.upstream && typeof res.upstream.device_token_strict === 'boolean')
+      ? res.upstream.device_token_strict : next;
+    applyDeviceTokenStrict(stored);
+    toast(stored ? '已启用 CN 设备令牌严格门禁：断供或超时直接返回 503' : '已关闭 CN 设备令牌严格门禁', 'ok');
+  } catch(e) {
+    applyDeviceTokenStrict(!next);
+    toast('保存失败: ' + e.message, 'bad');
+  } finally {
+    if(input) input.disabled = false;
+  }
+}
+
+function applyModelNamePriceTag(enabled){
+  enabled = enabled === true;
+  const el = document.getElementById('setModelNamePriceTag');
+  if(el) el.checked = enabled;
+  const state = document.getElementById('setModelNamePriceTagState');
+  if(state){
+    state.textContent = enabled ? '(已启用)' : '(默认关闭)';
+    state.style.color = enabled ? 'var(--accent2)' : 'var(--dim)';
+  }
+}
+
+async function saveModelNamePriceTag(enabled, input){
+  const next = enabled === true;
+  if(input) input.disabled = true;
+  try {
+    const res = await postJSON('/settings/save', { model_name_price_tag: next });
+    const stored = (res && typeof res.model_name_price_tag === 'boolean')
+      ? res.model_name_price_tag : next;
+    applyModelNamePriceTag(stored);
+    toast(stored ? '已开启：/v1/models 模型名附带免费 / 倍率标签' : '已关闭：/v1/models 恢复原始模型名', 'ok');
+  } catch(e) {
+    applyModelNamePriceTag(!next);
     toast('保存失败: ' + e.message, 'bad');
   } finally {
     if(input) input.disabled = false;

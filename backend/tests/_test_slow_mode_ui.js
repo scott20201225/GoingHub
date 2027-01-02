@@ -43,7 +43,7 @@ global.__toasts = toasts;
   ['setSlowModeEnabled', 'setSlowModeRealmCn', 'setSlowModeRealmIntl',
    'setSlowModeRealmCodearts', 'setSlowModeRealmRaccoon',
    'setSlowModeMaxConcurrent', 'setSlowModeSingleConn',
-   'setSlowModePreferExpiring',
+   'setSlowModePreferExpiring', 'setSlowModeSpreadSessions',
    'setSlowModeState', 'setSlowModeLocked'].forEach(id => {
     assert.ok(html.includes('id="' + id + '"'), 'missing DOM id: ' + id);
   });
@@ -62,10 +62,20 @@ global.__toasts = toasts;
   assert.strictEqual(dom.byId('setSlowModeMaxConcurrent').value, '5');
   assert.strictEqual(dom.byId('setSlowModeSingleConn').checked, true);
   assert.strictEqual(dom.byId('setSlowModePreferExpiring').checked, true);
+  assert.strictEqual(dom.byId('setSlowModeSpreadSessions').checked, false);
   assert.ok(dom.byId('setSlowModeState').textContent.includes('cn/raccoon'));
   assert.ok(dom.byId('setSlowModeState').textContent.includes('并发≤5'));
   assert.ok(dom.byId('setSlowModeState').textContent.includes('临期优先'));
+  assert.ok(!dom.byId('setSlowModeState').textContent.includes('一号一会话'));
   assert.ok(dom.byId('setSlowModeLocked').textContent.includes('cn:acct1234'));
+
+  // 2b. spread_sessions=true shows the optional badge.
+  api.applySlowModeSettings(
+    {enabled: true, realms: ['cn'], max_concurrent: 1, single_connection: true, prefer_expiring: false, spread_sessions: true},
+    {cn: 'acct1234'},
+  );
+  assert.strictEqual(dom.byId('setSlowModeSpreadSessions').checked, true);
+  assert.ok(dom.byId('setSlowModeState').textContent.includes('一号一会话'));
 
   // 3. Enabling with no channels selected auto-checks CN.
   api.applySlowModeSettings({enabled: false, realms: [], max_concurrent: 1, single_connection: true}, {});
@@ -105,14 +115,26 @@ global.__toasts = toasts;
       max_concurrent: 6,
       single_connection: true,
       prefer_expiring: true,
+      spread_sessions: false,
     },
   });
+
+  // 5b. Enabling spread_sessions sends spread_sessions: true and uses spread toast.
+  posted.length = 0;
+  toasts.length = 0;
+  dom.byId('setSlowModeSpreadSessions').checked = true;
+  await api.saveSlowMode(null);
+  assert.strictEqual(posted.length, 1);
+  assert.strictEqual(posted[0].body.slow_mode.spread_sessions, true);
+  assert.ok(toasts.some(([m, k]) => k === 'ok' && m.includes('分散会话')));
 
   // 6. EN & zh-Hant translations exist.
   assert.strictEqual(api.translate('慢速模式'), 'Slow Mode');
   assert.strictEqual(api.translate('启用慢速模式'), 'Enable Slow Mode');
+  assert.strictEqual(api.translate(' · 一号一会话'), ' · One session per account');
   assert.strictEqual(api.translateHant('慢速模式'), '慢速模式');
   assert.strictEqual(api.translateHant('启用慢速模式'), '啟用慢速模式');
+  assert.strictEqual(api.translateHant(' · 一号一会话'), ' · 一號一會話');
 
   console.log('slow mode UI assertions passed');
 })().catch(err => { console.error(err); process.exit(1); });

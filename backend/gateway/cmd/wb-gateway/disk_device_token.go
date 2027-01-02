@@ -19,17 +19,22 @@ const (
 	diskDeviceTokenPushFile     = ".wb-device-tokens.state"
 	diskDeviceTokenPushMaxBytes = 32 << 20
 
-	linuxClientVersionCN  = "5.11.8"
-	linuxCLIVersionCN     = "2.176.0"
-	linuxSDKVersionCN     = "6.25.0"
-	linuxDeviceTokenError = "Turing SDK is only supported on desktop macOS and Windows (curre"
+	linuxClientVersionCN     = "5.11.8"
+	linuxCLIVersionCN        = "2.176.0"
+	linuxSDKVersionCN        = "6.25.0"
+	linuxDeviceTokenError    = "Turing SDK is only supported on desktop macOS and Windows (curre"
+	legacy279ClientVersionCN = "5.11.3"
+	legacy279CLIVersionCN       = "2.176.0"
+	legacy279CLIIdentityVersion = "2.168.2"
+	legacy279SDKVersionCN       = "6.25.0"
 )
 
 type diskUpstreamDeviceConfig struct {
-	DeviceToken     string `json:"device_token"`
-	DeviceTokenFile string `json:"device_token_file"`
-	DeviceTokenIntl bool   `json:"device_token_intl"`
-	ClientPlatform  string `json:"client_platform"`
+	DeviceToken       string `json:"device_token"`
+	DeviceTokenFile   string `json:"device_token_file"`
+	DeviceTokenIntl   bool   `json:"device_token_intl"`
+	DeviceTokenStrict bool   `json:"device_token_strict"`
+	ClientPlatform    string `json:"client_platform"`
 }
 
 func newUUIDv7String() string {
@@ -51,16 +56,18 @@ func newUUIDv7String() string {
 var acpConnectionID = sync.OnceValue(newUUIDv7String)
 
 func normalizeClientPlatform(raw string) string {
-	if env := strings.TrimSpace(os.Getenv("WB_CN_CLIENT_PLATFORM")); env != "" {
-		if strings.EqualFold(env, "linux") {
-			return "linux"
-		}
+	val := strings.ToLower(strings.TrimSpace(raw))
+	if env := strings.ToLower(strings.TrimSpace(os.Getenv("WB_CN_CLIENT_PLATFORM"))); env != "" {
+		val = env
+	}
+	switch val {
+	case "linux":
+		return "linux"
+	case "legacy_279", "legacy", "v2.7.9", "2.7.9", "5.11.3":
+		return "legacy_279"
+	default:
 		return ""
 	}
-	if strings.EqualFold(strings.TrimSpace(raw), "linux") {
-		return "linux"
-	}
-	return ""
 }
 
 func diskLinuxCNClient(cfg diskUpstreamDeviceConfig, realm, profile string) bool {
@@ -72,6 +79,16 @@ func diskLinuxCNClient(cfg diskUpstreamDeviceConfig, realm, profile string) bool
 		return false
 	}
 	return normalizeClientPlatform(cfg.ClientPlatform) == "linux"
+}
+
+func diskLegacy279CNClient(cfg diskUpstreamDeviceConfig, realm, profile string) bool {
+	if realm != "cn" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(profile), "vscode") {
+		return false
+	}
+	return normalizeClientPlatform(cfg.ClientPlatform) == "legacy_279"
 }
 
 type diskDeviceTokenCacheEntry struct {
@@ -324,6 +341,61 @@ func resolveDiskDeviceToken(accountsDir string, cfg diskUpstreamDeviceConfig, re
 		return tok
 	}
 	return ""
+}
+
+func diskDeviceTokenGateBlock(accountsDir string, cfg diskUpstreamDeviceConfig, realm, profile, uid, acctTok, enterpriseID, authHeader string) string {
+	if !cfg.DeviceTokenStrict || realm != "cn" || enterpriseID != "" {
+		return ""
+	}
+	tok := strings.TrimPrefix(strings.TrimSpace(authHeader), "Bearer ")
+	if staticKey(tok) {
+		return ""
+	}
+	if diskLinuxCNClient(cfg, realm, profile) || diskLegacy279CNClient(cfg, realm, profile) {
+		return ""
+	}
+	const staleLimit = 300.0
+	nowUnix := float64(time.Now().UnixNano()) / 1e9
+	cleanUID := sanitizeDiskDeviceTokenUID(uid)
+	pushed := readDiskPushedDeviceTokens(accountsDir)
+	if cleanUID != "" {
+		if entry, ok := pushed.Accounts[cleanUID]; ok && entry.Token != "" {
+			if entry.UpdatedAt > 0 && nowUnix-entry.UpdatedAt > staleLimit {
+				return "CN pushed X-Device-Token is stale (>300s, device_token_strict=true)"
+			}
+			return ""
+		}
+	}
+	if path := strings.TrimSpace(cfg.DeviceTokenFile); path != "" {
+		fileTok, isDir := readDiskDeviceTokenSource(path, cleanUID)
+		if isDir {
+			if uid != "" {
+				if fileTok != "" {
+					return ""
+				}
+				return "CN account missing X-Device-Token (device_token_strict=true)"
+			}
+			if fileTok != "" {
+				return ""
+			}
+		} else if fileTok != "" {
+			return ""
+		}
+	}
+	if pushed.Global != nil && pushed.Global.Token != "" {
+		if pushed.Global.UpdatedAt > 0 && nowUnix-pushed.Global.UpdatedAt > staleLimit {
+			return "CN pushed X-Device-Token is stale (>300s, device_token_strict=true)"
+		}
+		return ""
+	}
+	if validDiskDeviceToken(strings.TrimSpace(acctTok)) {
+		return ""
+	}
+	perUIDOnly := len(pushed.Accounts) > 0 && pushed.Global == nil
+	if !(uid != "" && perUIDOnly) && validDiskDeviceToken(strings.TrimSpace(cfg.DeviceToken)) {
+		return ""
+	}
+	return "CN account missing X-Device-Token (device_token_strict=true)"
 }
 
 func readDiskUpstreamDeviceConfig(dir string) diskUpstreamDeviceConfig {

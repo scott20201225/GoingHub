@@ -354,6 +354,7 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
     slow_limit = int(slow_cfg.get("max_concurrent") or 1)
     slow_single_conn = bool(slow_active and slow_cfg.get("single_connection"))
     slow_prefer_expiring = bool(slow_active and slow_cfg.get("prefer_expiring"))
+    slow_spread = bool(slow_active and slow_cfg.get("spread_sessions"))
     inference_direct = bool(wb_settings.upstream_config(app.ACCOUNTS_DIR).get("inference_direct"))
     # One bounded deadline for this request, even when a wait has to re-pick.
     slow_wait_deadline = None
@@ -368,16 +369,99 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
         """按当前 exclude/busy 选一个账号，并占住它的在飞名额。
 
         即使不限额也追踪在途请求，确保运行中调低上限时计数准确。
+        默认慢速模式固定单账号排队等待；开启 spread_sessions 子模式后，
+        首选账号忙时按「一账号一会话」换下一个空闲健康账号并保留会话亲和性。
         """
         nonlocal busy, revocation_held_remaining, slow_wait_deadline
         eff_limit = _effective_account_limit()
+
+        def _slow_lookup(uid):
+            pool = getattr(app, "POOL", None)
+            if pool is None:
+                return None
+            getter = getattr(pool, "get", None)
+            if callable(getter):
+                try:
+                    acct = getter(uid)
+                except Exception:
+                    acct = None
+                if acct is not None:
+                    return acct
+            for acct in (getattr(pool, "accounts", None) or ()):
+                if getattr(acct, "uid", "") == uid:
+                    return acct
+            return None
+
+        def _slow_wait_for_free_slot():
+            """Wait for any account already serving a session to free its slot."""
+            nonlocal busy, slow_wait_deadline
+            if slow_wait_deadline is None:
+                budget = max(0.0, float(app.CHAT_SLOT_WAIT_SECONDS))
+                slow_wait_deadline = time.monotonic() + budget
+            while True:
+                any_ready = False
+                for uid in list(busy):
+                    acct = _slow_lookup(uid)
+                    if acct is None or acct.realm != realm:
+                        busy.discard(uid)
+                        continue
+                    if allowed_accounts is not None and acct.uid not in allowed_accounts:
+                        busy.discard(uid)
+                        continue
+                    if (acct.uid in tried or acct.uid in guard_denied
+                            or acct.uid in revocation_held):
+                        busy.discard(uid)
+                        continue
+                    if float(getattr(acct, "degrade_until", 0.0) or 0.0) > time.time():
+                        continue
+                    if not acct.ready(model=model):
+                        continue
+                    any_ready = True
+                    if app.account_slot_acquire(
+                            acct, limit=eff_limit, track_unlimited=True):
+                        busy.discard(uid)
+                        return acct
+                if not any_ready:
+                    return None
+                remaining = slow_wait_deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                time.sleep(min(0.05, remaining))
+
+        def _slow_mark_preferred(acct):
+            # Session affinity is recorded only after upstream accepts the call
+            # (the success path consumes this deferred list).
+            if session_key and affinity is not None and acct is not None:
+                deferred.append(acct.uid)
+
         while True:
             exclude = tried | busy | guard_denied | revocation_held
             if slow_active and texts and hasattr(texts, "pick_slow_mode"):
-                candidate = texts.pick_slow_mode(
-                    realm=realm, exclude=exclude, model=model,
-                    allowed=allowed_accounts,
-                    prefer_expiring=slow_prefer_expiring)
+                preferred_uid = ""
+                if slow_spread and session_key and affinity is not None:
+                    try:
+                        preferred_uid = affinity.get(session_key) or ""
+                    except Exception:
+                        preferred_uid = ""
+                if slow_spread:
+                    try:
+                        candidate = texts.pick_slow_mode(
+                            realm=realm, exclude=exclude, model=model,
+                            allowed=allowed_accounts,
+                            prefer_expiring=slow_prefer_expiring,
+                            prefer_uid=preferred_uid or None)
+                    except TypeError as exc:
+                        if "unexpected keyword argument" not in str(exc):
+                            raise
+                        candidate = texts.pick_slow_mode(
+                            realm=realm, exclude=exclude, model=model,
+                            allowed=allowed_accounts,
+                            prefer_expiring=slow_prefer_expiring)
+                else:
+                    candidate = texts.pick_slow_mode(
+                        realm=realm, exclude=exclude, model=model,
+                        allowed=allowed_accounts,
+                        prefer_expiring=slow_prefer_expiring)
             else:
                 kwargs = dict(realm=realm, session_key=session_key,
                               exclude=exclude, model=model, page=affinity_page)
@@ -388,6 +472,11 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     kwargs["defer_bind"] = deferred
                 candidate = texts.pick_for_session(**kwargs) if texts else None
             if candidate is None:
+                if slow_spread and busy:
+                    waiting = _slow_wait_for_free_slot()
+                    if waiting is not None:
+                        _slow_mark_preferred(waiting)
+                        return waiting
                 return None
             rev_rem = app.session_revocation_hold_remaining(
                 candidate.realm, getattr(candidate, "proxy", ""))
@@ -397,6 +486,14 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     revocation_held_remaining = rev_rem
                 continue
             if slow_active:
+                if slow_spread:
+                    if app.account_slot_acquire(
+                            candidate, limit=eff_limit, track_unlimited=True):
+                        _slow_mark_preferred(candidate)
+                        return candidate
+                    # 健康但正忙：保持「一账号一会话」，换下一个空闲账号。
+                    busy.add(candidate.uid)
+                    continue
                 got = app.account_slot_acquire(
                     candidate, limit=eff_limit, track_unlimited=True)
                 switch_now = False
@@ -587,19 +684,46 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                 purpose="chat", session_key=session_key,
                 turn_request_id=turn_request_id, model=model,
                 conversation_id=conv_id)
+            gate_reason = wb_accounts.device_token_gate_block_reason(
+                getattr(account, "accounts_dir", None) or app.ACCOUNTS_DIR, account)
+            if gate_reason:
+                app.account_slot_release(account)
+                slot_held = None
+                try:
+                    app.add_log_entry("[device-token gate] blocked %s: %s" % (account.uid[:8], gate_reason),
+                                      level="WARN", tag="auth")
+                except Exception:
+                    pass
+                raise app.PinnedAccountError(503, "device-token gate: " + gate_reason, account.uid)
+            cn_linux_identity = (
+                account.realm == "cn"
+                and account.product == wb_identity.PRODUCT_DESKTOP
+                and wb_identity.cn_linux_client_enabled(
+                    getattr(account, "accounts_dir", None), account.realm, account.product)
+            )
+            cn_legacy_identity = (
+                account.realm == "cn"
+                and account.product in (wb_identity.PRODUCT_DESKTOP, wb_identity.PRODUCT_CLI)
+                and wb_identity.cn_legacy_279_enabled(
+                    getattr(account, "accounts_dir", None), account.realm, account.product)
+            )
             desktop_compat = (
-                account.product == wb_identity.PRODUCT_DESKTOP
+                not cn_legacy_identity
+                and account.product == wb_identity.PRODUCT_DESKTOP
                 and wb_identity.desktop_chat_compat_enabled(getattr(account, "accounts_dir", None))
             )
             if desktop_compat:
                 attempt_body = wb_identity.inject_conversation_fields(
                     attempt_body, req_headers.get("X-Conversation-Request-ID"))
-            if cli_identity or account.product == wb_identity.PRODUCT_DESKTOP:
-                extras_cli_ver = (
-                    wb_identity.cli_version() if cli_identity
-                    else (wb_identity.DESKTOP_CLI_CN if account.realm == "cn"
-                          else wb_identity.DESKTOP_CLI_INTL)
-                )
+            if (cli_identity or account.product == wb_identity.PRODUCT_DESKTOP) and not cn_legacy_identity:
+                if cli_identity:
+                    extras_cli_ver = wb_identity.cli_version()
+                elif cn_linux_identity:
+                    extras_cli_ver = wb_identity.LINUX_DESKTOP_CLI_CN
+                elif account.realm == "cn":
+                    extras_cli_ver = wb_identity.DESKTOP_CLI_CN
+                else:
+                    extras_cli_ver = wb_identity.DESKTOP_CLI_INTL
                 attempt_body = wb_identity.inject_client_extras(
                     attempt_body,
                     cli_version=extras_cli_ver,
@@ -607,13 +731,8 @@ def _open_upstream(payload, session_key, realm, prebuilt_body, allow_product_swi
                     turn_request_id=req_headers.get("X-Conversation-Request-ID"),
                 )
             attempt_data = app.encode_upstream_body(attempt_body)
-            cn_linux_identity = (
-                account.realm == "cn"
-                and account.product == wb_identity.PRODUCT_DESKTOP
-                and wb_identity.cn_linux_client_enabled(
-                    getattr(account, "accounts_dir", None), account.realm, account.product)
-            )
-            if cli_identity or vscode_identity or desktop_compat or cn_linux_identity:
+            if cli_identity or vscode_identity or (
+                    (desktop_compat or cn_linux_identity) and not cn_legacy_identity):
                 attempt_data = wb_identity.gzip_body(attempt_data)
                 req_headers["Content-Encoding"] = wb_identity.REQUEST_CONTENT_ENCODING
             req = urllib.request.Request(chat_url, data=attempt_data, method="POST",

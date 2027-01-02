@@ -261,6 +261,13 @@ func catalogModelEntry(id string, meta map[string]any, realm string) map[string]
 	if credits, ok := meta["credits"]; ok && credits != nil {
 		if s, isString := credits.(string); !isString || strings.TrimSpace(s) != "" {
 			item["credits"] = credits
+			if factor, _, valid := parseCatalogCreditFactor(credits); valid {
+				isFree := factor == 0
+				item["is_free"] = isFree
+				item["isFree"] = isFree
+				item["price_factor"] = factor
+				item["priceFactor"] = factor
+			}
 		}
 	}
 	if vendor := strings.TrimSpace(chatString(meta["vendor"])); vendor != "" {
@@ -338,14 +345,60 @@ func catalogStrings(v any) []string {
 	return nil
 }
 
+func parseCatalogCreditFactor(v any) (float64, string, bool) {
+	if v == nil {
+		return 0, "", false
+	}
+	switch x := v.(type) {
+	case bool:
+		return 0, "", false
+	case int:
+		if x < 0 {
+			return 0, "", false
+		}
+		return float64(x), strconv.Itoa(x) + ".00", true
+	case int64:
+		if x < 0 {
+			return 0, "", false
+		}
+		return float64(x), strconv.FormatInt(x, 10) + ".00", true
+	case float64:
+		if x < 0 || x != x {
+			return 0, "", false
+		}
+		return x, strconv.FormatFloat(x, 'f', 2, 64), true
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil || f < 0 || f != f {
+			return 0, "", false
+		}
+		return f, strings.TrimSpace(x.String()), true
+	case string:
+		raw := strings.TrimSpace(x)
+		raw = strings.TrimLeft(raw, "xX×")
+		raw = strings.TrimRight(raw, "xX×")
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, "", false
+		}
+		f, err := strconv.ParseFloat(raw, 64)
+		if err != nil || f < 0 || f != f {
+			return 0, "", false
+		}
+		return f, raw, true
+	}
+	return 0, "", false
+}
+
 func applyCatalogContextWindowOverrides(accountsDir string, items []map[string]any) {
 	if len(items) == 0 || strings.TrimSpace(accountsDir) == "" {
 		return
 	}
 	var cfg struct {
-		Cap             int            `json:"context_window_cap"`
-		Overrides       map[string]int `json:"context_window_overrides"`
-		OutputOverrides map[string]int `json:"max_output_overrides"`
+		Cap               int            `json:"context_window_cap"`
+		Overrides         map[string]int `json:"context_window_overrides"`
+		OutputOverrides   map[string]int `json:"max_output_overrides"`
+		ModelNamePriceTag bool           `json:"model_name_price_tag"`
 	}
 	if raw, err := os.ReadFile(filepath.Join(accountsDir, "settings.json")); err == nil && len(raw) > 0 {
 		_ = json.Unmarshal(raw, &cfg)
@@ -397,6 +450,21 @@ func applyCatalogContextWindowOverrides(accountsDir string, items []map[string]a
 			item["max_output_tokens"] = newOut
 			item["max_completion_tokens"] = newOut
 			item["maxOutputTokens"] = newOut
+		}
+		if cfg.ModelNamePriceTag {
+			if factor, cleanStr, ok := parseCatalogCreditFactor(item["credits"]); ok {
+				tag := "×" + cleanStr
+				if factor == 0 {
+					tag = "免费"
+				}
+				baseName := strings.TrimSpace(chatString(item["name"]))
+				if baseName == "" {
+					baseName = strings.TrimSpace(chatString(item["id"]))
+				}
+				if baseName != "" && !strings.HasSuffix(baseName, "("+tag+")") && !strings.HasSuffix(baseName, "（"+tag+"）") {
+					item["name"] = baseName + " (" + tag + ")"
+				}
+			}
 		}
 	}
 }

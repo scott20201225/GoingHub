@@ -210,7 +210,7 @@ func diskRouting(m diskFields, p *deepPolicy) bool {
 		_ = rawSlow
 		for k := range smFields {
 			switch k {
-			case "enabled", "realms", "max_concurrent", "single_connection", "prefer_expiring":
+			case "enabled", "realms", "max_concurrent", "single_connection", "prefer_expiring", "spread_sessions":
 			default:
 				return false
 			}
@@ -244,6 +244,11 @@ func diskRouting(m diskFields, p *deepPolicy) bool {
 		}
 		if _, hasPE := smFields["prefer_expiring"]; hasPE {
 			if !smFields.read("prefer_expiring", &sm.PreferExpiring) {
+				return false
+			}
+		}
+		if _, hasSS := smFields["spread_sessions"]; hasSS {
+			if !smFields.read("spread_sessions", &sm.SpreadSessions) {
 				return false
 			}
 		}

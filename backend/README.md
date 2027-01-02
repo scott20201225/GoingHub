@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.7-2496ED?style=flat-square" alt="Version 2.9.7"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.9.8-2496ED?style=flat-square" alt="Version 2.9.8"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -210,10 +210,24 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 434 个套件：323 个 Python + 111 个 JS（`node` 须在 `PATH` 上）。
+- 435 个套件：324 个 Python + 111 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
+
+### v2.9.8
+
+- **`v2.7.9` 经典画像一键开关（`upstream.client_platform = "legacy_279"`，覆盖 CN 桌面端 + CN CLI，Python + Go + UI）**：保留新版全部功能同时将 CN 桌面端还原为 `5.11.3 / CLI 2.176.0`、将 CN `product=cli` 还原为 `CLI/2.168.2 / SDK 6.25.0`，统一走 `copilot.tencent.com`、省略 `extra_vars` / `X-Device-Token` / `X-Device-Token-Error`（桌面端同时省略 `cache_retention` 与 gzip，CLI 保留 `cache_retention: "long"` 与 gzip）；并修复 Linux `5.11.8` 模式下 `harnessVersion` 写成 `2.185.0` 的不一致（统一为 `2.176.0`）。
+- **One-click `v2.7.9` classic profile (`upstream.client_platform = "legacy_279"`, CN desktop + CN CLI, Python + Go + UI)**: Restores CN desktop (`5.11.3 / CLI 2.176.0`) and CN CLI (`CLI/2.168.2 / SDK 6.25.0`) to `v2.7.9` wire identity over `copilot.tencent.com`, omitting `extra_vars`, `X-Device-Token`, and `X-Device-Token-Error` (desktop also omits `cache_retention` & gzip; CLI keeps both). Also fixes CN Linux `5.11.8` `harnessVersion` (`2.185.0` → `2.176.0`).
+- **CN 设备令牌严格门禁（`upstream.device_token_strict`，解决 #306，默认关闭）**：开启后若普通 CN 账号缺少 `X-Device-Token` 或推送令牌过期超过 300s，在出站前返回 HTTP `503` 且不冷却账号；自动豁免 `legacy_279`、`linux`、`intl`、企业号与静态 API Key。
+- **Opt-in strict CN `X-Device-Token` gate (`upstream.device_token_strict`, fixes #306, default off)**: Returns HTTP `503` without cooling the account when a normal CN account lacks `X-Device-Token` or has a stale (>300s) pushed token; exempts `legacy_279`, `linux`, `intl`, enterprise accounts, and static API keys.
+- **`/v1/models` 补充免费/倍率元数据 + 可选名称标倍率（解决 #310，Python + Go + UI）**：常驻返回 `is_free` / `isFree`、`price_factor` / `priceFactor`，并新增默认关闭的 `model_name_price_tag` 开关（开启后在 `name` 末尾追加 `(免费)` / `(×0.21)`）。
+- **`/v1/models` free/price metadata & opt-in name tag (fixes #310, Python + Go + UI)**: Always emits `is_free`/`isFree` and `price_factor`/`priceFactor`, plus an opt-in `model_name_price_tag` toggle appending `(免费)` / `(×0.21)` to `name`.
+- **账号校验能力 5 件套（整合 PR #304，Python + Go 续期对齐 + 面板）**：新增 `refreshExpiresAt` 跟踪与本地过期预检、`/v2/plugin/account(s)` 上游账号信息校验与 `POST /accounts/validate`、设备码登录 `/v2/plugin/device/auth/code`、Web 会话 Cookie（`wb_web_session.py`，0600 存储、排除备份），以及 `workbuddy-desktop.*.info` 备份导入；新增 `tests/_test_account_validation_extra.py` 与 Go `account_validation_test.go`。
+- **Account validation 5-pack (PR #304, Python + Go refresh parity + panel)**: Adds `refreshExpiresAt` tracking with local expiry pre-checks, upstream validation via `/v2/plugin/account(s)` and `POST /accounts/validate`, device-code login via `/v2/plugin/device/auth/code`, Web session cookies in `wb_web_session.py` (0600 store, excluded from backups), and `workbuddy-desktop.*.info` backup glob import.
+- **慢速模式新增可选子模式「一账号一会话」（`slow_mode.spread_sessions`，整合 PR #309，默认关闭）**：默认保持原有「单账号锁定排队等待」不变；开启后首选账号满载时将新会话分流至下一个空闲健康账号并保留会话亲和性，仅全部可用账号占满时才排队等待/报繁忙。
+- **Optional Slow Mode `spread_sessions` sub-mode (PR #309, default off)**: Preserves single-account-lock queueing by default; when enabled, overflows new sessions to free healthy peers while keeping session affinity and waiting only when all usable accounts are full.
+- **测试**：全套 **435 个套件（324 Python + 111 JS）** 与 Go 4/4 包全量测试全部通过。
 
 ### v2.9.7
 

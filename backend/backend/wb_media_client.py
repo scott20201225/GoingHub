@@ -171,6 +171,12 @@ def _post(account, path, body, timeout, phase):
     `phase` 透传给 `describe_media_failure()`，因为它决定一个 400 是
     `REJECTED`（提交阶段、没扣钱、可立刻重试）还是 `UPSTREAM`（已经花过钱）。
     """
+    acct_dir = (getattr(account, "accounts_dir", "")
+                or (os.path.dirname(account.path) if getattr(account, "path", "") else ""))
+    gate_reason = wb_accounts.device_token_gate_block_reason(acct_dir, account)
+    if gate_reason:
+        raise wb_media.MediaError(
+            "UPSTREAM", "device-token gate: " + gate_reason, status=503, detail=gate_reason)
     url = account.chat_base_url() + path
     payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(

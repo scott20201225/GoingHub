@@ -124,12 +124,14 @@ def derive_hardware_profile(uid: str, os_name: str = "win32") -> dict:
     }
 
 
-def _default_desktop_version(norm_os: str) -> str:
+def _default_desktop_version(norm_os: str, accounts_dir: str = "") -> str:
     try:
         import wb_identity
+        if accounts_dir and wb_identity.cn_legacy_279_enabled(accounts_dir, "cn"):
+            return wb_identity.LEGACY_279_DESKTOP_VERSION_CN
         if norm_os == "linux":
             return wb_identity.LINUX_DESKTOP_VERSION_CN
-        return wb_identity.desktop_version("cn")
+        return wb_identity.desktop_version("cn", accounts_dir=accounts_dir or None)
     except Exception:
         return "5.11.8" if norm_os == "linux" else "5.13.2"
 

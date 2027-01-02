@@ -40,6 +40,7 @@ class UpstreamSettingsTests(unittest.TestCase):
             "device_token_intl": False,
             "client_platform": "",
             "inference_direct": False,
+            "device_token_strict": False,
         })
 
     def test_partial_patch_merges_and_persists(self):

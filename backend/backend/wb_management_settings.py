@@ -83,6 +83,7 @@ def panel_options(app):
         "filter_models_by_key": wb_settings.filter_models_by_key(app.ACCOUNTS_DIR),
         "reasoning_effort_map": wb_settings.reasoning_effort_map(app.ACCOUNTS_DIR),
         "models_only_available": wb_settings.models_only_available(app.ACCOUNTS_DIR),
+        "model_name_price_tag": wb_settings.model_name_price_tag(app.ACCOUNTS_DIR),
         "identity": wb_settings.identity_config(app.ACCOUNTS_DIR),
         "identity_version_defaults": wb_identity.default_versions(),
         "codearts": wb_codearts.masked_config(app.ACCOUNTS_DIR),
@@ -748,6 +749,13 @@ def _protocols_and_models(app, handler, payload, reply):
                                "invalid_request_error")
         wb_settings.set_models_only_available(app.ACCOUNTS_DIR, raw)
         reply["models_only_available"] = raw
+    if "model_name_price_tag" in payload:
+        raw = payload.get("model_name_price_tag")
+        if not isinstance(raw, bool):
+            return handler._error(400, "model_name_price_tag must be true or false",
+                               "invalid_request_error")
+        wb_settings.set_model_name_price_tag(app.ACCOUNTS_DIR, raw)
+        reply["model_name_price_tag"] = raw
     return _CONTINUE
 
 

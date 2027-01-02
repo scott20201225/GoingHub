@@ -47,6 +47,7 @@ type SlowModeConfig struct {
 	MaxConcurrent    int      `json:"max_concurrent"`
 	SingleConnection bool     `json:"single_connection"`
 	PreferExpiring   bool     `json:"prefer_expiring,omitempty"`
+	SpreadSessions   bool     `json:"spread_sessions,omitempty"`
 }
 
 func (s SlowModeConfig) Active(realm string) bool {
@@ -695,6 +696,31 @@ func (p *Pool) pickSlow(accounts []Account, in Input, id sessionID, limit int, n
 	if len(accounts) == 0 {
 		return nil, 0, false
 	}
+	// When spread_sessions is enabled, a conversation's bound account wins
+	// over the slow-mode pin while healthy and free so its prefix cache stays warm.
+	if slow.SpreadSessions && available && in.Session != "" {
+		if e := p.sessions[id]; e != nil {
+			for _, b := range e.Value.(*history).entries {
+				if !b.until.After(now) {
+					continue
+				}
+				for i := range accounts {
+					a := &accounts[i]
+					if a.UID != b.uid {
+						continue
+					}
+					limited, _, _ := p.slowAccountLimited(a, in, id, now)
+					if limited {
+						break
+					}
+					if p.accounts[a.UID] >= slow.EffectiveLimit(limit, a.MaxConcurrent) {
+						break
+					}
+					return a, 0, true
+				}
+			}
+		}
+	}
 	rkey := strings.ToLower(strings.TrimSpace(in.Realm))
 	pinned := p.slowActive[rkey]
 	prevIdx := -1
@@ -708,10 +734,14 @@ func (p *Pool) pickSlow(accounts []Account, in Input, id sessionID, limit int, n
 		if !limited {
 			accLimit := slow.EffectiveLimit(limit, a.MaxConcurrent)
 			if p.accounts[a.UID] >= accLimit {
-				// Stay locked on the healthy pinned account and wait in queue.
-				return nil, 0, true
+				if !slow.SpreadSessions {
+					// Default slow mode: stay locked on the healthy pinned account and wait in queue.
+					return nil, 0, true
+				}
+				// spread_sessions sub-mode: rotate to a free peer instead of queueing on this one.
+			} else {
+				return a, 0, true
 			}
-			return a, 0, true
 		}
 		break
 	}

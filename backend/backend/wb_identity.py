@@ -95,6 +95,12 @@ LINUX_DESKTOP_VERSION_CN = "5.11.8"
 LINUX_DESKTOP_CLI_CN = "2.176.0"
 LINUX_SDK_VERSION = "6.25.0"
 LINUX_DEVICE_TOKEN_ERROR = "Turing SDK is only supported on desktop macOS and Windows (curre"
+# Classic v2.7.9 CN desktop & CLI outbound profiles (5.11.3 / CLI 2.176.0 / standalone CLI 2.168.2,
+# real host OS, copilot.tencent.com domain, no extra_vars / X-Device-Token / Electron checkin UA).
+LEGACY_279_DESKTOP_VERSION_CN = "5.11.3"
+LEGACY_279_DESKTOP_CLI_CN = "2.176.0"
+LEGACY_279_CLI_VERSION = "2.168.2"
+LEGACY_279_CLI_SDK_VERSION = "6.25.0"
 
 #: 官方 CodeBuddy CLI 的版本号：npm 包 @tencent-ai/codebuddy-code 的 package
 #: version。product.json 没有覆盖 platformVersion / productVersion，所以
@@ -250,10 +256,10 @@ def _version(key):
 
 
 def cn_client_platform(accounts_dir=None):
-    """Return 'linux' if experimental CN Linux outbound platform is enabled, else ''."""
+    """Return CN outbound client profile ('', 'linux', or 'legacy_279')."""
     env = str(os.environ.get("WB_CN_CLIENT_PLATFORM") or "").strip().lower()
     if env:
-        return "linux" if env == "linux" else ""
+        return wb_settings.normalize_client_platform(env)
     if accounts_dir:
         try:
             return wb_settings.normalize_client_platform(
@@ -272,10 +278,21 @@ def cn_linux_client_enabled(accounts_dir=None, realm="cn", product="workbuddy"):
     )
 
 
+def cn_legacy_279_enabled(accounts_dir=None, realm="cn", product="workbuddy"):
+    """Classic v2.7.9 outbound identity applies to CN desktop and CN CLI."""
+    return (
+        realm == "cn"
+        and normalize_product(product) in (PRODUCT_DESKTOP, PRODUCT_CLI)
+        and cn_client_platform(accounts_dir) == "legacy_279"
+    )
+
+
 def desktop_version(realm, accounts_dir=None):
-    if (realm == "cn" and "desktop_cn" not in _VERSION_OVERRIDES
-            and cn_linux_client_enabled(accounts_dir, realm)):
-        return LINUX_DESKTOP_VERSION_CN
+    if realm == "cn" and "desktop_cn" not in _VERSION_OVERRIDES:
+        if cn_linux_client_enabled(accounts_dir, realm):
+            return LINUX_DESKTOP_VERSION_CN
+        if cn_legacy_279_enabled(accounts_dir, realm):
+            return LEGACY_279_DESKTOP_VERSION_CN
     return _version("desktop_cn" if realm == "cn" else "desktop_intl")
 
 
@@ -284,6 +301,8 @@ def desktop_ua(realm, accounts_dir=None):
     if realm == "cn" and "desktop_cli" not in _VERSION_OVERRIDES:
         if cn_linux_client_enabled(accounts_dir, realm):
             cli = LINUX_DESKTOP_CLI_CN
+        elif cn_legacy_279_enabled(accounts_dir, realm):
+            cli = LEGACY_279_DESKTOP_CLI_CN
         else:
             cli = DESKTOP_CLI_CN
     else:
@@ -292,8 +311,10 @@ def desktop_ua(realm, accounts_dir=None):
 
 
 def checkin_ua(realm, accounts_dir=None):
-    """Electron full browser UA sent by desktop 5.13.4/5.13.2 (or CN Linux 5.11.8) on checkin endpoints."""
+    """Electron full browser UA sent by desktop 5.13.4/5.13.2 (or CN Linux 5.11.8 / v2.7.9 plain UA) on checkin endpoints."""
     ver = desktop_version(realm, accounts_dir=accounts_dir)
+    if realm == "cn" and cn_legacy_279_enabled(accounts_dir, realm):
+        return "WorkBuddy/%s" % ver
     if realm == "cn" and cn_linux_client_enabled(accounts_dir, realm):
         return (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -324,8 +345,9 @@ def _client_platform():
 def desktop_client_headers(realm, accounts_dir=None):
     """Outbound X-Client-* trio shared by CN (5.11.3+) and Intl (5.11.7+) desktop captures."""
     cn_linux = cn_linux_client_enabled(accounts_dir, realm)
+    cn_legacy = cn_legacy_279_enabled(accounts_dir, realm)
     platform = "linux" if cn_linux else _client_platform()
-    if realm == "cn" and not cn_linux and platform == "linux":
+    if realm == "cn" and not cn_linux and not cn_legacy and platform == "linux":
         platform = "windows"
     return {
         "X-Client-Version": desktop_version(realm, accounts_dir=accounts_dir),
@@ -416,9 +438,14 @@ _ENDPOINTS = {
 }
 
 
-def endpoint_for(realm, product):
+def endpoint_for(realm, product, accounts_dir=None):
     """回传 (chat base URL, X-Domain)。身分换了，端点也要跟着换。"""
-    key = ("cn" if realm == "cn" else "intl", normalize_product(product))
+    norm_realm = "cn" if realm == "cn" else "intl"
+    norm_prod = normalize_product(product)
+    if (norm_realm == "cn" and norm_prod in (PRODUCT_DESKTOP, PRODUCT_CLI)
+            and cn_legacy_279_enabled(accounts_dir, norm_realm, norm_prod)):
+        return (CN_CHAT_BASE, "copilot.tencent.com")
+    key = (norm_realm, norm_prod)
     return _ENDPOINTS[key]
 
 
@@ -610,6 +637,7 @@ def build_identity_headers(product, realm, uid, token,
 
     if product == PRODUCT_DESKTOP:
         cn_linux = cn_linux_client_enabled(accounts_dir, realm, product)
+        cn_legacy = cn_legacy_279_enabled(accounts_dir, realm, product)
         client_ver = desktop_version(realm, accounts_dir=accounts_dir)
         chat_ua = desktop_ua(realm, accounts_dir=accounts_dir)
         headers = {
@@ -621,7 +649,7 @@ def build_identity_headers(product, realm, uid, token,
             "X-IDE-Version": client_ver,
             "X-Private-Data": "false" if cn_linux else "true",
             "X-Product": "SaaS",
-            "X-Domain": endpoint_for(realm, product)[1],
+            "X-Domain": endpoint_for(realm, product, accounts_dir=accounts_dir)[1],
             "User-Agent": chat_ua,
             "X-User-Id": str(uid or "anonymous"),
             "Authorization": "Bearer " + str(token or ""),
@@ -632,7 +660,7 @@ def build_identity_headers(product, realm, uid, token,
             "X-Request-ID": msg_id,
         }
         headers.update(desktop_client_headers(realm, accounts_dir=accounts_dir))
-        compat = desktop_chat_compat_enabled(accounts_dir)
+        compat = False if cn_legacy else desktop_chat_compat_enabled(accounts_dir)
         headers.update(trace_headers(with_parent=(compat or cn_linux)))
         if compat or cn_linux:
             # Shared SDK values remain configurable for the desktop profile.
@@ -733,18 +761,21 @@ def build_identity_headers(product, realm, uid, token,
         # gzip：官方主 chat 默认压缩（RequestBodyGzip=true → executeByMode 置
         # enableRequestBodyGzip → createCustomFetch 压缩），由 wb_proxy 统一做。
     else:  # PRODUCT_CLI
-        ide_version = cli_version()
+        cn_legacy = cn_legacy_279_enabled(accounts_dir, realm, product)
+        ide_version = (
+            (str(_VERSION_OVERRIDES.get("cli") or "").strip() or LEGACY_279_CLI_VERSION)
+            if cn_legacy else cli_version()
+        )
         headers = {
             "X-Agent-Intent": "craft",
             "X-Agent-Purpose": "conversation",
             "X-Agent-Runtime": CLI_AGENT_RUNTIME,
-            "X-Agent-Core": "agent-cli",
             "X-Agent-Type": "main",
             "X-IDE-Type": "CLI",
             "X-IDE-Name": "CLI",
             "X-IDE-Version": ide_version,
             "X-Product": "SaaS",
-            "X-Domain": endpoint_for(realm, product)[1],
+            "X-Domain": endpoint_for(realm, product, accounts_dir=accounts_dir)[1],
             "User-Agent": "CLI/%s CodeBuddy/%s" % (ide_version, ide_version),
             "X-User-Id": str(uid or "anonymous"),
             "Authorization": "Bearer " + str(token or ""),
@@ -754,11 +785,15 @@ def build_identity_headers(product, realm, uid, token,
             "X-Conversation-Message-ID": msg_id,
             "X-Request-ID": msg_id,
         }
+        if not cn_legacy:
+            headers["X-Agent-Core"] = "agent-cli"
         # X-Private-Data：官方 getCustomHeaders 先按模型优化开关写 true/false
         # （个人号默认 false、企业号 true），随后策略只在自定义模型/skip 时删头、
         # sticky 会话强制 true。这里按账号是否企业号取对应的默认值。
         headers["X-Private-Data"] = "true" if enterprise_id else "false"
         headers.update(cli_stainless_headers())
+        if cn_legacy and "sdk" not in _VERSION_OVERRIDES:
+            headers["x-stainless-package-version"] = LEGACY_279_CLI_SDK_VERSION
         headers.update(trace_headers(with_parent=True))
 
     # 静态 API Key（ck_/pt_）：官方 CLI 两个头都发（Authorization 与 X-API-Key

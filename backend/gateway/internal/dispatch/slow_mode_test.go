@@ -255,3 +255,77 @@ func TestSlowModeCustomConcurrencyCap(t *testing.T) {
 	held[1].Release(200)
 	held[2].Release(200)
 }
+
+func TestSlowModeSpreadSessionsUsesNextAccountAndPreservesAffinity(t *testing.T) {
+	pool := New()
+	now := time.Unix(1700000000, 0)
+	pool.now = func() time.Time { return now }
+
+	cfg := Config{
+		Limit:  10,
+		WaitMS: 2000,
+		Keys:   []Key{{ID: "k1", Secret: "s1", Enabled: true}},
+		Accounts: []Account{
+			{UID: "cn-a", Realm: "cn", Enabled: true, URL: "https://example.com/v2/chat/completions", Models: []string{"m1"}},
+			{UID: "cn-b", Realm: "cn", Enabled: true, URL: "https://example.com/v2/chat/completions", Models: []string{"m1"}},
+		},
+		SlowMode: SlowModeConfig{
+			Enabled:          true,
+			Realms:           []string{"cn"},
+			MaxConcurrent:    1,
+			SingleConnection: true,
+			SpreadSessions:   true,
+		},
+	}
+
+	// First session locks onto cn-a and records session affinity.
+	first, code, err := pool.Acquire(context.Background(), cfg, Input{Secret: "s1", Realm: "cn", Model: "m1", Session: "s1"}, nil)
+	if err != nil || code != 200 || first.Account.UID != "cn-a" {
+		t.Fatalf("first failed: code=%d err=%v", code, err)
+	}
+	// While cn-a is busy, a second session overflows to cn-b instead of queueing.
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel2()
+	second, code, err := pool.Acquire(ctx2, cfg, Input{Secret: "s1", Realm: "cn", Model: "m1", Session: "s2"}, nil)
+	if err != nil || code != 200 || second.Account.UID != "cn-b" {
+		t.Fatalf("second session should use cn-b, got code=%d err=%v", code, err)
+	}
+
+	// Both cn accounts are full now: a third session waits until one frees.
+	type res struct {
+		uid string
+		err error
+	}
+	done := make(chan res, 1)
+	go func() {
+		l, _, e := pool.Acquire(context.Background(), cfg, Input{Secret: "s1", Realm: "cn", Model: "m1", Session: "s3"}, nil)
+		if e != nil {
+			done <- res{err: e}
+			return
+		}
+		uid := l.Account.UID
+		l.Release(200)
+		done <- res{uid: uid}
+	}()
+
+	time.Sleep(60 * time.Millisecond)
+	select {
+	case got := <-done:
+		t.Fatalf("third session should wait while both cn accounts are full, got %+v", got)
+	default:
+	}
+
+	first.Release(200)
+	second.Release(200)
+	got := <-done
+	if got.err != nil || (got.uid != "cn-a" && got.uid != "cn-b") {
+		t.Fatalf("expected queued waiter on a freed cn account, got %+v", got)
+	}
+
+	// Even if the realm pin moved to cn-b, session s1 returns to its bound cn-a.
+	again, code, err := pool.Acquire(context.Background(), cfg, Input{Secret: "s1", Realm: "cn", Model: "m1", Session: "s1"}, nil)
+	if err != nil || code != 200 || again.Account.UID != "cn-a" {
+		t.Fatalf("expected s1 to stay bound to cn-a, got code=%d err=%v", code, err)
+	}
+	again.Release(200)
+}

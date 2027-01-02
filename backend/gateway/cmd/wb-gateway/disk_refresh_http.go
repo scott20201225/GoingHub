@@ -131,11 +131,22 @@ func refreshRevocationReason(text string) string {
 	return strings.Join(markers, " ")
 }
 
+type refreshExchangeResult struct {
+	AccessToken, RefreshToken   string
+	ExpiresAt, RefreshExpiresAt int64
+}
+
+// exchangeRefresh keeps the historical 3-value signature for existing tests.
 func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr http.RoundTripper) (string, string, int64, error) {
+	res, err := exchangeRefreshFull(parent, a, proxy, tr)
+	return res.AccessToken, res.RefreshToken, res.ExpiresAt, err
+}
+
+func exchangeRefreshFull(parent context.Context, a refreshAccount, proxy string, tr http.RoundTripper) (refreshExchangeResult, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return "", "", 0, err
+		return refreshExchangeResult{}, err
 	}
 	var err error
 	// In explicit node mode route the refresh HTTPS exchange through the local
@@ -145,11 +156,13 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	if !useBridge {
 		ctx, err = refreshProxyContext(ctx, proxy)
 		if err != nil {
-			return "", "", 0, err
+			return refreshExchangeResult{}, err
 		}
 	}
 	cnLinux := a.Realm == "cn" && strings.EqualFold(strings.TrimSpace(a.ClientPlatform), "linux") &&
 		!strings.EqualFold(strings.TrimSpace(a.Product), "cli") && !strings.EqualFold(strings.TrimSpace(a.Product), "vscode")
+	cnLegacy := a.Realm == "cn" && strings.EqualFold(strings.TrimSpace(a.ClientPlatform), "legacy_279") &&
+		!strings.EqualFold(strings.TrimSpace(a.Product), "vscode")
 	var base, domain, origin, ua, source, lang, clientVer, clientProduct string
 	switch a.Realm {
 	case "cn":
@@ -159,7 +172,7 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 		case "https://www.workbuddy.cn":
 			base = "https://www.workbuddy.cn"
 		default:
-			return "", "", 0, errRefreshProxy
+			return refreshExchangeResult{}, errRefreshProxy
 		}
 		domain, origin, ua, source, lang, clientVer, clientProduct = "www.workbuddy.cn", "https://www.workbuddy.cn", "WorkBuddy/5.13.2", "plugin", "zh-CN", "5.13.2", "WorkBuddy"
 		if strings.EqualFold(strings.TrimSpace(a.Product), "cli") {
@@ -171,22 +184,26 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 			origin = "https://www.workbuddy.cn"
 			clientVer = linuxClientVersionCN
 			ua = "WorkBuddy/" + linuxClientVersionCN + " WorkBuddy/" + linuxClientVersionCN + " CLI/" + linuxCLIVersionCN
+		} else if cnLegacy {
+			domain = "copilot.tencent.com"
+			clientVer = legacy279ClientVersionCN
+			ua = "WorkBuddy/" + legacy279ClientVersionCN
 		}
 	case "intl":
 		base = "https://www.workbuddy.ai"
 		domain, origin, ua, source, lang, clientVer, clientProduct = "www.workbuddy.ai", base, "WorkBuddy/5.13.4", "plugin", "en-US", "5.13.4", "workbuddy-ai"
 	default:
-		return "", "", 0, errRefreshAccount
+		return refreshExchangeResult{}, errRefreshAccount
 	}
 	if a.Domain != "" && strings.ToLower(strings.TrimSpace(a.Domain)) != "copilot.tencent.com" {
 		domain = a.Domain
 	}
 	if !refreshHeader(domain) || a.EnterpriseID != "" && !refreshHeader(a.EnterpriseID) {
-		return "", "", 0, errRefreshAccount
+		return refreshExchangeResult{}, errRefreshAccount
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v2/plugin/auth/token/refresh", strings.NewReader("{}"))
 	if err != nil {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
@@ -201,6 +218,19 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	if cnLinux {
 		platform = "linux"
 		req.Header.Set("X-Request-ID", newChatID("", 16))
+	} else if cnLegacy {
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Referer", origin+"/")
+		req.Header.Set("X-CodeBuddy-Request", "1")
+		req.Header.Set("Accept-Language", lang)
+		trace := newChatID("", 16)
+		span := newChatID("", 8)
+		req.Header.Set("X-Trace-ID", trace)
+		req.Header.Set("traceparent", "00-"+trace+"-"+span+"-01")
+		req.Header.Set("b3", trace+"-"+span+"-1")
+		req.Header.Set("X-B3-TraceId", trace)
+		req.Header.Set("X-B3-SpanId", span)
+		req.Header.Set("X-B3-Sampled", "1")
 	} else {
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Referer", origin+"/")
@@ -221,7 +251,7 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	if a.EnterpriseID != "" {
 		req.Header.Set("X-Enterprise-Id", a.EnterpriseID)
 	}
-	if !cnLinux {
+	if !cnLinux && !cnLegacy {
 		devTok := strings.TrimSpace(a.DeviceToken)
 		if devTok == "" {
 			devTok = strings.TrimSpace(a.Device)
@@ -235,60 +265,64 @@ func exchangeRefresh(parent context.Context, a refreshAccount, proxy string, tr 
 	if useBridge {
 		resp, err = roundTripRefreshBridge(ctx, req, proxy)
 		if err != nil && errors.Is(err, errRefreshProxy) {
-			return "", "", 0, errRefreshProxy
+			return refreshExchangeResult{}, errRefreshProxy
 		}
 	} else {
 		resp, err = tr.RoundTrip(req)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", "", 0, ctx.Err()
+			return refreshExchangeResult{}, ctx.Err()
 		}
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusUnauthorized {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	const limit = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(raw) > limit || !utf8.Valid(raw) {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	if resp.StatusCode != http.StatusOK {
 		if reason := refreshRevocationReason(string(raw)); reason != "" {
-			return "", "", 0, refreshRevocation("HTTP " + strconv.Itoa(resp.StatusCode) + ": " + reason)
+			return refreshExchangeResult{}, refreshRevocation("HTTP " + strconv.Itoa(resp.StatusCode) + ": " + reason)
 		}
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	var envelope struct{ Data json.RawMessage }
 	if !unambiguousJSON(raw) || json.Unmarshal(raw, &envelope) != nil {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	type credentials struct {
 		AccessToken, RefreshToken string
 		Data                      json.RawMessage
+		RefreshExpiresAt          json.RawMessage
 	}
 	var result credentials
 	if json.Unmarshal(envelope.Data, &result) != nil {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	if len(result.Data) > 0 {
 		nested := result.Data
 		result = credentials{}
 		if json.Unmarshal(nested, &result) != nil {
-			return "", "", 0, errRefreshRemote
+			return refreshExchangeResult{}, errRefreshRemote
 		}
 	}
 	claims, ok := refreshClaims(result.AccessToken)
 	sub, exp, enterprise := claims.Sub, localEpoch(claims.Exp), claims.Enterprise
 	if hint := diskRealmHint(claims.Iss); hint != "" && hint != a.Realm {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
 	if !ok || !refreshHeader(result.AccessToken) || staticKey(result.AccessToken) || sub != "" && sub != a.UID ||
 		enterprise != "" && a.EnterpriseID != "" && enterprise != a.EnterpriseID || exp <= time.Now().Unix() ||
 		result.RefreshToken != "" && !refreshHeader(result.RefreshToken) {
-		return "", "", 0, errRefreshRemote
+		return refreshExchangeResult{}, errRefreshRemote
 	}
-	return result.AccessToken, result.RefreshToken, exp, nil
+	return refreshExchangeResult{
+		AccessToken: result.AccessToken, RefreshToken: result.RefreshToken,
+		ExpiresAt: exp, RefreshExpiresAt: localEpoch(result.RefreshExpiresAt),
+	}, nil
 }

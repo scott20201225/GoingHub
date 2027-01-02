@@ -33,6 +33,7 @@ assert(html.includes('id="btnRefreshLocalSdk"'), 'missing #btnRefreshLocalSdk');
 assert(html.includes('id="btnSaveLocalFeeder"'), 'missing #btnSaveLocalFeeder');
 assert(html.includes('id="cnClientPlatformBar"'), 'missing #cnClientPlatformBar');
 assert(html.includes('id="btnCnPlatformDefault"'), 'missing #btnCnPlatformDefault');
+assert(html.includes('id="btnCnPlatformLegacy279"'), 'missing #btnCnPlatformLegacy279');
 assert(html.includes('id="btnCnPlatformLinux"'), 'missing #btnCnPlatformLinux');
 assert(html.includes('id="setCnClientPlatformState"'), 'missing #setCnClientPlatformState');
 
@@ -287,16 +288,24 @@ const byId = id => dom.byId(id);
   assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'true');
   assert.strictEqual(byId('btnCnPlatformLinux').getAttribute('aria-pressed'), 'false');
 
+  await api.setCnClientPlatform('legacy_279', byId('btnCnPlatformLegacy279'));
+  assert.strictEqual(byId('setCnClientPlatformState').textContent, '(v2.7.9 经典 · 5.11.3)');
+  assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(byId('btnCnPlatformLegacy279').getAttribute('aria-pressed'), 'true');
+  assert.strictEqual(byId('btnCnPlatformLinux').getAttribute('aria-pressed'), 'false');
+
   await api.setCnClientPlatform('linux', byId('btnCnPlatformLinux'));
   assert.strictEqual(byId('setCnClientPlatformState').textContent, '(实验性 · Linux 5.11.8)');
   assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(byId('btnCnPlatformLegacy279').getAttribute('aria-pressed'), 'false');
   assert.strictEqual(byId('btnCnPlatformLinux').getAttribute('aria-pressed'), 'true');
 
   await api.setCnClientPlatform('', byId('btnCnPlatformDefault'));
   assert.strictEqual(byId('setCnClientPlatformState').textContent, '(默认 Windows)');
   assert.strictEqual(byId('btnCnPlatformDefault').getAttribute('aria-pressed'), 'true');
+  assert.strictEqual(byId('btnCnPlatformLegacy279').getAttribute('aria-pressed'), 'false');
 
-  console.log('device token panel UI assertions passed (47 checks)');
+  console.log('device token panel UI assertions passed (54 checks)');
 })().catch(err => {
   console.error(err);
   process.exit(1);
